@@ -158,7 +158,7 @@ $$\text{Prov}(e) \subseteq \{\text{Local}(p), \text{Param}(i), \text{Static}\}$$
 Every case below explicitly states its **Proposed Normative Rule** alongside exact status against today's `wonc` compiler (`parser`, `checker`, `C11 backend`).
 
 > [!NOTE]
-> `String.len()` returns `u64` in `wonc` Phase 2A.2 (`expressions.go:1802`). Examples below use `u64` cleanly where testing current checker behavior.
+> Under ADR-012 D3, `String.len()` and `String.capacity()` return `usize`. Prior prototype text referenced `u64` before standardizing index/length types on `usize`.
 
 ### 10.1 Copy Derivation (`A1`–`A4`)
 
