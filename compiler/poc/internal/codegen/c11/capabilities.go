@@ -404,6 +404,14 @@ func validateInstructionCaps(
 				if err := checkNonReturnType(it.Value.Type, "插值字符串分量"); err != nil {
 					return err
 				}
+				ti := tt.Info(it.Value.Type)
+				isSupported := (ti.Kind == tir.TypeRef && tt.Info(ti.Elem).Kind == tir.TypeStr) ||
+					ti.Kind == tir.TypeStr || ti.Kind == tir.TypeString ||
+					ti.Kind == tir.TypeChar || ti.Kind == tir.TypeBool ||
+					ti.Kind == tir.TypeInt || ti.Kind == tir.TypeFloat
+				if !isSupported {
+					return newCapErr("WON-GEN-002", fmt.Sprintf("当前 C11 后端插值字符串不支持类型 '%s'", tt.Format(it.Value.Type)), inst.Span, "")
+				}
 			}
 			return checkNonReturnType(inst.Type, "插值字符串构造")
 		default:

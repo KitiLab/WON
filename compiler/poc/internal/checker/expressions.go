@@ -56,7 +56,6 @@ func (c *Checker) evalExpr(expr ast.Expr, expected types.TypeID, scope *symbols.
 				c.checkExpr(part.Expr, types.Invalid, scope)
 			}
 		}
-		c.typed.markCodegenUnsupported("插值字符串格式化尚未在 C11 后端实现代码生成", e.Span)
 		return c.types.StringT
 
 	case *ast.ArrayRepeatLiteral:
