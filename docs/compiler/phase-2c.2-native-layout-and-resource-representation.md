@@ -32,8 +32,12 @@ This audit records what is **currently established in code and accepted specific
 | **Aggregate `?` Partial Cleanup** | Typechecked in `checker` (`TryExpr` inside literals) | `lowerAggregateExprsWithCleanup` ([`builder.go`](../../compiler/poc/internal/cfg/builder.go)) hoists prior non-`Copy` fields before last `?` into temporary local scope for LIFO drop on early error return | Lowers as scoped `OpInit` / `OpMove` + `OpScopeExit` drops on `TermSwitch` error edge | `IMPLEMENTED` (Phase 2C.2.1/2C.2.2 — verifies only initialized fields dropped, zero leaks, zero double-drops) |
 
 ### 1.3 Confirmed Spec-to-Code Discrepancies Requiring Reconciliation
-1. **`.len()` Return Type (`u64` vs `usize`)**: [`type-system.md`](../language-spec/type-system.md) models `String`/slice lengths as `usize`, whereas [`resolveBuiltinMethodSig`](../../compiler/poc/internal/checker/expressions.go#L1895) currently returns `u64` (`UINT64_C(N)` in [`emitter.go`](../../compiler/poc/internal/codegen/c11/emitter.go#L1083)). Both are 64-bit unsigned on LP64, yet type identity differs (`u64 != usize`).
-2. **`&str` Scalar `const char*` vs 16-Byte Fat Pointer**: [`type-system.md`](../language-spec/type-system.md) specifies `&str` as `(ptr: *const u8, len: usize)`, whereas current [`c11/types.go`](../../compiler/poc/internal/codegen/c11/types.go#L95) maps `&str` to `const char*`. Slices of `String` and interior `\0` views require `{ptr, len}`.
+
+> [!NOTE]
+> Items 1 and 2 were identified during the Phase 2C.2 audit and have since been **resolved and implemented** under [ADR-012](</docs/decisions/ADR-012-native-string-aggregate-layout-and-allocator.md>) D3 (`.len()`/`.capacity()` → `usize`) and D4 (`&str` as a 16-byte `{ptr, len}` fat pointer). They are retained below for historical traceability, with their current status stated explicitly.
+
+1. **`.len()` Return Type (`u64` vs `usize`)** — **RESOLVED (`IMPLEMENTED`)**: [`type-system.md`](../language-spec/type-system.md) models `String`/slice lengths as `usize`, whereas the audit found [`resolveBuiltinMethodSig`](../../compiler/poc/internal/checker/expressions.go) returning `u64`. Under ADR-012 D3 (ratified Nov 28, 2026) both `.len()` and `.capacity()` now return `usize` (`size_t` on LP64) across checker, TIR, and the C11 backend.
+2. **`&str` Scalar `const char*` vs 16-Byte Fat Pointer** — **RESOLVED (`IMPLEMENTED`)**: [`type-system.md`](../language-spec/type-system.md) specifies `&str` as `(ptr: *const u8, len: usize)`, whereas the audit found [`c11/types.go`](../../compiler/poc/internal/codegen/c11/types.go) mapping `&str` to `const char*`. Under ADR-012 D4 the `&str` view is now the 16-byte `_won_str_t { const uint8_t* ptr; size_t len; }` fat pointer, with a `_Static_assert` on its size and alignment.
 3. **Struct Field Order vs Destruction Order**: [`type-system.md`](../language-spec/type-system.md) and [`performance-and-execution.md`](../language-spec/performance-and-execution.md) permit alignment reordering for default structs, while [`ownership-and-memory.md`](../language-spec/ownership-and-memory.md) and [`drop/classify.go`](../../compiler/poc/internal/drop/classify.go#L317) mandate destruction in **declaration order**. Physical layout order MUST be decoupled from logical construction/destruction order.
 4. **Escape Handling (`\xHH`) & Raw Mutability**: [`lexer.go`](../../compiler/poc/internal/lexer/lexer.go#L40) validates source UTF-8 (`WON-LEX-004`) and [`scanEscapeSeq`](../../compiler/poc/internal/lexer/lexer.go#L902) UTF-8-encodes `\xHH` via `WriteRune` (preserving valid UTF-8, including U+0000 `\0`/`\x00`). Meanwhile `var s: String; s.as_mut_ptr()` returns `*mut u8` outside `unsafe:` while dereference remains gated (`WON-SEC-002`).
 5. **`@repr(C)` / `@repr(packed)`**: Rejected today with `WON-SEM-010` per [ADR-011](../decisions/ADR-011-ownership-and-borrow-checking-semantics.md).
@@ -47,9 +51,9 @@ This audit records what is **currently established in code and accepted specific
 - **Ownership & Copy**: `String` (`KindString` / `TypeString`) has `IsCopy == false`, `NeedsDrop == true`, and `IsSized == true` ([`types/relations.go`](../../compiler/poc/internal/types/relations.go), [`drop/classify.go`](../../compiler/poc/internal/drop/classify.go)). Assigning or passing `String` moves ownership (`OpMove`) and invalidates the source (`WON-MEM-001`).
 - **Binding-Controlled Mutability**: `let s = String::from("a")` rejects `.push_str()` and `.as_mut_ptr()` (`WON-MUT-001`); `var s = ...` and `&mut String` permit mutation.
 - **Role vs `str` / `&str`**: `str` is an unsized DST (`WON-TYP-006` by value); `&str` is an immutable `Copy` view (`NeedsDrop == false`) with borrow provenance; `String` owns heap storage (`GlueString`).
-- **Existing Builtin Signature Surface**: `String::from(&str) -> String`, `InterpString -> String`, `.len() -> u64`, `.is_empty() -> bool`, `.as_bytes() -> &[u8]`, `.as_ptr() -> *const u8`, `.as_mut_ptr() -> *mut u8`, `.push_str(&str) -> unit`.
+- **Existing Builtin Signature Surface**: `String::from(&str) -> String`, `InterpString -> String`, `.len() -> usize`, `.capacity() -> usize`, `.is_empty() -> bool`, `.as_bytes() -> &[u8]`, `.as_ptr() -> *const u8`, `.as_mut_ptr() -> *mut u8`, `.push_str(&str) -> unit`.
 
-### 2.2 Proposed Logical Invariants (`PROPOSED` — Requires Spec Finalization)
+### 2.2 Logical Invariants (`IMPLEMENTED` — Ratified via ADR-012)
 1. **UTF-8 Byte Sequence**: Safe `String` and `&str` always store valid UTF-8 byte sequences; interior `'\0'` (`U+0000`) is legal UTF-8 data rather than a string terminator. Writing arbitrary non-UTF-8 bytes through `.as_mut_ptr()` in `unsafe:` breaks the UTF-8 contract at caller risk.
 2. **Metric Unit**: `.len()` and future `.capacity()` count **bytes**, not Unicode scalar values or code units. `.is_empty()` is equivalent to `len == 0`. `.as_bytes()` returns `&[u8]` over the exact `[ptr, ptr + len)` byte slice.
 3. **Raw Pointer Validity**:
@@ -303,12 +307,12 @@ After Phase 2C.2.0 and throughout V1 2C.2.x bring-up, the following remain rejec
 
 ## 18. Proposed Staged Implementation Roadmap
 
-| Stage | Scope | Prerequisite Gate |
-| :--- | :--- | :--- |
-| **Phase 2C.2.0 (`Current`)** | Layout, representation, allocator, Drop, TIR, and C11 ABI specification + [ADR-012](../decisions/ADR-012-native-string-aggregate-layout-and-allocator.md) (`PROPOSED`) | Markdown & doc-integrity validation |
-| **Phase 2C.2.1** | Backend `TargetLayout` (LP64 offsets/ZST rules), pure value structs, tuples, enums, `Option`, `Result`, `OpAggregateConstruct`, `OpExtract`, `TermSwitch` (`match`/`?`) | Owner approval of D5–D6 + `WON-GEN-002` preserved for `String`/resources |
-| **Phase 2C.2.2** | Minimal `_won_alloc`/`_won_realloc`/`_won_free` C runtime helpers, 24B `String`, 16B `&str`, `GlueString`/`GlueStruct`/`GlueEnum`/`GlueTuple`/`GlueArray` Drop execution, hardened aggregate `?` cleanup | Owner approval of D1–D4 + ASan/LSan 0-leak verification under GCC & Clang |
-| **Phase 2C.2.3** | `@repr(C)` / `@repr(packed)` parser + `WON-TYP-005` + C ABI struct FFI | Owner approval of D7 (separate FFI-struct milestone) |
+| Stage | Scope | Prerequisite Gate | Implementation Status |
+| :--- | :--- | :--- | :--- |
+| **Phase 2C.2.0** | Layout, representation, allocator, Drop, TIR, and C11 ABI specification + [ADR-012](../decisions/ADR-012-native-string-aggregate-layout-and-allocator.md) | Markdown & doc-integrity validation | `IMPLEMENTED` (spec accepted; ADR-012 `ACCEPTED` Nov 28, 2026) |
+| **Phase 2C.2.1** | Backend `TargetLayout` (LP64 offsets/ZST rules), pure value structs, tuples, enums, `Option`, `Result`, `OpAggregateConstruct`, `OpExtract`, `TermSwitch` (`match`/`?`) | Owner approval of D5–D6 + `WON-GEN-002` preserved for `String`/resources | `IMPLEMENTED` |
+| **Phase 2C.2.2** | Minimal `_won_alloc`/`_won_realloc`/`_won_free` C runtime helpers, 24B `String`, 16B `&str`, `GlueString`/`GlueStruct`/`GlueEnum`/`GlueTuple`/`GlueArray` Drop execution, hardened aggregate `?` cleanup | Owner approval of D1–D4 + ASan/LSan 0-leak verification under GCC & Clang | `IMPLEMENTED` |
+| **Phase 2C.2.3** | `@repr(C)` / `@repr(packed)` parser + `WON-TYP-005` + C ABI struct FFI | Owner approval of D7 (separate FFI-struct milestone) | `PLANNED` (remains fail-closed via `WON-SEM-010`) |
 
 ---
 

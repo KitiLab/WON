@@ -73,7 +73,7 @@ Method checking resolves receiver type and method signature **before** type-chec
 | `&str`, `String`, `[T; N]`, `[T]` | `as_ptr() -> *const Elem` (`u8` for strings) | Shared | `*const Elem` | Prototype Built-in (0 args enforced) |
 | `String`, `[T; N]`, `[T]` | `as_mut_ptr() -> *mut Elem` | Mutable (`var` / `&mut`) | `*mut Elem` | Prototype Built-in (0 args enforced) |
 | `&str`, `String` | `as_bytes() -> &[u8]` | Shared | `&[u8]` | Prototype Built-in (0 args enforced) |
-| `&str`, `String`, `[T; N]`, `[T]` | `len() -> u64` | Shared | `u64` | Prototype Built-in (0 args enforced) |
+| `&str`, `String`, `[T; N]`, `[T]` | `len() -> usize` | Shared | `usize` | Prototype Built-in (0 args enforced) |
 | `&str`, `String`, `[T; N]`, `[T]` | `is_empty() -> bool` | Shared | `bool` | Prototype Built-in (0 args enforced) |
 | `String` | `push_str(value: &str) -> unit` | Mutable (`var` / `&mut`) | `unit` | Checked; `WON-GEN-002` in codegen (1 `&str` arg enforced) |
 

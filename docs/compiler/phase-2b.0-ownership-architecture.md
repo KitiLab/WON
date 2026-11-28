@@ -242,7 +242,7 @@ Phase 2B adopts **strict left-to-right deterministic evaluation** (no two-phase 
 **Exact Consequences**:
 - **Nested receiver/arg conflict (`vec.push(vec.len())` or `s.mutate_with(s.read_ref())`)**: `s.mutate_with(...)` acquires `&mut s` in step 1 before evaluating arguments in step 2; step 2 attempts `&s` (`s.read_ref()`) while `&mut s` is live -> rejected deterministically with **`WON-MEM-004`**. Remedy: hoist argument into a binding (`let n = vec.len(); vec.push(n)`).
 - **Sequential mutable calls (`s.bump(); s.bump()`)**: **Valid** — first `&mut s` loan expires when call 1's temporary region dies before call 2 begins.
-- **Read method followed by mutation (`let n = s.len(); s.push_str("x")`)**: **Valid** — `s.len()` returns `u64` (`Copy`), `&s` expires immediately after `.len()`, so `&mut s` succeeds.
+- **Read method followed by mutation (`let n = s.len(); s.push_str("x")`)**: **Valid** — `s.len()` returns `usize` (`Copy`), `&s` expires immediately after `.len()`, so `&mut s` succeeds.
 - **Reborrow while parent `&mut` ref is live (`let r = &mut pt.x; bump(r); *r += 1`)**: **Valid** — passing `r` to `bump(&mut i32)` creates a call-scoped reborrow `&mut *r`, freezing `r` only across `bump(r)` and restoring `r` afterward. Passing two conflicting arguments using `r` simultaneously (`pair(r, *r)`) fails left-to-right (`WON-MEM-004`).
 - **Two-Phase Borrowing**: Explicitly documented as a `PLANNED` future ergonomics evaluation — **not** part of Phase 2B.
 

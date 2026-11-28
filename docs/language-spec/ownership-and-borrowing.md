@@ -306,7 +306,7 @@ fn test_read_then_mut() -> u64:
     s.push_str("-updated")
     return before
 ```
-- **Proposed Behavior**: Valid (`PASS`). `view`'s last use is `view.len()` (producing `Copy` `u64`); NLL releases `view` before `s.push_str(...)`.
+- **Proposed Behavior**: Valid (`PASS`). `view`'s last use is `view.len()` (producing `Copy` `usize`); NLL releases `view` before `s.push_str(...)`.
 - **Current Compiler**: Parses and typechecks today (`WON-GEN-002` at `wonc build`).
 
 #### A13. Nested Receiver / Argument Borrowing (`s.push_str(...)` / `vec.push(vec.len())`) (Proposed `REJECT: WON-MEM-004` -> `2B.2`)
