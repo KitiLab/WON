@@ -522,6 +522,12 @@ func verifyFunction(
 					addErr(fn.Name, b.ID, idx, "Extract 缺少目的寄存器")
 				}
 				verifyOperand(b.ID, idx, inst.Src, "Extract.Src")
+				switch inst.ExtractProj.Kind {
+				case ProjSubslice:
+					verifySliceViewInstruction(t, fn, b.ID, idx, inst, valDeclSet, addErr)
+				case ProjDynIndex:
+					verifyDynamicIndexInstruction(t, fn, b.ID, idx, inst, valDeclSet, addErr)
+				}
 			case OpCopy, OpMove:
 				verifyPlace(b.ID, idx, inst.Place, inst.Kind.String()+".Place")
 				if inst.Place.ElemType != InvalidType && inst.Type != inst.Place.ElemType {
@@ -678,5 +684,121 @@ func verifyFunction(
 		default:
 			addErr(fn.Name, b.ID, -1, "基本块缺少合法终结器 (TermKind=%d)", term.Kind)
 		}
+	}
+}
+
+// sliceViewElemType 提取只读动态切片视图类型 &[T] 的元素类型 T。
+// 当给定类型不是只读切片视图引用时返回 InvalidType。
+func sliceViewElemType(t *TypeTable, tid TypeID) (TypeID, bool) {
+	ti := t.Info(tid)
+	if ti.Kind != TypeRef || ti.IsMut {
+		return InvalidType, false
+	}
+	si := t.Info(ti.Elem)
+	if si.Kind != TypeSlice {
+		return InvalidType, false
+	}
+	return si.Elem, true
+}
+
+// verifySliceViewInstruction 校验只读动态切片视图构造指令 (Extract + ProjSubslice) 的不变量：
+// 结果类型必须为只读切片视图 &[T]，基底必须为定长数组借用 &[T; N] 或只读切片视图 &[T]，
+// 且基底元素类型必须与结果切片元素类型一致；子范围操作数必须为已声明的整型寄存器。
+func verifySliceViewInstruction(
+	t *TypeTable,
+	fn *Function,
+	b BlockID,
+	idx int,
+	inst Instruction,
+	valDeclSet map[ValueID]ValueDecl,
+	addErr func(fnName string, bb BlockID, idx int, format string, args ...any),
+) {
+	resultElem, ok := sliceViewElemType(t, inst.Type)
+	if !ok {
+		addErr(fn.Name, b, idx, "切片视图构造的结果类型必须为只读动态切片 '&[T]'，实际为 %s", t.Format(inst.Type))
+		return
+	}
+	if inst.ExtractProj.ElemType != InvalidType && inst.ExtractProj.ElemType != resultElem {
+		addErr(fn.Name, b, idx, "切片视图构造的元素类型 t%d 与结果切片元素类型 t%d 不一致",
+			inst.ExtractProj.ElemType, resultElem)
+	}
+
+	baseTi := t.Info(inst.Src.Type)
+	if baseTi.Kind != TypeRef || baseTi.IsMut {
+		addErr(fn.Name, b, idx, "切片视图构造的基底必须是共享借用（&[T; N] 或 &[T]），实际为 %s", t.Format(inst.Src.Type))
+		return
+	}
+	baseElemTi := t.Info(baseTi.Elem)
+	switch baseElemTi.Kind {
+	case TypeArray:
+		if baseElemTi.Elem != resultElem {
+			addErr(fn.Name, b, idx, "切片视图构造的数组基底元素类型 t%d 与结果切片元素类型 t%d 不一致",
+				baseElemTi.Elem, resultElem)
+		}
+	case TypeSlice:
+		if baseElemTi.Elem != resultElem {
+			addErr(fn.Name, b, idx, "切片视图构造的切片基底元素类型 t%d 与结果切片元素类型 t%d 不一致",
+				baseElemTi.Elem, resultElem)
+		}
+	default:
+		addErr(fn.Name, b, idx, "切片视图构造的基底元素类型必须为定长数组或只读动态切片，实际为 %s",
+			t.Format(baseTi.Elem))
+	}
+
+	verifySliceRangeOperand(t, fn, b, idx, inst.ExtractProj.HasRangeStart, inst.ExtractProj.RangeStartValue,
+		"切片视图构造.RangeStart", valDeclSet, addErr)
+	verifySliceRangeOperand(t, fn, b, idx, inst.ExtractProj.HasRangeEnd, inst.ExtractProj.RangeEndValue,
+		"切片视图构造.RangeEnd", valDeclSet, addErr)
+}
+
+// verifySliceRangeOperand 校验切片子范围操作数必须引用已声明的整型寄存器。
+func verifySliceRangeOperand(
+	t *TypeTable,
+	fn *Function,
+	b BlockID,
+	idx int,
+	present bool,
+	vid ValueID,
+	label string,
+	valDeclSet map[ValueID]ValueDecl,
+	addErr func(fnName string, bb BlockID, idx int, format string, args ...any),
+) {
+	if !present {
+		return
+	}
+	vd, ok := valDeclSet[vid]
+	if !ok {
+		addErr(fn.Name, b, idx, "%s 引用未声明 ValueID %%%d", label, vid)
+		return
+	}
+	ti := t.Info(vd.Type)
+	if ti.Kind != TypeInt {
+		addErr(fn.Name, b, idx, "%s 必须为整数类型，实际为 %s", label, t.Format(vd.Type))
+	}
+}
+
+// verifyDynamicIndexInstruction 校验动态下标抽取指令 (Extract + ProjDynIndex) 的不变量：
+// 索引操作数必须引用已声明的整型寄存器，且抽取结果类型必须与基底元素类型一致。
+func verifyDynamicIndexInstruction(
+	t *TypeTable,
+	fn *Function,
+	b BlockID,
+	idx int,
+	inst Instruction,
+	valDeclSet map[ValueID]ValueDecl,
+	addErr func(fnName string, bb BlockID, idx int, format string, args ...any),
+) {
+	if inst.ExtractProj.IndexValue == InvalidValue {
+		addErr(fn.Name, b, idx, "动态下标抽取缺少索引操作数寄存器")
+		return
+	}
+	vd, ok := valDeclSet[inst.ExtractProj.IndexValue]
+	if !ok {
+		addErr(fn.Name, b, idx, "动态下标抽取的索引引用未声明 ValueID %%%d", inst.ExtractProj.IndexValue)
+		return
+	}
+	ti := t.Info(vd.Type)
+	if ti.Kind != TypeInt {
+		addErr(fn.Name, b, idx, "动态下标抽取的索引必须为整数类型，实际为 %s", t.Format(vd.Type))
 	}
 }

@@ -445,6 +445,17 @@ func (t *TypeTable) isCompatibleArgOrReturn(from, to TypeID) bool {
 		fi.IsMut && !ti.IsMut && fi.Elem == ti.Elem {
 		return true
 	}
+	// 定长数组借用 &[T; N] 与只读动态切片 &[T] 非定尺寸转换兼容（仅限共享借用）
+	if fi.Kind == TypeRef && ti.Kind == TypeRef && !ti.IsMut && !fi.IsMut && t.Info(ti.Elem).Kind == TypeSlice {
+		targetElem := t.Info(ti.Elem).Elem
+		if fi.Elem == ti.Elem {
+			return true
+		}
+		fElemInfo := t.Info(fi.Elem)
+		if fElemInfo.Kind == TypeArray && fElemInfo.Elem == targetElem {
+			return true
+		}
+	}
 	// 同名泛型枚举/结构体实例化参数差异
 	if (fi.Kind == TypeStruct && ti.Kind == TypeStruct) || (fi.Kind == TypeEnum && ti.Kind == TypeEnum) {
 		if fi.Name == ti.Name && (len(fi.GenericArgs) > 0 || len(ti.GenericArgs) > 0) {

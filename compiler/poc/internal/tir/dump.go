@@ -219,6 +219,25 @@ func formatInst(prog *Program, inst Instruction) string {
 			return fmt.Sprintf("%%%d = Extract %s.@%s#%d : %s", inst.Dest, formatOperand(prog, inst.Src), inst.ExtractProj.VariantName, inst.ExtractProj.VariantIndex, typeSuffix)
 		case ProjConstIndex:
 			return fmt.Sprintf("%%%d = Extract %s[%d] : %s", inst.Dest, formatOperand(prog, inst.Src), inst.ExtractProj.ConstIndex, typeSuffix)
+		case ProjDynIndex:
+			if inst.ExtractProj.IndexValue != InvalidValue {
+				return fmt.Sprintf("%%%d = Extract %s[%%%d] : %s", inst.Dest, formatOperand(prog, inst.Src), inst.ExtractProj.IndexValue, typeSuffix)
+			}
+			return fmt.Sprintf("%%%d = Extract %s[*] : %s", inst.Dest, formatOperand(prog, inst.Src), typeSuffix)
+		case ProjSubslice:
+			dot := ".."
+			if inst.ExtractProj.IsInclusive {
+				dot = "..="
+			}
+			start := ""
+			if inst.ExtractProj.HasRangeStart {
+				start = fmt.Sprintf("%%%d", inst.ExtractProj.RangeStartValue)
+			}
+			end := ""
+			if inst.ExtractProj.HasRangeEnd {
+				end = fmt.Sprintf("%%%d", inst.ExtractProj.RangeEndValue)
+			}
+			return fmt.Sprintf("%%%d = Extract %s[%s%s%s] : %s", inst.Dest, formatOperand(prog, inst.Src), start, dot, end, typeSuffix)
 		default:
 			return fmt.Sprintf("%%%d = Extract %s.%d(%s) : %s", inst.Dest, formatOperand(prog, inst.Src), inst.ExtractProj.FieldIndex, inst.ExtractProj.FieldName, typeSuffix)
 		}

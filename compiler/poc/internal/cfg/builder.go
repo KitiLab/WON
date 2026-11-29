@@ -1397,7 +1397,33 @@ func (b *funcBuilder) lowerWhileStmt(s *ast.WhileStmt) {
 	b.curBB = exitBB
 }
 
+// lowerForStmt 降低 for 循环。
+// 范围表达式迭代沿用既有路径（后端仍按 WON-GEN-002 关闭）；定长数组与只读动态切片迭代
+// 采用显式归纳变量循环结构，保证每次迭代观察真实长度、空切片零次迭代、且不获取底层存储所有权。
 func (b *funcBuilder) lowerForStmt(s *ast.ForStmt) {
+	tctx := b.view.GetTypes()
+	iterType := b.view.ExprType(s.Iter)
+	elemType := types.Invalid
+	iterIsBuffer := false
+	if _, isRange := s.Iter.(*ast.RangeExpr); !isRange && iterType != types.Invalid && tctx != nil {
+		info := tctx.Info(iterType)
+		if info.Kind == types.KindRef {
+			info = tctx.Info(info.Elem)
+		}
+		if info.Kind == types.KindArray || info.Kind == types.KindSlice {
+			elemType = info.Elem
+			iterIsBuffer = true
+		}
+	}
+	if !iterIsBuffer {
+		b.lowerRangeForStmt(s)
+		return
+	}
+	b.lowerBufferForStmt(s, elemType)
+}
+
+// lowerRangeForStmt 保留范围表达式迭代的既有降低结构（后端仍按 WON-GEN-002 关闭）。
+func (b *funcBuilder) lowerRangeForStmt(s *ast.ForStmt) {
 	_, iterBV := b.lowerExpr(s.Iter)
 	headerBB := b.newBlock("for.header")
 	bodyBB := b.newBlock("for.body")
@@ -1430,6 +1456,226 @@ func (b *funcBuilder) lowerForStmt(s *ast.ForStmt) {
 
 	b.loops = b.loops[:len(b.loops)-1]
 	b.curBB = exitBB
+}
+
+// lowerBufferForStmt 以显式归纳变量实现定长数组 / 只读动态切片迭代。
+// 归纳变量是编译器生成的隐藏 usize 局部变量，仅承载循环计数，不参与任何资源清理。
+func (b *funcBuilder) lowerBufferForStmt(s *ast.ForStmt, elemType types.TypeID) {
+	tctx := b.view.GetTypes()
+	symTab := b.view.GetSymbols()
+
+	// 1) 将可迭代对象求值为只读切片视图（零拷贝、无分配、不转移底层存储所有权）。
+	viewTemp, viewBV, ok := b.lowerIterableAsSliceView(s.Iter)
+	if !ok {
+		return
+	}
+	_ = viewTemp
+
+	// 2) 一次性计算切片长度（usize），后续迭代直接复用，避免重复取长度。
+	//    复用既有 .len() 内建调用路径（BuiltinLen），与 &str / 定长数组保持同一形态，
+	//    从而保证切片长度始终取自运行期切片描述符而非任何静态长度。
+	_, lenBV := b.emitCallExpr(nil, "len", nil, tctx.USize, s.Span, nil, viewBV, CallMethodBuiltin, "")
+
+	headerBB := b.newBlock("for.header")
+	bodyBB := b.newBlock("for.body")
+	incBB := b.newBlock("for.inc")
+	exitBB := b.newBlock("for.exit")
+
+	// 3) 归纳变量：隐藏的 usize 局部变量，循环入口初始化为 0。
+	idxSym := symTab.AllocSymbol(symbols.SymVar, fmt.Sprintf("__won_for_idx_%d", len(b.fn.Blocks)), s.Span)
+	idxSym.Type = tctx.USize
+	idxSym.IsMut = true
+	idxSym.Defined = true
+	b.registerLocal(idxSym, false, -1, true, b.nextScope)
+	idxPlace := b.placeForSym(idxSym, s.Span)
+
+	zeroBV := b.pushCompute(ComputeOp{
+		Kind:      CompConst,
+		ConstKind: "int",
+		IntText:   "0",
+		Type:      tctx.USize,
+		Span:      s.Span,
+	})
+	b.emit(Statement{
+		Kind:   OpInitAssign,
+		Place:  idxPlace,
+		Type:   tctx.USize,
+		Span:   s.Span,
+		Bridge: &StatementBridge{SrcVal: zeroBV},
+	})
+
+	b.terminateGoto(b.curBB, headerBB, s.Span)
+
+	// 4) 循环头：读取归纳变量并与切片长度比较，得到布尔条件。
+	b.curBB = headerBB
+	_, idxBV := b.lowerPlaceValueAccess(nil, idxPlace)
+	condBV := b.pushCompute(ComputeOp{
+		Kind:  CompBinary,
+		Op:    "<",
+		Left:  idxBV,
+		Right: lenBV,
+		Type:  tctx.Bool,
+		Span:  s.Span,
+	})
+	b.terminateSwitchBridge(headerBB, []BlockID{bodyBB, exitBB}, &TerminatorBridge{
+		SwitchKind: BridgeSwitchForIter,
+		CondVal:    condBV,
+	}, s.Span)
+
+	b.loops = append(b.loops, loopFrame{
+		breakBB:    exitBB,
+		continueBB: incBB,
+		scopeDepth: len(b.scopes),
+	})
+
+	// 5) 循环体：按当前下标读取元素（带运行时边界检查），随后落入归纳变量自增块。
+	//    continue 跳转目标为自增块，保证 continue 同样推进归纳变量而不会造成死循环。
+	b.curBB = bodyBB
+	sid := b.pushScope(s.Span)
+	_, bodyIdxBV := b.lowerPlaceValueAccess(nil, idxPlace)
+	elemBV := b.pushCompute(ComputeOp{
+		Kind: CompExtractIndex,
+		Src:  viewBV,
+		Left: bodyIdxBV,
+		Type: elemType,
+		Span: s.Span,
+	})
+	if s.Pattern != nil {
+		b.registerPatternLocals(s.Pattern, true, sid, InvalidValue, elemBV, s.Span)
+	}
+	_ = b.lowerBlockStatements(s.Body, false)
+	if !b.isTerminated(b.curBB) {
+		b.popScope(sid, s.Span)
+		b.terminateGoto(b.curBB, incBB, s.Span)
+	} else {
+		b.discardTopScope()
+	}
+
+	// 6) 归纳变量自增块：idx = idx + 1，随后回到循环头重新求值条件。
+	b.curBB = incBB
+	_, incIdxBV := b.lowerPlaceValueAccess(nil, idxPlace)
+	oneBV := b.pushCompute(ComputeOp{
+		Kind:      CompConst,
+		ConstKind: "int",
+		IntText:   "1",
+		Type:      tctx.USize,
+		Span:      s.Span,
+	})
+	nextBV := b.pushCompute(ComputeOp{
+		Kind:  CompBinary,
+		Op:    "+",
+		Left:  incIdxBV,
+		Right: oneBV,
+		Type:  tctx.USize,
+		Span:  s.Span,
+	})
+	b.emit(Statement{
+		Kind:   OpAssign,
+		Place:  idxPlace,
+		Type:   tctx.USize,
+		Span:   s.Span,
+		Bridge: &StatementBridge{SrcVal: nextBV},
+	})
+	b.terminateGoto(b.curBB, headerBB, s.Span)
+
+	b.loops = b.loops[:len(b.loops)-1]
+	b.curBB = exitBB
+}
+
+// lowerIterableAsSliceView 将可迭代对象求值为只读动态切片视图的桥接值。
+// 定长数组通过共享借用构造零拷贝视图；已是切片的表达式直接复用其视图值。
+func (b *funcBuilder) lowerIterableAsSliceView(expr ast.Expr) (ValueID, BridgeValID, bool) {
+	tctx := b.view.GetTypes()
+	if tctx == nil {
+		return InvalidValue, InvalidBridgeVal, false
+	}
+	// 以表达式的语义类型判定基底形态：定长数组需要共享借用后构造视图，已是切片则直接复用视图值。
+	exprType := b.view.ExprType(expr)
+	if exprType == types.Invalid {
+		return InvalidValue, InvalidBridgeVal, false
+	}
+	info := tctx.Info(exprType)
+	if info.Kind == types.KindRef {
+		info = tctx.Info(info.Elem)
+	}
+	switch info.Kind {
+	case types.KindSlice:
+		// 已是只读切片视图：按值读取胖指针句柄（Copy 语义），不得再次借用底层存储
+		t, bv := b.lowerExpr(expr)
+		return t, bv, bv != InvalidBridgeVal
+	case types.KindArray:
+		// 定长数组：共享借用后构造零拷贝切片视图
+		baseVal, baseBV, ok := b.lowerSliceViewBase(expr)
+		if !ok {
+			return InvalidValue, InvalidBridgeVal, false
+		}
+		viewBV := b.pushCompute(ComputeOp{
+			Kind: CompSliceView,
+			Src:  baseBV,
+			Type: tctx.Ref(false, tctx.Slice(info.Elem)),
+			Span: expr.GetSpan(),
+		})
+		return baseVal, viewBV, true
+	}
+	return InvalidValue, InvalidBridgeVal, false
+}
+
+// lowerSliceViewBase 降低只读切片视图的基底操作数。
+// 定长数组 [T; N] 通过共享借用得到 &[T; N]（零拷贝借用，视图构造的输入）；
+// 只读切片 &[T] 直接复用既有视图值本身，绝不再次借用底层存储。
+func (b *funcBuilder) lowerSliceViewBase(expr ast.Expr) (ValueID, BridgeValID, bool) {
+	tctx := b.view.GetTypes()
+	if tctx == nil {
+		return InvalidValue, InvalidBridgeVal, false
+	}
+	exprType := b.view.ExprType(expr)
+	if exprType == types.Invalid {
+		return InvalidValue, InvalidBridgeVal, false
+	}
+	info := tctx.Info(exprType)
+	if info.Kind == types.KindRef {
+		info = tctx.Info(info.Elem)
+	}
+	switch info.Kind {
+	case types.KindSlice:
+		t, bv := b.lowerExpr(expr)
+		return t, bv, bv != InvalidBridgeVal
+	case types.KindArray:
+		place, ok := b.extractPlace(expr)
+		if !ok {
+			return InvalidValue, InvalidBridgeVal, false
+		}
+		pointee := place.ElemType
+		if pointee == types.Invalid {
+			pointee = exprType
+		}
+		if tctx.Info(pointee).Kind != types.KindArray {
+			return InvalidValue, InvalidBridgeVal, false
+		}
+		idxVals := b.lowerPlaceAddressSubExprsVals(expr)
+		refType := tctx.Ref(false, pointee)
+		b.emit(Statement{
+			Kind:   OpRead,
+			Place:  place,
+			Type:   pointee,
+			Span:   expr.GetSpan(),
+			Bridge: &StatementBridge{IndexVals: idxVals},
+		})
+		v := b.nextTemp()
+		bv := b.allocBridgeVal(refType, false, expr.GetSpan())
+		b.emit(Statement{
+			Kind:       OpBorrowShared,
+			Place:      place,
+			Type:       refType,
+			LoanID:     b.nextLoan(),
+			BorrowKind: BorrowShared,
+			ValTemp:    v,
+			Span:       expr.GetSpan(),
+			Bridge:     &StatementBridge{ResultVal: bv},
+		})
+		return v, bv, true
+	}
+	return InvalidValue, InvalidBridgeVal, false
 }
 
 // lowerMatchExpr 为 match 表达式的每个分支单独降低所有权语义，精确区分引用模式分支与按值移动分支，并忠实表达守卫落空流转。
@@ -2350,6 +2596,31 @@ func findStructFieldType(structType types.TypeID, fieldName string, symTab *symb
 	return fi.Type
 }
 
+// sliceCoercionElem 判定一次只读借用是否需要非定尺寸强制转换为只读动态切片 &[T]。
+// 仅当目标类型为只读切片引用、而源被借类型为同元素类型的定长数组时成立；此时返回切片元素类型。
+func (b *funcBuilder) sliceCoercionElem(targetType, borrowedType types.TypeID) (types.TypeID, bool) {
+	if b.view == nil || b.view.GetTypes() == nil {
+		return types.Invalid, false
+	}
+	tctx := b.view.GetTypes()
+	if targetType == types.Invalid || borrowedType == types.Invalid {
+		return types.Invalid, false
+	}
+	targetInfo := tctx.Info(targetType)
+	if targetInfo.Kind != types.KindRef || targetInfo.IsMut {
+		return types.Invalid, false
+	}
+	targetElem := tctx.Info(targetInfo.Elem)
+	if targetElem.Kind != types.KindSlice {
+		return types.Invalid, false
+	}
+	srcInfo := tctx.Info(borrowedType)
+	if srcInfo.Kind != types.KindArray || srcInfo.Elem != targetElem.Elem {
+		return types.Invalid, false
+	}
+	return targetElem.Elem, true
+}
+
 // lowerExprValue 按所有权与求值顺序降低任意右值表达式，并在末尾对任何未知 AST 表达式触发 WON-INT-001。
 func (b *funcBuilder) lowerExprValue(expr ast.Expr) {
 	_, _ = b.lowerExpr(expr)
@@ -2788,13 +3059,21 @@ func (b *funcBuilder) lowerExpr(expr ast.Expr) (ValueID, BridgeValID) {
 		return objTV, bv
 
 	case *ast.IndexExpr:
-		objVal, objBV := b.lowerExpr(e.Object)
+		var objVal ValueID = InvalidValue
+		var objBV BridgeValID = InvalidBridgeVal
 		var idxBV, rStartBV, rEndBV BridgeValID
-		var isRange, inclusive, hasConstIdx bool
+		var isRange, inclusive, hasConstIdx, baseOK bool
 		var constIdx int64
 		if rng, isRng := e.Index.(*ast.RangeExpr); isRng {
 			isRange = true
 			inclusive = rng.Inclusive
+			// 切片子范围截取是借用操作：定长数组基底先共享借用以建立生命周期与无损借用约束，
+			// 只读切片基底直接复用既有视图值；随后基于该基底构造带范围的只读动态切片视图。
+			objVal, objBV, baseOK = b.lowerSliceViewBase(e.Object)
+			if !baseOK {
+				b.emitInternalError(e.Object.GetSpan(), "切片子范围截取的基底既非定长数组亦非只读动态切片")
+				return InvalidValue, InvalidBridgeVal
+			}
 			if rng.Start != nil {
 				_, rStartBV = b.lowerExpr(rng.Start)
 			}
@@ -2802,11 +3081,25 @@ func (b *funcBuilder) lowerExpr(expr ast.Expr) (ValueID, BridgeValID) {
 				_, rEndBV = b.lowerExpr(rng.End)
 			}
 		} else {
+			objVal, objBV = b.lowerExpr(e.Object)
 			_, idxBV = b.lowerExpr(e.Index)
 			if lit, isLit := e.Index.(*ast.IntegerLiteral); isLit && lit.Valid && lit.Value != nil && lit.Value.IsInt64() {
 				hasConstIdx = true
 				constIdx = lit.Value.Int64()
 			}
+		}
+		if isRange {
+			// 范围索引语义为只读动态切片视图构造 &[T]，而非元素抽取。
+			bv := b.pushCompute(ComputeOp{
+				Kind:        CompSliceView,
+				Src:         objBV,
+				RangeStart:  rStartBV,
+				RangeEnd:    rEndBV,
+				IsInclusive: inclusive,
+				Type:        exprType,
+				Span:        e.Span,
+			})
+			return objVal, bv
 		}
 		bv := b.pushCompute(ComputeOp{
 			Kind:        CompExtractIndex,
@@ -2814,10 +3107,6 @@ func (b *funcBuilder) lowerExpr(expr ast.Expr) (ValueID, BridgeValID) {
 			Left:        idxBV,
 			HasConstIdx: hasConstIdx,
 			ConstIdx:    constIdx,
-			RangeStart:  rStartBV,
-			RangeEnd:    rEndBV,
-			IsRange:     isRange,
-			IsInclusive: inclusive,
 			Type:        exprType,
 			Span:        e.Span,
 		})
@@ -2881,7 +3170,14 @@ func (b *funcBuilder) lowerExpr(expr ast.Expr) (ValueID, BridgeValID) {
 				}
 			}
 			v := b.nextTemp()
-			bv := b.allocBridgeVal(exprType, false, e.Span)
+			// 借用的真实类型由被借位置的元素类型决定（&[T; N] / &[T] / &mut ...）；
+			// 非定尺寸强制转换 (&[T; N] -> &[T]) 在借用之后额外构造切片视图。
+			pointeeType := targetPlace.ElemType
+			if pointeeType == types.Invalid {
+				pointeeType = exprType
+			}
+			refType := tctx.Ref(e.IsMut, pointeeType)
+			bv := b.allocBridgeVal(refType, false, e.Span)
 			b.emit(Statement{
 				Kind:  OpRead,
 				Place: targetPlace,
@@ -2894,7 +3190,7 @@ func (b *funcBuilder) lowerExpr(expr ast.Expr) (ValueID, BridgeValID) {
 			b.emit(Statement{
 				Kind:        opKind,
 				Place:       targetPlace,
-				Type:        exprType,
+				Type:        refType,
 				LoanID:      b.nextLoan(),
 				BorrowKind:  bk,
 				IsReborrow:  isReborrow,
@@ -2906,6 +3202,18 @@ func (b *funcBuilder) lowerExpr(expr ast.Expr) (ValueID, BridgeValID) {
 					IndexVals: idxVals,
 				},
 			})
+			// 非定尺寸强制转换：定长数组的共享借用可无损提升为只读动态切片视图 &[T]。
+			if !e.IsMut {
+				if _, needsSlice := b.sliceCoercionElem(exprType, pointeeType); needsSlice {
+					viewBV := b.pushCompute(ComputeOp{
+						Kind: CompSliceView,
+						Src:  bv,
+						Type: exprType,
+						Span: e.Span,
+					})
+					return v, viewBV
+				}
+			}
 			return v, bv
 		}
 		return b.lowerExpr(e.Expr)
@@ -3098,6 +3406,27 @@ func (b *funcBuilder) lowerExpr(expr ast.Expr) (ValueID, BridgeValID) {
 				recvPtr = &rv
 			}
 			recvBV = rbv
+		}
+		// .as_slice() 语义为在接收者之上构造只读动态切片视图 &[T]（零拷贝、无分配）。
+		// 基底必须是定长数组的共享借用 &[T; N]，视图构造直接复用该借用，不复制任何元素。
+		if e.Method == "as_slice" && calSym == nil && recvBV != InvalidBridgeVal {
+			recvBorrowType := b.bridgeValType(recvBV)
+			recvBorrowInfo := tctx.Info(recvBorrowType)
+			if recvBorrowInfo.Kind != types.KindRef || recvBorrowInfo.IsMut ||
+				tctx.Info(recvBorrowInfo.Elem).Kind != types.KindArray {
+				b.emitInternalError(e.Span, "as_slice() 仅支持定长数组的共享借用基底")
+				return InvalidValue, InvalidBridgeVal
+			}
+			viewBV := b.pushCompute(ComputeOp{
+				Kind: CompSliceView,
+				Src:  recvBV,
+				Type: exprType,
+				Span: e.Span,
+			})
+			if recvPtr != nil {
+				return *recvPtr, viewBV
+			}
+			return InvalidValue, viewBV
 		}
 		callCat := CallNormal
 		if calSym == nil {
@@ -3491,10 +3820,17 @@ func (b *funcBuilder) lowerPlaceAddressSubExprsVals(expr ast.Expr) []BridgeValID
 	}
 }
 
+// lowerPlaceValueAccess 读取位置表达式的值并返回对应的临时值与桥接值。
+// expr 可为 nil（读取编译器生成的隐藏局部变量），此时使用 place 自带的跨度信息。
 func (b *funcBuilder) lowerPlaceValueAccess(expr ast.Expr, place Place) (ValueID, BridgeValID) {
 	idxVals := b.lowerPlacePrereqsVals(expr, place)
 
-	exprType := b.view.ExprType(expr)
+	span := place.Span
+	exprType := types.Invalid
+	if expr != nil {
+		span = expr.GetSpan()
+		exprType = b.view.ExprType(expr)
+	}
 	if exprType == types.Invalid {
 		exprType = place.ElemType
 	}
@@ -3503,7 +3839,7 @@ func (b *funcBuilder) lowerPlaceValueAccess(expr ast.Expr, place Place) (ValueID
 	if b.isRefCarryingType(exprType) {
 		valTemp = b.nextTemp()
 	}
-	valBV := b.allocBridgeVal(exprType, false, expr.GetSpan())
+	valBV := b.allocBridgeVal(exprType, false, span)
 	var idxBridge *StatementBridge
 	if len(idxVals) > 0 {
 		idxBridge = &StatementBridge{ResultVal: valBV, IndexVals: idxVals}
@@ -3517,7 +3853,7 @@ func (b *funcBuilder) lowerPlaceValueAccess(expr ast.Expr, place Place) (ValueID
 			Place:   place,
 			Type:    exprType,
 			ValTemp: valTemp,
-			Span:    expr.GetSpan(),
+			Span:    span,
 			Bridge:  idxBridge,
 		})
 		return valTemp, valBV
@@ -3528,7 +3864,7 @@ func (b *funcBuilder) lowerPlaceValueAccess(expr ast.Expr, place Place) (ValueID
 		Place:   place,
 		Type:    exprType,
 		ValTemp: valTemp,
-		Span:    expr.GetSpan(),
+		Span:    span,
 		Bridge:  idxBridge,
 	})
 	return valTemp, valBV

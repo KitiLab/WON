@@ -21,19 +21,25 @@ const (
 	ProjDynIndex                         // 动态索引访问: [idx]
 	ProjDeref                            // 引用或原生指针解引用: .*
 	ProjDowncast                         // 枚举变体向下转型载荷: @variant
+	ProjSubslice                         // 只读动态切片视图构造: 数组/切片基底 -> &[T]（可选子范围）
 )
 
 // Projection 描述基于基址的一级结构化内存路径投影。
 type Projection struct {
-	Kind         ProjectionKind
-	FieldName    string
-	FieldIndex   int
-	VariantIndex int
-	VariantName  string
-	ConstIndex   int64
-	IndexValue   ValueID // ProjDynIndex 对应的计算下标寄存器（可选）
-	IndexLocal   LocalID // ProjDynIndex 对应的局部变量索引（可选，用于纯所有权 CFG 回退）
-	ElemType     TypeID
+	Kind            ProjectionKind
+	FieldName       string
+	FieldIndex      int
+	VariantIndex    int
+	VariantName     string
+	ConstIndex      int64
+	IndexValue      ValueID // ProjDynIndex 对应的计算下标寄存器（可选）
+	IndexLocal      LocalID // ProjDynIndex 对应的局部变量索引（可选，用于纯所有权 CFG 回退）
+	RangeStartValue ValueID // ProjSubslice 子范围起点操作数寄存器（HasRangeStart 为 true 时有效）
+	RangeEndValue   ValueID // ProjSubslice 子范围终点操作数寄存器（HasRangeEnd 为 true 时有效）
+	HasRangeStart   bool
+	HasRangeEnd     bool
+	IsInclusive     bool // ProjSubslice 子范围终点是否闭合（a..=b）
+	ElemType        TypeID
 }
 
 // Place 表示由确定性 LocalID 与结构化投影序列构成的后端无关存储位置。
@@ -96,6 +102,20 @@ func (p Place) String() string {
 			} else {
 				fmt.Fprintf(&sb, "@v%d", proj.VariantIndex)
 			}
+		case ProjSubslice:
+			dot := ".."
+			if proj.IsInclusive {
+				dot = "..="
+			}
+			sStr := ""
+			if proj.HasRangeStart {
+				sStr = fmt.Sprintf("%%%d", proj.RangeStartValue)
+			}
+			eStr := ""
+			if proj.HasRangeEnd {
+				eStr = fmt.Sprintf("%%%d", proj.RangeEndValue)
+			}
+			fmt.Fprintf(&sb, "[%s%s%s]", sStr, dot, eStr)
 		}
 	}
 	return sb.String()

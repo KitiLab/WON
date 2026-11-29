@@ -34,6 +34,7 @@ const (
 	CompAggregate                       // 非引用聚合构造 (struct / tuple / array / array_repeat / enum_struct)
 	CompExtractField                    // 右值结构体/元组字段抽取
 	CompExtractIndex                    // 右值数组/切片索引或范围切片
+	CompSliceView                       // 只读动态切片视图构造 (&[T])：源为数组/切片引用，可选子范围
 	CompRange                           // 范围表达式 (start..end / start..=end)
 	CompInterpString                    // 插值字符串装配
 	CompTryUnwrap                       // '?' 成功分支解包 Ok(v) / Some(v)
@@ -167,6 +168,7 @@ const (
 	BridgeSwitchIf
 	BridgeSwitchWhile
 	BridgeSwitchFor
+	BridgeSwitchForIter
 	BridgeSwitchLogicAnd
 	BridgeSwitchLogicOr
 	BridgeSwitchMatch

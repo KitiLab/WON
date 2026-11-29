@@ -1436,7 +1436,7 @@ func (fc *fnLowerCtx) emitComputeOps(out *[]tir.Instruction, ops []cfg.ComputeOp
 		case cfg.CompExtractIndex:
 			src := fc.resolveSrcOperand(op.Src, cfg.InvalidValue, types.Invalid)
 			var proj tir.Projection
-			if !op.IsRange && op.HasConstIdx {
+			if op.HasConstIdx {
 				proj = tir.Projection{Kind: tir.ProjConstIndex, ConstIndex: op.ConstIdx, ElemType: typ}
 			} else {
 				proj = tir.Projection{Kind: tir.ProjDynIndex, ElemType: typ}
@@ -1444,6 +1444,42 @@ func (fc *fnLowerCtx) emitComputeOps(out *[]tir.Instruction, ops []cfg.ComputeOp
 					if iv, ok := fc.bridgeToVal[op.Left]; ok {
 						proj.IndexValue = iv
 					}
+				}
+			}
+			*out = append(*out, tir.Instruction{
+				Kind:        tir.OpExtract,
+				Type:        typ,
+				Dest:        dest,
+				Src:         src,
+				ExtractProj: proj,
+				Span:        toTIRSpan(op.Span),
+			})
+
+		case cfg.CompSliceView:
+			// 只读动态切片视图构造：基底为定长数组的共享借用 &[T; N] 或只读切片视图 &[T]，
+			// 可选携带子范围 [start..end] / [start..=end]。
+			src := fc.resolveSrcOperand(op.Src, cfg.InvalidValue, types.Invalid)
+			elemType := typ
+			if ti := fc.l.tconv.tt.Info(typ); ti.Kind == tir.TypeRef {
+				if si := fc.l.tconv.tt.Info(ti.Elem); si.Kind == tir.TypeSlice {
+					elemType = si.Elem
+				}
+			}
+			proj := tir.Projection{
+				Kind:        tir.ProjSubslice,
+				ElemType:    elemType,
+				IsInclusive: op.IsInclusive,
+			}
+			if op.RangeStart != cfg.InvalidBridgeVal {
+				if sv, ok := fc.bridgeToVal[op.RangeStart]; ok {
+					proj.RangeStartValue = sv
+					proj.HasRangeStart = true
+				}
+			}
+			if op.RangeEnd != cfg.InvalidBridgeVal {
+				if ev, ok := fc.bridgeToVal[op.RangeEnd]; ok {
+					proj.RangeEndValue = ev
+					proj.HasRangeEnd = true
 				}
 			}
 			*out = append(*out, tir.Instruction{
@@ -1648,8 +1684,8 @@ func (fc *fnLowerCtx) lowerTerminator(tb *tir.BasicBlock, blk *cfg.BasicBlock) (
 			}, nil
 		}
 
-		// 布尔二路条件分支 (if / while / match.guard)
-		if (switchKind == cfg.BridgeSwitchIf || switchKind == cfg.BridgeSwitchWhile || switchKind == cfg.BridgeSwitchMatchGuard) && len(srcTerm.Targets) == 2 {
+		// 布尔二路条件分支 (if / while / match.guard / 切片迭代循环头)
+		if (switchKind == cfg.BridgeSwitchIf || switchKind == cfg.BridgeSwitchWhile || switchKind == cfg.BridgeSwitchMatchGuard || switchKind == cfg.BridgeSwitchForIter) && len(srcTerm.Targets) == 2 {
 			boolT := fc.l.tconv.tt.Bool()
 			if condOp.Kind == tir.OperandInvalid {
 				condOp = tir.ConstOperand(boolT, tir.Constant{Kind: tir.ConstBool, BoolVal: true})
