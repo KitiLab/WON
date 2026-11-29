@@ -1851,6 +1851,21 @@ func (fs *fnEmitState) emitExtract(inst tir.Instruction) error {
 	// 只读动态切片视图在 C11 中即为胖指针结构体本身（与 &str 的 _won_str_t 约定同构），
 	// 其取值不经过解引用；其余引用类型沿用既有解引用语义。
 	_, srcIsSliceView := c.sliceViewLayout(inst.Src.Type)
+	// 零尺寸元素切片没有物理存储：其数据指针恒为 NULL，绝不可被解引用或参与指针算术。
+	var sliceElemC string
+	sliceElemIsZST := false
+	if srcIsSliceView {
+		sliceLay, ok := c.sliceViewLayout(inst.Src.Type)
+		if !ok {
+			return newCapErr("WON-GEN-002", "切片元素抽取无法解析切片视图布局", inst.Span, "")
+		}
+		elemC, cerr := c.typeCName(sliceLay.ElemType, PosValue)
+		if cerr != nil {
+			return cerr
+		}
+		sliceElemC = elemC
+		sliceElemIsZST = c.sliceElementIsZST(sliceLay.ElemType)
+	}
 	if srcRefDeref && !srcIsSliceView {
 		srcValExpr = fmt.Sprintf("(*(%s))", srcExpr)
 	}
@@ -1894,6 +1909,14 @@ func (fs *fnEmitState) emitExtract(inst tir.Instruction) error {
 		if srcIsSliceView {
 			// 动态切片下标：索引必须针对运行时切片长度校验，绝不使用静态长度。
 			c.needBoundsS = true
+			if sliceElemIsZST {
+				// 零尺寸元素切片：边界校验必须保留（索引值仍被消费），
+				// 但绝不访问恒为 NULL 的数据指针，只产出规范哑元。
+				c.writeLine(fmt.Sprintf("(void)_won_chk_idx_s(INT64_C(%d), ((%s).len));", inst.ExtractProj.ConstIndex, srcValExpr))
+				c.writeLine(fmt.Sprintf("(void)(%s);", srcValExpr))
+				c.writeLine(fmt.Sprintf("%s = (%s){0};", destVar, sliceElemC))
+				return nil
+			}
 			c.writeLine(fmt.Sprintf("%s = (%s).ptr[_won_chk_idx_s(INT64_C(%d), ((%s).len))];",
 				destVar, srcValExpr, inst.ExtractProj.ConstIndex, srcValExpr))
 			return nil
@@ -1903,8 +1926,13 @@ func (fs *fnEmitState) emitExtract(inst tir.Instruction) error {
 			return err
 		}
 		if lay.IsZST {
+			// 零尺寸元素：哑元必须按元素自身的 C 类型构造。
+			elemC, cerr := c.typeCName(lay.ElemType, PosValue)
+			if cerr != nil {
+				return cerr
+			}
 			c.writeLine(fmt.Sprintf("(void)(%s);", srcValExpr))
-			c.writeLine(fmt.Sprintf("%s = (_won_zst_t){0};", destVar))
+			c.writeLine(fmt.Sprintf("%s = (%s){0};", destVar, elemC))
 			return nil
 		}
 		if inst.ExtractProj.ConstIndex < 0 || inst.ExtractProj.ConstIndex >= lay.ArrayLen {
@@ -1923,6 +1951,13 @@ func (fs *fnEmitState) emitExtract(inst tir.Instruction) error {
 			if err != nil {
 				return err
 			}
+			if sliceElemIsZST {
+				// 零尺寸元素切片：只产出规范哑元，绝不解引用数据指针（其恒为 NULL）。
+				c.writeLine(fmt.Sprintf("(void)(%s);", idxExpr))
+				c.writeLine(fmt.Sprintf("(void)(%s);", srcValExpr))
+				c.writeLine(fmt.Sprintf("%s = (%s){0};", destVar, sliceElemC))
+				return nil
+			}
 			c.writeLine(fmt.Sprintf("%s = (%s).ptr[%s];", destVar, srcValExpr, idxExpr))
 			return nil
 		}
@@ -1935,9 +1970,14 @@ func (fs *fnEmitState) emitExtract(inst tir.Instruction) error {
 			return err
 		}
 		if lay.IsZST {
+			// 零尺寸元素：哑元必须按元素自身的 C 类型构造。
+			elemC, cerr := c.typeCName(lay.ElemType, PosValue)
+			if cerr != nil {
+				return cerr
+			}
 			c.writeLine(fmt.Sprintf("(void)(%s);", idxExpr))
 			c.writeLine(fmt.Sprintf("(void)(%s);", srcValExpr))
-			c.writeLine(fmt.Sprintf("%s = (_won_zst_t){0};", destVar))
+			c.writeLine(fmt.Sprintf("%s = (%s){0};", destVar, elemC))
 			return nil
 		}
 		c.writeLine(fmt.Sprintf("%s = (%s).elems[%s];", destVar, srcValExpr, idxExpr))
@@ -1968,6 +2008,18 @@ func (c *emitCtx) sliceViewLayout(tid tir.TypeID) (*TypeLayout, bool) {
 	return lay, true
 }
 
+// sliceElementIsZST 判定只读动态切片视图的元素类型是否为零尺寸类型。
+//
+// 零尺寸元素没有物理存储：切片视图只能携带逻辑长度，其数据指针恒为 NULL，
+// 且后端绝不会对其执行指针算术或解引用。
+func (c *emitCtx) sliceElementIsZST(elemType tir.TypeID) bool {
+	lay, err := c.layoutOf(elemType)
+	if err != nil {
+		return false
+	}
+	return lay.IsZST || lay.LogicalZeroSized
+}
+
 // emitSliceView 发射只读动态切片视图构造（Extract + ProjSubslice）。
 // 基底可以是定长数组的共享借用 &[T; N] 或只读切片视图 &[T]。
 // 生成的视图为胖指针 { const T* ptr; size_t len; }：零拷贝、无分配、不释放底层存储。
@@ -1995,6 +2047,9 @@ func (fs *fnEmitState) emitSliceView(inst tir.Instruction, srcExpr string, destV
 	}
 	resType := resLay.CName
 
+	// 零尺寸元素类型没有物理元素存储：视图只携带逻辑长度，数据指针恒为 NULL。
+	elemIsZST := c.sliceElementIsZST(elemType)
+
 	// 基底形态：定长数组借用 &[T; N] 或只读切片视图 &[T]
 	baseTi := tt.Info(inst.Src.Type)
 	if baseTi.Kind != tir.TypeRef || baseTi.IsMut {
@@ -2002,6 +2057,9 @@ func (fs *fnEmitState) emitSliceView(inst tir.Instruction, srcExpr string, destV
 	}
 	baseElemTi := tt.Info(baseTi.Elem)
 	var basePtrExpr, baseLenExpr string
+	// srcUsed 记录基底表达式是否仍被视图引用：零长数组与零尺寸元素都没有可寻址的
+	// 底层存储，此时必须显式消费基底表达式，否则其临时变量会触发未使用告警。
+	srcUsed := false
 	switch baseElemTi.Kind {
 	case tir.TypeArray:
 		arrLay, err := c.layoutOf(baseTi.Elem)
@@ -2014,17 +2072,29 @@ func (fs *fnEmitState) emitSliceView(inst tir.Instruction, srcExpr string, destV
 			basePtrExpr = "NULL"
 		} else {
 			basePtrExpr = fmt.Sprintf("((const %s*)(%s)->elems)", elemC, srcExpr)
+			srcUsed = true
 		}
 	case tir.TypeSlice:
 		basePtrExpr = fmt.Sprintf("(%s).ptr", srcExpr)
 		baseLenExpr = fmt.Sprintf("(%s).len", srcExpr)
+		srcUsed = true
 	default:
 		return newCapErr("WON-GEN-002", "切片视图构造的基底必须是定长数组借用或只读动态切片", inst.Span, "")
+	}
+	if elemIsZST {
+		// 零尺寸元素没有任何底层存储可供寻址：数据指针恒为 NULL。
+		basePtrExpr = "NULL"
+		if baseElemTi.Kind == tir.TypeArray {
+			srcUsed = false
+		}
+	}
+	if !srcUsed {
+		c.writeLine(fmt.Sprintf("(void)(%s);", srcExpr))
 	}
 
 	proj := inst.ExtractProj
 	if !proj.HasRangeStart && !proj.HasRangeEnd {
-		// 整视图：无需范围校验；空切片规范表示为 {NULL, 0}
+		// 整视图：无需范围校验；结果长度即基底长度，空切片规范表示为 {NULL, 0}
 		c.writeLine(fmt.Sprintf("%s = (%s){ .ptr = (%s == 0) ? (const %s*)NULL : ((const %s*)(%s)), .len = %s };",
 			destVar, resType, baseLenExpr, elemC, elemC, basePtrExpr, baseLenExpr))
 		return nil
@@ -2051,8 +2121,16 @@ func (fs *fnEmitState) emitSliceView(inst tir.Instruction, srcExpr string, destV
 	c.writeLine(fmt.Sprintf("size_t _won_slc_start = %s;", startExpr))
 	c.writeLine(fmt.Sprintf("size_t _won_slc_end = %s;", endExpr))
 	c.writeLine(fmt.Sprintf("_won_chk_slice_range(_won_slc_start, _won_slc_end, %s, %d);", baseLenExpr, inclusiveFlag))
-	c.writeLine(fmt.Sprintf("%s = (%s){ .ptr = (%s == 0) ? (const %s*)NULL : ((const %s*)(%s) + _won_slc_start), .len = _won_slc_end - _won_slc_start + %d };",
-		destVar, resType, baseLenExpr, elemC, elemC, basePtrExpr, lenAdjust))
+	// 范围校验通过后才能计算结果长度；校验保证 _won_slc_end >= _won_slc_start，故差值不会下溢。
+	c.writeLine(fmt.Sprintf("size_t _won_slc_len = _won_slc_end - _won_slc_start + %d;", lenAdjust))
+	if elemIsZST {
+		// 零尺寸元素没有物理存储：数据指针恒为 NULL，仅携带逻辑长度。
+		c.writeLine(fmt.Sprintf("%s = (%s){ .ptr = (const %s*)NULL, .len = _won_slc_len };", destVar, resType, elemC))
+	} else {
+		// 结果长度为 0 时不得执行任何指针运算，规范表示为 {NULL, 0}。
+		c.writeLine(fmt.Sprintf("%s = (%s){ .ptr = (_won_slc_len == 0) ? (const %s*)NULL : ((const %s*)(%s) + _won_slc_start), .len = _won_slc_len };",
+			destVar, resType, elemC, elemC, basePtrExpr))
+	}
 	c.indent--
 	c.writeLine("}")
 	return nil
@@ -2903,6 +2981,13 @@ func (fs *fnEmitState) placeCExpr(p tir.Place) (expr string, isZST bool, isOmitt
 			}
 			if lay.IsSliceView {
 				// 动态切片下标：索引必须针对运行期切片长度校验，绝不使用静态长度
+				if c.sliceElementIsZST(lay.ElemType) {
+					// 零尺寸元素切片：边界校验必须保留（索引值仍被消费），
+					// 但绝不访问恒为 NULL 的数据指针，只产出规范哑元。
+					c.needBoundsS = true
+					c.writeLine(fmt.Sprintf("(void)_won_chk_idx_s(INT64_C(%d), ((%s).len));", proj.ConstIndex, expr))
+					return expr, true, true
+				}
 				c.needBoundsS = true
 				expr = fmt.Sprintf("((%s).ptr[_won_chk_idx_s(INT64_C(%d), ((%s).len))])", expr, proj.ConstIndex, expr)
 				curType = lay.ElemType
@@ -2924,6 +3009,16 @@ func (fs *fnEmitState) placeCExpr(p tir.Place) (expr string, isZST bool, isOmitt
 			activeVariant = -1
 			if lay.IsSliceView {
 				// 动态切片下标：索引必须针对运行期切片长度校验，绝不使用静态长度
+				if c.sliceElementIsZST(lay.ElemType) {
+					// 零尺寸元素切片：边界校验必须保留（索引临时变量因此被消费），
+					// 但绝不访问恒为 NULL 的数据指针，只产出规范哑元。
+					idxExpr, err := fs.dynIndexCExpr(proj, fmt.Sprintf("((%s).len)", expr))
+					if err != nil {
+						return expr, false, false
+					}
+					c.writeLine(fmt.Sprintf("(void)(%s);", idxExpr))
+					return expr, true, true
+				}
 				idxExpr, err := fs.dynIndexCExpr(proj, fmt.Sprintf("((%s).len)", expr))
 				if err != nil {
 					return expr, false, false
@@ -2937,6 +3032,9 @@ func (fs *fnEmitState) placeCExpr(p tir.Place) (expr string, isZST bool, isOmitt
 				return expr, false, false
 			}
 			if lay.IsZST {
+				// 零尺寸定长数组：边界校验必须保留（索引临时变量因此被消费），
+				// 但绝不访问底层存储，只产出规范哑元。
+				c.writeLine(fmt.Sprintf("(void)(%s);", idxExpr))
 				return expr, true, true
 			}
 			expr = fmt.Sprintf("((%s).elems[%s])", expr, idxExpr)

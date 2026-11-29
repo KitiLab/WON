@@ -25,12 +25,45 @@ established `&str` → `_won_str_t { const uint8_t* ptr; size_t len; }` conventi
 
 Empty slice is the canonical `{NULL, 0}`. No global sentinel variable, no heap allocation.
 
+**Canonical form applies to every empty slice, however it was produced.** An empty *sub-range*
+view (`s[a..b]` with `a == b`, or `s[a..=a-1]`-shaped ranges) is an empty slice and must therefore
+be `{NULL, 0}` as well — never a non-NULL pointer paired with a zero length. The emptiness
+decision is made on the **validated result length** of the sub-range, not on the length of the
+source slice:
+
+1. The range is fully validated against the source slice length first.
+2. Only then is the result length computed from the validated bounds.
+3. A zero result length yields `.ptr = NULL` and `.len = 0`, with **no pointer arithmetic
+   performed at all**.
+4. A nonzero result length yields the source backing pointer offset by the validated start
+   index.
+
 **Indexing & range rules**
 - **Compile‑time rejection**: when the compiler can prove statically that an index or range is out of bounds, the program must be rejected at compile time.
 - **Runtime bounds checking**: for dynamically‑determined indices or ranges, the generated code must perform a bounds check before any pointer arithmetic.
 - **NULL handling**: no pointer arithmetic or dereferencing is performed on a NULL pointer; empty slices are never dereferenced.
 - **Iteration**: an empty slice yields zero iterations; loop bodies are not executed.
 - **Validation order**: bounds validation precedes any pointer arithmetic.
+
+### D2.2 – Zero‑Sized Element Types
+
+A slice whose element type is zero‑sized (`unit`, an all‑zero‑sized struct or tuple, or an array
+of zero‑sized elements) has **no physical element storage**: the backing array is represented by
+the established zero‑sized dummy layout and carries only a logical length. Consequently:
+
+- The slice view's data pointer is **always `NULL`**, while its length is the true logical
+  element count. The view therefore describes a non‑empty *logical* slice with no storage.
+- The backend never dereferences that pointer and never performs pointer arithmetic on it.
+  Element access degrades to the established zero‑sized dummy value, exactly as zero‑sized
+  fixed‑array element access does.
+- Bounds validation is preserved for zero‑sized element slices: the index is still checked
+  against the runtime slice length, so an out‑of‑bounds index still fails through the
+  established runtime mechanism rather than being silently accepted.
+- Sub‑range views of a zero‑sized element slice keep the same `NULL` data pointer and carry the
+  validated result length.
+
+This introduces no new ABI: the slice remains the D1 `{const T* ptr; size_t len;}` descriptor;
+only the value of the `ptr` field is fixed for the case where `T` has no storage.
 
 ### D2.1 — Runtime bounds failure vs. `WON-GEN-002` (mandatory distinction)
 

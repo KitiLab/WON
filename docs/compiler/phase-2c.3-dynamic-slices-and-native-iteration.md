@@ -3,6 +3,7 @@
 > **Document Status**: `IMPLEMENTED`
 > **Milestone**: Phase 2C.3.0 — Read-only borrowed dynamic slices (`&[T]`)
 > **Verification Hardening**: Phase 2C.3.0.1 — see [§5.2 Verification Design](#52-verification-design)
+> **Correctness Closure**: Phase 2C.3.0.2 — canonical empty sub-slices and zero-sized element safety (see [§6](#6-phase-2c3-02-canonical-empty-slices-and-zero-sized-element-safety))
 > **Target ABI**: `x86_64-redhat-linux-gnu` (Linux x86_64 LP64, ISO C11 `-std=c11 -pedantic-errors -Wall -Wextra -Werror`)
 > **Design Source of Truth**: [`docs/design/slice-abi.md`](../design/slice-abi.md) (owner-approved D1–D6)
 
@@ -44,7 +45,8 @@ frameworks, cross-platform or alternative backends.
 | `arr[a..b]` | **Fully supported** | Subslice directly on a fixed-size array |
 | `for x in s` / `for x in arr` | **Fully supported** | Explicit induction variable; trip count = runtime length; empty slice ⇒ zero iterations |
 | `break` / `continue` inside slice iteration | **Fully supported** | `continue` targets the induction-variable increment block |
-| Empty slice (`s[1..1]`, zero-length source) | **Fully supported** | Canonical representation `{ NULL, 0 }`; never dereferenced, never pointer-arithmetic'd |
+| Empty slice (`s[1..1]`, zero-length source) | **Fully supported** | Canonical representation `{ NULL, 0 }` — decided from the validated result length, never from the source length; never dereferenced, never pointer-arithmetic'd |
+| Zero-sized element slice (`[Empty; N].as_slice()`) | **Fully supported** | Data pointer always `NULL` (no physical storage); logical length preserved; element access yields the established zero-sized dummy; bounds validation retained |
 | `&mut [T]` | **Not implemented** | `WON-GEN-002` |
 | Slice as function parameter / return value | **Not implemented** | `WON-GEN-002` (ownership analysis rejects escaping slices with `WON-MEM-003` first) |
 | Slice across the C FFI boundary | **Not implemented** | `WON-GEN-002`; byte ranges must cross via `.as_ptr()` |
@@ -179,6 +181,9 @@ never report `WON-GEN-002`.
 | Runtime bounds failure | `internal/codegen/c11/slice_exec_test.go` — dynamic index, dynamic range and dynamic **inclusive** range abort under both GCC and Clang; stderr is asserted to be **exactly** the established boundary-failure message, and the process wait status is inspected to require `SIGABRT` |
 | Memory safety | `internal/codegen/c11/slice_sanitizer_test.go` — the same corpus is executed under **GCC ASan + UBSan** and **Clang ASan + UBSan** as two **independent** suites; neither may stand in for the other |
 | Zero-copy view | `internal/codegen/c11/slice_zero_copy_test.go` — generated-C assertions (no allocator or copy call inside any slice-view initializer, no nested compound literal, the view must reference the array's own element storage) plus a runtime allocation-guard probe that proves the backing-storage pointer, the length and the element values are unchanged and that **no** allocator call occurs |
+| Empty sub-slice canonicalization | `internal/codegen/c11/slice_empty_test.go` — `s[0..0]`, `s[1..1]`, `s[len..len]`, nested empty sub-slices and empty slices produced from already-empty slices; asserts length zero **and** pointer equality with the D2 canonical empty slice; generated-C assertions that emptiness is decided from the validated result length |
+| Zero-sized element safety | `internal/codegen/c11/slice_zst_test.go` — zero-sized element array conversion, constant indexing, dynamic indexing, iteration, unsize coercion, zero-sized-array element slices, generated-C "no pointer access" assertions, preserved static bounds rejection (`WON-TYP-008`) |
+| Deterministic slice fuzzing | `internal/codegen/c11/slice_zst_fuzz_test.go` — `TestSliceZSTDeterministicSeeds` (84 emitted, 0 rejected), `TestSliceEmptyCanonicalizationDeterministicSeeds` (84 emitted), `FuzzSliceZSTElementSafety` |
 | CLI end-to-end | `tests/slice_cli_test.go` — `wonc check` / `wonc build` production path, exact stdout and exit status, fail-closed gating, compile-time vs runtime diagnostic separation |
 | Fuzzing | `internal/codegen/c11/slice_fuzz_test.go` — `FuzzSliceViewAndBounds` (45 s, 308 291 executions, 0 crashes) plus 84 deterministic slice seeds |
 | Regression suite | `go test ./...` in `compiler/poc` — all packages green |
@@ -217,7 +222,107 @@ to the sanitizer link search path and makes the GCC suite genuinely executable l
 
 ---
 
-## 6. Known Limitations
+## 6. Phase 2C.3.0.2 — Canonical Empty Slices and Zero-Sized Element Safety
+
+Phase 2C.3.0.2 is a narrow correctness follow-up. It changes **no** slice semantics, **no**
+supported capability and **no** fail-closed gate; it repairs two representation defects that
+the Phase 2C.3.0 baseline left open.
+
+### 6.1 Canonical empty sub-slice representation
+
+The baseline chose the empty-slice data pointer from the **source** slice length:
+
+```c
+.ptr = (base_len == 0) ? NULL : (base_ptr + start)
+```
+
+Consequently an empty sub-range such as `s[1..1]` was emitted as a **non-NULL pointer paired
+with a zero length** — not the D2 canonical `{NULL, 0}` — and the pointer arithmetic
+`base_ptr + start` was executed even when the result was empty.
+
+The corrected emission validates the range first, computes the validated result length, and
+only then decides the representation:
+
+```c
+_won_chk_slice_range(_won_slc_start, _won_slc_end, base_len, inclusive);
+size_t _won_slc_len = _won_slc_end - _won_slc_start + inclusive_adjust;
+dest = (res_t){ .ptr = (_won_slc_len == 0) ? NULL : (base_ptr + _won_slc_start), .len = _won_slc_len };
+```
+
+Properties:
+
+- Range validation always precedes any pointer arithmetic.
+- The result length is computed only from validated bounds (the check guarantees
+  `start <= end`, so the subtraction cannot underflow).
+- A zero result length yields `{NULL, 0}` and performs **no** pointer arithmetic at all.
+- A nonzero result length keeps the source backing pointer plus the validated start offset.
+- Inclusive / exclusive semantics and the established runtime bounds-failure mechanism are
+  unchanged.
+
+### 6.2 Zero-sized element slice safety
+
+A zero-sized element type (`unit`, an all-zero-sized struct or tuple, or an array of
+zero-sized elements) has **no physical element storage**: the backing array uses the
+established zero-sized dummy layout while still carrying a logical length. The baseline
+therefore produced a slice view with a **non-zero length and a NULL data pointer**, and slice
+indexing emitted direct pointer access — a NULL dereference.
+
+The baseline defect was observable: at `-O0` the generated program terminated with `SIGSEGV`,
+and under UBSan the run reported `runtime error: load of null pointer of type
+'const struct _won_zst_t'`.
+
+**Decision: Option A — correct zero-sized slice semantics are implemented.** The
+representation can be made valid without undefined behaviour, so the feature is supported
+rather than gated:
+
+| Property | Behaviour |
+|---|---|
+| Data pointer | Always `NULL` — a zero-sized element type has no storage to address |
+| Logical length | The true element count (`s.len()`), unaffected by the storage absence |
+| Indexed value | The established zero-sized dummy, identical to zero-sized fixed-array element access |
+| Iteration count | Equal to the runtime slice length |
+| Pointer arithmetic | Never performed on the zero-sized slice pointer |
+| Bounds validation | Preserved — the index is still checked against the runtime length |
+| Allocation / ownership | None — the view remains a pure borrow |
+| `as_ptr()` | Returns the slice's own pointer, which is `NULL` for a zero-sized element slice (the same result an empty slice already produces) |
+
+No new public ABI is introduced: the slice remains the D1 `{const T* ptr; size_t len;}`
+descriptor, and the `ptr` value for a storage-less element type follows directly from the D2.2
+rule in [`docs/design/slice-abi.md`](../design/slice-abi.md).
+
+Two **pre-existing** zero-sized *array* element-extraction defects were exposed by the same
+investigation and were repaired in the same closure:
+
+- Dynamic indexing of a zero-sized fixed array produced an unused index temporary, which
+  failed the strict `-Werror` build.
+- Iteration over a zero-sized fixed array is lowered through a slice view and therefore
+  dereferenced the NULL pointer.
+
+### 6.3 Capability impact
+
+| Capability | Before | After |
+|---|---|---|
+| Empty sub-slice representation | Non-canonical (`non-NULL` pointer + zero length) | Canonical `{NULL, 0}` |
+| `as_slice()` on a zero-sized element array | Emitted a NULL-dereferencing slice | Supported, NULL data pointer, no dereference |
+| Zero-sized element slice indexing | NULL dereference (`SIGSEGV` / UBSan report) | Established zero-sized dummy value |
+| Zero-sized element slice iteration | NULL dereference | Correct iteration count |
+| Zero-sized fixed-array dynamic indexing | Strict-build failure (unused temporary) | Fixed |
+| All other slice capabilities | — | Unchanged |
+| All fail-closed gates | — | Unchanged |
+
+### 6.4 Verification
+
+| Area | Evidence |
+|---|---|
+| Empty sub-slice pointer canonicalization | `internal/codegen/c11/slice_empty_test.go` — `s[0..0]`, `s[1..1]`, `s[len..len]`, nested empty sub-slices, empty slices produced from already-empty slices; asserts length zero **and** pointer equality with the D2 canonical empty slice, and inequality with the source storage pointer |
+| Generated-C canonicalization | `internal/codegen/c11/slice_empty_test.go` — every sub-range initializer must decide emptiness from the validated result length, must assign a NULL data pointer for the empty case, and the range check must precede the length computation |
+| Zero-sized element slices | `internal/codegen/c11/slice_zst_test.go` — array conversion, constant indexing, dynamic indexing, iteration, unsize coercion, zero-sized-array element slices, generated-C "no pointer access" assertions, and preserved static bounds rejection (`WON-TYP-008`) |
+| Deterministic fuzzing | `internal/codegen/c11/slice_zst_fuzz_test.go` — `TestSliceZSTDeterministicSeeds` (84 emitted, 0 rejected), `TestSliceEmptyCanonicalizationDeterministicSeeds` (84 emitted), `FuzzSliceZSTElementSafety` |
+| Memory safety | The zero-sized slice and canonical empty sub-slice programs are part of the shared sanitizer corpus, so both GCC and Clang ASan/UBSan suites execute them |
+
+---
+
+## 7. Known Limitations
 
 1. Slice-typed function parameters and return values are not supported; a slice that would
    escape its owner is rejected by the ownership analysis (`WON-MEM-003`) before the backend

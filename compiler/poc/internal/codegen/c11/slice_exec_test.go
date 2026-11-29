@@ -219,6 +219,18 @@ fn main() -> i32:
 		wantStdout: "outer=4 inner=2 i0=2 i1=3\n",
 		wantExit:   0,
 	},
+	{
+		name:       "empty_subslice_canonical",
+		src:        emptySliceCanonicalProgram,
+		wantStdout: "empty_canonical_ok\n",
+		wantExit:   0,
+	},
+	{
+		name:       "zst_element_slice",
+		src:        zstSliceProgram,
+		wantStdout: "zst_ok len=3 count=3\n",
+		wantExit:   0,
+	},
 }
 
 // sliceBoundsFailureCase 记录一个运行期越界失败用例及其期望的运行期诊断文本。
