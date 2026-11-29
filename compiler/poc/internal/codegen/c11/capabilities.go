@@ -151,7 +151,7 @@ func validateFunctionCaps(prog *tir.Program, fn *tir.Function, glueMap map[tir.D
 	}
 
 	// 扫描局部作用域中的 Phase 0B .as_bytes() 只读字节切片视图别名，确认其仅被 as_bytes 初始化且仅被 as_ptr 消费
-	sliceAliasLocals := collectSafeByteSliceAliases(tt, fn)
+	sliceAliasLocals, sliceViewLocals := collectSafeByteSliceAliases(tt, fn)
 
 	for _, ld := range fn.Locals {
 		if tt.Info(ld.Type).Kind == tir.TypeTypeParam {
@@ -163,7 +163,7 @@ func validateFunctionCaps(prog *tir.Program, fn *tir.Function, glueMap map[tir.D
 			}
 			continue
 		}
-		if sliceAliasLocals[ld.ID] {
+		if sliceAliasLocals[ld.ID] || sliceViewLocals[ld.ID] {
 			continue
 		}
 		if isU8SliceRef(tt, ld.Type) {
@@ -205,7 +205,9 @@ func validateFunctionCaps(prog *tir.Program, fn *tir.Function, glueMap map[tir.D
 
 // collectSafeByteSliceAliases 识别并验证符合 Phase 0B 契约的局部 &[u8] 绑定：
 // 必须仅由 BuiltinAsBytes 初始化且在所有读取点仅通过 Borrow -> BuiltinAsPtr 消费，否则拒绝于 C11 后端之外。
-func collectSafeByteSliceAliases(tt *tir.TypeTable, fn *tir.Function) map[tir.LocalID]bool {
+// 第二个返回值给出由只读动态切片视图构造 (ProjSubslice) 初始化的局部 &[u8]：
+// 它们是普通只读切片局部变量，不再受 Phase 0B「仅 .as_ptr()」消费限制。
+func collectSafeByteSliceAliases(tt *tir.TypeTable, fn *tir.Function) (map[tir.LocalID]bool, map[tir.LocalID]bool) {
 	candidates := make(map[tir.LocalID]bool)
 	for _, ld := range fn.Locals {
 		if !ld.IsParam && isU8SliceRef(tt, ld.Type) {
@@ -213,7 +215,7 @@ func collectSafeByteSliceAliases(tt *tir.TypeTable, fn *tir.Function) map[tir.Lo
 		}
 	}
 	if len(candidates) == 0 {
-		return nil
+		return nil, nil
 	}
 
 	// 建立 ValueID 定义和读取索引
@@ -234,6 +236,7 @@ func collectSafeByteSliceAliases(tt *tir.TypeTable, fn *tir.Function) map[tir.Lo
 	}
 
 	validInit := make(map[tir.LocalID]bool)
+	viewInit := make(map[tir.LocalID]bool)
 	disqualified := make(map[tir.LocalID]bool)
 
 	for _, b := range fn.Blocks {
@@ -245,31 +248,38 @@ func collectSafeByteSliceAliases(tt *tir.TypeTable, fn *tir.Function) map[tir.Lo
 			case tir.OpInit:
 				if candidates[inst.Place.Local] && len(inst.Place.Projections) == 0 {
 					if inst.Src.Kind == tir.OperandValue {
-						if srcDef, ok := defKind[inst.Src.Value]; ok && srcDef.Kind == tir.OpBuiltinCall && srcDef.BuiltinKind == tir.BuiltinAsBytes {
-							validInit[inst.Place.Local] = true
-							continue
+						if srcDef, ok := defKind[inst.Src.Value]; ok {
+							if srcDef.Kind == tir.OpBuiltinCall && srcDef.BuiltinKind == tir.BuiltinAsBytes {
+								validInit[inst.Place.Local] = true
+								continue
+							}
+							if srcDef.Kind == tir.OpExtract && srcDef.ExtractProj.Kind == tir.ProjSubslice {
+								// 由只读动态切片视图构造初始化的 &[u8] 局部变量属于普通切片局部变量
+								viewInit[inst.Place.Local] = true
+								continue
+							}
 						}
 					}
 					disqualified[inst.Place.Local] = true
 				}
 			case tir.OpAssign:
-				if candidates[inst.Place.Local] {
+				if candidates[inst.Place.Local] && !viewInit[inst.Place.Local] {
 					disqualified[inst.Place.Local] = true
 				}
 			case tir.OpBorrow:
-				if candidates[inst.Place.Local] {
+				if candidates[inst.Place.Local] && !viewInit[inst.Place.Local] {
 					if asPtrArgVals[inst.Dest] {
 						continue
 					}
 					disqualified[inst.Place.Local] = true
 				}
 			case tir.OpCopy, tir.OpMove, tir.OpComputeAddr:
-				if candidates[inst.Place.Local] {
+				if candidates[inst.Place.Local] && !viewInit[inst.Place.Local] {
 					disqualified[inst.Place.Local] = true
 				}
 			case tir.OpLoad:
 				// lowerStatement 在 MethodCall 接收者前允许生成只读 OpRead -> OpLoad（若存在）仅当不绑定出去
-				if candidates[inst.Place.Local] {
+				if candidates[inst.Place.Local] && !viewInit[inst.Place.Local] {
 					if inst.Dest != tir.InvalidValue {
 						disqualified[inst.Place.Local] = true
 					}
@@ -284,7 +294,13 @@ func collectSafeByteSliceAliases(tt *tir.TypeTable, fn *tir.Function) map[tir.Lo
 			out[lid] = true
 		}
 	}
-	return out
+	views := make(map[tir.LocalID]bool)
+	for lid := range viewInit {
+		if !disqualified[lid] {
+			views[lid] = true
+		}
+	}
+	return out, views
 }
 
 func validateInstructionCaps(
@@ -420,13 +436,39 @@ func validateInstructionCaps(
 
 	case tir.OpExtract:
 		switch inst.ExtractProj.Kind {
-		case tir.ProjDeref, tir.ProjDowncast, tir.ProjField, tir.ProjTupleField, tir.ProjConstIndex:
+		case tir.ProjDeref, tir.ProjDowncast, tir.ProjField, tir.ProjTupleField:
 			return checkNonReturnType(inst.Type, "成员抽取")
-		case tir.ProjDynIndex:
-			if tt.Info(derefTypeIfRef(tt, inst.Src.Type)).Kind != tir.TypeArray || inst.ExtractProj.IndexValue == tir.InvalidValue {
-				return newCapErr("WON-GEN-002", "仅支持在定长数组上进行整型动态下标抽取", inst.Span, "")
+		case tir.ProjConstIndex:
+			baseKind := bufferBaseKind(tt, inst.Src.Type)
+			if baseKind != tir.TypeArray && baseKind != tir.TypeSlice {
+				return newCapErr("WON-GEN-002", "仅支持在定长数组或只读动态切片上进行常量下标抽取", inst.Span, "")
 			}
-			return checkNonReturnType(inst.Type, "数组动态下标抽取")
+			return checkNonReturnType(inst.Type, "常量下标抽取")
+		case tir.ProjDynIndex:
+			baseKind := bufferBaseKind(tt, inst.Src.Type)
+			if (baseKind != tir.TypeArray && baseKind != tir.TypeSlice) || inst.ExtractProj.IndexValue == tir.InvalidValue {
+				return newCapErr("WON-GEN-002", "仅支持在定长数组或只读动态切片上进行整型动态下标抽取", inst.Span, "")
+			}
+			return checkNonReturnType(inst.Type, "数组/切片动态下标抽取")
+		case tir.ProjSubslice:
+			// 只读动态切片视图构造：结果必须为只读切片视图 &[T]，
+			// 基底必须为定长数组共享借用 &[T; N] 或只读切片视图 &[T]。
+			resTi := tt.Info(inst.Type)
+			if resTi.Kind != tir.TypeRef || resTi.IsMut {
+				return newCapErr("WON-GEN-002", "切片视图构造的结果类型必须为只读动态切片 '&[T]'", inst.Span, "")
+			}
+			if tt.Info(resTi.Elem).Kind != tir.TypeSlice {
+				return newCapErr("WON-GEN-002", "切片视图构造的结果元素类型必须为动态切片", inst.Span, "")
+			}
+			baseTi := tt.Info(inst.Src.Type)
+			if baseTi.Kind != tir.TypeRef || baseTi.IsMut {
+				return newCapErr("WON-GEN-002", "切片视图构造的基底必须是共享借用（&[T; N] 或 &[T]）", inst.Span, "")
+			}
+			baseElemKind := tt.Info(baseTi.Elem).Kind
+			if baseElemKind != tir.TypeArray && baseElemKind != tir.TypeSlice {
+				return newCapErr("WON-GEN-002", "切片视图构造的基底仅支持定长数组或只读动态切片", inst.Span, "")
+			}
+			return checkNonReturnType(inst.Type, "只读动态切片视图构造")
 		default:
 			return newCapErr("WON-GEN-002", fmt.Sprintf("成员抽取 (%v) 尚未在当前 C11 后端实现", inst.ExtractProj.Kind), inst.Span, "")
 		}
@@ -521,7 +563,7 @@ func validateInstructionCaps(
 				return newCapErr("WON-GEN-002", "内置 .as_ptr() 参数数量非法", inst.Span, "")
 			}
 			argTi := tt.Info(inst.Args[0].Type)
-			if (argTi.Kind == tir.TypeRef && (tt.Info(argTi.Elem).Kind == tir.TypeStr || isSupportedArrayType(tt, argTi.Elem) || isU8SliceRef(tt, inst.Args[0].Type))) ||
+			if (argTi.Kind == tir.TypeRef && (tt.Info(argTi.Elem).Kind == tir.TypeStr || isSupportedArrayType(tt, argTi.Elem) || isU8SliceRef(tt, inst.Args[0].Type) || (tt.Info(argTi.Elem).Kind == tir.TypeSlice && !argTi.IsMut))) ||
 				argTi.Kind == tir.TypeString || (argTi.Kind == tir.TypeRef && tt.Info(argTi.Elem).Kind == tir.TypeString) {
 				return nil
 			}
@@ -541,11 +583,11 @@ func validateInstructionCaps(
 				return newCapErr("WON-GEN-002", fmt.Sprintf("内置 .%s() 参数数量非法", inst.CalleeName), inst.Span, "")
 			}
 			argTi := tt.Info(inst.Args[0].Type)
-			if (argTi.Kind == tir.TypeRef && ((tt.Info(argTi.Elem).Kind == tir.TypeStr && !argTi.IsMut) || isSupportedArrayType(tt, argTi.Elem))) ||
+			if (argTi.Kind == tir.TypeRef && ((tt.Info(argTi.Elem).Kind == tir.TypeStr && !argTi.IsMut) || isSupportedArrayType(tt, argTi.Elem) || (tt.Info(argTi.Elem).Kind == tir.TypeSlice && !argTi.IsMut))) ||
 				argTi.Kind == tir.TypeString || (argTi.Kind == tir.TypeRef && tt.Info(argTi.Elem).Kind == tir.TypeString) {
 				return nil
 			}
-			return newCapErr("WON-GEN-002", fmt.Sprintf("当前 C11 后端仅支持 '&str'、'String' 与定长数组 '[T; N]' 的 .%s()，不支持 '%s'", inst.CalleeName, tt.Format(inst.Args[0].Type)), inst.Span, "")
+			return newCapErr("WON-GEN-002", fmt.Sprintf("当前 C11 后端仅支持 '&str'、'String'、定长数组 '[T; N]' 与只读切片 '&[T]' 的 .%s()，不支持 '%s'", inst.CalleeName, tt.Format(inst.Args[0].Type)), inst.Span, "")
 		default:
 			return newCapErr("WON-GEN-002", fmt.Sprintf("内置函数或方法 '%s' 尚未在当前 C11 后端实现", inst.CalleeName), inst.Span, "")
 		}
@@ -697,13 +739,13 @@ func validateSupportedDropGlue(tt *tir.TypeTable, g tir.DropGlueDesc, glueMap ma
 func validatePlaceProjectionsCaps(tt *tir.TypeTable, place tir.Place, span tir.SourceSpan) error {
 	curType := place.RootType
 	for _, p := range place.Projections {
-		curBase := derefTypeIfRef(tt, curType)
 		switch p.Kind {
 		case tir.ProjDeref, tir.ProjField, tir.ProjTupleField, tir.ProjDowncast, tir.ProjConstIndex:
 			// 受支持的位置投影链
 		case tir.ProjDynIndex:
-			if tt.Info(curBase).Kind != tir.TypeArray || (p.IndexValue == tir.InvalidValue && p.IndexLocal == tir.InvalidLocal) {
-				return newCapErr("WON-GEN-002", "动态数组下标仅支持带有边界检查的定长数组 '[T; N][idx]'", span, "")
+			baseKind := bufferBaseKind(tt, curType)
+			if (baseKind != tir.TypeArray && baseKind != tir.TypeSlice) || (p.IndexValue == tir.InvalidValue && p.IndexLocal == tir.InvalidLocal) {
+				return newCapErr("WON-GEN-002", "动态下标仅支持带有边界检查的定长数组 '[T; N][idx]' 或只读动态切片 '&[T][idx]'", span, "")
 			}
 		default:
 			return newCapErr("WON-GEN-002", fmt.Sprintf("不支持的存储位置投影 (%v)", p.Kind), span, "")
@@ -732,6 +774,20 @@ func derefTypeIfRef(tt *tir.TypeTable, tid tir.TypeID) tir.TypeID {
 	return tid
 }
 
+// bufferBaseKind 返回下标/切片基底在「一次解引用」后的缓冲类型分类。
+// 只读动态切片视图 &[T] 在 C11 中即为胖指针结构体本身，因此仅解引用一层即可得到切片类型；
+// 定长数组 &[T; N] 解引用一层得到定长数组类型。其它类型返回 TypeInvalid。
+func bufferBaseKind(tt *tir.TypeTable, tid tir.TypeID) tir.TypeKind {
+	ti := tt.Info(tid)
+	if ti.Kind == tir.TypeRef {
+		ti = tt.Info(ti.Elem)
+	}
+	if ti.Kind == tir.TypeArray || ti.Kind == tir.TypeSlice {
+		return ti.Kind
+	}
+	return tir.TypeInvalid
+}
+
 func isFFISafeType(tt *tir.TypeTable, tid tir.TypeID, isArg bool) bool {
 	ti := tt.Info(tid)
 	if IsScalarOrChar(ti) {
@@ -747,8 +803,10 @@ func isFFISafeType(tt *tir.TypeTable, tid tir.TypeID, isArg bool) bool {
 		if ei.Kind == tir.TypeStr {
 			return false
 		}
-		if ei.Kind == tir.TypeSlice && isArg {
-			return tt.Info(ei.Elem).Kind == tir.TypeInt && !tt.Info(ei.Elem).Signed && tt.Info(ei.Elem).Bits == 8
+		if ei.Kind == tir.TypeSlice {
+			// 只读切片视图在 C11 中为内部胖指针结构体，其跨 C ABI 边界传递尚未验证；
+			// 字节区间必须经由 .as_ptr() 显式转换为原生指针后再跨界。
+			return false
 		}
 		return IsScalarOrChar(ei) || (ei.Kind == tir.TypeStruct && ei.IsOpaqueForeign) || ei.Kind == tir.TypeUnit || isSupportedArrayType(tt, ti.Elem)
 	default:

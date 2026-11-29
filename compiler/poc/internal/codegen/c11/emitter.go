@@ -51,6 +51,7 @@ type emitCtx struct {
 	needZSTDummy       bool
 	needBoundsU        bool
 	needBoundsS        bool
+	needBoundsRange    bool
 	needWriteBytes     bool
 	needStringRuntime  bool
 	needDropString     bool
@@ -84,9 +85,6 @@ func (c *emitCtx) typeCName(tid tir.TypeID, pos TypePos) (string, error) {
 	ti := c.tt.Info(tid)
 	if pos == PosReturn && ti.Kind == tir.TypeUnit {
 		return "void", nil
-	}
-	if isU8SliceRef(c.tt, tid) {
-		return "const uint8_t*", nil
 	}
 	return MapType(c.tt, tid, pos)
 }
@@ -134,14 +132,12 @@ func (c *emitCtx) emitProgram() error {
 			}
 		}
 		for _, ld := range fn.Locals {
-			if !isU8SliceRef(c.tt, ld.Type) {
-				if _, err := c.layoutOf(ld.Type); err != nil {
-					return err
-				}
+			if _, err := c.layoutOf(ld.Type); err != nil {
+				return err
 			}
 		}
 		for _, vd := range fn.Values {
-			if c.tt.Info(vd.Type).Kind != tir.TypeUnit && !isU8SliceRef(c.tt, vd.Type) {
+			if c.tt.Info(vd.Type).Kind != tir.TypeUnit {
 				if _, err := c.layoutOf(vd.Type); err != nil {
 					return err
 				}
@@ -411,6 +407,13 @@ func (c *emitCtx) emitProgram() error {
 		c.writeLine("    return (size_t)idx;")
 		c.writeLine("}")
 	}
+	if bodyBuf.needBoundsRange {
+		c.writeLine("static inline void _won_chk_slice_range(size_t start, size_t end, size_t len, int inclusive) {")
+		c.writeLine("    if (start > end) { fprintf(stderr, \"WON slice range out of bounds\\n\"); abort(); }")
+		c.writeLine("    if (inclusive) { if (end >= len) { fprintf(stderr, \"WON slice range out of bounds\\n\"); abort(); } }")
+		c.writeLine("    else { if (end > len) { fprintf(stderr, \"WON slice range out of bounds\\n\"); abort(); } }")
+		c.writeLine("}")
+	}
 	if bodyBuf.needWriteBytes {
 		c.writeLine("#ifndef _WON_WRITE_BYTES_IMPL")
 		c.writeLine("#define _WON_WRITE_BYTES_IMPL(ptr, len) (void)fwrite((ptr), 1, (len), stdout)")
@@ -573,6 +576,20 @@ func (c *emitCtx) emitAggregateTypedefs() {
 						lay.CName, lay.Size, lay.CName, lay.Align))
 				}
 			}
+			emittedCount++
+
+		case tir.TypeRef:
+			// 只读动态切片视图：胖指针 { const T* ptr; size_t len; }
+			if !lay.IsSliceView {
+				continue
+			}
+			elemC, err := c.typeCName(lay.ElemType, PosValue)
+			if err != nil {
+				continue
+			}
+			c.writeLine(fmt.Sprintf("typedef struct { const %s* ptr; size_t len; } %s;", elemC, lay.CName))
+			c.writeLine(fmt.Sprintf(`_Static_assert(sizeof(%s) == %d && _Alignof(%s) == %d, "slice view layout mismatch");`,
+				lay.CName, lay.Size, lay.CName, lay.Align))
 			emittedCount++
 		}
 	}
@@ -843,6 +860,7 @@ func (c *emitCtx) programUsesBuiltin(kind tir.BuiltinKind) bool {
 	return false
 }
 
+// sanitizeCIdent 将任意名称转换为合法的 C 标识符片段。
 func sanitizeCIdent(name string, fallback string) string {
 	if name == "" {
 		return fallback
@@ -961,12 +979,15 @@ func (c *emitCtx) emitFunction(fn *tir.Function) error {
 		return err
 	}
 
+	// Phase 0B 字节切片别名局部变量（仅由 .as_bytes() 初始化且仅经 .as_ptr() 消费）
+	byteSliceAliases, _ := collectSafeByteSliceAliases(c.tt, fn)
+
 	fs := &fnEmitState{
 		ctx:             c,
 		fn:              fn,
 		localMap:        make(map[tir.LocalID]tir.LocalDecl, len(fn.Locals)),
 		localNames:      make(map[tir.LocalID]string, len(fn.Locals)),
-		sliceAliases:    collectSafeByteSliceAliases(c.tt, fn),
+		sliceAliases:    byteSliceAliases,
 		glueMap:         make(map[tir.DropGlueID]tir.DropGlueDesc, len(c.prog.DropGlues)),
 		defInst:         make(map[tir.ValueID]tir.Instruction, len(fn.Values)),
 		valUses:         make(map[tir.ValueID]int, len(fn.Values)),
@@ -1109,8 +1130,9 @@ func (c *emitCtx) zeroInitExpr(tid tir.TypeID) (string, error) {
 		if c.tt.Info(ti.Elem).Kind == tir.TypeStr {
 			return "{0}", nil
 		}
-		if isU8SliceRef(c.tt, tid) {
-			return "NULL", nil
+		if c.tt.Info(ti.Elem).Kind == tir.TypeSlice {
+			// 只读动态切片的规范零值即空切片表示 {NULL, 0}
+			return "{0}", nil
 		}
 		return "NULL", nil
 	case tir.TypeEnum:
@@ -1127,10 +1149,6 @@ func (c *emitCtx) zeroInitExpr(tid tir.TypeID) (string, error) {
 func (fs *fnEmitState) emitLocalDecl(ld tir.LocalDecl) error {
 	c := fs.ctx
 	name := fs.localNames[ld.ID]
-	if fs.sliceAliases[ld.ID] {
-		c.writeLine(fmt.Sprintf("const uint8_t* %s = NULL;", name))
-		return nil
-	}
 	cTyp, err := c.typeCName(ld.Type, PosLocal)
 	if err != nil {
 		return err
@@ -1273,6 +1291,15 @@ func (fs *fnEmitState) analyzeCFGAndUses() {
 				markOperand(inst.Src)
 				if inst.ExtractProj.Kind == tir.ProjDynIndex && inst.ExtractProj.IndexValue != tir.InvalidValue {
 					fs.valUses[inst.ExtractProj.IndexValue]++
+				}
+				if inst.ExtractProj.Kind == tir.ProjSubslice {
+					// 切片子范围边界寄存器必须被发射为具名变量以供范围校验使用
+					if inst.ExtractProj.HasRangeStart && inst.ExtractProj.RangeStartValue != tir.InvalidValue {
+						fs.valUses[inst.ExtractProj.RangeStartValue]++
+					}
+					if inst.ExtractProj.HasRangeEnd && inst.ExtractProj.RangeEndValue != tir.InvalidValue {
+						fs.valUses[inst.ExtractProj.RangeEndValue]++
+					}
 				}
 			case tir.OpBinary:
 				markOperand(inst.Left)
@@ -1545,10 +1572,12 @@ func (fs *fnEmitState) emitInstruction(inst tir.Instruction) error {
 			return nil
 		}
 		p := inst.Place
-		// &[u8] .as_bytes() 别名与 &str 胖视图重借用：剥除尾部 ProjDeref 直接拷贝句柄/胖结构
+		// &[u8] .as_bytes() 别名、&str 胖视图与只读动态切片视图重借用：
+		// 剥除尾部 ProjDeref 直接拷贝句柄/胖结构（这些类型在 C11 中即为胖结构体本身）
 		if len(p.Projections) >= 1 && p.Projections[len(p.Projections)-1].Kind == tir.ProjDeref {
 			ti := c.tt.Info(inst.Type)
-			if fs.sliceAliases[p.Local] || (ti.Kind == tir.TypeRef && c.tt.Info(ti.Elem).Kind == tir.TypeStr) {
+			if fs.sliceAliases[p.Local] || (ti.Kind == tir.TypeRef &&
+				(c.tt.Info(ti.Elem).Kind == tir.TypeStr || c.tt.Info(ti.Elem).Kind == tir.TypeSlice)) {
 				noDeref := p.Clone()
 				noDeref.Projections = noDeref.Projections[:len(noDeref.Projections)-1]
 				if len(noDeref.Projections) == 0 {
@@ -1819,7 +1848,10 @@ func (fs *fnEmitState) emitExtract(inst tir.Instruction) error {
 	srcBase := derefTypeIfRef(c.tt, inst.Src.Type)
 	srcRefDeref := srcBase != inst.Src.Type
 	srcValExpr := srcExpr
-	if srcRefDeref {
+	// 只读动态切片视图在 C11 中即为胖指针结构体本身（与 &str 的 _won_str_t 约定同构），
+	// 其取值不经过解引用；其余引用类型沿用既有解引用语义。
+	_, srcIsSliceView := c.sliceViewLayout(inst.Src.Type)
+	if srcRefDeref && !srcIsSliceView {
 		srcValExpr = fmt.Sprintf("(*(%s))", srcExpr)
 	}
 
@@ -1859,6 +1891,13 @@ func (fs *fnEmitState) emitExtract(inst tir.Instruction) error {
 		return nil
 
 	case tir.ProjConstIndex:
+		if srcIsSliceView {
+			// 动态切片下标：索引必须针对运行时切片长度校验，绝不使用静态长度。
+			c.needBoundsS = true
+			c.writeLine(fmt.Sprintf("%s = (%s).ptr[_won_chk_idx_s(INT64_C(%d), ((%s).len))];",
+				destVar, srcValExpr, inst.ExtractProj.ConstIndex, srcValExpr))
+			return nil
+		}
 		lay, err := c.layoutOf(srcBase)
 		if err != nil {
 			return err
@@ -1878,11 +1917,20 @@ func (fs *fnEmitState) emitExtract(inst tir.Instruction) error {
 		return nil
 
 	case tir.ProjDynIndex:
+		if srcIsSliceView {
+			// 动态切片下标：索引必须针对运行时切片长度校验，绝不使用静态长度。
+			idxExpr, err := fs.dynIndexCExpr(inst.ExtractProj, fmt.Sprintf("((%s).len)", srcValExpr))
+			if err != nil {
+				return err
+			}
+			c.writeLine(fmt.Sprintf("%s = (%s).ptr[%s];", destVar, srcValExpr, idxExpr))
+			return nil
+		}
 		lay, err := c.layoutOf(srcBase)
 		if err != nil {
 			return err
 		}
-		idxExpr, err := fs.dynIndexCExpr(inst.ExtractProj, lay.ArrayLen)
+		idxExpr, err := fs.dynIndexCExpr(inst.ExtractProj, fmt.Sprintf("((size_t)UINT64_C(%d))", lay.ArrayLen))
 		if err != nil {
 			return err
 		}
@@ -1895,12 +1943,144 @@ func (fs *fnEmitState) emitExtract(inst tir.Instruction) error {
 		c.writeLine(fmt.Sprintf("%s = (%s).elems[%s];", destVar, srcValExpr, idxExpr))
 		return nil
 
+	case tir.ProjSubslice:
+		return fs.emitSliceView(inst, srcExpr, destVar)
+
 	default:
 		return newCapErr("WON-GEN-002", fmt.Sprintf("成员抽取 (%v) 尚未实现", inst.ExtractProj.Kind), inst.Span, "")
 	}
 }
 
-func (fs *fnEmitState) dynIndexCExpr(proj tir.Projection, arrLen int64) (string, error) {
+// sliceViewLayout 判定给定类型是否为只读动态切片视图 &[T]，并返回其原生布局。
+// 只读切片视图在 C11 中映射为胖指针结构体 { const T* ptr; size_t len; }。
+func (c *emitCtx) sliceViewLayout(tid tir.TypeID) (*TypeLayout, bool) {
+	ti := c.tt.Info(tid)
+	if ti.Kind != tir.TypeRef || ti.IsMut {
+		return nil, false
+	}
+	if c.tt.Info(ti.Elem).Kind != tir.TypeSlice {
+		return nil, false
+	}
+	lay, err := c.layoutOf(tid)
+	if err != nil || !lay.IsSliceView {
+		return nil, false
+	}
+	return lay, true
+}
+
+// emitSliceView 发射只读动态切片视图构造（Extract + ProjSubslice）。
+// 基底可以是定长数组的共享借用 &[T; N] 或只读切片视图 &[T]。
+// 生成的视图为胖指针 { const T* ptr; size_t len; }：零拷贝、无分配、不释放底层存储。
+// 空切片的规范表示为 {NULL, 0}；任何指针运算之前必须先完成范围校验。
+func (fs *fnEmitState) emitSliceView(inst tir.Instruction, srcExpr string, destVar string) error {
+	c := fs.ctx
+	tt := c.tt
+
+	ti := tt.Info(inst.Type)
+	if ti.Kind != tir.TypeRef || ti.IsMut {
+		return newCapErr("WON-GEN-002", "切片视图构造的结果类型必须为只读动态切片 '&[T]'", inst.Span, "")
+	}
+	si := tt.Info(ti.Elem)
+	if si.Kind != tir.TypeSlice {
+		return newCapErr("WON-GEN-002", "切片视图构造的结果元素类型必须为动态切片", inst.Span, "")
+	}
+	elemType := si.Elem
+	elemC, err := c.typeCName(elemType, PosValue)
+	if err != nil {
+		return err
+	}
+	resLay, err := c.layoutOf(inst.Type)
+	if err != nil {
+		return err
+	}
+	resType := resLay.CName
+
+	// 基底形态：定长数组借用 &[T; N] 或只读切片视图 &[T]
+	baseTi := tt.Info(inst.Src.Type)
+	if baseTi.Kind != tir.TypeRef || baseTi.IsMut {
+		return newCapErr("WON-GEN-002", "切片视图构造的基底必须是共享借用（&[T; N] 或 &[T]）", inst.Span, "")
+	}
+	baseElemTi := tt.Info(baseTi.Elem)
+	var basePtrExpr, baseLenExpr string
+	switch baseElemTi.Kind {
+	case tir.TypeArray:
+		arrLay, err := c.layoutOf(baseTi.Elem)
+		if err != nil {
+			return err
+		}
+		baseLenExpr = fmt.Sprintf("((size_t)UINT64_C(%d))", arrLay.ArrayLen)
+		if arrLay.ArrayLen == 0 || arrLay.IsZST {
+			// 零长定长数组在严格 C11 中没有 elems 成员，空切片一律使用 {NULL, 0}
+			basePtrExpr = "NULL"
+		} else {
+			basePtrExpr = fmt.Sprintf("((const %s*)(%s)->elems)", elemC, srcExpr)
+		}
+	case tir.TypeSlice:
+		basePtrExpr = fmt.Sprintf("(%s).ptr", srcExpr)
+		baseLenExpr = fmt.Sprintf("(%s).len", srcExpr)
+	default:
+		return newCapErr("WON-GEN-002", "切片视图构造的基底必须是定长数组借用或只读动态切片", inst.Span, "")
+	}
+
+	proj := inst.ExtractProj
+	if !proj.HasRangeStart && !proj.HasRangeEnd {
+		// 整视图：无需范围校验；空切片规范表示为 {NULL, 0}
+		c.writeLine(fmt.Sprintf("%s = (%s){ .ptr = (%s == 0) ? (const %s*)NULL : ((const %s*)(%s)), .len = %s };",
+			destVar, resType, baseLenExpr, elemC, elemC, basePtrExpr, baseLenExpr))
+		return nil
+	}
+
+	// 子范围视图：范围校验必须先于任何指针运算
+	startExpr, err := fs.sliceRangeBoundExpr(proj.HasRangeStart, proj.RangeStartValue, "0")
+	if err != nil {
+		return err
+	}
+	endExpr, err := fs.sliceRangeBoundExpr(proj.HasRangeEnd, proj.RangeEndValue, baseLenExpr)
+	if err != nil {
+		return err
+	}
+	inclusiveFlag := 0
+	lenAdjust := 0
+	if proj.IsInclusive {
+		inclusiveFlag = 1
+		lenAdjust = 1
+	}
+	c.needBoundsRange = true
+	c.writeLine("{")
+	c.indent++
+	c.writeLine(fmt.Sprintf("size_t _won_slc_start = %s;", startExpr))
+	c.writeLine(fmt.Sprintf("size_t _won_slc_end = %s;", endExpr))
+	c.writeLine(fmt.Sprintf("_won_chk_slice_range(_won_slc_start, _won_slc_end, %s, %d);", baseLenExpr, inclusiveFlag))
+	c.writeLine(fmt.Sprintf("%s = (%s){ .ptr = (%s == 0) ? (const %s*)NULL : ((const %s*)(%s) + _won_slc_start), .len = _won_slc_end - _won_slc_start + %d };",
+		destVar, resType, baseLenExpr, elemC, elemC, basePtrExpr, lenAdjust))
+	c.indent--
+	c.writeLine("}")
+	return nil
+}
+
+// sliceRangeBoundExpr 发射切片子范围边界操作数表达式。
+// 边界缺省时使用 defaultExpr；存在时按寄存器类型转换为 size_t（负值经由 int64_t 提升后仍为极大值，必被范围校验拒绝）。
+func (fs *fnEmitState) sliceRangeBoundExpr(has bool, vid tir.ValueID, defaultExpr string) (string, error) {
+	c := fs.ctx
+	if !has {
+		return defaultExpr, nil
+	}
+	expr := valCTempName(vid)
+	for _, vd := range fs.fn.Values {
+		if vd.ID != vid {
+			continue
+		}
+		if c.tt.Info(vd.Type).Signed {
+			return fmt.Sprintf("((size_t)(int64_t)(%s))", expr), nil
+		}
+		return fmt.Sprintf("((size_t)(%s))", expr), nil
+	}
+	return "", newCapErr("WON-GEN-002", "切片子范围边界引用未声明的寄存器", tir.SourceSpan{}, "")
+}
+
+// dynIndexCExpr 发射带运行时边界校验的动态下标表达式。
+// lenExpr 为运行期长度表达式（定长数组为常量，切片为运行期切片长度）。
+func (fs *fnEmitState) dynIndexCExpr(proj tir.Projection, lenExpr string) (string, error) {
 	c := fs.ctx
 	var rawExpr string
 	var idxType tir.TypeID
@@ -1921,10 +2101,10 @@ func (fs *fnEmitState) dynIndexCExpr(proj tir.Projection, arrLen int64) (string,
 	ti := c.tt.Info(idxType)
 	if ti.Signed {
 		c.needBoundsS = true
-		return fmt.Sprintf("_won_chk_idx_s((int64_t)(%s), ((size_t)UINT64_C(%d)))", rawExpr, arrLen), nil
+		return fmt.Sprintf("_won_chk_idx_s((int64_t)(%s), (%s))", rawExpr, lenExpr), nil
 	}
 	c.needBoundsU = true
-	return fmt.Sprintf("_won_chk_idx_u((uint64_t)(%s), ((size_t)UINT64_C(%d)))", rawExpr, arrLen), nil
+	return fmt.Sprintf("_won_chk_idx_u((uint64_t)(%s), (%s))", rawExpr, lenExpr), nil
 }
 
 func findStructOrTupleFieldLayout(lay *TypeLayout, proj tir.Projection) *FieldLayout {
@@ -2208,7 +2388,12 @@ func (fs *fnEmitState) emitBuiltinCall(inst tir.Instruction) error {
 	case tir.BuiltinAsBytes:
 		argTi := c.tt.Info(inst.Args[0].Type)
 		if argTi.Kind == tir.TypeRef && c.tt.Info(argTi.Elem).Kind == tir.TypeStr {
-			expr = fmt.Sprintf("((%s).ptr)", args[0])
+			// &str -> &[u8]：保持胖指针形态，完整保留字节区间长度
+			sliceLay, err := c.layoutOf(inst.Type)
+			if err != nil {
+				return err
+			}
+			expr = fmt.Sprintf("((%s){ .ptr = (%s).ptr, .len = (%s).len })", sliceLay.CName, args[0], args[0])
 		} else {
 			expr = fmt.Sprintf("((const uint8_t*)(%s))", args[0])
 		}
@@ -2220,6 +2405,9 @@ func (fs *fnEmitState) emitBuiltinCall(inst tir.Instruction) error {
 			expr = fmt.Sprintf("((const uint8_t*)((%s).ptr))", args[0])
 		} else if argTi.Kind == tir.TypeRef && c.tt.Info(argTi.Elem).Kind == tir.TypeString {
 			expr = fmt.Sprintf("((const uint8_t*)((%s)->ptr))", args[0])
+		} else if argTi.Kind == tir.TypeRef && c.tt.Info(argTi.Elem).Kind == tir.TypeSlice {
+			// 只读动态切片取首元素地址（胖指针视图的 ptr 字段）
+			expr = fmt.Sprintf("((%s).ptr)", args[0])
 		} else if argTi.Kind == tir.TypeRef && c.tt.Info(argTi.Elem).Kind == tir.TypeArray {
 			arrLay, err := c.layoutOf(argTi.Elem)
 			if err != nil {
@@ -2270,6 +2458,9 @@ func (fs *fnEmitState) emitBuiltinCall(inst tir.Instruction) error {
 			expr = fmt.Sprintf("((%s).len)", args[0])
 		} else if argTi.Kind == tir.TypeRef && c.tt.Info(argTi.Elem).Kind == tir.TypeString {
 			expr = fmt.Sprintf("((%s)->len)", args[0])
+		} else if argTi.Kind == tir.TypeRef && c.tt.Info(argTi.Elem).Kind == tir.TypeSlice {
+			// 只读动态切片长度取自运行期切片描述符，绝不使用任何静态长度
+			expr = fmt.Sprintf("((%s).len)", args[0])
 		} else {
 			arrLen := c.tt.Info(argTi.Elem).ArrayLen
 			expr = fmt.Sprintf("(((void)(%s), ((size_t)UINT64_C(%d))))", args[0], arrLen)
@@ -2282,6 +2473,8 @@ func (fs *fnEmitState) emitBuiltinCall(inst tir.Instruction) error {
 			expr = fmt.Sprintf("(((%s).len) == 0)", args[0])
 		} else if argTi.Kind == tir.TypeRef && c.tt.Info(argTi.Elem).Kind == tir.TypeString {
 			expr = fmt.Sprintf("(((%s)->len) == 0)", args[0])
+		} else if argTi.Kind == tir.TypeRef && c.tt.Info(argTi.Elem).Kind == tir.TypeSlice {
+			expr = fmt.Sprintf("(((%s).len) == 0)", args[0])
 		} else {
 			arrLen := c.tt.Info(argTi.Elem).ArrayLen
 			isZero := "false"
@@ -2708,6 +2901,13 @@ func (fs *fnEmitState) placeCExpr(p tir.Place) (expr string, isZST bool, isOmitt
 			if lay.IsZST {
 				return expr, true, true
 			}
+			if lay.IsSliceView {
+				// 动态切片下标：索引必须针对运行期切片长度校验，绝不使用静态长度
+				c.needBoundsS = true
+				expr = fmt.Sprintf("((%s).ptr[_won_chk_idx_s(INT64_C(%d), ((%s).len))])", expr, proj.ConstIndex, expr)
+				curType = lay.ElemType
+				continue
+			}
 			if proj.ConstIndex < 0 || proj.ConstIndex >= lay.ArrayLen {
 				c.needBoundsS = true
 				expr = fmt.Sprintf("((%s).elems[_won_chk_idx_s(INT64_C(%d), ((size_t)UINT64_C(%d)))])", expr, proj.ConstIndex, lay.ArrayLen)
@@ -2722,7 +2922,17 @@ func (fs *fnEmitState) placeCExpr(p tir.Place) (expr string, isZST bool, isOmitt
 				return expr, false, false
 			}
 			activeVariant = -1
-			idxExpr, err := fs.dynIndexCExpr(proj, lay.ArrayLen)
+			if lay.IsSliceView {
+				// 动态切片下标：索引必须针对运行期切片长度校验，绝不使用静态长度
+				idxExpr, err := fs.dynIndexCExpr(proj, fmt.Sprintf("((%s).len)", expr))
+				if err != nil {
+					return expr, false, false
+				}
+				expr = fmt.Sprintf("((%s).ptr[%s])", expr, idxExpr)
+				curType = lay.ElemType
+				continue
+			}
+			idxExpr, err := fs.dynIndexCExpr(proj, fmt.Sprintf("((size_t)UINT64_C(%d))", lay.ArrayLen))
 			if err != nil {
 				return expr, false, false
 			}

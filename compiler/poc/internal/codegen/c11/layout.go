@@ -50,6 +50,7 @@ type TypeLayout struct {
 	IsUnitOnlyEnum   bool
 	IsOpaque         bool
 	IsStrView        bool
+	IsSliceView      bool
 	IsStringType     bool
 	Size             uint64
 	Align            uint64
@@ -267,16 +268,27 @@ func (tl *TargetLayout) computeLayout(id tir.TypeID, visiting map[tir.TypeID]boo
 				Align:        ptrSize,
 			}
 		} else if elem.Kind == tir.TypeSlice {
+			if info.IsMut {
+				return nil, newCapErr("WON-GEN-002", "可变切片视图 '&mut [T]' 尚未在本阶段开放原生布局/执行", tir.SourceSpan{}, "")
+			}
 			cName, err := MapType(tl.Types, id, PosValue)
 			if err != nil {
 				return nil, err
 			}
+			// 提前计算元素类型物理布局以保证 typedef 拓扑序就绪
+			_, err = tl.computeLayout(elem.Elem, visiting)
+			if err != nil {
+				return nil, err
+			}
 			lay = &TypeLayout{
-				Type:  id,
-				Kind:  info.Kind,
-				CName: cName,
-				Size:  ptrSize,
-				Align: ptrSize,
+				Type:         id,
+				Kind:         info.Kind,
+				CName:        cName,
+				NeedsTypedef: true,
+				IsSliceView:  true,
+				ElemType:     elem.Elem,
+				Size:         ptrSize * 2,
+				Align:        ptrSize,
 			}
 		} else {
 			// &T / &mut T 在目标 C11 中表示单一对象指针；对有尺寸元素类型提前解析点目标布局以保证 typedef 依赖完整。

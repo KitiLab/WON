@@ -98,6 +98,18 @@ func MapType(tt *tir.TypeTable, tid tir.TypeID, pos TypePos) (string, error) {
 			}
 			return "_won_str_t", nil
 		}
+		if elemInfo.Kind == tir.TypeSlice {
+			if info.IsMut {
+				return "", fmt.Errorf("可变切片视图 '&mut [T]' 尚未支持 C11 代码生成")
+			}
+			if pos == PosParam {
+				return "", fmt.Errorf("只读切片视图 '&[T]' 作为函数形参尚未在当前 C11 后端完成验证")
+			}
+			if pos == PosReturn {
+				return "", fmt.Errorf("只读切片视图 '&[T]' 作为函数返回值尚未在当前 C11 后端完成验证")
+			}
+			return fmt.Sprintf("_won_slc_%d_t", tid), nil
+		}
 		if elemInfo.Kind == tir.TypeUnit {
 			if info.IsMut {
 				return "void*", nil
@@ -207,7 +219,7 @@ func hasUnsupportedNativeFeature(tt *tir.TypeTable, tid tir.TypeID, seen map[tir
 			return info.IsMut
 		}
 		if ei.Kind == tir.TypeSlice {
-			return true
+			return info.IsMut
 		}
 		return false
 	case tir.TypeRawPtr:
