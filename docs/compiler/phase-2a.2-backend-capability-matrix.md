@@ -36,8 +36,8 @@ Every WON type and language construct accepted by the Phase 2A/2A.1 semantic che
 | `str` (DST) | Rejected by value (`WON-TYP-006`) | Unsupported | **Gate** (`WON-TYP-006` / `WON-GEN-002`) |
 | `&str` | Full | Subset: C string literal view (`const char*`), FFI, `println`; content `==` / `.len()` / `.is_empty()` unlowered | **Map** `const char*` in C-string view & FFI; **Gate (`WON-GEN-002`)** `.len()`, `.is_empty()`, `&str == &str` |
 | `String` | Partial (`String::from`, `push_str`) | Deferred (no heap string runtime lowering) | **Gate (`WON-GEN-002`)** |
-| Fixed arrays `[T; N]` | Full | Subset: stack local repeat-initialized buffers `[T; N]` where `T` is scalar, `.as_ptr()`, `.as_mut_ptr()`, `.len()` | **Map** stack C array + constant `UINT64_C(N)` `.len()`; **Gate (`WON-GEN-002`)** array params, array returns, `[elem1, elem2]` list literals, indexing `arr[i]`, slicing |
-| References `&T`, `&mut T` | Full | Subset: scalar `const <C_T>*` / `<C_T>*`, plus `let x = s.as_bytes()` solely for `x.as_ptr()` (`const uint8_t*`) | **Map** scalar refs; **Gate (`WON-GEN-002`)** `&[T]` params/returns, general slices, unsupported pointees |
+| Fixed arrays `[T; N]` | Full | Subset: stack local repeat-initialized buffers `[T; N]` where `T` is scalar, `.as_ptr()`, `.as_mut_ptr()`, `.len()`, `.as_slice()`, iteration, subslice `arr[a..b]` | **Map** stack C array + constant `UINT64_C(N)` `.len()`; **Gate (`WON-GEN-002`)** array params, array returns, `[elem1, elem2]` list literals, direct indexing `arr[i]` (use `arr.as_slice()[i]`) |
+| References `&T`, `&mut T` | Full | Subset: scalar `const <C_T>*` / `<C_T>*`; read-only dynamic slices `&[T]` (Phase 2C.3.0) map to the 16-byte fat descriptor `{ const T* ptr; size_t len; }` | **Map** scalar refs; read-only slice views; **Gate (`WON-GEN-002`)** `&[T]` params/returns, `&mut [T]`, slice FFI, slice comparison, unsupported pointees |
 | Raw pointers `*const T`, `*mut T` | Full | Subset: C11-supported pointee `const <C_T>*` / `<C_T>*` or `unit` (`const void*`/`void*`) | **Map** scalar/`void` raw pointers; **Gate (`WON-GEN-002`)** pointers to unsupported types |
 | Tuples `(T1, ...)` | Full | Deferred | **Gate (`WON-GEN-002`)** |
 | User-defined `struct` / `enum` | Full | Deferred (Phase 2C TIR lowering) | **Gate (`WON-GEN-002`)** |
@@ -45,7 +45,7 @@ Every WON type and language construct accepted by the Phase 2A/2A.1 semantic che
 | Interpolated strings (`InterpString`) | Full | Full (implemented in Phase 2C.2.2) | **Map** -> owned `String` assembly via `AggInterpString`; operands limited to `&str` / `String` / `char` / `bool` / integers / floats; **Gate (`WON-GEN-002`)** for any other operand type (e.g. `struct`) |
 | `match`, `Option`, `Result`, `?` | Full | Deferred | **Gate (`WON-GEN-002`)** |
 | Generic instantiation | Partial (`Option`/`Result`/type aliases) | Deferred (monomorphization Phase 2C) | **Gate (`WON-GEN-002`)** |
-| Casts (`as`), `for`, `panic`, `assert` | Semantically checked | Deferred in C11 subset | **Gate (`WON-GEN-002`)** |
+| Casts (`as`), `for`, `panic`, `assert` | Semantically checked | `for` over fixed-size arrays and read-only slices is supported (Phase 2C.3.0) with `break`/`continue`; `panic`/`assert` deferred | **Gate (`WON-GEN-002`)** range-expression iteration `for i in 0..10`, `panic`, `assert` |
 | Ownership (`Move`/`Borrow` pass) & Concurrency (`scope`/`spawn`) | Deferred (`Phase 2B`/`Phase 3`) | Deferred | **Gate (`WON-SEM-010` / `WON-GEN-002`)** |
 
 ---

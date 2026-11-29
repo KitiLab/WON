@@ -1,8 +1,8 @@
 # WON Development Roadmap
 
-> **Document Status**: `IMPLEMENTED` (Phase 0B–2C.2.2 `IMPLEMENTED`; Phase 2C.2.3 `@repr(C)` Pending Specification)  
+> **Document Status**: `IMPLEMENTED` (Phase 0B–2C.3.0 `IMPLEMENTED`; Phase 2C.2.3 `@repr(C)` Pending Specification)  
 > **Author**: KitiLab Engineering  
-> **Last Updated**: Phase 2C.2.2 (Owned String Runtime & Drop Verified)
+> **Last Updated**: Phase 2C.3.0 (Read-Only Borrowed Dynamic Slices & Native Iteration Verified)
 
 ---
 
@@ -136,6 +136,10 @@ The implementation roadmap adheres to strict technical dependency ordering acros
     - *Objective*: Implement 24-byte `_won_string_t` `{ptr, len, cap}` descriptor, non-null static empty sentinel `_won_empty_bytes`, checked libc-backed allocator shims (`_won_alloc`, `_won_realloc(ptr, old_cap, new_cap)`, `_won_free`), 2x geometric growth, String operations (`String::from`, `.len()`, `.capacity()`, `.is_empty()`, `.push_str()`, `.as_ptr()`, `.as_mut_ptr()`, `.as_str()`, interpolation), native `GlueString` Drop, and nested composite recursive cleanup.
     - *Deliverables*: `internal/codegen/c11/{types,capabilities,emitter}.go`, `internal/tir/ir.go`, `internal/cfg/builder.go`, `string_runtime_test.go`, `string_lifecycle_test.go`, fuzz suite `FuzzStringLifecycleAndReallocation`.
     - *Status*: `IMPLEMENTED` (Verified under strict ISO C11 GCC & Clang with ASan/UBSan clean execution).
+  - **2C.3.0 (Read-Only Borrowed Dynamic Slices, Borrowed Views & Native Iteration)**:
+    - *Objective*: Implement the read-only dynamic slice `&[T]` as a 16-byte fat pointer `{ const T* ptr; size_t len; }` with zero-copy views over fixed-size arrays (`arr.as_slice()`, `&arr` unsize coercion), runtime length, compile-time rejection of statically provable out-of-bounds accesses (`WON-TYP-008`), runtime bounds-checked indexing and subslicing reusing the established `_won_chk_idx_s` / `_won_chk_slice_range` boundary-failure mechanism, explicit induction-variable iteration with `break`/`continue`, and CFG ownership/borrow validation of slice lifetimes.
+    - *Deliverables*: [phase-2c.3-dynamic-slices-and-native-iteration.md](compiler/phase-2c.3-dynamic-slices-and-native-iteration.md), [slice-abi.md](design/slice-abi.md) (owner-approved D1–D6), `internal/checker/slice_static.go`, `internal/tir/place.go` (`ProjSubslice`), `internal/tir/verify.go`, `internal/codegen/c11/{types,layout,emitter,capabilities}.go`, and the frontend / TIR / native-execution / CLI / fuzz slice suites.
+    - *Status*: `IMPLEMENTED` (Verified under strict ISO C11 GCC & Clang with ASan/UBSan clean execution; mutable slices, slice params/returns, slice FFI, slice comparison and range-expression iteration remain fail-closed under `WON-GEN-002`).
 - **Separate Future Milestone — General Trait Solver & Structured Concurrency Safety (`scope` / `Send` / `Sync`)**:
   - *Objective*: User `trait` coherence, generic `Copy` conditional bounds, user `impl Drop`, `?` `From`/`Into` conversion (`WON-ERR-002`), auto-traits `Send`/`Sync`, and structured-concurrency task capture enforcement (`WON-CON-001`, Phase 3).
   - *Status*: `PLANNED` (Explicitly separated from Phase 2B core borrow checker).
