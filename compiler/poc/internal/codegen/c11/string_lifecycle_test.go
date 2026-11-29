@@ -1,6 +1,7 @@
 package c11_test
 
 import (
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -12,6 +13,7 @@ import (
 	"github.com/KitiLab/WON/compiler/poc/internal/diagnostic"
 	"github.com/KitiLab/WON/compiler/poc/internal/lexer"
 	"github.com/KitiLab/WON/compiler/poc/internal/parser"
+	"github.com/KitiLab/WON/compiler/poc/internal/tir/lower"
 )
 
 // runStringTestWithASanUBSan 编译并运行包含 ASan + UBSan 内存净室校验的 WON 源码。
@@ -331,6 +333,76 @@ fn main() -> i32:
     return 0
 `
 	runStringTestWithASanUBSan(t, src, "INTERPOLATION_PASS")
+}
+
+// TestStringLifecycle_InterpolationOperandMatrix 验证插值字符串对全部受支持操作数类型的端到端支持：
+// 字符串视图、拥有型 String、字符、布尔、整数与浮点数，并逐字节校验 stdout 输出。
+func TestStringLifecycle_InterpolationOperandMatrix(t *testing.T) {
+	src := `
+fn main() -> i32:
+    let view = "view"
+    let owned = String::from("owned")
+    let ch = 'Z'
+    let flag = false
+    let num = -42
+    let real = 3.5
+
+    println("view={view} owned={owned} ch={ch} flag={flag} num={num} real={real}")
+    return 0
+`
+	tirProg, _ := lowerSourceToTIR(t, src, nil)
+	cCode, err := c11.NewEmitter(c11.DefaultLinuxX86_64()).Emit(tirProg)
+	if err != nil {
+		t.Fatalf("TIR->C11 生成失败: %v", err)
+	}
+	gccOut, clangOut := compileStrictGCCAndClang(t, cCode, nil, nil)
+	want := "view=view owned=owned ch=Z flag=false num=-42 real=3.5\n"
+	if gccOut != want {
+		t.Fatalf("GCC 输出与预期不符:\n期望=%q\n实际=%q", want, gccOut)
+	}
+	if clangOut != want {
+		t.Fatalf("Clang 输出与预期不符:\n期望=%q\n实际=%q", want, clangOut)
+	}
+}
+
+// TestStringLifecycle_InterpolationUnsupportedOperandIsCompileTimeDiagnostic 验证插值字符串对不支持的操作数类型
+// （如具名结构体）产生编译期诊断，而非生成非法 C 代码或运行期崩溃。
+func TestStringLifecycle_InterpolationUnsupportedOperandIsCompileTimeDiagnostic(t *testing.T) {
+	src := `
+struct Point:
+    x: i32
+    y: i32
+
+fn main() -> i32:
+    let p = Point { x: 1, y: 2 }
+    let msg = "point={p}"
+    println(msg)
+    return 0
+`
+	rep := diagnostic.NewReport()
+	lex := lexer.New("interp_neg.won", src, rep)
+	p := parser.New(lex, rep, "interp_neg.won")
+	prog := p.ParseProgram()
+	chk := checker.New(rep, nil)
+	tp := chk.CheckProgram(prog)
+	if rep.HasErrors() {
+		t.Fatalf("前端检查不应报错:\n%s", rep.String())
+	}
+	tirProg, err := lower.LowerProgram(tp, nil)
+	if err != nil {
+		t.Fatalf("TIR 降级失败: %v", err)
+	}
+	_, err = c11.NewEmitter(c11.DefaultLinuxX86_64()).Emit(tirProg)
+	if err == nil {
+		t.Fatalf("结构体插值必须在 C11 后端能力校验阶段被拒止，实际生成成功")
+	}
+	var capErr *c11.CapabilityError
+	if !errors.As(err, &capErr) {
+		t.Fatalf("期望得到 C11 能力错误，实际错误类型不符: %v", err)
+	}
+	if capErr.Code != "WON-GEN-002" {
+		t.Fatalf("期望诊断码 WON-GEN-002，实际为 %q", capErr.Code)
+	}
 }
 
 // TestStringLifecycle_FailClosedBorrowRejection 验证编译期借用检查器静默阻断自身追加借用冲突 (WON-MEM-004)。

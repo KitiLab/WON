@@ -5,6 +5,8 @@
 > **Target ABI**: `x86_64-redhat-linux-gnu` (Linux x86_64 LP64, ISO C11 `-std=c11 -pedantic-errors -Wall -Wextra -Werror`)  
 > **Scope Boundary**: Semantic validation (`wonc check`) covers the broader Phase 2A/2A.1 language surface; native compilation (`wonc build`) enforces this capability contract and rejects unsupported constructs prior to C emission with `WON-GEN-002`.
 
+> **Snapshot Notice (updated 2026-11-29)**: The matrix below records the capability contract **as it stood at the end of Phase 2A.2**. Several rows have since been promoted by later milestones and are marked inline with the milestone that implemented them. For the authoritative current capability status see [`phase-2c.1-tir-c11-backend.md`](phase-2c.1-tir-c11-backend.md), [`phase-2c.2-native-layout-and-resource-representation.md`](phase-2c.2-native-layout-and-resource-representation.md), and the Phase 2C.3 slice document.
+
 ---
 
 ## 1. Master C11 Backend Capability Matrix
@@ -40,7 +42,7 @@ Every WON type and language construct accepted by the Phase 2A/2A.1 semantic che
 | Tuples `(T1, ...)` | Full | Deferred | **Gate (`WON-GEN-002`)** |
 | User-defined `struct` / `enum` | Full | Deferred (Phase 2C TIR lowering) | **Gate (`WON-GEN-002`)** |
 | Inherent `impl` & trait methods | Inherent supported; traits deferred | Deferred | **Gate (`WON-GEN-002`)** |
-| Interpolated strings (`InterpString`) | Full | Deferred | **Gate (`WON-GEN-002`)** |
+| Interpolated strings (`InterpString`) | Full | Full (implemented in Phase 2C.2.2) | **Map** -> owned `String` assembly via `AggInterpString`; operands limited to `&str` / `String` / `char` / `bool` / integers / floats; **Gate (`WON-GEN-002`)** for any other operand type (e.g. `struct`) |
 | `match`, `Option`, `Result`, `?` | Full | Deferred | **Gate (`WON-GEN-002`)** |
 | Generic instantiation | Partial (`Option`/`Result`/type aliases) | Deferred (monomorphization Phase 2C) | **Gate (`WON-GEN-002`)** |
 | Casts (`as`), `for`, `panic`, `assert` | Semantically checked | Deferred in C11 subset | **Gate (`WON-GEN-002`)** |
