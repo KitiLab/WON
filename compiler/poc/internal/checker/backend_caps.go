@@ -233,6 +233,30 @@ func (c *Checker) verifyStmtBackendCaps(stmt ast.Stmt, sliceAliasVars map[symbol
 	case *ast.BreakStmt, *ast.ContinueStmt:
 		// C11 直接对应 break; / continue;
 
+	case *ast.ForStmt:
+		// for 循环迭代：仅开放定长数组与只读动态切片；范围表达式迭代仍保持 Fail-Closed。
+		if _, isRange := s.Iter.(*ast.RangeExpr); isRange {
+			c.typed.markCodegenUnsupported("范围表达式迭代 'for i in a..b' 尚未在当前 C11 后端实现代码生成", s.Span)
+			return
+		}
+		iterInfo := c.types.Info(c.typed.ExprTypes[s.Iter])
+		baseInfo := iterInfo
+		if baseInfo.Kind == types.KindRef {
+			baseInfo = c.types.Info(baseInfo.Elem)
+		}
+		if (baseInfo.Kind != types.KindArray && baseInfo.Kind != types.KindSlice) || !c.isC11Scalar(baseInfo.Elem) {
+			c.typed.markCodegenUnsupported(fmt.Sprintf("当前 C11 后端仅支持在定长数组 [T; N] 与只读动态切片 &[T] 上迭代，不支持 '%s'", c.types.Format(c.typed.ExprTypes[s.Iter])), s.Span)
+			return
+		}
+		// 数组/切片标识符接收者按既有惯例不作为常规表达式按值传递
+		if _, isIdent := s.Iter.(*ast.Identifier); !isIdent {
+			c.verifyExprBackendCaps(s.Iter, sliceAliasVars, true)
+			if !c.typed.CodegenSupported {
+				return
+			}
+		}
+		c.verifyBlockBackendCaps(s.Body, sliceAliasVars, false)
+
 	case *ast.ReturnStmt:
 		if s.Value != nil {
 			c.verifyExprBackendCaps(s.Value, sliceAliasVars, true)
@@ -384,10 +408,17 @@ func (c *Checker) verifyExprBackendCaps(expr ast.Expr, sliceAliasVars map[symbol
 
 		recT := c.typed.ExprTypes[e.Receiver]
 		recInfo := c.types.Info(recT)
-		isScalarArray := recInfo.Kind == types.KindArray && c.isC11Scalar(recInfo.Elem)
+		// 方法接收者基底类型：定长数组 [T; N] 或只读动态切片 &[T]
+		baseInfo := recInfo
+		if baseInfo.Kind == types.KindRef {
+			baseInfo = c.types.Info(baseInfo.Elem)
+		}
+		isScalarArray := baseInfo.Kind == types.KindArray && c.isC11Scalar(baseInfo.Elem)
+		isReadonlySlice := baseInfo.Kind == types.KindSlice && !recInfo.IsMut &&
+			c.isC11Scalar(baseInfo.Elem)
 
-		// 若接收者是定长标量数组的标识符，则允许作为 .as_ptr() / .as_mut_ptr() / .len() 的方法接收者
-		if _, isIdent := e.Receiver.(*ast.Identifier); !(isIdent && isScalarArray) {
+		// 若接收者是定长标量数组或只读切片的标识符，则允许作为 .as_ptr() / .as_mut_ptr() / .len() 的方法接收者
+		if _, isIdent := e.Receiver.(*ast.Identifier); !(isIdent && (isScalarArray || isReadonlySlice)) {
 			c.verifyExprBackendCaps(e.Receiver, sliceAliasVars, true)
 			if !c.typed.CodegenSupported {
 				return
@@ -400,7 +431,7 @@ func (c *Checker) verifyExprBackendCaps(expr ast.Expr, sliceAliasVars map[symbol
 				c.typed.markCodegenUnsupported("目前仅支持在字符串字面量/视图 (&str) 上调用 .as_bytes()", e.Span)
 			}
 		case "as_ptr":
-			if recT != c.types.StrView && !isScalarArray {
+			if recT != c.types.StrView && !isScalarArray && !isReadonlySlice {
 				c.typed.markCodegenUnsupported(fmt.Sprintf("当前 C11 后端暂不支持在 '%s' 上调用 .as_ptr()", c.types.Format(recT)), e.Span)
 			}
 		case "as_mut_ptr":
@@ -408,12 +439,60 @@ func (c *Checker) verifyExprBackendCaps(expr ast.Expr, sliceAliasVars map[symbol
 				c.typed.markCodegenUnsupported(fmt.Sprintf("当前 C11 后端仅支持在可变局部标量数组上调用 .as_mut_ptr()，不支持 '%s'", c.types.Format(recT)), e.Span)
 			}
 		case "len":
+			if !isScalarArray && !isReadonlySlice {
+				c.typed.markCodegenUnsupported(fmt.Sprintf("当前 C11 后端仅支持定长标量数组 [T; N] 与只读动态切片 &[T] 的 .len()，不支持对 '%s' 调用 .len() (禁止对指针使用 sizeof)", c.types.Format(recT)), e.Span)
+			}
+		case "is_empty":
+			if !isScalarArray && !isReadonlySlice {
+				c.typed.markCodegenUnsupported(fmt.Sprintf("当前 C11 后端仅支持定长标量数组 [T; N] 与只读动态切片 &[T] 的 .is_empty()，不支持对 '%s' 调用 .is_empty()", c.types.Format(recT)), e.Span)
+			}
+		case "as_slice":
+			// .as_slice() 仅支持定长标量数组接收者，产出零拷贝只读动态切片视图
 			if !isScalarArray {
-				c.typed.markCodegenUnsupported(fmt.Sprintf("当前 C11 后端仅支持定长标量数组 [T; N].len()，不支持对 '%s' 调用 .len() (禁止对指针使用 sizeof)", c.types.Format(recT)), e.Span)
+				c.typed.markCodegenUnsupported(fmt.Sprintf("当前 C11 后端仅支持在定长标量数组 [T; N] 上调用 .as_slice()，不支持 '%s'", c.types.Format(recT)), e.Span)
 			}
 		default:
 			c.typed.markCodegenUnsupported(fmt.Sprintf("方法调用 '.%s()' 尚未在当前 C11 后端实现代码生成", e.Method), e.Span)
 		}
+
+	case *ast.IndexExpr:
+		// 下标索引与子范围抽取：
+		// - 只读动态切片 &[T] 的元素抽取 s[i]
+		// - 定长数组或只读切片的子范围抽取 arr[a..b] / s[a..b]
+		// 其余情形（定长数组直接下标等）保持既有 Fail-Closed 行为。
+		objInfo := c.types.Info(c.typed.ExprTypes[e.Object])
+		baseInfo := objInfo
+		if baseInfo.Kind == types.KindRef {
+			baseInfo = c.types.Info(baseInfo.Elem)
+		}
+		isSliceBase := baseInfo.Kind == types.KindSlice && !objInfo.IsMut
+		isArrayBase := baseInfo.Kind == types.KindArray
+		if rng, isRange := e.Index.(*ast.RangeExpr); isRange {
+			if !(isArrayBase || isSliceBase) || !c.isC11Scalar(baseInfo.Elem) {
+				c.typed.markCodegenUnsupported(fmt.Sprintf("当前 C11 后端仅支持在定长数组 [T; N] 与只读动态切片 &[T] 上执行子范围抽取，不支持 '%s'", c.types.Format(c.typed.ExprTypes[e.Object])), e.Span)
+				return
+			}
+			if rng.Start != nil {
+				c.verifyExprBackendCaps(rng.Start, sliceAliasVars, true)
+			}
+			if rng.End != nil {
+				c.verifyExprBackendCaps(rng.End, sliceAliasVars, true)
+			}
+			c.verifyExprBackendCaps(e.Object, sliceAliasVars, true)
+			return
+		}
+		if isSliceBase && c.isC11Scalar(baseInfo.Elem) {
+			c.verifyExprBackendCaps(e.Object, sliceAliasVars, true)
+			if !c.typed.CodegenSupported {
+				return
+			}
+			c.verifyExprBackendCaps(e.Index, sliceAliasVars, true)
+			return
+		}
+		c.typed.markCodegenUnsupported("下标索引与切片尚未在 C11 后端实现代码生成", e.Span)
+
+	case *ast.RangeExpr:
+		c.typed.markCodegenUnsupported("范围表达式 '..' 尚未在 C11 后端实现代码生成", e.Span)
 
 	case *ast.UnsafeExpr:
 		if inNestedExpr {
@@ -469,6 +548,19 @@ func (c *Checker) c11UnsupportedTypeReason(id types.TypeID, pos capTypePos) stri
 	case types.KindRef:
 		if id == c.types.StrView {
 			return ""
+		}
+		if c.types.Info(info.Elem).Kind == types.KindSlice {
+			// 只读动态切片视图 &[T]：本阶段仅开放局部绑定与表达式位置。
+			if info.IsMut {
+				return fmt.Sprintf("使用可变切片视图类型 '%s'，可变切片在当前 C11 后端尚未开放", c.types.Format(id))
+			}
+			if pos == capPosParam || pos == capPosReturn {
+				return fmt.Sprintf("使用切片视图类型 '%s'，切片视图作为函数形参或返回值尚未在当前 C11 后端完成验证", c.types.Format(id))
+			}
+			if c.isC11Scalar(c.types.Info(info.Elem).Elem) {
+				return ""
+			}
+			return fmt.Sprintf("使用切片视图类型 '%s'，其元素类型尚未在当前 C11 后端实现映射", c.types.Format(id))
 		}
 		if c.isC11Scalar(info.Elem) || c.opaqueForeignTypes[info.Elem] != "" {
 			return ""

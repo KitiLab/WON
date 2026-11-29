@@ -76,7 +76,6 @@ func (c *Checker) checkStatement(stmt ast.Stmt, expected types.TypeID, scope *sy
 
 	case *ast.ForStmt:
 		c.checkForStmt(s, scope)
-		c.typed.markCodegenUnsupported("for 迭代循环尚未在 C11 后端实现代码生成", s.Span)
 		return c.types.Unit
 
 	case *ast.ReturnStmt:
@@ -96,7 +95,6 @@ func (c *Checker) checkStatement(stmt ast.Stmt, expected types.TypeID, scope *sy
 		if s.Value != nil {
 			c.checkExpr(s.Value, types.Invalid, scope)
 		}
-		c.typed.markCodegenUnsupported("break 语句尚未在 C11 后端实现代码生成", s.Span)
 		return c.types.Never
 
 	case *ast.ContinueStmt:
@@ -109,7 +107,6 @@ func (c *Checker) checkStatement(stmt ast.Stmt, expected types.TypeID, scope *sy
 				Span:     s.Span,
 			})
 		}
-		c.typed.markCodegenUnsupported("continue 语句尚未在 C11 后端实现代码生成", s.Span)
 		return c.types.Never
 
 	case *ast.MatchExpr:
@@ -206,6 +203,7 @@ func (c *Checker) checkLetStmt(s *ast.LetStmt, scope *symbols.Scope) {
 		c.bindLetPattern(s.Pattern, varType, s.IsMut, declHasInit, s.LetTokenSpan, scope)
 		if sym, ok := c.symbols.NodeSymbols[s.Pattern]; ok {
 			c.symbols.NodeSymbols[s] = sym
+			c.propagateSliceLocalLength(sym, s.Init)
 		}
 	} else if s.Name != "" && s.Name != "_" {
 		sym := c.symbols.AllocSymbol(symbols.SymVar, s.Name, s.Span)
@@ -218,6 +216,17 @@ func (c *Checker) checkLetStmt(s *ast.LetStmt, scope *symbols.Scope) {
 			c.emitDuplicateDecl(s.Name, s.Span, existing.Span)
 		}
 		c.symbols.NodeSymbols[s] = sym
+		c.propagateSliceLocalLength(sym, s.Init)
+	}
+}
+
+// propagateSliceLocalLength 将初始化表达式的静态切片长度传播到局部绑定符号。
+func (c *Checker) propagateSliceLocalLength(sym *symbols.Symbol, init ast.Expr) {
+	if sym == nil || init == nil {
+		return
+	}
+	if length, ok := c.staticSliceLength(init); ok {
+		c.recordSliceLocalLength(sym, length)
 	}
 }
 

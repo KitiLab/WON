@@ -229,8 +229,21 @@ func (c *Context) CanAssign(from, to TypeID) bool {
 	fi := c.Info(from)
 	ti := c.Info(to)
 
-	// 可变引用 &mut T 允许在只读上下文中隐式降级为 &T (前提是内部类型 T 完全一致)
+	// 引用类型关系判定与非定尺寸强制转换 (Unsize Coercion)
 	if fi.Kind == KindRef && ti.Kind == KindRef {
+		// 定长数组借用 &[T; N] 可无损非定尺寸强制转换为只读动态切片 &[T]
+		// （仅限共享借用：可变借用的共享化降级须由借用检查器显式处理，此处保持 Fail-Closed）
+		if !ti.IsMut && !fi.IsMut && c.Info(ti.Elem).Kind == KindSlice {
+			targetElem := c.Info(ti.Elem).Elem
+			if fi.Elem == ti.Elem {
+				return true
+			}
+			fElemInfo := c.Info(fi.Elem)
+			if fElemInfo.Kind == KindArray && fElemInfo.Elem == targetElem {
+				return true
+			}
+		}
+		// 可变引用 &mut T 允许在只读上下文中隐式降级为 &T (前提是内部类型 T 完全一致)
 		if fi.IsMut && !ti.IsMut {
 			return fi.Elem == ti.Elem
 		}
@@ -283,12 +296,26 @@ func (c *Context) CommonType(a, b TypeID) (TypeID, bool) {
 		return a, true
 	}
 
-	// &mut T 与 &T 在同一内部元素类型下联结为只读公共类型 &T；元素类型不同则返回失败
+	// &mut T 与 &T 在同一内部元素类型下联结为只读公共类型 &T；
+	// 若两侧包含同元素类型的定长数组引用与只读动态切片引用，联结为公共只读切片 &[T]
 	if ai.Kind == KindRef && bi.Kind == KindRef {
-		if ai.Elem != bi.Elem {
-			return Invalid, false
+		if ai.Elem == bi.Elem {
+			return c.Ref(ai.IsMut && bi.IsMut, ai.Elem), true
 		}
-		return c.Ref(ai.IsMut && bi.IsMut, ai.Elem), true
+		if !ai.IsMut && !bi.IsMut {
+			aElemInfo := c.Info(ai.Elem)
+			bElemInfo := c.Info(bi.Elem)
+			var elemT TypeID = Invalid
+			if aElemInfo.Kind == KindSlice && bElemInfo.Kind == KindArray && aElemInfo.Elem == bElemInfo.Elem {
+				elemT = aElemInfo.Elem
+			} else if aElemInfo.Kind == KindArray && bElemInfo.Kind == KindSlice && aElemInfo.Elem == bElemInfo.Elem {
+				elemT = aElemInfo.Elem
+			}
+			if elemT != Invalid {
+				return c.Ref(false, c.Slice(elemT)), true
+			}
+		}
+		return Invalid, false
 	}
 
 	// *mut T 与 *const T 在同一元素类型下联结为 *const T

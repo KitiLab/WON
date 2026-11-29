@@ -146,14 +146,15 @@ func (c *Checker) evalExpr(expr ast.Expr, expected types.TypeID, scope *symbols.
 		return types.Invalid
 
 	case *ast.IndexExpr:
-		c.typed.markCodegenUnsupported("下标索引与切片尚未在 C11 后端实现代码生成", e.Span)
 		objType := c.checkExpr(e.Object, types.Invalid, scope)
 		idxType := c.checkExpr(e.Index, c.types.USize, scope)
-		if _, isRng := e.Index.(*ast.RangeExpr); isRng {
+		if rng, isRng := e.Index.(*ast.RangeExpr); isRng {
 			elem := c.unwrapIndexElement(objType, e.Span)
 			if elem == types.Invalid {
 				return types.Invalid
 			}
+			// 子范围抽取：源长度静态可确定时在编译期校验字面量边界并登记结果长度
+			c.checkStaticSliceRange(e, e.Object, objType, rng)
 			return c.types.Ref(false, c.types.Slice(elem))
 		}
 		if idxType != types.Invalid && !c.types.IsInteger(idxType) {
@@ -165,10 +166,11 @@ func (c *Checker) evalExpr(expr ast.Expr, expected types.TypeID, scope *symbols.
 				Span:     e.Index.GetSpan(),
 			})
 		}
+		// 切片元素抽取：源长度静态可确定时在编译期拒止可证明越界的字面量下标
+		c.checkStaticSliceIndex(e.Object, objType, e.Index)
 		return c.unwrapIndexElement(objType, e.Span)
 
 	case *ast.RangeExpr:
-		c.typed.markCodegenUnsupported("范围表达式 '..' 尚未在 C11 后端实现代码生成", e.Span)
 		elemExp := types.Invalid
 		if expected != types.Invalid && c.types.IsInteger(expected) {
 			elemExp = expected
@@ -245,7 +247,7 @@ func (c *Checker) evalExpr(expr ast.Expr, expected types.TypeID, scope *symbols.
 		return c.checkUnaryExpr(e, expected, scope)
 
 	case *ast.BorrowExpr:
-		return c.checkBorrowExpr(e, scope)
+		return c.checkBorrowExpr(e, expected, scope)
 
 	case *ast.BinaryExpr:
 		return c.checkBinaryExpr(e, expected, scope)
@@ -789,7 +791,7 @@ func (c *Checker) checkUnaryExpr(e *ast.UnaryExpr, expected types.TypeID, scope 
 	return c.checkExpr(e.Expr, expected, scope)
 }
 
-func (c *Checker) checkBorrowExpr(e *ast.BorrowExpr, scope *symbols.Scope) types.TypeID {
+func (c *Checker) checkBorrowExpr(e *ast.BorrowExpr, expected types.TypeID, scope *symbols.Scope) types.TypeID {
 	sub := c.checkExpr(e.Expr, types.Invalid, scope)
 	if e.IsMut {
 		switch c.analyzePlaceMutability(e.Expr, scope) {
@@ -844,6 +846,19 @@ func (c *Checker) checkBorrowExpr(e *ast.BorrowExpr, scope *symbols.Scope) types
 	}
 	if sub == types.Invalid {
 		return types.Invalid
+	}
+	// 当上下文中期望类型为只读切片 &[T] 且借用源为同元素类型定长数组 [T; N] 时，执行非定尺寸转换 (Unsize Coercion)
+	if !e.IsMut && expected != types.Invalid {
+		expInfo := c.types.Info(expected)
+		if expInfo.Kind == types.KindRef && !expInfo.IsMut {
+			expElemInfo := c.types.Info(expInfo.Elem)
+			if expElemInfo.Kind == types.KindSlice {
+				subInfo := c.types.Info(sub)
+				if subInfo.Kind == types.KindArray && subInfo.Elem == expElemInfo.Elem {
+					return expected
+				}
+			}
+		}
 	}
 	return c.types.Ref(e.IsMut, sub)
 }
@@ -1846,6 +1861,10 @@ func (c *Checker) checkMethodCallExpr(e *ast.MethodCallExpr, scope *symbols.Scop
 			c.typed.markCodegenUnsupported(fmt.Sprintf("%s.%s 尚未在 C11 后端实现", c.types.Format(recType), e.Method), e.Span)
 		}
 		c.checkCallArgsAgainstSignature(c.types.Format(baseID)+"."+e.Method, sig.paramTypes, e.Args, scope, e.Span)
+		// .as_slice() 在定长数组上产生长度静态可确定的只读动态切片视图
+		if e.Method == "as_slice" && recInfo.Kind == types.KindArray {
+			c.recordSliceStaticLength(e, recInfo.Len)
+		}
 		return sig.retType
 	}
 
@@ -1913,6 +1932,11 @@ func (c *Checker) resolveBuiltinMethodSig(recType, baseID types.TypeID, baseInfo
 	case "as_str":
 		if baseID == c.types.StringT {
 			return builtinMethodSig{retType: c.types.StrView}, true
+		}
+	case "as_slice":
+		// .as_slice() 仅支持定长数组基底（D4：初始受支持来源为定长数组），产出零拷贝只读切片视图
+		if baseInfo.Kind == types.KindArray {
+			return builtinMethodSig{retType: c.types.Ref(false, c.types.Slice(baseInfo.Elem))}, true
 		}
 	}
 	return builtinMethodSig{}, false
