@@ -101,6 +101,10 @@ jobs:
   test-compiler:
     name: Bootstrap Compiler Tests
     runs-on: ubuntu-latest
+    env:
+      # Phase 2C.3.0.1: 必需验证环境必须真正执行 GCC 与 Clang 两套独立的 ASan/UBSan
+      # 净化器验证。任一净化器验证无法执行时，测试必须硬失败，而不得以「跳过」充数。
+      WON_REQUIRE_SANITIZERS: "1"
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -109,6 +113,33 @@ jobs:
         uses: actions/setup-go@v5
         with:
           go-version: '1.22'
+
+      - name: Verify Required C Toolchains and Sanitizer Runtimes
+        run: |
+          set -euo pipefail
+          for cc in gcc clang; do
+            if ! command -v "$cc" >/dev/null 2>&1; then
+              echo "::notice::缺少 $cc 编译器，正在安装"
+              sudo apt-get update
+              sudo apt-get install -y "$cc"
+            fi
+            "$cc" --version | head -1
+          done
+
+          # 净化器运行库（libasan / libubsan）必须真实可用：
+          # 编译器存在但净化器运行库缺失时，ASan/UBSan 验证无法执行，
+          # 此时必须安装并复验，绝不允许让测试以「跳过」通过。
+          printf 'int main(void) { return 0; }\n' > /tmp/won_sanitizer_probe.c
+          for cc in gcc clang; do
+            if ! "$cc" -std=c11 -fsanitize=address,undefined /tmp/won_sanitizer_probe.c -o "/tmp/won_sanitizer_probe_$cc" 2>"/tmp/won_sanitizer_probe_$cc.log"; then
+              echo "::notice::$cc 净化器运行库缺失，正在安装 libasan/libubsan"
+              cat "/tmp/won_sanitizer_probe_$cc.log" || true
+              sudo apt-get update
+              sudo apt-get install -y libasan-dev libubsan-dev || sudo apt-get install -y libasan8 libubsan1 || true
+              "$cc" -std=c11 -fsanitize=address,undefined /tmp/won_sanitizer_probe.c -o "/tmp/won_sanitizer_probe_$cc"
+            fi
+            echo "$cc ASan/UBSan 净化器运行库可用"
+          done
 
       - name: Verify Go Formatting
         run: |

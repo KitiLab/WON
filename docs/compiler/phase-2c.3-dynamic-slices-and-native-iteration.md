@@ -2,6 +2,7 @@
 
 > **Document Status**: `IMPLEMENTED`
 > **Milestone**: Phase 2C.3.0 — Read-only borrowed dynamic slices (`&[T]`)
+> **Verification Hardening**: Phase 2C.3.0.1 — see [§5.2 Verification Design](#52-verification-design)
 > **Target ABI**: `x86_64-redhat-linux-gnu` (Linux x86_64 LP64, ISO C11 `-std=c11 -pedantic-errors -Wall -Wextra -Werror`)
 > **Design Source of Truth**: [`docs/design/slice-abi.md`](../design/slice-abi.md) (owner-approved D1–D6)
 
@@ -167,16 +168,52 @@ never report `WON-GEN-002`.
 
 ## 5. Verification Matrix
 
+### 5.1 Evidence
+
 | Area | Evidence |
 |---|---|
 | Frontend tests | `internal/checker/slice_test.go` — supported forms, rejected sources, static bounds rejection, ownership negatives and positives, range-iteration gating |
 | TIR tests | `internal/tir/slice_test.go` — valid slice IR accepted, malformed IR rejected (result type, base mutability, element type mismatch, unsupported base kind, missing / non-integer index operand, non-integer range bounds), deterministic dump |
-| Native execution | `internal/codegen/c11/slice_exec_test.go` — view creation, length, element access, subslice, nested subslice, empty view, empty iteration, iteration sum, break/continue, unsize coercion, borrow-view semantics, element-type preservation; exact stdout asserted under **both GCC and Clang** |
-| Runtime bounds failure | `internal/codegen/c11/slice_exec_test.go` — dynamic index and dynamic range abort with the established boundary-failure messages |
-| Memory safety | The native execution suite re-runs every program under **ASan + UBSan** (`-fsanitize=address,undefined`) and fails on any memory error |
+| Native execution | `internal/codegen/c11/slice_exec_test.go` — view creation, length, element access, subslice, nested subslice, empty view, empty iteration, iteration sum, break/continue, unsize coercion, borrow-view semantics, element-type preservation, inclusive ranges; exact stdout **and** exit status asserted under **both GCC and Clang** |
+| Inclusive ranges | `internal/codegen/c11/slice_exec_test.go` — `s[0..=1]`, inclusive range ending at the final valid index, single-element inclusive range, nested inclusive range; exact resulting length and element values, under both GCC and Clang |
+| Runtime bounds failure | `internal/codegen/c11/slice_exec_test.go` — dynamic index, dynamic range and dynamic **inclusive** range abort under both GCC and Clang; stderr is asserted to be **exactly** the established boundary-failure message, and the process wait status is inspected to require `SIGABRT` |
+| Memory safety | `internal/codegen/c11/slice_sanitizer_test.go` — the same corpus is executed under **GCC ASan + UBSan** and **Clang ASan + UBSan** as two **independent** suites; neither may stand in for the other |
+| Zero-copy view | `internal/codegen/c11/slice_zero_copy_test.go` — generated-C assertions (no allocator or copy call inside any slice-view initializer, no nested compound literal, the view must reference the array's own element storage) plus a runtime allocation-guard probe that proves the backing-storage pointer, the length and the element values are unchanged and that **no** allocator call occurs |
 | CLI end-to-end | `tests/slice_cli_test.go` — `wonc check` / `wonc build` production path, exact stdout and exit status, fail-closed gating, compile-time vs runtime diagnostic separation |
-| Fuzzing | `internal/codegen/c11/slice_fuzz_test.go` — `FuzzSliceViewAndBounds` (45 s, 172 357 executions, 0 crashes) plus 84 deterministic slice seeds |
+| Fuzzing | `internal/codegen/c11/slice_fuzz_test.go` — `FuzzSliceViewAndBounds` (45 s, 308 291 executions, 0 crashes) plus 84 deterministic slice seeds |
 | Regression suite | `go test ./...` in `compiler/poc` — all packages green |
+
+### 5.2 Verification Design
+
+**Exit status and signal termination.** A process terminated by `abort()` is reported by the
+shell as the numeric status `128 + SIGABRT`, while Go's `ExitError.ExitCode()` reports `-1`.
+Neither representation can be used to distinguish signal termination from an ordinary
+non-zero exit, so every native execution in the slice suite parses the real process wait
+status (`syscall.WaitStatus`) and asserts `Signaled()` plus `Signal() == SIGABRT` explicitly.
+An unexpected non-zero exit is never silently accepted.
+
+**Independent sanitizer suites.** GCC and Clang sanitizers run as two separate top-level
+tests (`TestC11SliceSanitizerGCC`, `TestC11SliceSanitizerClang`). The previous design —
+prefer GCC, fall back to Clang, and log a skip when neither is usable — is removed: a
+Clang sanitizer pass can no longer stand in for a missing GCC sanitizer pass.
+
+| Situation | Behaviour |
+|---|---|
+| Compiler and sanitizer runtime usable | The suite runs and every case must pass |
+| Compiler or sanitizer runtime unavailable, local environment | The suite is **skipped** with an explicit message stating that the sanitizer verification was *not* performed for that compiler |
+| Compiler or sanitizer runtime unavailable, required CI environment | The suite **fails** |
+
+The required CI environment is selected by `WON_REQUIRE_SANITIZERS=1`. The CI job
+`Bootstrap Compiler Tests` sets it, and additionally installs / verifies `gcc`, `clang` and
+their sanitizer runtimes (`libasan`, `libubsan`) before running the suite, so that a
+missing toolchain can never be mistaken for a passing sanitizer verification.
+
+**Local environments with a relocated sanitizer runtime.** On some distributions the
+compiler's `libasan.so` linker script embeds an absolute path that does not exist on the
+machine, while the runtime itself is present. Setting `WON_SANITIZER_LIB_DIR` to a
+directory holding corrected `libasan.so` / `libubsan.so` linker scripts adds that directory
+to the sanitizer link search path and makes the GCC suite genuinely executable locally.
+`LD_LIBRARY_PATH` must additionally point at the runtime libraries themselves.
 
 ---
 
