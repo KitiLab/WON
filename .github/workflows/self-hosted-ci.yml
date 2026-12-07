@@ -23,7 +23,7 @@ jobs:
         uses: actions/setup-go@v5
         with:
           go-version-file: compiler/poc/go.mod
-          cache-dependency-path: compiler/poc/go.sum
+          cache: false
 
       - name: Stage 0 -> Stage 1 (wonc0 builds wonc1)
         run: |

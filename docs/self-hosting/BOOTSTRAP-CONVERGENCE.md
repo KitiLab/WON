@@ -25,11 +25,11 @@ $ otool -L /tmp/wonc2
 
 Both `/tmp/wonc2.won.c` (emitted by `wonc1`) and `/tmp/wonc3.won.c` (emitted by `wonc2`) are identical byte-for-byte:
 
-- Lines: `4205`
-- Bytes: `211858`
+- Lines: `4208`
+- Bytes: `212053`
 - `cmp -s /tmp/wonc2.won.c /tmp/wonc3.won.c`: exit code `0` (`CONVERGED_EXACT`)
-- SHA-256 (`/tmp/wonc2.won.c`): `e2089ec7cbcfcd6c03951a480d35e3f1876a9d59e54d223388bdcfa593b913c7`
-- SHA-256 (`/tmp/wonc3.won.c`): `e2089ec7cbcfcd6c03951a480d35e3f1876a9d59e54d223388bdcfa593b913c7`
+- SHA-256 (`/tmp/wonc2.won.c`): `870f5d072df371ad41a296823f689c37d13ee533fef2b58696b4964bd66035b3`
+- SHA-256 (`/tmp/wonc3.won.c`): `870f5d072df371ad41a296823f689c37d13ee533fef2b58696b4964bd66035b3`
 
 ## Functional Smoke Check
 

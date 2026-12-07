@@ -10,7 +10,7 @@ Date: 2026-12-07
 
 ## Reproducible Source-Based Recovery Procedure
 
-Given a converged C11 source snapshot (`/tmp/wonc2.won.c` produced by Stage 2, SHA-256 `e2089ec7cbcfcd6c03951a480d35e3f1876a9d59e54d223388bdcfa593b913c7`):
+Given a converged C11 source snapshot (`/tmp/wonc2.won.c` produced by Stage 2, SHA-256 `870f5d072df371ad41a296823f689c37d13ee533fef2b58696b4964bd66035b3`):
 
 ```bash
 # On macOS (x86_64 or ARM64) or Linux (x86_64 glibc):
