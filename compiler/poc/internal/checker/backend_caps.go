@@ -389,6 +389,13 @@ func (c *Checker) verifyExprBackendCaps(expr ast.Expr, sliceAliasVars map[symbol
 			}
 			c.verifyExprBackendCaps(arg, sliceAliasVars, true)
 		}
+		if tid != types.Invalid {
+			retInfo := c.types.Info(tid)
+			if retInfo.Kind == types.KindRef && c.types.Info(retInfo.Elem).Kind == types.KindSlice {
+				c.typed.markCodegenUnsupported(fmt.Sprintf("FFI 调用 '%s::%s' 禁止返回切片视图 '%s'", e.Namespace, e.Function, c.types.Format(tid)), e.Span)
+				return
+			}
+		}
 		if reason := c.c11UnsupportedTypeReason(tid, capPosValue); reason != "" && tid != c.types.Unit {
 			c.typed.markCodegenUnsupported(fmt.Sprintf("FFI 调用 '%s::%s' %s", e.Namespace, e.Function, reason), e.Span)
 		}
@@ -562,12 +569,9 @@ func (c *Checker) c11UnsupportedTypeReason(id types.TypeID, pos capTypePos) stri
 			return ""
 		}
 		if c.types.Info(info.Elem).Kind == types.KindSlice {
-			// 只读动态切片视图 &[T]：Phase 2C.4.2 开放内部函数形参、局部绑定与表达式位置；返回值仍保持 Fail-Closed。
+			// 只读动态切片视图 &[T]：Phase 2C.4.3 开放内部函数形参、返回值、局部绑定与表达式位置。
 			if info.IsMut {
 				return fmt.Sprintf("使用可变切片视图类型 '%s'，可变切片在当前 C11 后端尚未开放", c.types.Format(id))
-			}
-			if pos == capPosReturn {
-				return fmt.Sprintf("使用切片视图类型 '%s'，切片视图作为函数返回值尚未在当前 C11 后端完成验证", c.types.Format(id))
 			}
 			if c.isSupportedSliceElem(c.types.Info(info.Elem).Elem) {
 				return ""
