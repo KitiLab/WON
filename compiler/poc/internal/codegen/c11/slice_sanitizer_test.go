@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -39,8 +40,13 @@ func sanitizerExtraFlags() []string {
 // detect_leaks=1 打开泄漏检测，halt_on_error=1 使 UBSan 在首个未定义行为处立即终止。
 func sanitizerEnv() []string {
 	env := os.Environ()
+	// Darwin/Apple Clang 的 ASan 不支持 detect_leaks=1（LeakSanitizer）；Linux CI 保持强制开启。
+	asanOpts := "ASAN_OPTIONS=detect_leaks=1:abort_on_error=1:halt_on_error=1"
+	if runtime.GOOS == "darwin" {
+		asanOpts = "ASAN_OPTIONS=abort_on_error=1:halt_on_error=1"
+	}
 	env = append(env,
-		"ASAN_OPTIONS=detect_leaks=1:abort_on_error=1:halt_on_error=1",
+		asanOpts,
 		"UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1",
 	)
 	return env

@@ -316,6 +316,10 @@ func lookupCToolchain(name string) (cToolchain, bool) {
 	if out, err := exec.Command(path, "--version").CombinedOutput(); err == nil {
 		tc.ver = strings.TrimSpace(strings.SplitN(string(out), "\n", 2)[0])
 	}
+	// macOS 上的 /usr/bin/gcc 实为 Apple Clang 别名，绝不能当作 GNU GCC 参与双编译器验证。
+	if name == "gcc" && strings.Contains(strings.ToLower(tc.ver), "clang") {
+		return cToolchain{name: name}, false
+	}
 	return tc, true
 }
 

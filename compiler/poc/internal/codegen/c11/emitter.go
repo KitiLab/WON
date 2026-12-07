@@ -1529,7 +1529,10 @@ func (fs *fnEmitState) emitInstruction(inst tir.Instruction) error {
 		if inst.Dest == tir.InvalidValue || !fs.declaredVal[inst.Dest] {
 			return nil
 		}
-		pExpr, isZST, isOmitted := fs.placeCExpr(inst.Place)
+		pExpr, isZST, isOmitted, err := fs.placeCExpr(inst.Place)
+		if err != nil {
+			return err
+		}
 		if isZST || isOmitted {
 			zTyp, err := c.typeCName(inst.Type, PosValue)
 			if err != nil {
@@ -1559,7 +1562,10 @@ func (fs *fnEmitState) emitInstruction(inst tir.Instruction) error {
 			c.writeLine(fmt.Sprintf("(void)(%s);", src))
 			return nil
 		}
-		pExpr, _, isOmitted := fs.placeCExpr(inst.Place)
+		pExpr, _, isOmitted, err := fs.placeCExpr(inst.Place)
+		if err != nil {
+			return err
+		}
 		if isOmitted {
 			c.writeLine(fmt.Sprintf("(void)(%s);", src))
 			return nil
@@ -1583,13 +1589,19 @@ func (fs *fnEmitState) emitInstruction(inst tir.Instruction) error {
 				if len(noDeref.Projections) == 0 {
 					c.writeLine(fmt.Sprintf("%s = %s;", valCTempName(inst.Dest), fs.localNames[p.Local]))
 				} else {
-					baseExpr, _, _ := fs.placeCExpr(noDeref)
+					baseExpr, _, _, err := fs.placeCExpr(noDeref)
+					if err != nil {
+						return err
+					}
 					c.writeLine(fmt.Sprintf("%s = %s;", valCTempName(inst.Dest), baseExpr))
 				}
 				return nil
 			}
 		}
-		pExpr, _, isOmitted := fs.placeCExpr(p)
+		pExpr, _, isOmitted, err := fs.placeCExpr(p)
+		if err != nil {
+			return err
+		}
 		if isOmitted {
 			c.needZSTDummy = true
 			ptrC, err := c.typeCName(inst.Type, PosValue)
@@ -1617,7 +1629,10 @@ func (fs *fnEmitState) emitInstruction(inst tir.Instruction) error {
 	case tir.OpOwnershipTransfer:
 		// 若 @owned 移交承载原本的表达式寄存器目标，搬运句柄值供紧随的 OpForeignCall 使用；标志清理由 Drop 展开显式保证
 		if inst.Dest != tir.InvalidValue && fs.declaredVal[inst.Dest] {
-			pExpr, _, _ := fs.placeCExpr(inst.Place)
+			pExpr, _, _, err := fs.placeCExpr(inst.Place)
+			if err != nil {
+				return err
+			}
 			c.writeLine(fmt.Sprintf("%s = %s;", valCTempName(inst.Dest), pExpr))
 		}
 		return nil
@@ -1850,21 +1865,23 @@ func (fs *fnEmitState) emitExtract(inst tir.Instruction) error {
 	srcValExpr := srcExpr
 	// 只读动态切片视图在 C11 中即为胖指针结构体本身（与 &str 的 _won_str_t 约定同构），
 	// 其取值不经过解引用；其余引用类型沿用既有解引用语义。
-	_, srcIsSliceView := c.sliceViewLayout(inst.Src.Type)
+	sliceLay, srcIsSliceView, err := c.sliceViewLayout(inst.Src.Type)
+	if err != nil {
+		return err
+	}
 	// 零尺寸元素切片没有物理存储：其数据指针恒为 NULL，绝不可被解引用或参与指针算术。
 	var sliceElemC string
 	sliceElemIsZST := false
 	if srcIsSliceView {
-		sliceLay, ok := c.sliceViewLayout(inst.Src.Type)
-		if !ok {
-			return newCapErr("WON-GEN-002", "切片元素抽取无法解析切片视图布局", inst.Span, "")
-		}
 		elemC, cerr := c.typeCName(sliceLay.ElemType, PosValue)
 		if cerr != nil {
 			return cerr
 		}
 		sliceElemC = elemC
-		sliceElemIsZST = c.sliceElementIsZST(sliceLay.ElemType)
+		sliceElemIsZST, err = c.sliceElementIsZST(sliceLay.ElemType)
+		if err != nil {
+			return err
+		}
 	}
 	if srcRefDeref && !srcIsSliceView {
 		srcValExpr = fmt.Sprintf("(*(%s))", srcExpr)
@@ -1993,31 +2010,35 @@ func (fs *fnEmitState) emitExtract(inst tir.Instruction) error {
 
 // sliceViewLayout 判定给定类型是否为只读动态切片视图 &[T]，并返回其原生布局。
 // 只读切片视图在 C11 中映射为胖指针结构体 { const T* ptr; size_t len; }。
-func (c *emitCtx) sliceViewLayout(tid tir.TypeID) (*TypeLayout, bool) {
+func (c *emitCtx) sliceViewLayout(tid tir.TypeID) (*TypeLayout, bool, error) {
 	ti := c.tt.Info(tid)
 	if ti.Kind != tir.TypeRef || ti.IsMut {
-		return nil, false
+		return nil, false, nil
 	}
 	if c.tt.Info(ti.Elem).Kind != tir.TypeSlice {
-		return nil, false
+		return nil, false, nil
 	}
 	lay, err := c.layoutOf(tid)
-	if err != nil || !lay.IsSliceView {
-		return nil, false
+	if err != nil {
+		return nil, false, err
 	}
-	return lay, true
+	if !lay.IsSliceView {
+		return nil, false, nil
+	}
+	return lay, true, nil
 }
 
 // sliceElementIsZST 判定只读动态切片视图的元素类型是否为零尺寸类型。
 //
 // 零尺寸元素没有物理存储：切片视图只能携带逻辑长度，其数据指针恒为 NULL，
-// 且后端绝不会对其执行指针算术或解引用。
-func (c *emitCtx) sliceElementIsZST(elemType tir.TypeID) bool {
+// 且后端绝不会对其执行指针算术或解引用。若布局查询失败，必须显式传播错误，
+// 绝不可静默回退为非零尺寸类型。
+func (c *emitCtx) sliceElementIsZST(elemType tir.TypeID) (bool, error) {
 	lay, err := c.layoutOf(elemType)
 	if err != nil {
-		return false
+		return false, err
 	}
-	return lay.IsZST || lay.LogicalZeroSized
+	return lay.IsZST || lay.LogicalZeroSized, nil
 }
 
 // emitSliceView 发射只读动态切片视图构造（Extract + ProjSubslice）。
@@ -2048,7 +2069,10 @@ func (fs *fnEmitState) emitSliceView(inst tir.Instruction, srcExpr string, destV
 	resType := resLay.CName
 
 	// 零尺寸元素类型没有物理元素存储：视图只携带逻辑长度，数据指针恒为 NULL。
-	elemIsZST := c.sliceElementIsZST(elemType)
+	elemIsZST, err := c.sliceElementIsZST(elemType)
+	if err != nil {
+		return err
+	}
 
 	// 基底形态：定长数组借用 &[T; N] 或只读切片视图 &[T]
 	baseTi := tt.Info(inst.Src.Type)
@@ -2225,7 +2249,10 @@ func (fs *fnEmitState) emitArrayInit(inst tir.Instruction) error {
 	if !ok || len(agg.AggItems) != 1 {
 		return newCapErr("WON-GEN-002", "定长数组初始化缺少重复元素操作数", inst.Span, "")
 	}
-	targetName, _, isOmitted := fs.placeCExpr(inst.Place)
+	targetName, _, isOmitted, err := fs.placeCExpr(inst.Place)
+	if err != nil {
+		return err
+	}
 	elemOp := agg.AggItems[0].Value
 	if isOmitted {
 		if !fs.isZeroConstantOperand(elemOp) {
@@ -2735,7 +2762,10 @@ func (fs *fnEmitState) emitDrop(inst tir.Instruction) error {
 	if _, ok := fs.glueMap[inst.GlueID]; !ok {
 		return newCapErr("WON-GEN-002", fmt.Sprintf("Drop 指令引用未知胶水 g%d", inst.GlueID), inst.Span, "")
 	}
-	pExpr, _, isOmitted := fs.placeCExpr(inst.Place)
+	pExpr, _, isOmitted, err := fs.placeCExpr(inst.Place)
+	if err != nil {
+		return err
+	}
 	if isOmitted {
 		return nil
 	}
@@ -2748,7 +2778,10 @@ func (fs *fnEmitState) emitCondDrop(inst tir.Instruction) error {
 		return newCapErr("WON-GEN-002", fmt.Sprintf("CondDrop 指令引用未知胶水 g%d", inst.GlueID), inst.Span, "")
 	}
 	dfName := dropFlagCVarName(inst.FlagID)
-	pExpr, _, isOmitted := fs.placeCExpr(inst.Place)
+	pExpr, _, isOmitted, err := fs.placeCExpr(inst.Place)
+	if err != nil {
+		return err
+	}
 	c := fs.ctx
 	c.writeLine(fmt.Sprintf("if (%s) {", dfName))
 	c.indent++
@@ -2915,13 +2948,13 @@ func (fs *fnEmitState) emitSwitchTerminator(term tir.Terminator) error {
 	return nil
 }
 
-func (fs *fnEmitState) placeCExpr(p tir.Place) (expr string, isZST bool, isOmitted bool) {
+func (fs *fnEmitState) placeCExpr(p tir.Place) (expr string, isZST bool, isOmitted bool, err error) {
 	c := fs.ctx
 	expr = fs.localNames[p.Local]
 	curType := p.RootType
 	activeVariant := -1
 	if fs.sliceAliases[p.Local] {
-		return expr, false, false
+		return expr, false, false, nil
 	}
 
 	for _, proj := range p.Projections {
@@ -2952,7 +2985,7 @@ func (fs *fnEmitState) placeCExpr(p tir.Place) (expr string, isZST bool, isOmitt
 		case tir.ProjField, tir.ProjTupleField:
 			lay, err := c.layoutOf(curType)
 			if err != nil {
-				return expr, false, false
+				return "", false, false, err
 			}
 			var fl *FieldLayout
 			fieldPrefix := ""
@@ -2965,7 +2998,7 @@ func (fs *fnEmitState) placeCExpr(p tir.Place) (expr string, isZST bool, isOmitt
 			}
 			activeVariant = -1
 			if fl == nil || fl.Omitted {
-				return expr, true, true
+				return expr, true, true, nil
 			}
 			expr = fmt.Sprintf("((%s)%s.%s)", expr, fieldPrefix, fl.CName)
 			curType = fl.Type
@@ -2973,20 +3006,24 @@ func (fs *fnEmitState) placeCExpr(p tir.Place) (expr string, isZST bool, isOmitt
 		case tir.ProjConstIndex:
 			lay, err := c.layoutOf(curType)
 			if err != nil {
-				return expr, false, false
+				return "", false, false, err
 			}
 			activeVariant = -1
 			if lay.IsZST {
-				return expr, true, true
+				return expr, true, true, nil
 			}
 			if lay.IsSliceView {
 				// 动态切片下标：索引必须针对运行期切片长度校验，绝不使用静态长度
-				if c.sliceElementIsZST(lay.ElemType) {
+				elemIsZST, zerr := c.sliceElementIsZST(lay.ElemType)
+				if zerr != nil {
+					return "", false, false, zerr
+				}
+				if elemIsZST {
 					// 零尺寸元素切片：边界校验必须保留（索引值仍被消费），
 					// 但绝不访问恒为 NULL 的数据指针，只产出规范哑元。
 					c.needBoundsS = true
 					c.writeLine(fmt.Sprintf("(void)_won_chk_idx_s(INT64_C(%d), ((%s).len));", proj.ConstIndex, expr))
-					return expr, true, true
+					return expr, true, true, nil
 				}
 				c.needBoundsS = true
 				expr = fmt.Sprintf("((%s).ptr[_won_chk_idx_s(INT64_C(%d), ((%s).len))])", expr, proj.ConstIndex, expr)
@@ -3004,24 +3041,28 @@ func (fs *fnEmitState) placeCExpr(p tir.Place) (expr string, isZST bool, isOmitt
 		case tir.ProjDynIndex:
 			lay, err := c.layoutOf(curType)
 			if err != nil {
-				return expr, false, false
+				return "", false, false, err
 			}
 			activeVariant = -1
 			if lay.IsSliceView {
 				// 动态切片下标：索引必须针对运行期切片长度校验，绝不使用静态长度
-				if c.sliceElementIsZST(lay.ElemType) {
+				elemIsZST, zerr := c.sliceElementIsZST(lay.ElemType)
+				if zerr != nil {
+					return "", false, false, zerr
+				}
+				if elemIsZST {
 					// 零尺寸元素切片：边界校验必须保留（索引临时变量因此被消费），
 					// 但绝不访问恒为 NULL 的数据指针，只产出规范哑元。
 					idxExpr, err := fs.dynIndexCExpr(proj, fmt.Sprintf("((%s).len)", expr))
 					if err != nil {
-						return expr, false, false
+						return "", false, false, err
 					}
 					c.writeLine(fmt.Sprintf("(void)(%s);", idxExpr))
-					return expr, true, true
+					return expr, true, true, nil
 				}
 				idxExpr, err := fs.dynIndexCExpr(proj, fmt.Sprintf("((%s).len)", expr))
 				if err != nil {
-					return expr, false, false
+					return "", false, false, err
 				}
 				expr = fmt.Sprintf("((%s).ptr[%s])", expr, idxExpr)
 				curType = lay.ElemType
@@ -3029,23 +3070,27 @@ func (fs *fnEmitState) placeCExpr(p tir.Place) (expr string, isZST bool, isOmitt
 			}
 			idxExpr, err := fs.dynIndexCExpr(proj, fmt.Sprintf("((size_t)UINT64_C(%d))", lay.ArrayLen))
 			if err != nil {
-				return expr, false, false
+				return "", false, false, err
 			}
 			if lay.IsZST {
 				// 零尺寸定长数组：边界校验必须保留（索引临时变量因此被消费），
 				// 但绝不访问底层存储，只产出规范哑元。
 				c.writeLine(fmt.Sprintf("(void)(%s);", idxExpr))
-				return expr, true, true
+				return expr, true, true, nil
 			}
 			expr = fmt.Sprintf("((%s).elems[%s])", expr, idxExpr)
 			curType = lay.ElemType
 		}
 	}
 
-	if lay, err := c.layoutOf(curType); err == nil && (lay.IsZST || lay.LogicalZeroSized) {
-		return expr, true, false
+	lay, err := c.layoutOf(curType)
+	if err != nil {
+		return "", false, false, err
 	}
-	return expr, false, false
+	if lay.IsZST || lay.LogicalZeroSized {
+		return expr, true, false, nil
+	}
+	return expr, false, false, nil
 }
 
 func (fs *fnEmitState) operandCExpr(op tir.Operand) (string, error) {
@@ -3055,7 +3100,10 @@ func (fs *fnEmitState) operandCExpr(op tir.Operand) (string, error) {
 	case tir.OperandConst:
 		return fs.constCExpr(op.Const, op.Type)
 	case tir.OperandPlace:
-		expr, isZST, isOmitted := fs.placeCExpr(op.Place)
+		expr, isZST, isOmitted, err := fs.placeCExpr(op.Place)
+		if err != nil {
+			return "", err
+		}
 		if isOmitted || isZST {
 			cTyp, err := fs.ctx.typeCName(op.Type, PosValue)
 			if err != nil {
