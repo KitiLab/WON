@@ -49,3 +49,10 @@ jobs:
       - name: Run Go-Free Self-Hosted Verification Suite
         run: |
           python3 tools/run_selfhosted_tests.py --wonc /tmp/wonc2
+
+      - name: Run Phase 3 Unified CLI, AI, LSP, Examples Suite (No Go)
+        run: |
+          WONC_BIN=/tmp/wonc2 python3 tools/test_won_cli.py
+          WONC_BIN=/tmp/wonc2 python3 tools/won run examples/fast_cli/main.won
+          WONC_BIN=/tmp/wonc2 python3 tools/won run examples/json_pipeline/main.won
+          WONC_BIN=/tmp/wonc2 python3 tools/won run examples/ffi_buffer/main.won
