@@ -218,25 +218,25 @@ func TestC11SliceParamNativeExecAndSanitizer(t *testing.T) {
 	}
 }
 
-// TestC11SliceParamFailClosedNegatives 验证切片返回值、&mut [T] 形参、切片 FFI 与未认证结构体切片元素在 TIR/C11 层保持 Fail-Closed。
+// TestC11SliceParamFailClosedNegatives 验证 &mut [T] 返回值、切片 FFI 与未认证结构体切片元素在 TIR/C11 层保持 Fail-Closed。
 func TestC11SliceParamFailClosedNegatives(t *testing.T) {
-	// 1. 切片返回值在 MapType 与 ValidateProgram 中仍必须被拒止
+	// 1. 可变切片返回值 &mut [T] 在 MapType 与 ValidateProgram 中仍必须被拒止
 	{
 		tt := tir.NewTypeTable()
 		tI32 := tt.Int(true, 32, false, "i32")
-		tSlice := tt.Ref(false, tt.Slice(tI32))
-		if _, err := c11.MapType(tt, tSlice, c11.PosReturn); err == nil {
-			t.Fatalf("MapType(PosReturn) 对 &[i32] 必须保持 Fail-Closed")
+		tMutSlice := tt.Ref(true, tt.Slice(tI32))
+		if _, err := c11.MapType(tt, tMutSlice, c11.PosReturn); err == nil {
+			t.Fatalf("MapType(PosReturn) 对 &mut [i32] 必须保持 Fail-Closed")
 		}
 		fn := &tir.Function{
-			ID: 1, Name: "ret_slice", CallingConv: "WON", ReturnType: tSlice,
-			ParamTypes: []tir.TypeID{tSlice}, EntryBlock: 0, ExitBlock: 0,
-			Locals: []tir.LocalDecl{{ID: 0, Name: "s", Type: tSlice, IsParam: true, ParamIdx: 0}},
-			Blocks: []*tir.BasicBlock{{ID: 0, Label: "entry", Terminator: tir.Terminator{Kind: tir.TermReturn, ReturnVal: &tir.Operand{Kind: tir.OperandPlace, Type: tSlice, Place: tir.Place{Local: 0, RootType: tSlice}}}}},
+			ID: 1, Name: "ret_mut_slice", CallingConv: "WON", ReturnType: tMutSlice,
+			ParamTypes: []tir.TypeID{tMutSlice}, EntryBlock: 0, ExitBlock: 0,
+			Locals: []tir.LocalDecl{{ID: 0, Name: "s", Type: tMutSlice, IsParam: true, ParamIdx: 0}},
+			Blocks: []*tir.BasicBlock{{ID: 0, Label: "entry", Terminator: tir.Terminator{Kind: tir.TermReturn, ReturnVal: &tir.Operand{Kind: tir.OperandPlace, Type: tMutSlice, Place: tir.Place{Local: 0, RootType: tMutSlice}}}}},
 		}
 		prog := &tir.Program{Types: tt, OwnershipOK: true, DropOK: true, Functions: []*tir.Function{fn}}
 		if err := c11.ValidateProgram(prog, c11.DefaultLinuxX86_64()); err == nil {
-			t.Fatalf("ValidateProgram 对切片返回值必须保持 Fail-Closed")
+			t.Fatalf("ValidateProgram 对 &mut [i32] 返回值必须保持 Fail-Closed")
 		}
 	}
 

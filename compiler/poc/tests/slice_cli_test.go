@@ -122,16 +122,15 @@ fn main() -> i32:
 			want: []string{"WON-GEN-002"},
 		},
 		{
-			name: "slice_return",
+			name: "mut_slice_return",
 			src: `
-fn give() -> &[u8]:
-    let arr: [u8; 2] = [1, 2]
-    return arr.as_slice()
+fn give(s: &mut [u8]) -> &mut [u8]:
+    return s
 
 fn main() -> i32:
     return 0
 `,
-			want: []string{"WON-MEM-003", "WON-GEN-002"},
+			want: []string{"WON-GEN-002"},
 		},
 		{
 			name: "range_expression_iteration",
@@ -284,6 +283,63 @@ fn main() -> i32:
 		t.Fatalf("原生执行失败: %v\n%s", err, string(runOut))
 	}
 	want := "first=10 sum=200 pre=100 sub=50 empty=0\n"
+	if string(runOut) != want {
+		t.Fatalf("stdout 不符:\n期望=%q\n实际=%q", want, string(runOut))
+	}
+}
+
+// TestSliceReturnCLIEndToEnd 验证 Phase 2C.4.3 只读切片返回值经由 wonc check / wonc build 的端到端原生执行。
+func TestSliceReturnCLIEndToEnd(t *testing.T) {
+	tmpDir := t.TempDir()
+	woncBin := filepath.Join(tmpDir, "wonc")
+	buildCmd := exec.Command("go", "build", "-o", woncBin, "../cmd/wonc")
+	if out, err := buildCmd.CombinedOutput(); err != nil {
+		t.Fatalf("编译临时 wonc 失败: %v\n%s", err, string(out))
+	}
+
+	src := `
+fn identity(values: &[i32]) -> &[i32]:
+    return values
+
+fn middle(values: &[i32]) -> &[i32]:
+    return values[1..4]
+
+fn forward(values: &[i32]) -> &[i32]:
+    return middle(identity(values))
+
+fn choose(flag: bool, left: &[i32], right: &[i32]) -> &[i32]:
+    if flag:
+        return left
+    return right
+
+fn main() -> i32:
+    var a: [i32; 5] = [10, 20, 30, 40, 50]
+    var b: [i32; 2] = [7, 8]
+    let f = forward(a.as_slice())
+    let c = choose(false, f, b.as_slice())
+    let e = f[1..1]
+    var sum: i32 = 0
+    for v in f:
+        sum = sum + v
+    println("f0={f[0]} sum={sum} c1={c[1]} elen={e.len()}")
+    return 0
+`
+	srcFile := filepath.Join(tmpDir, "slice_return_e2e.won")
+	if err := os.WriteFile(srcFile, []byte(src), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := exec.Command(woncBin, "check", srcFile).CombinedOutput(); err != nil {
+		t.Fatalf("wonc check 失败: %v\n%s", err, string(out))
+	}
+	nativeBin := filepath.Join(tmpDir, "slice_return_bin")
+	if out, err := exec.Command(woncBin, "build", "-o", nativeBin, srcFile).CombinedOutput(); err != nil {
+		t.Fatalf("wonc build 失败: %v\n%s", err, string(out))
+	}
+	runOut, err := exec.Command(nativeBin).CombinedOutput()
+	if err != nil {
+		t.Fatalf("原生执行失败: %v\n%s", err, string(runOut))
+	}
+	want := "f0=20 sum=90 c1=8 elen=0\n"
 	if string(runOut) != want {
 		t.Fatalf("stdout 不符:\n期望=%q\n实际=%q", want, string(runOut))
 	}

@@ -153,11 +153,10 @@ func TestPhase2C3_SliceParamsAndReturnsRemainFailClosed(t *testing.T) {
 		src  string
 	}{
 		{
-			name: "slice_return",
+			name: "mut_slice_return",
 			src: `
-fn give() -> &[u8]:
-    let arr: [u8; 2] = [1, 2]
-    return arr.as_slice()
+fn give_mut(s: &mut [u8]) -> &mut [u8]:
+    return s
 
 fn main() -> i32:
     return 0
