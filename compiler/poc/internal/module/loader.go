@@ -91,9 +91,14 @@ func LoadProgram(entryPath string, report *diagnostic.Report) (*LoadedProgram, e
 			merged.Functions = append(merged.Functions, fn)
 		}
 		for _, decl := range m.prog.Decls {
-			switch decl.(type) {
+			switch d := decl.(type) {
 			case *ast.ImportDecl, *ast.ModuleImportDecl:
 				continue
+			case *ast.StructDecl:
+				for _, f := range d.Fields {
+					ldr.rewriteTypeNode(m, f.Type)
+				}
+				merged.Decls = append(merged.Decls, d)
 			default:
 				merged.Decls = append(merged.Decls, decl)
 			}
@@ -189,7 +194,7 @@ func resolveModuleFile(baseDir string, segs []string) (string, bool) {
 		filepath.Join(baseDir, rel+".won"),
 		filepath.Join(baseDir, rel, "mod.won"),
 	}
-	if segs[0] == "std" {
+	if segs[0] == "std" || segs[0] == "compiler" {
 		if stdRoot := findStdParentDir(); stdRoot != "" {
 			candidates = append(candidates,
 				filepath.Join(stdRoot, rel+".won"),
@@ -279,10 +284,59 @@ func (l *loader) bindImports(m *loadedMod) {
 }
 
 func (l *loader) rewriteFuncCalls(m *loadedMod, fn *ast.FunctionDecl, isEntry bool) {
-	if fn == nil || fn.Body == nil {
+	if fn == nil {
+		return
+	}
+	for _, p := range fn.Params {
+		l.rewriteTypeNode(m, p.TypeAST)
+	}
+	l.rewriteTypeNode(m, fn.ReturnTypeAST)
+	if fn.Body == nil {
 		return
 	}
 	l.rewriteBlock(m, fn.Body, isEntry)
+}
+
+func (l *loader) rewriteTypeNode(m *loadedMod, tn ast.TypeNode) {
+	if tn == nil {
+		return
+	}
+	switch t := tn.(type) {
+	case *ast.NamedType:
+		if len(t.Path) >= 2 {
+			if _, isAlias := m.aliases[t.Path[0]]; isAlias {
+				t.Path = t.Path[1:]
+			}
+		}
+		for _, ga := range t.GenericArgs {
+			l.rewriteTypeNode(m, ga)
+		}
+	case *ast.RefType:
+		l.rewriteTypeNode(m, t.Elem)
+	case *ast.RawPtrType:
+		l.rewriteTypeNode(m, t.Elem)
+	case *ast.SliceType:
+		l.rewriteTypeNode(m, t.Elem)
+	case *ast.ArrayType:
+		l.rewriteTypeNode(m, t.Elem)
+	}
+}
+
+func (l *loader) rewritePattern(m *loadedMod, pat ast.Pattern) {
+	if pat == nil {
+		return
+	}
+	switch p := pat.(type) {
+	case *ast.EnumPattern:
+		if len(p.Path) >= 3 {
+			if _, isAlias := m.aliases[p.Path[0]]; isAlias {
+				p.Path = p.Path[1:]
+			}
+		}
+		for _, sub := range p.Args {
+			l.rewritePattern(m, sub)
+		}
+	}
 }
 
 func (l *loader) rewriteBlock(m *loadedMod, b *ast.BlockStmt, isEntry bool) {
@@ -300,6 +354,7 @@ func (l *loader) rewriteStmt(m *loadedMod, stmt ast.Stmt, isEntry bool) {
 	}
 	switch s := stmt.(type) {
 	case *ast.LetStmt:
+		l.rewriteTypeNode(m, s.TypeAST)
 		s.Init = l.rewriteExpr(m, s.Init, isEntry)
 	case *ast.AssignStmt:
 		s.Value = l.rewriteExpr(m, s.Value, isEntry)
@@ -385,13 +440,25 @@ func (l *loader) rewriteExpr(m *loadedMod, expr ast.Expr, isEntry bool) ast.Expr
 	case *ast.BorrowExpr:
 		e.Expr = l.rewriteExpr(m, e.Expr, isEntry)
 	case *ast.CastExpr:
+		l.rewriteTypeNode(m, e.TargetType)
 		e.Expr = l.rewriteExpr(m, e.Expr, isEntry)
+	case *ast.PathExpr:
+		if len(e.Segments) >= 3 {
+			if _, isAlias := m.aliases[e.Segments[0]]; isAlias {
+				e.Segments = e.Segments[1:]
+			}
+		}
 	case *ast.IndexExpr:
 		e.Object = l.rewriteExpr(m, e.Object, isEntry)
 		e.Index = l.rewriteExpr(m, e.Index, isEntry)
 	case *ast.UnsafeExpr:
 		l.rewriteBlock(m, e.Block, isEntry)
 	case *ast.StructLiteral:
+		if len(e.TypePath) >= 2 {
+			if _, isAlias := m.aliases[e.TypePath[0]]; isAlias {
+				e.TypePath = e.TypePath[1:]
+			}
+		}
 		for i := range e.Fields {
 			e.Fields[i].Value = l.rewriteExpr(m, e.Fields[i].Value, isEntry)
 		}
@@ -410,6 +477,7 @@ func (l *loader) rewriteExpr(m *loadedMod, expr ast.Expr, isEntry bool) ast.Expr
 	case *ast.MatchExpr:
 		e.Subject = l.rewriteExpr(m, e.Subject, isEntry)
 		for _, arm := range e.Arms {
+			l.rewritePattern(m, arm.Pattern)
 			if arm.Guard != nil {
 				arm.Guard = l.rewriteExpr(m, arm.Guard, isEntry)
 			}

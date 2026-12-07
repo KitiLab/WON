@@ -1380,7 +1380,7 @@ func (b *funcBuilder) lowerWhileStmt(s *ast.WhileStmt) {
 
 	b.curBB = headerBB
 	_, condBV := b.lowerExpr(s.Cond)
-	b.terminateSwitchBridge(headerBB, []BlockID{bodyBB, exitBB}, &TerminatorBridge{
+	b.terminateSwitchBridge(b.curBB, []BlockID{bodyBB, exitBB}, &TerminatorBridge{
 		SwitchKind: BridgeSwitchWhile,
 		CondVal:    condBV,
 	}, s.Cond.GetSpan())

@@ -87,3 +87,57 @@ pub struct VecHeader[T]:
 
 pub fn vec_header_new[T](elem_size: u64) -> VecHeader[T]:
     return VecHeader { raw: bytebuf_new(), elem_size: elem_size, count: 0 }
+
+// I64Buf: 基于 ByteBuf 的紧凑 i64 动态数组（用于 AST/TIR/Token 竞技场索引）
+pub struct I64Buf:
+    pub var raw: ByteBuf
+    pub var len: u64
+
+pub fn i64buf_new() -> I64Buf:
+    return I64Buf { raw: bytebuf_new(), len: 0 }
+
+pub fn i64buf_push(b: &mut I64Buf, val: i64) -> bool:
+    if !bytebuf_reserve(&mut (b.raw), 8):
+        return false
+    var v: u64 = val as u64
+    var i: u64 = 0
+    while i < 8:
+        let byte_v = (v & 255) as u8
+        unsafe:
+            won_rt::won_rt_set_byte(b.raw.ptr, b.raw.len + i, byte_v)
+        v = v >> 8
+        i = i + 1
+    b.raw.len = b.raw.len + 8
+    b.len = b.len + 1
+    return true
+
+pub fn i64buf_get(b: &I64Buf, idx: u64) -> i64:
+    if idx >= b.len:
+        return 0
+    let off = idx * 8
+    var v: u64 = 0
+    var i: u64 = 0
+    while i < 8:
+        var byte_v: u64 = 0
+        unsafe:
+            byte_v = won_rt::won_rt_byte_at(b.raw.ptr as *const u8, off + i) as u64
+        v = v | (byte_v << (i * 8))
+        i = i + 1
+    return v as i64
+
+pub fn i64buf_set(b: &mut I64Buf, idx: u64, val: i64):
+    if idx >= b.len:
+        return
+    let off = idx * 8
+    var v: u64 = val as u64
+    var i: u64 = 0
+    while i < 8:
+        let byte_v = (v & 255) as u8
+        unsafe:
+            won_rt::won_rt_set_byte(b.raw.ptr, off + i, byte_v)
+        v = v >> 8
+        i = i + 1
+
+pub fn i64buf_free(b: &mut I64Buf):
+    bytebuf_free(&mut (b.raw))
+    b.len = 0

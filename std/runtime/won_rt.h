@@ -17,6 +17,9 @@
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
+#ifdef __APPLE__
+#include <crt_externs.h>
+#endif
 
 extern char **environ;
 
@@ -301,6 +304,81 @@ static inline uint64_t won_rt_now_ns(void) {
     struct timespec ts;
     clock_gettime(CLOCK_MONOTONIC, &ts);
     return (uint64_t)ts.tv_sec * UINT64_C(1000000000) + (uint64_t)ts.tv_nsec;
+}
+
+static inline int32_t won_rt_argc(void) {
+#ifdef __APPLE__
+    return (int32_t)(*_NSGetArgc());
+#else
+    FILE *f = fopen("/proc/self/cmdline", "rb");
+    if (!f) {
+        return 0;
+    }
+    int32_t count = 0;
+    int ch = 0;
+    while ((ch = fgetc(f)) != EOF) {
+        if (ch == '\0') {
+            count++;
+        }
+    }
+    fclose(f);
+    return count;
+#endif
+}
+
+static inline const uint8_t *won_rt_argv_ptr(int32_t idx) {
+    if (idx < 0) {
+        return (const uint8_t *)"";
+    }
+#ifdef __APPLE__
+    int c = *_NSGetArgc();
+    char **v = *_NSGetArgv();
+    if (idx >= c || !v[idx]) {
+        return (const uint8_t *)"";
+    }
+    return (const uint8_t *)v[idx];
+#else
+    static char buf[65536];
+    static int loaded = 0;
+    static size_t total = 0;
+    if (!loaded) {
+        FILE *f = fopen("/proc/self/cmdline", "rb");
+        if (f) {
+            total = fread(buf, 1, sizeof(buf) - 1, f);
+            fclose(f);
+            buf[total] = '\0';
+        }
+        loaded = 1;
+    }
+    int32_t cur = 0;
+    size_t pos = 0;
+    while (pos < total) {
+        if (cur == idx) {
+            return (const uint8_t *)(buf + pos);
+        }
+        while (pos < total && buf[pos] != '\0') {
+            pos++;
+        }
+        pos++;
+        cur++;
+    }
+    return (const uint8_t *)"";
+#endif
+}
+
+static inline uint64_t won_rt_argv_len(int32_t idx) {
+    const char *s = (const char *)won_rt_argv_ptr(idx);
+    return (uint64_t)strlen(s);
+}
+
+static inline int32_t won_rt_host_target_code(void) {
+#if defined(__APPLE__) && defined(__aarch64__)
+    return 3; /* macos-arm64 */
+#elif defined(__APPLE__) && defined(__x86_64__)
+    return 2; /* macos-x86_64 */
+#else
+    return 1; /* linux-x86_64-gnu */
+#endif
 }
 
 #endif

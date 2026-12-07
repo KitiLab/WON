@@ -760,7 +760,12 @@ func (l *lowerer) lowerFunctionWithOverride(fn *cfg.FuncCFG, df *drop.DropElabor
 	}
 
 	rebuildBlockEdges(outFn)
-	// 当非 unit 函数的所有路径均已显式返回且没有任何前驱跳转到空 exit 块时，exit 块实质不可达，标记为 TermUnreachable。
+	// 标记不可达空基本块与全部路径均已返回时的空 exit 块为 TermUnreachable
+	for _, blk := range outFn.Blocks {
+		if blk != nil && blk.ID != outFn.EntryBlock && len(blk.Predecessors) == 0 && blk.Terminator.Kind == 0 {
+			blk.Terminator.Kind = tir.TermUnreachable
+		}
+	}
 	if outFn.ExitBlock >= 0 && int(outFn.ExitBlock) < len(outFn.Blocks) {
 		if exitBlk := outFn.Blocks[outFn.ExitBlock]; exitBlk != nil &&
 			outFn.ExitBlock != outFn.EntryBlock &&

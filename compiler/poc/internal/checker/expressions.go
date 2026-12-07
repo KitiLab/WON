@@ -1771,7 +1771,7 @@ func (c *Checker) mapCReturnTypeToTypeID(ret string) types.TypeID {
 		return c.types.U64
 	case "size_t":
 		return c.types.USize
-	case "const char *", "const char*":
+	case "const char *", "const char*", "const uint8_t *", "const uint8_t*":
 		return c.types.RawPtr(false, c.types.U8)
 	case "unsigned char *", "unsigned char*", "uint8_t *", "uint8_t*":
 		return c.types.RawPtr(true, c.types.U8)
