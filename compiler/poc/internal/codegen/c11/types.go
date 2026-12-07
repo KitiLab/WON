@@ -102,9 +102,6 @@ func MapType(tt *tir.TypeTable, tid tir.TypeID, pos TypePos) (string, error) {
 			if info.IsMut {
 				return "", fmt.Errorf("可变切片视图 '&mut [T]' 尚未支持 C11 代码生成")
 			}
-			if pos == PosParam {
-				return "", fmt.Errorf("只读切片视图 '&[T]' 作为函数形参尚未在当前 C11 后端完成验证")
-			}
 			if pos == PosReturn {
 				return "", fmt.Errorf("只读切片视图 '&[T]' 作为函数返回值尚未在当前 C11 后端完成验证")
 			}

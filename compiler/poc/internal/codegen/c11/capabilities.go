@@ -136,6 +136,11 @@ func validateFunctionCaps(prog *tir.Program, fn *tir.Function, glueMap map[tir.D
 		if _, err := MapType(tt, pt, PosParam); err != nil {
 			return newCapErr("WON-GEN-002", fmt.Sprintf("函数 '%s' 形参 #%d 类型 %s 不支持 C11 生成: %v", fn.Name, i+1, tt.Format(pt), err), fn.Span, "")
 		}
+		if ti := tt.Info(pt); ti.Kind == tir.TypeRef && !ti.IsMut {
+			if si := tt.Info(ti.Elem); si.Kind == tir.TypeSlice && !isSupportedSliceParamElem(tt, si.Elem, make(map[tir.TypeID]bool, 8)) {
+				return newCapErr("WON-GEN-002", fmt.Sprintf("函数 '%s' 形参 #%d 切片元素类型 %s 尚未在当前 C11 后端完成验证", fn.Name, i+1, tt.Format(si.Elem)), fn.Span, "")
+			}
+		}
 	}
 
 	// ISO C11 §5.1.2.2.1 main ABI 守卫
@@ -809,6 +814,50 @@ func isFFISafeType(tt *tir.TypeTable, tid tir.TypeID, isArg bool) bool {
 			return false
 		}
 		return IsScalarOrChar(ei) || (ei.Kind == tir.TypeStruct && ei.IsOpaqueForeign) || ei.Kind == tir.TypeUnit || isSupportedArrayType(tt, ti.Elem)
+	default:
+		return false
+	}
+}
+
+// isSupportedSliceParamElem 判定只读切片形参的元素类型是否属于 Phase 2C.4.2 已验证的安全子集：
+// 已认证标量/字符、unit 以及经批准的纯零尺寸无资源结构体/定长数组；其余类型按 Fail-Closed 拒止。
+func isSupportedSliceParamElem(tt *tir.TypeTable, tid tir.TypeID, seen map[tir.TypeID]bool) bool {
+	if tt == nil || !tt.Valid(tid) || seen[tid] {
+		return false
+	}
+	seen[tid] = true
+	defer delete(seen, tid)
+	ti := tt.Info(tid)
+	if IsScalarOrChar(ti) || ti.Kind == tir.TypeUnit {
+		return true
+	}
+	switch ti.Kind {
+	case tir.TypeArray:
+		return ti.ArrayLen == 0 || isPureZSTSliceElem(tt, ti.Elem, seen)
+	case tir.TypeStruct:
+		return !ti.IsOpaqueForeign && isPureZSTSliceElem(tt, tid, seen)
+	default:
+		return false
+	}
+}
+
+func isPureZSTSliceElem(tt *tir.TypeTable, tid tir.TypeID, seen map[tir.TypeID]bool) bool {
+	ti := tt.Info(tid)
+	switch ti.Kind {
+	case tir.TypeUnit:
+		return true
+	case tir.TypeArray:
+		return ti.ArrayLen == 0 || isPureZSTSliceElem(tt, ti.Elem, seen)
+	case tir.TypeStruct:
+		if ti.IsOpaqueForeign {
+			return false
+		}
+		for _, f := range ti.Fields {
+			if !isPureZSTSliceElem(tt, f.Type, seen) {
+				return false
+			}
+		}
+		return true
 	default:
 		return false
 	}
