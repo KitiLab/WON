@@ -231,7 +231,7 @@ On **December 7, 2026**, the KitiLab project owner ratified the following six de
 
 1. **2C.4.1 — Provenance Verification & CFG Contextual Coercion (`IMPLEMENTED`)**: Verified `validateParamDerefChainAuthority` on direct `OriginSet.Params` slice returns + subslices + multi-param `choose` + caller NLL (`liveness.go` root-carrier fix); implemented and tested `CompSliceView` contextual coercion at call and return boundaries in `internal/cfg/builder.go`.
 2. **2C.4.2 — Slice Function Parameters (`IMPLEMENTED`)**: Unlocked `PosParam` in `c11/types.go` and `capPosParam` in `checker/backend_caps.go` with consistent element capability policy (D2); verified typedef-before-prototype ordering and descriptor-by-value C11 execution; slice returns and slice FFI remain fail-closed.
-3. **2C.4.3 — Slice Returns & Call-Site Substitution**: Unlock `PosReturn` in `c11/types.go` and `capPosReturn` in `checker/backend_caps.go`; verify call-site origin substitution end-to-end.
+3. **2C.4.3 — Slice Returns & Call-Site Substitution (`IMPLEMENTED`)**: Unlocked `PosReturn` in `c11/types.go` and `capPosReturn` in `checker/backend_caps.go` with consistent D2 element capability and D3 aggregate-return fail-closed enforcement; verified Strategy B `FuncSummary`, call-site origin substitution, multi-origin `choose` unions, NLL release, and native C11 return-by-value execution.
 4. **2C.4.4 — Native Execution, Sanitizer & CLI Suites**: Complete `slice_fn_test.go` (native execution, provenance negatives, CLI `wonc check`/`wonc build`, fuzzing) and verify on Linux CI (`WON_REQUIRE_SANITIZERS=1`).
 
 ---
