@@ -128,9 +128,16 @@ func validateFunctionCaps(prog *tir.Program, fn *tir.Function, glueMap map[tir.D
 		return newCapErr("WON-GEN-002", fmt.Sprintf("方法与关联函数 '%s' 尚未在当前 C11 后端实现代码生成", fn.Name), fn.Span, "")
 	}
 
-	// 检查泛型未单态化签名
+	// 检查泛型未单态化签名与切片返回元素能力约束
 	if _, err := MapType(tt, fn.ReturnType, PosReturn); err != nil {
 		return newCapErr("WON-GEN-002", fmt.Sprintf("函数 '%s' 返回类型 %s 不支持 C11 生成: %v", fn.Name, tt.Format(fn.ReturnType), err), fn.Span, "")
+	}
+	if rti := tt.Info(fn.ReturnType); rti.Kind == tir.TypeRef && !rti.IsMut {
+		if rsi := tt.Info(rti.Elem); rsi.Kind == tir.TypeSlice && !isSupportedSliceParamElem(tt, rsi.Elem, make(map[tir.TypeID]bool, 8)) {
+			return newCapErr("WON-GEN-002", fmt.Sprintf("函数 '%s' 返回切片元素类型 %s 尚未在当前 C11 后端完成验证", fn.Name, tt.Format(rsi.Elem)), fn.Span, "")
+		}
+	} else if typeContainsSliceRef(tt, fn.ReturnType, make(map[tir.TypeID]bool, 8)) {
+		return newCapErr("WON-GEN-002", fmt.Sprintf("函数 '%s' 返回值 '%s' 包含切片引用成员，含切片聚合返回尚未开放", fn.Name, tt.Format(fn.ReturnType)), fn.Span, "")
 	}
 	for i, pt := range fn.ParamTypes {
 		if _, err := MapType(tt, pt, PosParam); err != nil {
@@ -861,4 +868,45 @@ func isPureZSTSliceElem(tt *tir.TypeTable, tid tir.TypeID, seen map[tir.TypeID]b
 	default:
 		return false
 	}
+}
+
+func typeContainsSliceRef(tt *tir.TypeTable, tid tir.TypeID, seen map[tir.TypeID]bool) bool {
+	if tt == nil || !tt.Valid(tid) || seen[tid] {
+		return false
+	}
+	seen[tid] = true
+	defer delete(seen, tid)
+	ti := tt.Info(tid)
+	switch ti.Kind {
+	case tir.TypeRef:
+		return tt.Info(ti.Elem).Kind == tir.TypeSlice
+	case tir.TypeArray:
+		return typeContainsSliceRef(tt, ti.Elem, seen)
+	case tir.TypeTuple:
+		for _, el := range ti.Elems {
+			if typeContainsSliceRef(tt, el, seen) {
+				return true
+			}
+		}
+	case tir.TypeStruct:
+		for _, f := range ti.Fields {
+			if typeContainsSliceRef(tt, f.Type, seen) {
+				return true
+			}
+		}
+	case tir.TypeEnum:
+		for _, v := range ti.Variants {
+			for _, te := range v.TupleElems {
+				if typeContainsSliceRef(tt, te, seen) {
+					return true
+				}
+			}
+			for _, sf := range v.StructFields {
+				if typeContainsSliceRef(tt, sf.Type, seen) {
+					return true
+				}
+			}
+		}
+	}
+	return false
 }
