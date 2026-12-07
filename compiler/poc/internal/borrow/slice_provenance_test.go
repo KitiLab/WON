@@ -80,6 +80,33 @@ fn main(cond: bool):
     let _ = ma
     let _ = mb
 `)
+
+	// 4. 多层嵌套转发、返回子切片再切片以及预绑定定长数组引用返回强转
+	assertPass(t, "DeepForwardAndPreboundReturnCoercion", `
+fn f1(values: &[i32]) -> &[i32]:
+    return values
+
+fn f2(values: &[i32]) -> &[i32]:
+    return f1(values)[1..3]
+
+fn f3(values: &[i32]) -> &[i32]:
+    return f2(values)
+
+fn coerce_ret(r: &[i32; 4]) -> &[i32]:
+    return r
+
+fn main():
+    var arr: [i32; 4] = [10, 20, 30, 40]
+    let out = f3(arr.as_slice())
+    let x = out[0]
+    let _ = x
+    let r: &[i32; 4] = &arr
+    let c = coerce_ret(r)
+    let y = c[1]
+    let _ = y
+    let m = &mut arr
+    let _ = m
+`)
 }
 
 // TestPhase2C4SliceProvenanceNegative 验证局部数组切片逃逸、分支局部逃逸、
@@ -140,4 +167,26 @@ fn main(cond: bool):
     let _ = mb
     let _ = x
 `, "WON-MEM-004")
+
+	// 6. 局部预绑定 &[i32; 3] 返回强转为 &[i32] -> WON-MEM-003
+	assertFailCode(t, "LocalPreboundArrayRefReturnEscape", `
+fn bad_prebound() -> &[i32]:
+    let local: [i32; 3] = [1, 2, 3]
+    let r: &[i32; 3] = &local
+    return r
+`, "WON-MEM-003")
+
+	// 7. 返回切片仍活跃时移动底层非 Copy 所有者 -> WON-MEM-006
+	assertFailCode(t, "MoveBackingOwnerWhileReturnedSliceLive", `
+fn identity_str(values: &[String]) -> &[String]:
+    return values
+
+fn main():
+    let arr: [String; 2] = [String::from("a"), String::from("b")]
+    let out = identity_str(arr.as_slice())
+    let moved = arr
+    let n = out.len()
+    let _ = moved
+    let _ = n
+`, "WON-MEM-006")
 }
