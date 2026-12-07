@@ -244,7 +244,7 @@ func (c *Checker) verifyStmtBackendCaps(stmt ast.Stmt, sliceAliasVars map[symbol
 		if baseInfo.Kind == types.KindRef {
 			baseInfo = c.types.Info(baseInfo.Elem)
 		}
-		if (baseInfo.Kind != types.KindArray && baseInfo.Kind != types.KindSlice) || !c.isC11Scalar(baseInfo.Elem) {
+		if (baseInfo.Kind != types.KindArray && baseInfo.Kind != types.KindSlice) || !c.isSupportedSliceElem(baseInfo.Elem) {
 			c.typed.markCodegenUnsupported(fmt.Sprintf("当前 C11 后端仅支持在定长数组 [T; N] 与只读动态切片 &[T] 上迭代，不支持 '%s'", c.types.Format(c.typed.ExprTypes[s.Iter])), s.Span)
 			return
 		}
@@ -382,6 +382,11 @@ func (c *Checker) verifyExprBackendCaps(expr ast.Expr, sliceAliasVars map[symbol
 
 	case *ast.NamespacedCallExpr:
 		for _, arg := range e.Args {
+			argInfo := c.types.Info(c.typed.ExprTypes[arg])
+			if argInfo.Kind == types.KindRef && c.types.Info(argInfo.Elem).Kind == types.KindSlice {
+				c.typed.markCodegenUnsupported(fmt.Sprintf("FFI 调用 '%s::%s' 禁止传递切片视图参数 '%s'", e.Namespace, e.Function, c.types.Format(c.typed.ExprTypes[arg])), arg.GetSpan())
+				return
+			}
 			c.verifyExprBackendCaps(arg, sliceAliasVars, true)
 		}
 		if reason := c.c11UnsupportedTypeReason(tid, capPosValue); reason != "" && tid != c.types.Unit {
@@ -468,7 +473,7 @@ func (c *Checker) verifyExprBackendCaps(expr ast.Expr, sliceAliasVars map[symbol
 		isSliceBase := baseInfo.Kind == types.KindSlice && !objInfo.IsMut
 		isArrayBase := baseInfo.Kind == types.KindArray
 		if rng, isRange := e.Index.(*ast.RangeExpr); isRange {
-			if !(isArrayBase || isSliceBase) || !c.isC11Scalar(baseInfo.Elem) {
+			if !(isArrayBase || isSliceBase) || !c.isSupportedSliceElem(baseInfo.Elem) {
 				c.typed.markCodegenUnsupported(fmt.Sprintf("当前 C11 后端仅支持在定长数组 [T; N] 与只读动态切片 &[T] 上执行子范围抽取，不支持 '%s'", c.types.Format(c.typed.ExprTypes[e.Object])), e.Span)
 				return
 			}
@@ -481,7 +486,7 @@ func (c *Checker) verifyExprBackendCaps(expr ast.Expr, sliceAliasVars map[symbol
 			c.verifyExprBackendCaps(e.Object, sliceAliasVars, true)
 			return
 		}
-		if isSliceBase && c.isC11Scalar(baseInfo.Elem) {
+		if isSliceBase && c.isSupportedSliceElem(baseInfo.Elem) {
 			c.verifyExprBackendCaps(e.Object, sliceAliasVars, true)
 			if !c.typed.CodegenSupported {
 				return
@@ -512,6 +517,13 @@ func (c *Checker) verifyExprBackendCaps(expr ast.Expr, sliceAliasVars map[symbol
 	default:
 		c.typed.markCodegenUnsupported(fmt.Sprintf("表达式 '%T' 尚未在当前 C11 后端实现代码生成", expr), expr.GetSpan())
 	}
+}
+
+func (c *Checker) isSupportedSliceElem(id types.TypeID) bool {
+	if id == types.Invalid {
+		return false
+	}
+	return c.isC11Scalar(id) || c.types.Info(id).Kind == types.KindUnit
 }
 
 func (c *Checker) isC11Scalar(id types.TypeID) bool {
@@ -550,14 +562,14 @@ func (c *Checker) c11UnsupportedTypeReason(id types.TypeID, pos capTypePos) stri
 			return ""
 		}
 		if c.types.Info(info.Elem).Kind == types.KindSlice {
-			// 只读动态切片视图 &[T]：本阶段仅开放局部绑定与表达式位置。
+			// 只读动态切片视图 &[T]：Phase 2C.4.2 开放内部函数形参、局部绑定与表达式位置；返回值仍保持 Fail-Closed。
 			if info.IsMut {
 				return fmt.Sprintf("使用可变切片视图类型 '%s'，可变切片在当前 C11 后端尚未开放", c.types.Format(id))
 			}
-			if pos == capPosParam || pos == capPosReturn {
-				return fmt.Sprintf("使用切片视图类型 '%s'，切片视图作为函数形参或返回值尚未在当前 C11 后端完成验证", c.types.Format(id))
+			if pos == capPosReturn {
+				return fmt.Sprintf("使用切片视图类型 '%s'，切片视图作为函数返回值尚未在当前 C11 后端完成验证", c.types.Format(id))
 			}
-			if c.isC11Scalar(c.types.Info(info.Elem).Elem) {
+			if c.isSupportedSliceElem(c.types.Info(info.Elem).Elem) {
 				return ""
 			}
 			return fmt.Sprintf("使用切片视图类型 '%s'，其元素类型尚未在当前 C11 后端实现映射", c.types.Format(id))
