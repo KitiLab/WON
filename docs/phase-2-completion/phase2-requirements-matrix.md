@@ -17,7 +17,7 @@
 | 10 | Target-aware C header bindings & FFI contracts | `PARTIALLY_IMPLEMENTED` | Linux `/usr/include/zlib.h` `IMPLEMENTED_VERIFIED`; hardcoded Linux path, no target-aware SDK/triple cache, no SQLite E2E (WP6) |
 | 11 | Fail-closed target capability gates | `IMPLEMENTED_VERIFIED` | `WON-GEN-002`, `WON-INT-001`, `WON-SEM-010`, `WON-MEM-*` |
 | 12 | Structured diagnostics & query foundations | `PARTIALLY_IMPLEMENTED` | `--format=json`, `--dump-tir`, `wonc check` exist; module/target/query inspection needs WP7 completion |
-| 13 | Phase 2C.4.4 slice verification closure | `IMPLEMENTED_AWAITING_VERIFICATION` | `slice_param_test.go` & `slice_return_test.go` pass; design doc & roadmap need WP1 reconciliation |
+| 13 | Phase 2C.4.4 slice verification closure | `IMPLEMENTED_VERIFIED` | Reconciled in WP1; `slice_{provenance,param,return,cli}_test.go` pass (`47820074996`) |
 | 14 | Real non-trivial multi-platform applications (3 classes) | `NOT_IMPLEMENTED` | Only `examples/zlib_compression.won` exists; multi-module utility & SQLite app missing (WP8) |
 | 15 | Multi-target performance baselines | `PARTIALLY_IMPLEMENTED` | `benchmarks/phase0/` Linux-only baseline exists; Phase 2 & macOS baselines missing (WP9) |
 | 16 | Three-target CI (`ubuntu-26.04`, `macos-26-intel`, `macos-26`) | `NOT_IMPLEMENTED` | Only `ubuntu-latest` in `.github/workflows/ci.yml` (WP10) |

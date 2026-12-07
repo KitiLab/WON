@@ -40,7 +40,7 @@ The WON language specification is organized into modular topic specifications:
 | **[syntax-and-grammar.md](syntax-and-grammar.md)** | Lexical structure, indentation tokenization, formal EBNF grammar, and canonical examples | `SPECIFIED` |
 | **[type-system.md](type-system.md)** | Primitive types, composite types, local type inference, generics, traits, and dispatch | `SPECIFIED` |
 | **[ownership-and-memory.md](ownership-and-memory.md)** | Value semantics, borrowing, lifetime-annotation-free safety, explicit sharing, and destruction | `SPECIFIED` |
-| **[ownership-and-borrowing.md](ownership-and-borrowing.md)** | Phase 2B normative ownership, CFG borrowing, NLL region & provenance rules, and test matrix | `ACCEPTED` (ADR-011; `2B.1–2B.2.1` Implemented, `2B.3` Drop Planned) |
+| **[ownership-and-borrowing.md](ownership-and-borrowing.md)** | Phase 2B normative ownership, CFG borrowing, NLL region & provenance rules, and test matrix | `ACCEPTED` (ADR-011; `2B.1–2B.3` & `2C.1–2C.4` Implemented) |
 | **[concurrency-model.md](concurrency-model.md)** | Structured concurrency, task scopes, channel/data transfer, thread safety, and synchronization | `SPECIFIED` |
 | **[error-handling.md](error-handling.md)** | `Option[T]`, `Result[T, E]`, `?` operator, panic/trap semantics, and cleanup determinism | `SPECIFIED` |
 | **[c-interop-and-unsafe.md](c-interop-and-unsafe.md)** | C header imports, ABI type mappings, pointer annotations, and unsafe code boundaries | `SPECIFIED` |
@@ -81,4 +81,4 @@ To ensure complete transparency and prevent confusion between design targets and
 | `NOT IMPLEMENTED` | Rejected, indefinitely deferred, or explicitly outside the scope of current language phases. |
 
 > [!IMPORTANT]
-> A feature marked as `SPECIFIED` is a formal specification commitment, **not an existing compiler feature**. The Phase 0 bootstrap compiler (`wonc0` under `compiler/poc/`) supports only the Phase 0 vertical slice subset documented in [`docs/phase-0-proof-of-concept.md`](../phase-0-proof-of-concept.md). Conformance to this Draft 0.1 specification will be delivered incrementally across Phase 1 through Phase 5.
+> A feature marked as `SPECIFIED` is a formal specification commitment, **not an existing compiler feature**. The bootstrap compiler (`wonc0` under `compiler/poc/`) implements the verified Phase 1B and Phase 2A–2C.4 subset documented in [`docs/roadmap.md`](../roadmap.md), while unimplemented Draft 0.1 features remain fail-closed (`WON-GEN-002`).

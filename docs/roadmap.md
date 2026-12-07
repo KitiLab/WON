@@ -1,8 +1,8 @@
 # WON Development Roadmap
 
-> **Document Status**: `IMPLEMENTED` (Phase 0B–2C.3.0.2 `IMPLEMENTED`; `@repr(C)`/`@repr(packed)` Deferred per ADR-012)  
+> **Document Status**: `IMPLEMENTED` (Phase 0B–2C.4.4 `IMPLEMENTED`; `@repr(C)`/`@repr(packed)` Deferred per ADR-012)  
 > **Author**: KitiLab Engineering  
-> **Last Updated**: Phase 2C.3.0.2 (Canonical Empty Slices & ZST Safety Verified)
+> **Last Updated**: Phase 2C.4.4 (Slice Function APIs, Provenance Substitution & Sanitizer Suites Verified)
 
 ---
 
@@ -148,6 +148,13 @@ The implementation roadmap adheres to strict technical dependency ordering acros
     - *Objective*: Close two representation defects without changing slice semantics — (a) empty sub-range views now use the D2 canonical `{NULL, 0}` form, decided from the validated **result** length instead of the source slice length, with range validation always preceding pointer arithmetic and no pointer arithmetic at all for an empty result; (b) zero-sized element slices no longer produce a non-zero-length view with a NULL pointer that indexing then dereferences — the data pointer is always `NULL`, the logical length is preserved, element access degrades to the established zero-sized dummy, and bounds validation is retained.
     - *Deliverables*: `internal/codegen/c11/emitter.go` (`emitSliceView`, element extraction, `placeCExpr`), `internal/codegen/c11/slice_empty_test.go`, `internal/codegen/c11/slice_zst_test.go`, `internal/codegen/c11/slice_zst_fuzz_test.go`, `docs/design/slice-abi.md` (D2 canonical form, D2.2 zero-sized element types).
     - *Status*: `IMPLEMENTED` (Option A — correct zero-sized slice semantics implemented rather than gated; no new public ABI introduced; all pre-existing fail-closed capabilities preserved).
+  - **2C.3.0.3 (ZST Layout Error Propagation, D2.2 Approval & macOS Test Reconciliation)**:
+    - *Objective*: Propagate `sliceElementIsZST` layout errors fail-closed, ratify `OWNER-APPROVAL-SLICE-D2.2-2026-12-07.md`, and harden macOS compiler/sanitizer test detection without weakening Linux CI.
+    - *Status*: `IMPLEMENTED` (Verified in Linux CI `47814888524`).
+  - **2C.4.1–2C.4.4 (Slice Function APIs & Lifetime-Safe Composition)**:
+    - *Objective*: Enable internal read-only borrowed slice parameters and return values (`_won_slc_<id>_t` passed/returned by value) with CFG contextual `&[T; N] -> &[T]` coercion, ADR-011 Strategy B candidate-origin-set provenance, call-site origin substitution, NLL root-carrier liveness for projected/indexed places, and native GCC/Clang ASan+UBSan+LSan verification.
+    - *Deliverables*: [phase-2c.4-slice-function-apis.md](design/phase-2c.4-slice-function-apis.md) (D1–D6 approved), `internal/borrow/{liveness.go,slice_provenance_test.go}`, `internal/cfg/{builder.go,slice_coercion_test.go}`, `internal/checker/backend_caps.go`, `internal/codegen/c11/{types.go,capabilities.go,slice_param_test.go,slice_return_test.go}`, `tests/slice_cli_test.go`.
+    - *Status*: `IMPLEMENTED` (Verified in Linux CI `47820074996` with `WON_REQUIRE_SANITIZERS=1`; `&mut [T]`, slice FFI, and aggregate-containing-slice returns remain fail-closed).
 - **Separate Future Milestone — General Trait Solver & Structured Concurrency Safety (`scope` / `Send` / `Sync`)**:
   - *Objective*: User `trait` coherence, generic `Copy` conditional bounds, user `impl Drop`, `?` `From`/`Into` conversion (`WON-ERR-002`), auto-traits `Send`/`Sync`, and structured-concurrency task capture enforcement (`WON-CON-001`, Phase 3).
   - *Status*: `PLANNED` (Explicitly separated from Phase 2B core borrow checker).
