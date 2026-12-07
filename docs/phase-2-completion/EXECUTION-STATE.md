@@ -1,8 +1,8 @@
 # WON Phase 2 Completion Campaign — Execution State
 
-> **Last Updated**: 2026-12-07T21:35:00+08:00  
-> **Current Package**: WP7 (Structured Diagnostics & Query Foundations) -> Advancing to WP8 (Runtime Verification & 3 Native Applications)  
-> **Current HEAD**: `bc35817`  
+> **Last Updated**: 2026-12-07T21:42:00+08:00  
+> **Current Package**: WP8 (Runtime Verification & 3 Native Applications) -> Advancing to WP9 (Multi-Target Performance Baselines)  
+> **Current HEAD**: `2cc5ad7`  
 > **Latest CI Run**: `47827100848`
 
 ---
@@ -15,7 +15,8 @@
 - **WP4 — Multi-file module system**: Commit `2d19a31`. Added `internal/module/loader.go` (`<name>.won` / `<name>/mod.won`, `import path [as alias]`, `from path import ...`, cycle detection `WON-MOD-001`, missing module `WON-NAM-004`, `pub` visibility enforcement `WON-VIS-001`, deterministic mangling/merge).
 - **WP5 — Module cache & incremental compilation**: Commit `2d19a31`. Added `internal/cache/cache.go` (target-aware SHA-256 key, atomic temp+rename writes, fail-closed integrity verification, `wonc build --no-cache`). Verified via `TestMultiFileModuleAndIncrementalCacheCLI`.
 - **WP6 — Target-aware C header bindings & FFI contracts**: Commit `bc35817`. Generalized `extractHeaderBindings` / `getOrExtractHeaderBindings`, added `ExtractSqlite3Bindings` + `GetOrExtractSqlite3Bindings` with validated `FFIContractCatalog` sidecar (`schema_version=1.0`), `wonc bindings sqlite3`, and dynamic `-lz` / `-lsqlite3` link selection.
-- **WP7 — Structured diagnostics & compiler-query foundations**: Added `wonc query --format=json` outputting deterministic `schema_version=1.0` JSON (`source_files`, `ownership_checked`, `drop_elaborated`, `codegen_supported`, sorted `symbols`, `diagnostics`). Verified via `TestWonQueryJSONOutputAndDiagnostics`.
+- **WP7 — Structured diagnostics & compiler-query foundations**: Commit `2cc5ad7`. Added `wonc query --format=json` outputting deterministic `schema_version=1.0` JSON (`source_files`, `ownership_checked`, `drop_elaborated`, `codegen_supported`, sorted `symbols`, `diagnostics`).
+- **WP8 — Runtime verification & 3 real native applications**: Added `examples/phase2_apps/multi_mod_app/` (multi-module + generics + slices), `examples/zlib_compression.won` (`zlib` round-trip), and `examples/phase2_apps/sqlite_app/` (`sqlite3` FFI + sidecar contracts), all compiled and executed natively via `TestPhase2ThreeNativeApplications`.
 
 ## Next Package
-- **WP8 — Runtime verification & 3 real native applications**: Multi-module generic utility app, zlib compression app, and SQLite FFI app compiled & executed natively via `wonc build`.
+- **WP9 — Reproducible multi-target performance baselines**: Measured compile/run timings on `macos-x86_64` and benchmark harness ready for Linux & ARM64.

@@ -1,0 +1,12 @@
+pub fn clamp_i32(v: i32, lo: i32, hi: i32) -> i32:
+    if v < lo:
+        return lo
+    if v > hi:
+        return hi
+    return v
+
+pub fn sum_slice(s: &[i32]) -> i32:
+    var total: i32 = 0
+    for x in s:
+        total = total + x
+    return total

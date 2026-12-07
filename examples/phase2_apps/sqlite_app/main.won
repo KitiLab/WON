@@ -1,0 +1,11 @@
+#import <sqlite3.h>
+
+fn main() -> i32:
+    var ver_num: i32 = 0
+    unsafe:
+        ver_num = sqlite3::sqlite3_libversion_number()
+    if ver_num < 3000000:
+        println("APP3_FAIL:", ver_num)
+        return 1
+    println("APP3_SQLITE_OK:", ver_num)
+    return 0

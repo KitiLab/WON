@@ -270,7 +270,8 @@ func ExtractSqlite3Bindings(headerPath string) (*BindingMeta, error) {
 		headerPath = resolved
 	}
 	targetFuncs := map[string]bool{
-		"sqlite3_libversion":  true,
+		"sqlite3_libversion":        true,
+		"sqlite3_libversion_number": true,
 		"sqlite3_open":        true,
 		"sqlite3_close":       true,
 		"sqlite3_exec":        true,

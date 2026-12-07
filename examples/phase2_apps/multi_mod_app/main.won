@@ -1,0 +1,12 @@
+import math_utils
+
+fn identity[T](x: T) -> T:
+    return x
+
+fn main() -> i32:
+    let arr: [i32; 4] = [10, 20, 30, 40]
+    let total = math_utils::sum_slice(arr.as_slice())
+    let clamped = math_utils::clamp_i32(total, 0, 75)
+    let tag = identity[&str]("APP1_OK")
+    println("APP1:", tag, total, clamped)
+    return 0
