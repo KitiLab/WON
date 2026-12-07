@@ -757,6 +757,8 @@ func (b *funcBuilder) lowerStmt(stmt ast.Stmt) {
 			var retTemp ValueID
 			retTemp, retBV = b.lowerExpr(s.Value)
 			retPlace, _ := b.extractPlace(s.Value)
+			retType := b.view.ExprType(s.Value)
+			retBV = b.maybeCoerceBridgeToSlice(retBV, retType, b.fn.ReturnType, s.Span)
 			var stBridge *StatementBridge
 			if retBV != InvalidBridgeVal {
 				stBridge = &StatementBridge{SrcVal: retBV}
@@ -765,7 +767,7 @@ func (b *funcBuilder) lowerStmt(stmt ast.Stmt) {
 				Kind:    OpReturn,
 				Place:   retPlace,
 				SrcTemp: retTemp,
-				Type:    b.view.ExprType(s.Value),
+				Type:    retType,
 				Span:    s.Span,
 				Bridge:  stBridge,
 			})
@@ -850,6 +852,7 @@ func (b *funcBuilder) lowerLetStmt(s *ast.LetStmt) {
 			}
 			b.registerLocal(sym, false, -1, true, curScopeID)
 			b.addLocalToTopScope(sym.ID)
+			coercedBV := b.maybeCoerceBridgeToSlice(initBV, b.view.ExprType(s.Init), sym.Type, ip.Span)
 			b.emit(Statement{
 				Kind:      OpInitAssign,
 				Place:     b.placeForSym(sym, ip.Span),
@@ -857,7 +860,7 @@ func (b *funcBuilder) lowerLetStmt(s *ast.LetStmt) {
 				CopyPlace: copySrc,
 				Type:      sym.Type,
 				Span:      ip.Span,
-				Bridge:    &StatementBridge{SrcVal: initBV},
+				Bridge:    &StatementBridge{SrcVal: coercedBV},
 			})
 			return
 		}
@@ -870,6 +873,7 @@ func (b *funcBuilder) lowerLetStmt(s *ast.LetStmt) {
 		}
 		b.registerLocal(sym, false, -1, true, curScopeID)
 		b.addLocalToTopScope(sym.ID)
+		coercedBV := b.maybeCoerceBridgeToSlice(initBV, b.view.ExprType(s.Init), sym.Type, s.Span)
 		b.emit(Statement{
 			Kind:      OpInitAssign,
 			Place:     b.placeForSym(sym, s.Span),
@@ -877,7 +881,7 @@ func (b *funcBuilder) lowerLetStmt(s *ast.LetStmt) {
 			CopyPlace: copySrc,
 			Type:      sym.Type,
 			Span:      s.Span,
-			Bridge:    &StatementBridge{SrcVal: initBV},
+			Bridge:    &StatementBridge{SrcVal: coercedBV},
 		})
 	}
 }
@@ -2596,6 +2600,34 @@ func findStructFieldType(structType types.TypeID, fieldName string, symTab *symb
 	return fi.Type
 }
 
+// maybeCoerceBridgeToSlice 在上下文期望类型为只读切片 &[T] 而实值类型为 &[T; N] 时，
+// 补充发出 CompSliceView，使调用实参、返回表达式与变量绑定无需依赖具体 AST 语法节点形态。
+func (b *funcBuilder) maybeCoerceBridgeToSlice(bv BridgeValID, srcType, targetType types.TypeID, span diagnostic.Span) BridgeValID {
+	if bv == InvalidBridgeVal || b.view == nil || b.view.GetTypes() == nil {
+		return bv
+	}
+	tctx := b.view.GetTypes()
+	if srcType == types.Invalid {
+		srcType = b.bridgeValType(bv)
+	}
+	if srcType == types.Invalid || targetType == types.Invalid {
+		return bv
+	}
+	srcInfo := tctx.Info(srcType)
+	if srcInfo.Kind != types.KindRef || srcInfo.IsMut {
+		return bv
+	}
+	if _, needsSlice := b.sliceCoercionElem(targetType, srcInfo.Elem); !needsSlice {
+		return bv
+	}
+	return b.pushCompute(ComputeOp{
+		Kind: CompSliceView,
+		Src:  bv,
+		Type: targetType,
+		Span: span,
+	})
+}
+
 // sliceCoercionElem 判定一次只读借用是否需要非定尺寸强制转换为只读动态切片 &[T]。
 // 仅当目标类型为只读切片引用、而源被借类型为同元素类型的定长数组时成立；此时返回切片元素类型。
 func (b *funcBuilder) sliceCoercionElem(targetType, borrowedType types.TypeID) (types.TypeID, bool) {
@@ -3741,8 +3773,20 @@ func (b *funcBuilder) emitCallExpr(calSym *symbols.Symbol, fallbackName string, 
 		argPlaces = append(argPlaces, Place{})
 		argVals = append(argVals, selfBV)
 	}
-	for _, arg := range args {
+	paramBase := 0
+	if selfTemp != nil || selfBV != InvalidBridgeVal {
+		paramBase = 1
+	}
+	tctx := b.view.GetTypes()
+	for i, arg := range args {
 		at, abv := b.lowerExpr(arg)
+		if calSym != nil && tctx != nil {
+			pIdx := paramBase + i
+			if pIdx < calSym.EffectiveParamCount() {
+				expParamType := calSym.EffectiveParamType(pIdx, tctx)
+				abv = b.maybeCoerceBridgeToSlice(abv, b.view.ExprType(arg), expParamType, arg.GetSpan())
+			}
+		}
 		argTemps = append(argTemps, at)
 		argVals = append(argVals, abv)
 		if p, ok := b.extractPlace(arg); ok {

@@ -326,15 +326,17 @@ func resolveActiveLoans(fwd *carrierEnv, live NLLState) map[cfg.LoanID]bool {
 		}
 	}
 	for pKey := range live.Places {
-		if orig, ok := fwd.places[pKey]; ok {
+		orig, exact := fwd.places[pKey]
+		if exact {
 			for lid := range orig.Loans {
 				active[lid] = true
 			}
 		}
-		// 若活跃位置为父结构体本身，聚合其字段借用；若活跃位置是字段但载体只记录于根，亦保守合并
-		for k, orig := range fwd.places {
-			if len(k) > len(pKey) && k[:len(pKey)] == pKey && (k[len(pKey)] == '.' || k[len(pKey)] == '[') {
-				for lid := range orig.Loans {
+		// 若活跃位置为父结构体本身，聚合其字段借用；若活跃位置是下标/字段投影且无精确子位置记录（如 slice[i]），保守合并其根载体
+		for k, kOrig := range fwd.places {
+			if (len(k) > len(pKey) && k[:len(pKey)] == pKey && (k[len(pKey)] == '.' || k[len(pKey)] == '[')) ||
+				(!exact && len(pKey) > len(k) && pKey[:len(k)] == k && (pKey[len(k)] == '.' || pKey[len(k)] == '[')) {
+				for lid := range kOrig.Loans {
 					active[lid] = true
 				}
 			}
