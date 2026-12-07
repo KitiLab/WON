@@ -31,20 +31,8 @@ func (c *Checker) verifyBackendCapabilities(prog *ast.Program) {
 	}
 	for _, decl := range prog.Decls {
 		switch d := decl.(type) {
-		case *ast.StructDecl:
-			c.typed.markCodegenUnsupported("struct 声明与字段布局尚未在 C11 后端实现代码生成", d.Span)
-			return
-		case *ast.EnumDecl:
-			c.typed.markCodegenUnsupported("enum 代数数据类型尚未在 C11 后端实现代码生成", d.Span)
-			return
 		case *ast.TraitDecl:
 			c.typed.markCodegenUnsupported("trait 特质定义尚未在 C11 后端实现代码生成", d.Span)
-			return
-		case *ast.ImplBlock:
-			c.typed.markCodegenUnsupported("impl 方法块尚未在 C11 后端实现代码生成", d.Span)
-			return
-		case *ast.TypeAliasDecl:
-			c.typed.markCodegenUnsupported("type 别名尚未在当前 C11 后端实现降低", d.Span)
 			return
 		case *ast.ModuleDecl:
 			c.typed.markCodegenUnsupported("mod 内联模块尚未在当前 C11 后端实现代码生成", d.Span)
@@ -201,8 +189,13 @@ func (c *Checker) verifyStmtBackendCaps(stmt ast.Stmt, sliceAliasVars map[symbol
 				return
 			}
 			c.verifyExprBackendCaps(lhsNode.Expr, sliceAliasVars, true)
+		case *ast.FieldAccessExpr:
+			c.verifyExprBackendCaps(lhsNode.Object, sliceAliasVars, true)
+		case *ast.IndexExpr:
+			c.verifyExprBackendCaps(lhsNode.Object, sliceAliasVars, true)
+			c.verifyExprBackendCaps(lhsNode.Index, sliceAliasVars, true)
 		default:
-			c.typed.markCodegenUnsupported("成员字段/数组下标赋值尚未在 C11 后端实现代码生成", s.Span)
+			c.typed.markCodegenUnsupported("不支持该左值表达式的 C11 赋值代码生成", s.Span)
 			return
 		}
 
@@ -369,7 +362,7 @@ func (c *Checker) verifyExprBackendCaps(expr ast.Expr, sliceAliasVars map[symbol
 			return
 		}
 		sym := c.typed.CallTargets[e]
-		if sym == nil || sym.Kind == symbols.SymEnumVariant {
+		if sym == nil && e.Callee != "Some" && e.Callee != "Ok" && e.Callee != "Err" {
 			c.typed.markCodegenUnsupported(fmt.Sprintf("函数或变体构造 '%s' 尚未在当前 C11 后端实现", e.Callee), e.Span)
 			return
 		}
@@ -401,6 +394,13 @@ func (c *Checker) verifyExprBackendCaps(expr ast.Expr, sliceAliasVars map[symbol
 		}
 
 	case *ast.MethodCallExpr:
+		if target := c.typed.CallTargets[e]; target != nil && target.Kind == symbols.SymMethod {
+			c.verifyExprBackendCaps(e.Receiver, sliceAliasVars, true)
+			for _, arg := range e.Args {
+				c.verifyExprBackendCaps(arg, sliceAliasVars, true)
+			}
+			return
+		}
 		if len(e.Args) > 0 {
 			c.typed.markCodegenUnsupported(fmt.Sprintf("带实参的方法 '.%s(...)' 尚未在 C11 后端实现", e.Method), e.Span)
 			return
@@ -521,6 +521,48 @@ func (c *Checker) verifyExprBackendCaps(expr ast.Expr, sliceAliasVars map[symbol
 		}
 		c.verifyBlockBackendCaps(e.Block, sliceAliasVars, false)
 
+	case *ast.StructLiteral:
+		for _, f := range e.Fields {
+			c.verifyExprBackendCaps(f.Value, sliceAliasVars, true)
+		}
+
+	case *ast.FieldAccessExpr:
+		c.verifyExprBackendCaps(e.Object, sliceAliasVars, true)
+
+	case *ast.PathExpr:
+		if reason := c.c11UnsupportedTypeReason(tid, capPosValue); reason != "" {
+			c.typed.markCodegenUnsupported(fmt.Sprintf("路径表达式 %s", reason), e.Span)
+		}
+
+	case *ast.CastExpr:
+		c.verifyExprBackendCaps(e.Expr, sliceAliasVars, true)
+		if reason := c.c11UnsupportedTypeReason(tid, capPosValue); reason != "" {
+			c.typed.markCodegenUnsupported(fmt.Sprintf("类型转换目标 %s", reason), e.Span)
+		}
+
+	case *ast.TryExpr:
+		c.verifyExprBackendCaps(e.Expr, sliceAliasVars, true)
+
+	case *ast.MatchExpr:
+		c.verifyExprBackendCaps(e.Subject, sliceAliasVars, true)
+		for _, arm := range e.Arms {
+			if arm.Guard != nil {
+				c.verifyExprBackendCaps(arm.Guard, sliceAliasVars, true)
+			}
+			c.verifyBlockBackendCaps(arm.Body, sliceAliasVars, false)
+		}
+
+	case *ast.TupleLiteral:
+		if len(e.Elems) == 0 {
+			if reason := c.c11UnsupportedTypeReason(tid, capPosValue); reason != "" {
+				c.typed.markCodegenUnsupported(fmt.Sprintf("单元字面量 () %s", reason), e.Span)
+				return
+			}
+		}
+		for _, el := range e.Elems {
+			c.verifyExprBackendCaps(el, sliceAliasVars, true)
+		}
+
 	default:
 		c.typed.markCodegenUnsupported(fmt.Sprintf("表达式 '%T' 尚未在当前 C11 后端实现代码生成", expr), expr.GetSpan())
 	}
@@ -578,20 +620,20 @@ func (c *Checker) c11UnsupportedTypeReason(id types.TypeID, pos capTypePos) stri
 			}
 			return fmt.Sprintf("使用切片视图类型 '%s'，其元素类型尚未在当前 C11 后端实现映射", c.types.Format(id))
 		}
-		if c.isC11Scalar(info.Elem) || c.opaqueForeignTypes[info.Elem] != "" {
+		if c.isC11Scalar(info.Elem) || c.opaqueForeignTypes[info.Elem] != "" ||
+			c.types.Info(info.Elem).Kind == types.KindStruct || c.types.Info(info.Elem).Kind == types.KindEnum {
 			return ""
 		}
 		return fmt.Sprintf("使用引用类型 '%s'，当前 C11 后端尚不支持该底层目标类型", c.types.Format(id))
 	case types.KindRawPtr:
-		if c.isC11Scalar(info.Elem) || c.types.Info(info.Elem).Kind == types.KindUnit || c.opaqueForeignTypes[info.Elem] != "" {
+		if c.isC11Scalar(info.Elem) || c.types.Info(info.Elem).Kind == types.KindUnit || c.opaqueForeignTypes[info.Elem] != "" ||
+			c.types.Info(info.Elem).Kind == types.KindStruct || c.types.Info(info.Elem).Kind == types.KindEnum ||
+			c.types.Info(info.Elem).Kind == types.KindTypeParam {
 			return ""
 		}
 		return fmt.Sprintf("使用原生指针类型 '%s'，当前 C11 后端尚不支持该指向类型", c.types.Format(id))
-	case types.KindStruct:
-		if c.opaqueForeignTypes[id] != "" {
-			return ""
-		}
-		return fmt.Sprintf("使用结构体类型 '%s'，尚未在当前 C11 后端实现映射与代码生成", c.types.Format(id))
+	case types.KindStruct, types.KindEnum:
+		return ""
 	case types.KindArray:
 		return fmt.Sprintf("使用定长数组类型 '%s'，不能按值作为参数、返回值或常规表达式传递", c.types.Format(id))
 	default:

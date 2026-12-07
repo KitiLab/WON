@@ -19,8 +19,6 @@ type matchCoverage struct {
 }
 
 func (c *Checker) checkMatchExpr(m *ast.MatchExpr, expected types.TypeID, scope *symbols.Scope) types.TypeID {
-	c.typed.markCodegenUnsupported("match 模式匹配尚未在 C11 后端实现代码生成", m.Span)
-
 	subjType := c.checkExpr(m.Subject, types.Invalid, scope)
 	cov := matchCoverage{variants: make(map[string]bool)}
 

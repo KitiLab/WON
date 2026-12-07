@@ -153,6 +153,16 @@ func resolveBindings(prog *ast.Program) (map[string]*bindgen.BindingMeta, error)
 				return nil, fmt.Errorf("解析 C 头文件 <%s> 绑定失败: %w", header, err)
 			}
 			bindings["sqlite3"] = meta
+		case "won_rt.h":
+			rtPath := findWonRtHeader()
+			if rtPath == "" {
+				return nil, fmt.Errorf("未找到 std/runtime/won_rt.h")
+			}
+			meta, err := bindgen.ExtractWonRtBindings(rtPath)
+			if err != nil {
+				return nil, fmt.Errorf("解析 <won_rt.h> 绑定失败: %w", err)
+			}
+			bindings["won_rt"] = meta
 		case "payload_loader.h":
 			meta := &bindgen.BindingMeta{
 				HeaderPath: "payload_loader.h",
@@ -192,6 +202,25 @@ func resolveLinkLibs(prog *ast.Program) []string {
 		}
 	}
 	return libs
+}
+
+func findWonRtHeader() string {
+	candidates := []string{
+		filepath.Join("std", "runtime", "won_rt.h"),
+		filepath.Join("..", "std", "runtime", "won_rt.h"),
+		filepath.Join("..", "..", "std", "runtime", "won_rt.h"),
+		filepath.Join("..", "..", "..", "std", "runtime", "won_rt.h"),
+	}
+	for _, c := range candidates {
+		if _, err := os.Stat(c); err == nil {
+			abs, err := filepath.Abs(c)
+			if err == nil {
+				return abs
+			}
+			return c
+		}
+	}
+	return ""
 }
 
 func findBindingCache(filename string) string {
@@ -485,6 +514,9 @@ func runBuild(args []string) {
 	}
 
 	extraCFlags := []string{"-I.", "-Ibenchmarks/phase0/payloads"}
+	if rtHdr := findWonRtHeader(); rtHdr != "" {
+		extraCFlags = append(extraCFlags, "-I", filepath.Dir(rtHdr))
+	}
 	if *includeDir != "" {
 		extraCFlags = append(extraCFlags, "-I", *includeDir)
 	}

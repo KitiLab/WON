@@ -206,7 +206,7 @@ fn main() -> i64:
 		t.Fatalf("合法结构体与固有方法校验失败:\n%s", report.String())
 	}
 	if tp.CodegenSupported {
-		t.Errorf("使用 struct 与 impl 方法的程序必须标记 CodegenSupported = false 以防止 C 后端静默错误生成")
+		t.Errorf("C11 宿主环境 'main() -> i64' 必须标记 CodegenSupported = false")
 	}
 
 	missingFieldSrc := `

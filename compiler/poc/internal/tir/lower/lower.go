@@ -48,6 +48,7 @@ type lowerer struct {
 	tconv            *typeConverter
 	glueIDMap        map[string]tir.DropGlueID
 	fnIDMap          map[symbols.SymbolID]tir.FunctionID
+	fnNameMap        map[symbols.SymbolID]string
 	genericTemplates map[symbols.SymbolID]genericTemplate
 	specByKey        map[string]specEntry
 	specUsedNames    map[string]bool
@@ -70,6 +71,7 @@ func LowerProgram(tp *checker.TypedProgram, bindings map[string]*bindgen.Binding
 		bindings:         bindings,
 		glueIDMap:        make(map[string]tir.DropGlueID),
 		fnIDMap:          make(map[symbols.SymbolID]tir.FunctionID),
+		fnNameMap:        make(map[symbols.SymbolID]string),
 		genericTemplates: make(map[symbols.SymbolID]genericTemplate),
 		specByKey:        make(map[string]specEntry),
 		specUsedNames:    make(map[string]bool),
@@ -332,7 +334,9 @@ func (l *lowerer) registerAllFunctions() {
 		}
 		if _, exists := l.fnIDMap[fn.FuncSym.ID]; !exists {
 			l.fnIDMap[fn.FuncSym.ID] = l.nextFID
-			l.specUsedNames[fn.Name] = true
+			safeName := strings.ReplaceAll(fn.Name, "::", "__")
+			l.fnNameMap[fn.FuncSym.ID] = safeName
+			l.specUsedNames[safeName] = true
 			l.nextFID++
 		}
 	}
@@ -603,7 +607,11 @@ func (l *lowerer) lowerFunction(fn *cfg.FuncCFG, df *drop.DropElaboratedFunc) (*
 			fid = mapped
 		}
 	}
-	return l.lowerFunctionWithOverride(fn, df, fid, fn.Name)
+	fnName := fn.Name
+	if strings.Contains(fnName, "::") {
+		fnName = strings.ReplaceAll(fnName, "::", "__")
+	}
+	return l.lowerFunctionWithOverride(fn, df, fid, fnName)
 }
 
 func (l *lowerer) lowerFunctionWithOverride(fn *cfg.FuncCFG, df *drop.DropElaboratedFunc, fid tir.FunctionID, fnName string) (*tir.Function, error) {
@@ -1439,7 +1447,13 @@ func (fc *fnLowerCtx) lowerCallStatement(tb *tir.BasicBlock, blkID cfg.BlockID, 
 			}
 		} else {
 			targetFID = fc.l.fnIDMap[st.Callee.ID]
+			if mappedName, ok := fc.l.fnNameMap[st.Callee.ID]; ok {
+				calleeName = mappedName
+			}
 		}
+	}
+	if strings.Contains(calleeName, "::") {
+		calleeName = strings.ReplaceAll(calleeName, "::", "__")
 	}
 	if targetFID == tir.InvalidFunc {
 		tb.Instructions = append(tb.Instructions, tir.Instruction{

@@ -315,6 +315,53 @@ func ExtractSqlite3Bindings(headerPath string) (*BindingMeta, error) {
 	return meta, nil
 }
 
+// ExtractWonRtBindings 提取 std/runtime/won_rt.h 的目标感知 C11 运行时与 POSIX 包装声明。
+func ExtractWonRtBindings(headerPath string) (*BindingMeta, error) {
+	targetFuncs := map[string]bool{
+		"won_rt_alloc":       true,
+		"won_rt_realloc":     true,
+		"won_rt_free":        true,
+		"won_rt_memcpy":      true,
+		"won_rt_memcmp":      true,
+		"won_rt_byte_at":     true,
+		"won_rt_set_byte":    true,
+		"won_rt_ptr_add":     true,
+		"won_rt_ptr_is_null": true,
+		"won_rt_file_exists": true,
+		"won_rt_mkdir_p":     true,
+		"won_rt_file_read":   true,
+		"won_rt_file_write":  true,
+		"won_rt_exec":        true,
+		"won_rt_now_ns":      true,
+	}
+	meta, err := extractHeaderBindings(headerPath, targetFuncs, map[string]bool{})
+	if err != nil {
+		return nil, err
+	}
+	fnContracts := make(map[string]FFIFuncContract, len(meta.Functions))
+	for fnName, sig := range meta.Functions {
+		params := make([]FFIParamContract, len(sig.ParamTypes))
+		for i := range sig.ParamTypes {
+			params[i] = FFIParamContract{
+				ParamIndex: i,
+				Ownership:  "raw_unmanaged",
+			}
+		}
+		fnContracts[fnName] = FFIFuncContract{
+			ContractID: "won_rt." + fnName,
+			Params:     params,
+			Return:     FFIReturnContract{Ownership: "raw_unmanaged", BorrowsParam: -1},
+		}
+	}
+	meta.Contracts = &FFIContractCatalog{
+		SchemaVersion: SupportedFFIContractSchemaVersion,
+		HeaderPath:    headerPath,
+		Namespace:     "won_rt",
+		Functions:     fnContracts,
+	}
+	return meta, nil
+}
+
 func extractHeaderBindings(headerPath string, targetFuncs, targetTypedefs map[string]bool) (*BindingMeta, error) {
 	compositeHash, depFiles, err := CalculateCompositeFingerprint(headerPath)
 	if err != nil {

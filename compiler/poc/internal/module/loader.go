@@ -189,6 +189,14 @@ func resolveModuleFile(baseDir string, segs []string) (string, bool) {
 		filepath.Join(baseDir, rel+".won"),
 		filepath.Join(baseDir, rel, "mod.won"),
 	}
+	if segs[0] == "std" {
+		if stdRoot := findStdParentDir(); stdRoot != "" {
+			candidates = append(candidates,
+				filepath.Join(stdRoot, rel+".won"),
+				filepath.Join(stdRoot, rel, "mod.won"),
+			)
+		}
+	}
 	for _, cand := range candidates {
 		if info, err := os.Stat(cand); err == nil && !info.IsDir() {
 			abs, err := filepath.Abs(cand)
@@ -199,6 +207,21 @@ func resolveModuleFile(baseDir string, segs []string) (string, bool) {
 		}
 	}
 	return "", false
+}
+
+func findStdParentDir() string {
+	if env := strings.TrimSpace(os.Getenv("WON_STD_ROOT")); env != "" {
+		return env
+	}
+	for _, p := range []string{".", "..", "../..", "../../.."} {
+		if info, err := os.Stat(filepath.Join(p, "std")); err == nil && info.IsDir() {
+			if abs, err := filepath.Abs(p); err == nil {
+				return abs
+			}
+			return p
+		}
+	}
+	return ""
 }
 
 func (l *loader) bindImports(m *loadedMod) {

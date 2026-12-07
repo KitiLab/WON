@@ -78,7 +78,6 @@ func (c *Checker) collectAndResolveDeclarations(prog *ast.Program) {
 				c.emitDuplicateDecl(d.Name, d.Span, existing.Span)
 			}
 			pStructs = append(pStructs, pendingStruct{decl: d, sym: sym, gs: gScope})
-			c.typed.markCodegenUnsupported("struct 声明与字段布局尚未在 C11 后端实现代码生成", d.Span)
 
 		case *ast.EnumDecl:
 			sym := c.symbols.AllocSymbol(symbols.SymEnum, d.Name, d.Span)
@@ -92,7 +91,6 @@ func (c *Checker) collectAndResolveDeclarations(prog *ast.Program) {
 				c.emitDuplicateDecl(d.Name, d.Span, existing.Span)
 			}
 			pEnums = append(pEnums, pendingEnum{decl: d, sym: sym, gs: gScope})
-			c.typed.markCodegenUnsupported("enum 代数数据类型尚未在 C11 后端实现代码生成", d.Span)
 
 		case *ast.TypeAliasDecl:
 			sym := c.symbols.AllocSymbol(symbols.SymTypeAlias, d.Name, d.Span)
@@ -117,7 +115,6 @@ func (c *Checker) collectAndResolveDeclarations(prog *ast.Program) {
 
 		case *ast.ImplBlock:
 			pImpls = append(pImpls, d)
-			c.typed.markCodegenUnsupported("impl 关联方法实现尚未在 C11 后端实现代码生成", d.Span)
 
 		case *ast.TraitDecl:
 			sym := c.symbols.AllocSymbol(symbols.SymTrait, d.Name, d.Span)

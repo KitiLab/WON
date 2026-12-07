@@ -132,11 +132,9 @@ func (c *Checker) evalExpr(expr ast.Expr, expected types.TypeID, scope *symbols.
 		return c.checkPathExpr(e, expected, scope)
 
 	case *ast.StructLiteral:
-		c.typed.markCodegenUnsupported("结构体/枚举结构体字面量尚未在 C11 后端实现代码生成", e.Span)
 		return c.checkStructLiteral(e, expected, scope)
 
 	case *ast.FieldAccessExpr:
-		c.typed.markCodegenUnsupported("结构体成员字段访问尚未在 C11 后端实现代码生成", e.Span)
 		objType := c.checkExpr(e.Object, types.Invalid, scope)
 		fi := c.resolveField(objType, e.Field, e.Span)
 		if fi != nil {
@@ -222,7 +220,6 @@ func (c *Checker) evalExpr(expr ast.Expr, expected types.TypeID, scope *symbols.
 		return c.types.I64
 
 	case *ast.CastExpr:
-		c.typed.markCodegenUnsupported("显式类型转换 'as' 尚未在 C11 后端实现代码生成", e.Span)
 		targetType := c.resolveAstType(e.TargetType, scope)
 		srcHint := types.Invalid
 		if il, ok := e.Expr.(*ast.IntegerLiteral); ok && il.Valid && il.Suffix == "" && targetType != types.Invalid && c.types.IsInteger(targetType) {
@@ -253,7 +250,6 @@ func (c *Checker) evalExpr(expr ast.Expr, expected types.TypeID, scope *symbols.
 		return c.checkBinaryExpr(e, expected, scope)
 
 	case *ast.TryExpr:
-		c.typed.markCodegenUnsupported("'?' 错误传播操作符尚未在 C11 后端实现代码生成", e.Span)
 		return c.checkTryExpr(e, scope)
 
 	case *ast.CallExpr:
@@ -366,7 +362,6 @@ func (c *Checker) checkIdentifier(e *ast.Identifier, expected types.TypeID, scop
 	c.symbols.NodeSymbols[e] = sym
 
 	if sym.Kind == symbols.SymEnumVariant {
-		c.typed.markCodegenUnsupported("枚举单元变体构造尚未在 C11 后端实现代码生成", e.Span)
 		if sym.Name == "None" {
 			if elem, ok := c.types.IsOption(expected); ok {
 				return c.types.Option(elem)
@@ -389,7 +384,6 @@ func (c *Checker) checkPathExpr(e *ast.PathExpr, expected types.TypeID, scope *s
 		ownerName := e.Segments[0]
 		memberName := e.Segments[1]
 		if ownerName == "Option" && memberName == "None" {
-			c.typed.markCodegenUnsupported("Option::None 尚未在 C11 后端实现代码生成", e.Span)
 			if elem, ok := c.types.IsOption(expected); ok {
 				return c.types.Option(elem)
 			}
@@ -432,7 +426,6 @@ func (c *Checker) checkPathExpr(e *ast.PathExpr, expected types.TypeID, scope *s
 				return types.Invalid
 			}
 			c.typed.VariantRefs[e] = vi
-			c.typed.markCodegenUnsupported("枚举变体值尚未在 C11 后端实现代码生成", e.Span)
 			if vi.Kind != symbols.VariantUnit {
 				c.report.AddDiagnostic(diagnostic.Diagnostic{
 					Code:     "WON-ADT-006",
@@ -1229,15 +1222,12 @@ func (c *Checker) checkCallExpr(e *ast.CallExpr, expected types.TypeID, scope *s
 		return c.types.Bool
 
 	case "Some":
-		c.typed.markCodegenUnsupported("Some(...) 构造尚未在 C11 后端实现", e.Span)
 		return c.checkOptionSomeCall(e.Args, expected, scope, e.Span)
 
 	case "Ok":
-		c.typed.markCodegenUnsupported("Ok(...) 构造尚未在 C11 后端实现", e.Span)
 		return c.checkResultOkCall(e.Args, expected, scope, e.Span)
 
 	case "Err":
-		c.typed.markCodegenUnsupported("Err(...) 构造尚未在 C11 后端实现", e.Span)
 		return c.checkResultErrCall(e.Args, expected, scope, e.Span)
 	}
 
@@ -1557,7 +1547,6 @@ func (c *Checker) checkNamespacedCallExpr(e *ast.NamespacedCallExpr, expected ty
 	// 1. 优先检查是否为内置或用户类型关联方法 / 枚举变体构造 (Option::Some, Result::Ok, String::from, User::new, Enum::Variant)
 	if e.Namespace == "Option" {
 		if e.Function == "Some" {
-			c.typed.markCodegenUnsupported("Option::Some 尚未在 C11 后端实现", e.Span)
 			return c.checkOptionSomeCall(e.Args, expected, scope, e.Span)
 		}
 		c.report.AddDiagnostic(diagnostic.Diagnostic{
@@ -1568,7 +1557,6 @@ func (c *Checker) checkNamespacedCallExpr(e *ast.NamespacedCallExpr, expected ty
 		return types.Invalid
 	}
 	if e.Namespace == "Result" {
-		c.typed.markCodegenUnsupported("Result 构造尚未在 C11 后端实现", e.Span)
 		if e.Function == "Ok" {
 			return c.checkResultOkCall(e.Args, expected, scope, e.Span)
 		}
@@ -1588,7 +1576,6 @@ func (c *Checker) checkNamespacedCallExpr(e *ast.NamespacedCallExpr, expected ty
 		if sym.Kind == symbols.SymEnum {
 			if vi, ok := sym.VariantMap[e.Function]; ok {
 				c.typed.VariantRefs[e] = vi
-				c.typed.markCodegenUnsupported("枚举构造器尚未在 C11 后端实现", e.Span)
 				if vi.Kind != symbols.VariantTuple {
 					c.report.AddDiagnostic(diagnostic.Diagnostic{
 						Code: "WON-ADT-006", Severity: "error",
@@ -1604,7 +1591,6 @@ func (c *Checker) checkNamespacedCallExpr(e *ast.NamespacedCallExpr, expected ty
 		// 静态关联函数 (String::from, Point::new)
 		if mSym, ok := sym.Methods[e.Function]; ok {
 			c.typed.CallTargets[e] = mSym
-			c.typed.markCodegenUnsupported("关联静态方法尚未在 C11 后端实现", e.Span)
 			c.checkCallArgsAgainstSignature(sym.Name+"::"+mSym.Name, mSym.ParamTypes, e.Args, scope, e.Span)
 			return mSym.ReturnType
 		}
@@ -1940,7 +1926,6 @@ func (c *Checker) checkMethodCallExpr(e *ast.MethodCallExpr, scope *symbols.Scop
 		}
 
 		c.typed.CallTargets[e] = methodSym
-		c.typed.markCodegenUnsupported("固有实例方法调用尚未在 C11 后端实现", e.Span)
 		// 先解析方法签名再一次性按期望形参类型检查实参，防止重复诊断
 		c.checkCallArgsAgainstSignature(ownerSym.Name+"."+methodSym.Name, methodSym.ParamTypes, e.Args, scope, e.Span)
 		return methodSym.ReturnType

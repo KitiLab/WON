@@ -1,8 +1,8 @@
 # WON Self-Hosting Campaign — Execution State
 
-> **Last Updated**: 2026-12-07T22:20:00+08:00  
-> **Current Work Package**: WP0 (Live Baseline) -> Advancing to WP1 (Self-Hosting Language Prerequisites)  
-> **Current HEAD**: `545d9684cededd12fb7be103d063ccb882a067fa`  
+> **Last Updated**: 2026-12-07T22:35:00+08:00  
+> **Current Work Package**: WP1 (Self-Hosting Language Prerequisites) -> Advancing to WP2 (Stdlib Foundation)  
+> **Current HEAD**: `f4a577c`  
 > **Latest CI Run**: `47830910804` (`success`)
 
 ---
@@ -25,10 +25,11 @@
 ---
 
 ## Completed Work Packages
-- **WP0 — Live Repository & Governance Audit**: Verified clean `main` at `545d968`, CI `47830910804` green across `ubuntu-latest`, `macos-15` ARM64, `macos-15-intel`, GPG signing active (`A8F20C1C`), audited prerequisite gaps in [`01-prerequisite-matrix.md`](01-prerequisite-matrix.md).
+- **WP0 — Live Repository & Governance Audit**: Commit `f4a577c`.
+- **WP1 — Self-Hosting Language Prerequisites**:
+  - Unlocked `struct`, `enum`, `impl` methods (with `Type::method` -> `Type__method` C identifier mangling in `tir/lower`), `match`, `Option[T]`, `Result[T, E]`, `?` error propagation, `as` casts, field/index LHS assignment, and generic `struct` instantiation through `checker` -> `tir/lower` -> `c11` native execution ([`adt_exec_test.go`](../../compiler/poc/internal/codegen/c11/adt_exec_test.go)).
+  - Added header-only C11/POSIX runtime shim [`std/runtime/won_rt.h`](../../std/runtime/won_rt.h) (`alloc`/`realloc`/`free`, `memcpy`/`memcmp`, `byte_at`/`set_byte`, `file_read`/`file_write`/`file_exists`/`mkdir_p`, `posix_spawn` `won_rt_exec`, `won_rt_now_ns`) + `bindgen.ExtractWonRtBindings` + `std` module root lookup in `internal/module/loader.go`.
+  - Published closure design proposal for owner approval in [`closure-design-proposal.md`](closure-design-proposal.md); closures remain fail-closed (`WON-SEM-010`) pending owner sign-off.
 
 ## Next Work Package
-- **WP1 — Self-Hosting Language Prerequisites**:
-  1. Ungate & verify end-to-end native C11 execution for `struct`, `enum`, `match`, `Option[T]`, `Result[T, E]`, `?`, `impl` methods, and generic `struct`/`enum` monomorphization in `wonc0`.
-  2. Prepare closure design proposal (`docs/self-hosting/closure-design-proposal.md`) for owner approval (without silently inventing closure ABI).
-  3. Enable native `libc` / POSIX C runtime FFI surface (`malloc`/`realloc`/`free`, file I/O, `posix_spawn`) for `std/`.
+- **WP2 — Stdlib Foundation**: Implement & natively test `std/core/`, `std/strings/`, `std/collections/` (`Vec[T]`, `HashMap[K, V]`), `std/io/`, `std/process/`, `std/json/`.
