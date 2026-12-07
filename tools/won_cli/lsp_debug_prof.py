@@ -212,7 +212,17 @@ def run_debug(entry: Path, batch: bool = False, json_mode: bool = False) -> int:
 
         dbg = shutil.which("lldb") if platform.system().lower() == "darwin" else (shutil.which("gdb") or shutil.which("lldb"))
         if dbg is None:
-            print("won debug error: native debugger (lldb/gdb) not found in PATH", file=sys.stderr)
+            if json_mode:
+                print(json.dumps({
+                    "schema_version": SCHEMA_VERSION,
+                    "compiler_version": TOOL_VERSION,
+                    "command": "debug",
+                    "target": host_target(),
+                    "status": "unavailable",
+                    "error": "native debugger (lldb/gdb) not found in PATH",
+                }, indent=2))
+            else:
+                print("won debug error: native debugger (lldb/gdb) not found in PATH", file=sys.stderr)
             return 1
 
         if not batch and not json_mode:
