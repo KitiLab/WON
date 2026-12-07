@@ -1,6 +1,6 @@
 # Slice ABI Design – Owner Approved
 
-> **Status**: `IMPLEMENTED` (Phase 2C.3.0 — read-only borrowed dynamic slices)
+> **Status**: `IMPLEMENTED` (Phase 2C.3.0 — read-only borrowed dynamic slices; D2.2 ratified in [OWNER-APPROVAL-SLICE-D2.2-2026-12-07.md](../decisions/OWNER-APPROVAL-SLICE-D2.2-2026-12-07.md))
 > **Scope**: Read-only borrowed dynamic slices `&[T]` only. Mutable slices, owning
 > dynamic arrays, slice allocation and slice FFI remain fail-closed (`WON-GEN-002`).
 
