@@ -153,20 +153,34 @@ func TestPhase2C3_SliceParamsAndReturnsRemainFailClosed(t *testing.T) {
 		src  string
 	}{
 		{
-			name: "slice_param",
-			src: `
-fn take(s: &[u8]):
-    return
-fn main() -> i32:
-    return 0
-`,
-		},
-		{
 			name: "slice_return",
 			src: `
 fn give() -> &[u8]:
     let arr: [u8; 2] = [1, 2]
     return arr.as_slice()
+
+fn main() -> i32:
+    return 0
+`,
+		},
+		{
+			name: "mut_slice_param",
+			src: `
+fn take_mut(s: &mut [u8]):
+    return
+
+fn main() -> i32:
+    return 0
+`,
+		},
+		{
+			name: "unsupported_slice_elem_param",
+			src: `
+struct Boxed:
+    v: i32
+
+fn take_boxed(s: &[Boxed]):
+    return
 
 fn main() -> i32:
     return 0
@@ -369,5 +383,106 @@ fn main() -> i32:
 	}
 	if !strings.Contains(tp.UnsupportedReason, "for") {
 		t.Fatalf("期望明确记录范围迭代的拒止原因，实际: %q", tp.UnsupportedReason)
+	}
+}
+
+// TestPhase2C4_SliceParamsAndCallCoercion 验证 Phase 2C.4.2 内部只读切片形参正例、
+// 数组到切片调用强转、参数类型不匹配拒止与 FFI 切片参数 Fail-Closed 拒止。
+func TestPhase2C4_SliceParamsAndCallCoercion(t *testing.T) {
+	posCases := []struct {
+		name string
+		src  string
+	}{
+		{
+			name: "single_and_forwarding_slice_param",
+			src: `
+fn first(s: &[i32]) -> i32:
+    return s[0]
+
+fn consume(s: &[i32]) -> i32:
+    return first(s)
+
+fn main() -> i32:
+    let arr: [i32; 3] = [1, 2, 3]
+    return consume(arr.as_slice())
+`,
+		},
+		{
+			name: "multiple_mixed_and_coercion_calls",
+			src: `
+fn mix(k: i32, a: &[i32], b: &[u8]) -> i32:
+    return k + a[0] + (b[0] as i32)
+
+fn count_unit(u: &[unit]) -> usize:
+    return u.len()
+
+fn main() -> i32:
+    let arr: [i32; 2] = [10, 20]
+    let r: &[i32; 2] = &arr
+    let bytes: [u8; 2] = [1u8, 2u8]
+    let u: [unit; 2] = [(), ()]
+    let _ = count_unit(u.as_slice())
+    return mix(1, &arr, &bytes) + mix(2, r, bytes.as_slice())
+`,
+		},
+	}
+
+	for _, tc := range posCases {
+		t.Run(tc.name, func(t *testing.T) {
+			rep := checkSliceSource(tc.src)
+			if rep.HasErrors() {
+				t.Fatalf("切片形参正例必须通过语义与所有权检查，实际报错:\n%s", rep.String())
+			}
+		})
+	}
+
+	// 验证 CodegenSupported == true
+	rep := diagnostic.NewReport()
+	srcGate := `
+fn first(s: &[i32]) -> i32:
+    return s[0]
+
+fn main() -> i32:
+    let arr: [i32; 3] = [0i32; 3]
+    return first(arr.as_slice())
+`
+	lex := lexer.New("slice_param_ok.won", srcGate, rep)
+	p := parser.New(lex, rep, "slice_param_ok.won")
+	prog := p.ParseProgram()
+	chk := checker.New(rep, nil)
+	tp := chk.CheckProgram(prog)
+	if rep.HasErrors() || !tp.CodegenSupported {
+		t.Fatalf("内部切片形参正例必须通过 C11 后端能力门禁: errs=%s reason=%s", rep.String(), tp.UnsupportedReason)
+	}
+
+	// 验证切片元素类型不匹配触发 WON-TYP-001
+	badTypeSrc := `
+fn take_i32(s: &[i32]) -> i32:
+    return s[0]
+
+fn main() -> i32:
+    let bytes: [u8; 2] = [1u8, 2u8]
+    return take_i32(bytes.as_slice())
+`
+	if badRep := checkSliceSource(badTypeSrc); !badRep.HasErrors() || !strings.Contains(badRep.String(), "WON-TYP-001") {
+		t.Fatalf("切片元素类型不匹配必须报 WON-TYP-001，实际:\n%s", badRep.String())
+	}
+
+	// 验证 FFI 调用传入切片视图保持 Fail-Closed (CodegenSupported=false)
+	ffiSrc := `
+fn main() -> i32:
+    let bytes: [u8; 2] = [1u8, 2u8]
+    let s = bytes.as_slice()
+    let _ = zlib::compressBound(s)
+    return 0
+`
+	repFFI := diagnostic.NewReport()
+	lexFFI := lexer.New("slice_ffi_neg.won", ffiSrc, repFFI)
+	pFFI := parser.New(lexFFI, repFFI, "slice_ffi_neg.won")
+	progFFI := pFFI.ParseProgram()
+	chkFFI := checker.New(repFFI, nil)
+	tpFFI := chkFFI.CheckProgram(progFFI)
+	if tpFFI.CodegenSupported {
+		t.Fatalf("FFI 调用传入切片视图必须保持 Fail-Closed (CodegenSupported=false)")
 	}
 }

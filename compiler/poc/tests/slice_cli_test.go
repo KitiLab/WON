@@ -240,3 +240,51 @@ fn main() -> i32:
 		t.Fatalf("运行期边界失败不应报告 WON-GEN-002（编译期代码生成诊断），实际输出:\n%s", string(runOut))
 	}
 }
+
+// TestSliceParamCLIEndToEnd 验证 Phase 2C.4.2 内部只读切片形参经由 wonc check / wonc build 的端到端原生执行。
+func TestSliceParamCLIEndToEnd(t *testing.T) {
+	tmpDir := t.TempDir()
+	woncBin := filepath.Join(tmpDir, "wonc")
+	buildCmd := exec.Command("go", "build", "-o", woncBin, "../cmd/wonc")
+	if out, err := buildCmd.CombinedOutput(); err != nil {
+		t.Fatalf("编译临时 wonc 失败: %v\n%s", err, string(out))
+	}
+
+	src := `
+fn first(values: &[i32]) -> i32:
+    return values[0]
+
+fn sum_scaled(scale: i32, values: &[i32]) -> i32:
+    var total: i32 = 0
+    for v in values:
+        total = total + v
+    return scale * total
+
+fn main() -> i32:
+    let arr: [i32; 4] = [10, 20, 30, 40]
+    let r: &[i32; 4] = &arr
+    let s = arr.as_slice()
+    let empty = s[2..2]
+    println("first={first(s)} sum={sum_scaled(2, &arr)} pre={sum_scaled(1, r)} sub={sum_scaled(1, s[1..3])} empty={sum_scaled(3, empty)}")
+    return 0
+`
+	srcFile := filepath.Join(tmpDir, "slice_param_e2e.won")
+	if err := os.WriteFile(srcFile, []byte(src), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := exec.Command(woncBin, "check", srcFile).CombinedOutput(); err != nil {
+		t.Fatalf("wonc check 失败: %v\n%s", err, string(out))
+	}
+	nativeBin := filepath.Join(tmpDir, "slice_param_bin")
+	if out, err := exec.Command(woncBin, "build", "-o", nativeBin, srcFile).CombinedOutput(); err != nil {
+		t.Fatalf("wonc build 失败: %v\n%s", err, string(out))
+	}
+	runOut, err := exec.Command(nativeBin).CombinedOutput()
+	if err != nil {
+		t.Fatalf("原生执行失败: %v\n%s", err, string(runOut))
+	}
+	want := "first=10 sum=200 pre=100 sub=50 empty=0\n"
+	if string(runOut) != want {
+		t.Fatalf("stdout 不符:\n期望=%q\n实际=%q", want, string(runOut))
+	}
+}
