@@ -54,6 +54,9 @@ func main() {
 	case "bindings":
 		runBindings(os.Args[2:])
 
+	case "query":
+		runQuery(os.Args[2:])
+
 	case "build":
 		runBuild(os.Args[2:])
 
@@ -70,7 +73,8 @@ func printHelp() {
 	fmt.Println("  wonc version                     查看编译器版本与目标架构")
 	fmt.Println("  wonc parse [--format=json] <file> 仅执行规范词法分析与语法解析")
 	fmt.Println("  wonc check [--format=json] <file> 语法与语义检查")
-	fmt.Println("  wonc bindings [zlib]             从系统 C 头文件生成绑定")
+	fmt.Println("  wonc bindings [zlib|sqlite3]      从系统 C 头文件生成绑定")
+	fmt.Println("  wonc query [--format=json] <file> 输出结构化符号/类型/所有权查询 JSON")
 	fmt.Println("  wonc build [--static] [--lto] [-o out] <file> 编译为原生机器码可执行文件")
 }
 

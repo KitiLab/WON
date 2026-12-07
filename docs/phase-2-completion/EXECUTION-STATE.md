@@ -1,8 +1,8 @@
 # WON Phase 2 Completion Campaign — Execution State
 
-> **Last Updated**: 2026-12-07T21:30:00+08:00  
-> **Current Package**: WP6 (Target-Aware SQLite3/zlib Bindings & FFI Sidecar) -> Advancing to WP7 (Structured Diagnostics & Query Foundations)  
-> **Current HEAD**: `2d19a31`  
+> **Last Updated**: 2026-12-07T21:35:00+08:00  
+> **Current Package**: WP7 (Structured Diagnostics & Query Foundations) -> Advancing to WP8 (Runtime Verification & 3 Native Applications)  
+> **Current HEAD**: `bc35817`  
 > **Latest CI Run**: `47827100848`
 
 ---
@@ -14,7 +14,8 @@
 - **WP3 — Bounded generics & concrete monomorphization**: Commit `5821b87`. Added generic call explicit + structural type-arg inference (`checker.TypedProgram.CallGenericArgs`), `cfg.Statement.GenericArgs` propagation, and worklist-driven concrete monomorphization in `tir/lower`. Preserved deferred trait solver (`WON-SEM-010` on `[T: Bound]`).
 - **WP4 — Multi-file module system**: Commit `2d19a31`. Added `internal/module/loader.go` (`<name>.won` / `<name>/mod.won`, `import path [as alias]`, `from path import ...`, cycle detection `WON-MOD-001`, missing module `WON-NAM-004`, `pub` visibility enforcement `WON-VIS-001`, deterministic mangling/merge).
 - **WP5 — Module cache & incremental compilation**: Commit `2d19a31`. Added `internal/cache/cache.go` (target-aware SHA-256 key, atomic temp+rename writes, fail-closed integrity verification, `wonc build --no-cache`). Verified via `TestMultiFileModuleAndIncrementalCacheCLI`.
-- **WP6 — Target-aware C header bindings & FFI contracts**: Generalized `extractHeaderBindings` / `getOrExtractHeaderBindings` in `internal/bindgen/bindgen.go`, added `ExtractSqlite3Bindings` + `GetOrExtractSqlite3Bindings` with validated `FFIContractCatalog` sidecar (`schema_version=1.0`), added `wonc bindings sqlite3`, and dynamic `-lz` / `-lsqlite3` link selection in `wonc build`. Verified 37 `bindgen` tests on real macOS SDK `<sqlite3.h>` and `<zlib.h>`.
+- **WP6 — Target-aware C header bindings & FFI contracts**: Commit `bc35817`. Generalized `extractHeaderBindings` / `getOrExtractHeaderBindings`, added `ExtractSqlite3Bindings` + `GetOrExtractSqlite3Bindings` with validated `FFIContractCatalog` sidecar (`schema_version=1.0`), `wonc bindings sqlite3`, and dynamic `-lz` / `-lsqlite3` link selection.
+- **WP7 — Structured diagnostics & compiler-query foundations**: Added `wonc query --format=json` outputting deterministic `schema_version=1.0` JSON (`source_files`, `ownership_checked`, `drop_elaborated`, `codegen_supported`, sorted `symbols`, `diagnostics`). Verified via `TestWonQueryJSONOutputAndDiagnostics`.
 
 ## Next Package
-- **WP7 — Structured diagnostics & compiler-query foundations**: Deterministic JSON diagnostic protocol & `wonc query` / structured symbol-type query foundations.
+- **WP8 — Runtime verification & 3 real native applications**: Multi-module generic utility app, zlib compression app, and SQLite FFI app compiled & executed natively via `wonc build`.
