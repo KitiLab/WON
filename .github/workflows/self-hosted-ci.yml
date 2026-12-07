@@ -1,0 +1,51 @@
+name: Self-Hosted WON Compiler CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  self-hosted-bootstrap:
+    name: Self-Hosted Bootstrap & Convergence (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ ubuntu-latest, macos-15, macos-15-intel ]
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Go (bootstrap Stage 0 only)
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: compiler/poc/go.mod
+          cache-dependency-path: compiler/poc/go.sum
+
+      - name: Stage 0 -> Stage 1 (wonc0 builds wonc1)
+        run: |
+          (cd compiler/poc && go run ./cmd/wonc build --no-cache -o /tmp/wonc1 ../../compiler/wonc/main.won)
+
+      - name: Stage 1 -> Stage 2 -> Stage 3 & Convergence
+        run: |
+          /tmp/wonc1 build -o /tmp/wonc2 compiler/wonc/main.won
+          /tmp/wonc2 build -o /tmp/wonc3 compiler/wonc/main.won
+          cmp -s /tmp/wonc2.won.c /tmp/wonc3.won.c
+          if [ "$(uname -s)" = "Darwin" ]; then
+            shasum -a 256 /tmp/wonc2.won.c /tmp/wonc3.won.c
+          else
+            sha256sum /tmp/wonc2.won.c /tmp/wonc3.won.c
+          fi
+
+      - name: Verify C11 Disaster Recovery Path (No Go)
+        run: |
+          CC_BIN="${CC:-$(command -v clang || command -v gcc)}"
+          "$CC_BIN" -std=c11 -O2 -Istd/runtime /tmp/wonc2.won.c -o /tmp/wonc_recovered
+          /tmp/wonc_recovered version
+
+      - name: Run Go-Free Self-Hosted Verification Suite
+        run: |
+          python3 tools/run_selfhosted_tests.py --wonc /tmp/wonc2
