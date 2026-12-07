@@ -121,43 +121,37 @@ static inline int32_t won_rt_mkdir_p(const uint8_t *path, uint64_t path_len) {
     return 0;
 }
 
-static inline int32_t won_rt_file_read(const uint8_t *path, uint64_t path_len, uint8_t **out_buf, uint64_t *out_len) {
-    *out_buf = NULL;
+static inline uint8_t *won_rt_file_read(const uint8_t *path, uint64_t path_len, uint64_t *out_len) {
     *out_len = 0;
     char *cpath = won_rt_cstr_dup(path, path_len);
     if (!cpath) {
-        return ENOMEM;
+        return NULL;
     }
     FILE *f = fopen(cpath, "rb");
-    if (!f) {
-        int err = errno;
-        free(cpath);
-        return err;
-    }
     free(cpath);
+    if (!f) {
+        return NULL;
+    }
     if (fseek(f, 0, SEEK_END) != 0) {
-        int err = errno;
         fclose(f);
-        return err;
+        return NULL;
     }
     long sz = ftell(f);
     if (sz < 0) {
-        int err = errno;
         fclose(f);
-        return err;
+        return NULL;
     }
     rewind(f);
     uint8_t *buf = (uint8_t *)malloc((size_t)sz + 1);
     if (!buf) {
         fclose(f);
-        return ENOMEM;
+        return NULL;
     }
     size_t got = sz > 0 ? fread(buf, 1, (size_t)sz, f) : 0;
     fclose(f);
     buf[got] = '\0';
-    *out_buf = buf;
     *out_len = (uint64_t)got;
-    return 0;
+    return buf;
 }
 
 static inline int32_t won_rt_file_write(const uint8_t *path, uint64_t path_len, const uint8_t *data, uint64_t data_len) {
@@ -187,16 +181,16 @@ static inline int32_t won_rt_file_write(const uint8_t *path, uint64_t path_len, 
 }
 
 /* args_nul: NUL-separated argument list (excluding argv[0]), prog is argv[0]. */
-static inline int32_t won_rt_exec(
+static inline uint8_t *won_rt_exec(
     const uint8_t *prog, uint64_t prog_len,
     const uint8_t *args_nul, uint64_t args_len,
-    uint8_t **out_buf, uint64_t *out_len
+    uint64_t *out_len, uint64_t *out_exit
 ) {
-    *out_buf = NULL;
     *out_len = 0;
+    *out_exit = UINT64_C(1);
     char *cprog = won_rt_cstr_dup(prog, prog_len);
     if (!cprog) {
-        return -1;
+        return NULL;
     }
     char *arg_copy = NULL;
     size_t argc = 1;
@@ -204,7 +198,7 @@ static inline int32_t won_rt_exec(
         arg_copy = (char *)malloc((size_t)args_len + 1);
         if (!arg_copy) {
             free(cprog);
-            return -1;
+            return NULL;
         }
         memcpy(arg_copy, args_nul, (size_t)args_len);
         arg_copy[args_len] = '\0';
@@ -221,7 +215,7 @@ static inline int32_t won_rt_exec(
     if (!argv) {
         free(arg_copy);
         free(cprog);
-        return -1;
+        return NULL;
     }
     argv[0] = cprog;
     size_t idx = 1;
@@ -242,7 +236,7 @@ static inline int32_t won_rt_exec(
         free(argv);
         free(arg_copy);
         free(cprog);
-        return -1;
+        return NULL;
     }
 
     posix_spawn_file_actions_t actions;
@@ -262,7 +256,7 @@ static inline int32_t won_rt_exec(
 
     if (rc != 0) {
         close(pipefd[0]);
-        return -1;
+        return NULL;
     }
 
     size_t cap = 4096;
@@ -276,7 +270,7 @@ static inline int32_t won_rt_exec(
                 free(buf);
                 close(pipefd[0]);
                 waitpid(pid, NULL, 0);
-                return -1;
+                return NULL;
             }
             buf = nb;
         }
@@ -290,17 +284,17 @@ static inline int32_t won_rt_exec(
     if (buf) {
         buf[total] = '\0';
     }
-    *out_buf = buf;
     *out_len = (uint64_t)total;
 
     int status = 0;
     if (waitpid(pid, &status, 0) < 0) {
-        return -1;
+        *out_exit = UINT64_C(1);
+    } else if (WIFEXITED(status)) {
+        *out_exit = (uint64_t)WEXITSTATUS(status);
+    } else {
+        *out_exit = UINT64_C(1);
     }
-    if (WIFEXITED(status)) {
-        return WEXITSTATUS(status);
-    }
-    return -1;
+    return buf;
 }
 
 static inline uint64_t won_rt_now_ns(void) {

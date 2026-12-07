@@ -1,0 +1,18 @@
+#import <won_rt.h>
+
+pub struct ExecOutput:
+    pub exit_code: i32
+    pub out_ptr: *mut u8
+    pub out_len: u64
+
+pub fn run_exec(prog: *const u8, prog_len: u64, args_nul: *const u8, args_len: u64) -> ExecOutput:
+    var out_p: *mut u8
+    var out_l: u64 = 0
+    var out_rc: u64 = 1
+    unsafe:
+        out_p = won_rt::won_rt_exec(prog, prog_len, args_nul, args_len, &mut out_l, &mut out_rc)
+    return ExecOutput { exit_code: out_rc as i32, out_ptr: out_p, out_len: out_l }
+
+pub fn free_exec_output(eo: ExecOutput):
+    unsafe:
+        won_rt::won_rt_free(eo.out_ptr as *mut unit)

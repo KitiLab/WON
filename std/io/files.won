@@ -1,0 +1,38 @@
+#import <won_rt.h>
+
+pub struct FileData:
+    pub ptr: *mut u8
+    pub len: u64
+    pub err: i32
+
+pub fn file_exists(path: *const u8, path_len: u64) -> bool:
+    var ok: bool = false
+    unsafe:
+        ok = won_rt::won_rt_file_exists(path, path_len)
+    return ok
+
+pub fn mkdir_p(path: *const u8, path_len: u64) -> i32:
+    var rc: i32 = 0
+    unsafe:
+        rc = won_rt::won_rt_mkdir_p(path, path_len)
+    return rc
+
+pub fn read_file_bytes(path: *const u8, path_len: u64) -> FileData:
+    var out_ptr: *mut u8
+    var out_len: u64 = 0
+    var err_code: i32 = 0
+    unsafe:
+        out_ptr = won_rt::won_rt_file_read(path, path_len, &mut out_len)
+        if won_rt::won_rt_ptr_is_null(out_ptr as *const unit):
+            err_code = 1
+    return FileData { ptr: out_ptr, len: out_len, err: err_code }
+
+pub fn write_file_bytes(path: *const u8, path_len: u64, data: *const u8, data_len: u64) -> i32:
+    var rc: i32 = 0
+    unsafe:
+        rc = won_rt::won_rt_file_write(path, path_len, data, data_len)
+    return rc
+
+pub fn free_file_data(fd: FileData):
+    unsafe:
+        won_rt::won_rt_free(fd.ptr as *mut unit)

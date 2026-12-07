@@ -1,0 +1,89 @@
+#import <won_rt.h>
+
+// ByteBuf: 连续动态字节缓冲区（支持 ZST/空状态、倍增扩容、容量溢出检测与显式释放）
+pub struct ByteBuf:
+    pub var ptr: *mut u8
+    pub var len: u64
+    pub var cap: u64
+
+pub fn bytebuf_new() -> ByteBuf:
+    var null_p: *mut unit
+    unsafe:
+        null_p = won_rt::won_rt_alloc(0)
+    return ByteBuf { ptr: null_p as *mut u8, len: 0, cap: 0 }
+
+pub fn bytebuf_reserve(buf: &mut ByteBuf, extra: u64) -> bool:
+    let needed = buf.len + extra
+    if needed < buf.len:
+        return false
+    if needed <= buf.cap:
+        return true
+    var new_cap: u64 = buf.cap
+    if new_cap == 0:
+        new_cap = 16
+    while new_cap < needed:
+        if new_cap > 9223372036854775807:
+            return false
+        new_cap = new_cap * 2
+    var new_ptr: *mut unit
+    var is_null: bool = false
+    unsafe:
+        new_ptr = won_rt::won_rt_realloc(buf.ptr as *mut unit, new_cap)
+        is_null = won_rt::won_rt_ptr_is_null(new_ptr as *const unit)
+    if is_null:
+        return false
+    buf.ptr = new_ptr as *mut u8
+    buf.cap = new_cap
+    return true
+
+pub fn bytebuf_push(buf: &mut ByteBuf, b: u8) -> bool:
+    if !bytebuf_reserve(&mut (*buf), 1):
+        return false
+    unsafe:
+        won_rt::won_rt_set_byte(buf.ptr, buf.len, b)
+    buf.len = buf.len + 1
+    return true
+
+pub fn bytebuf_append(buf: &mut ByteBuf, src: *const u8, n: u64) -> bool:
+    if n == 0:
+        return true
+    if !bytebuf_reserve(&mut (*buf), n):
+        return false
+    unsafe:
+        let dst = won_rt::won_rt_ptr_add(buf.ptr as *mut unit, buf.len)
+        won_rt::won_rt_memcpy(dst, src as *const unit, n)
+    buf.len = buf.len + n
+    return true
+
+pub fn bytebuf_get(buf: &ByteBuf, idx: u64) -> Option[u8]:
+    if idx >= buf.len:
+        return None
+    var v: u8 = 0
+    unsafe:
+        v = won_rt::won_rt_byte_at(buf.ptr as *const u8, idx)
+    return Some(v)
+
+pub fn bytebuf_pop(buf: &mut ByteBuf) -> Option[u8]:
+    if buf.len == 0:
+        return None
+    buf.len = buf.len - 1
+    var v: u8 = 0
+    unsafe:
+        v = won_rt::won_rt_byte_at(buf.ptr as *const u8, buf.len)
+    return Some(v)
+
+pub fn bytebuf_free(buf: &mut ByteBuf):
+    unsafe:
+        won_rt::won_rt_free(buf.ptr as *mut unit)
+        buf.ptr = won_rt::won_rt_alloc(0) as *mut u8
+    buf.len = 0
+    buf.cap = 0
+
+// Vec[T] 元数据描述符（配合 ByteBuf/原始存储槽提供 ZST 安全、容量溢出检测与显式生命周期管理）
+pub struct VecHeader[T]:
+    pub var raw: ByteBuf
+    pub elem_size: u64
+    pub var count: u64
+
+pub fn vec_header_new[T](elem_size: u64) -> VecHeader[T]:
+    return VecHeader { raw: bytebuf_new(), elem_size: elem_size, count: 0 }

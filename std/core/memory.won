@@ -1,0 +1,33 @@
+#import <won_rt.h>
+
+pub fn alloc_bytes(n: u64) -> *mut u8:
+    unsafe:
+        return won_rt::won_rt_alloc(n) as *mut u8
+
+pub fn realloc_bytes(ptr: *mut u8, new_n: u64) -> *mut u8:
+    unsafe:
+        return won_rt::won_rt_realloc(ptr as *mut unit, new_n) as *mut u8
+
+pub fn free_bytes(ptr: *mut u8):
+    unsafe:
+        won_rt::won_rt_free(ptr as *mut unit)
+
+pub fn copy_bytes(dst: *mut u8, src: *const u8, n: u64):
+    unsafe:
+        won_rt::won_rt_memcpy(dst as *mut unit, src as *const unit, n)
+
+pub fn cmp_bytes(a: *const u8, b: *const u8, n: u64) -> i32:
+    unsafe:
+        return won_rt::won_rt_memcmp(a as *const unit, b as *const unit, n)
+
+pub fn read_byte(p: *const u8, idx: u64) -> u8:
+    unsafe:
+        return won_rt::won_rt_byte_at(p, idx)
+
+pub fn write_byte(p: *mut u8, idx: u64, v: u8):
+    unsafe:
+        won_rt::won_rt_set_byte(p, idx, v)
+
+pub fn is_null_ptr(p: *const u8) -> bool:
+    unsafe:
+        return won_rt::won_rt_ptr_is_null(p as *const unit)

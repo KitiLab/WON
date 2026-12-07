@@ -391,6 +391,30 @@ func (l *loader) rewriteExpr(m *loadedMod, expr ast.Expr, isEntry bool) ast.Expr
 		e.Index = l.rewriteExpr(m, e.Index, isEntry)
 	case *ast.UnsafeExpr:
 		l.rewriteBlock(m, e.Block, isEntry)
+	case *ast.StructLiteral:
+		for i := range e.Fields {
+			e.Fields[i].Value = l.rewriteExpr(m, e.Fields[i].Value, isEntry)
+		}
+	case *ast.FieldAccessExpr:
+		e.Object = l.rewriteExpr(m, e.Object, isEntry)
+	case *ast.TryExpr:
+		e.Expr = l.rewriteExpr(m, e.Expr, isEntry)
+	case *ast.TupleLiteral:
+		for i, el := range e.Elems {
+			e.Elems[i] = l.rewriteExpr(m, el, isEntry)
+		}
+	case *ast.ArrayLiteral:
+		for i, el := range e.Elems {
+			e.Elems[i] = l.rewriteExpr(m, el, isEntry)
+		}
+	case *ast.MatchExpr:
+		e.Subject = l.rewriteExpr(m, e.Subject, isEntry)
+		for _, arm := range e.Arms {
+			if arm.Guard != nil {
+				arm.Guard = l.rewriteExpr(m, arm.Guard, isEntry)
+			}
+			l.rewriteBlock(m, arm.Body, isEntry)
+		}
 	}
 	return expr
 }

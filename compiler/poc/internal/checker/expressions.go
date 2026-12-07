@@ -1763,7 +1763,11 @@ func (c *Checker) mapCReturnTypeToTypeID(ret string) types.TypeID {
 		return c.types.U32
 	case "int64_t":
 		return c.types.I64
-	case "unsigned long", "uLong", "uint64_t":
+	case "uint8_t", "unsigned char":
+		return c.types.U8
+	case "bool", "_Bool":
+		return c.types.Bool
+	case "unsigned long", "uLong", "uint64_t", "unsigned long long":
 		return c.types.U64
 	case "size_t":
 		return c.types.USize
@@ -1833,11 +1837,19 @@ func (c *Checker) isCanonicalTypeCompatibleWithC(wonType types.TypeID, expectedC
 		return (info.Kind == types.KindRawPtr || info.Kind == types.KindRef) && info.IsMut && c.types.Info(info.Elem).Kind == types.KindUnit
 	case "const void *", "const void*":
 		return (info.Kind == types.KindRawPtr || info.Kind == types.KindRef) && c.types.Info(info.Elem).Kind == types.KindUnit
-	case "unsigned long *", "uLongf *", "uLong *":
+	case "unsigned long *", "uLongf *", "uLong *", "uint64_t *", "uint64_t*", "unsigned long long *":
 		// 明确要求指向 u64 的可变指针或可变引用 (*mut u64 / &mut u64)
 		return (info.Kind == types.KindRawPtr || info.Kind == types.KindRef) && info.IsMut && info.Elem == c.types.U64
+	case "uint8_t **", "uint8_t**":
+		if (info.Kind != types.KindRawPtr && info.Kind != types.KindRef) || !info.IsMut {
+			return false
+		}
+		ei := c.types.Info(info.Elem)
+		return ei.Kind == types.KindRawPtr && ei.Elem == c.types.U8
 	case "const unsigned long *":
 		return (info.Kind == types.KindRawPtr || info.Kind == types.KindRef) && info.Elem == c.types.U64
+	case "uint8_t", "unsigned char":
+		return wonType == c.types.U8
 	case "unsigned long", "uLong", "uInt", "unsigned int", "int", "int32_t", "uint32_t", "int64_t", "uint64_t", "size_t":
 		return wonType == c.types.U64 || wonType == c.types.I32 || wonType == c.types.I64 || wonType == c.types.U32 || wonType == c.types.USize
 	case "const char *":

@@ -1,0 +1,18 @@
+#import <won_rt.h>
+
+pub fn needs_json_escape(b: u8) -> bool:
+    return b == 34 or b == 92 or b == 10 or b == 13 or b == 9 or b < 32
+
+pub fn escaped_len(ptr: *const u8, len: u64) -> u64:
+    var total: u64 = 0
+    var i: u64 = 0
+    while i < len:
+        var b: u8 = 0
+        unsafe:
+            b = won_rt::won_rt_byte_at(ptr, i)
+        if b == 34 or b == 92 or b == 10 or b == 13 or b == 9:
+            total = total + 2
+        else:
+            total = total + 1
+        i = i + 1
+    return total
