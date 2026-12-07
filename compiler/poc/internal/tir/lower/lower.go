@@ -22,17 +22,41 @@ type ffiFuncEntry struct {
 	contract bindgen.FFIFuncContract
 }
 
+type genericTemplate struct {
+	fn *cfg.FuncCFG
+	df *drop.DropElaboratedFunc
+}
+
+type specEntry struct {
+	id   tir.FunctionID
+	name string
+}
+
+type specJob struct {
+	id    tir.FunctionID
+	name  string
+	sym   *symbols.Symbol
+	subst map[uint64]types.TypeID
+	tmpl  genericTemplate
+}
+
 type lowerer struct {
 	tp       *checker.TypedProgram
 	bindings map[string]*bindgen.BindingMeta
 	prog     *tir.Program
 
-	tconv        *typeConverter
-	glueIDMap    map[string]tir.DropGlueID
-	fnIDMap      map[symbols.SymbolID]tir.FunctionID
-	ffiByKey     map[string]ffiFuncEntry
-	ffiByID      map[string]tir.ContractID
-	opaqueOwners map[string]string // TypeName -> ForeignNamespace
+	tconv            *typeConverter
+	glueIDMap        map[string]tir.DropGlueID
+	fnIDMap          map[symbols.SymbolID]tir.FunctionID
+	genericTemplates map[symbols.SymbolID]genericTemplate
+	specByKey        map[string]specEntry
+	specUsedNames    map[string]bool
+	specQueue        []specJob
+	nextFID          tir.FunctionID
+	activeSubst      map[uint64]types.TypeID
+	ffiByKey         map[string]ffiFuncEntry
+	ffiByID          map[string]tir.ContractID
+	opaqueOwners     map[string]string // TypeName -> ForeignNamespace
 }
 
 // LowerProgram 将已认证的前端 TypedProgram 与 DropElaboratedProgram 确定性降级为经过 tir.Verify 验证的 *tir.Program。
@@ -42,13 +66,17 @@ func LowerProgram(tp *checker.TypedProgram, bindings map[string]*bindgen.Binding
 	}
 
 	l := &lowerer{
-		tp:           tp,
-		bindings:     bindings,
-		glueIDMap:    make(map[string]tir.DropGlueID),
-		fnIDMap:      make(map[symbols.SymbolID]tir.FunctionID),
-		ffiByKey:     make(map[string]ffiFuncEntry),
-		ffiByID:      make(map[string]tir.ContractID),
-		opaqueOwners: make(map[string]string),
+		tp:               tp,
+		bindings:         bindings,
+		glueIDMap:        make(map[string]tir.DropGlueID),
+		fnIDMap:          make(map[symbols.SymbolID]tir.FunctionID),
+		genericTemplates: make(map[symbols.SymbolID]genericTemplate),
+		specByKey:        make(map[string]specEntry),
+		specUsedNames:    make(map[string]bool),
+		nextFID:          1,
+		ffiByKey:         make(map[string]ffiFuncEntry),
+		ffiByID:          make(map[string]tir.ContractID),
+		opaqueOwners:     make(map[string]string),
 	}
 
 	tt := tir.NewTypeTable()
@@ -78,6 +106,9 @@ func LowerProgram(tp *checker.TypedProgram, bindings map[string]*bindgen.Binding
 		if fn == nil {
 			continue
 		}
+		if fn.FuncSym != nil && len(fn.FuncSym.GenericParamIDs) > 0 {
+			continue
+		}
 		var df *drop.DropElaboratedFunc
 		if fn.FuncSym != nil {
 			df = tp.DropPlan.Functions[fn.FuncSym.ID]
@@ -95,6 +126,20 @@ func LowerProgram(tp *checker.TypedProgram, bindings map[string]*bindgen.Binding
 		tf, err := l.lowerFunction(fn, df)
 		if err != nil {
 			return nil, fmt.Errorf("WON-INT-001: 函数 '%s' TIR 降级失败: %w", fn.Name, err)
+		}
+		l.prog.Functions = append(l.prog.Functions, tf)
+	}
+	// 按调用点工作队列确定性降级所有可达的具体泛型特化实例
+	for len(l.specQueue) > 0 {
+		job := l.specQueue[0]
+		l.specQueue = l.specQueue[1:]
+		l.activeSubst = job.subst
+		l.tconv.subst = job.subst
+		tf, err := l.lowerFunctionWithOverride(job.tmpl.fn, job.tmpl.df, job.id, job.name)
+		l.activeSubst = nil
+		l.tconv.subst = nil
+		if err != nil {
+			return nil, fmt.Errorf("WON-INT-001: 泛型特化 '%s' TIR 降级失败: %w", job.name, err)
 		}
 		l.prog.Functions = append(l.prog.Functions, tf)
 	}
@@ -274,16 +319,102 @@ func (l *lowerer) lowerFFIMetadata() error {
 }
 
 func (l *lowerer) registerAllFunctions() {
-	var nextFID tir.FunctionID = 1
 	for _, fn := range l.tp.DropPlan.ElaboratedCFG.Functions {
 		if fn == nil || fn.FuncSym == nil {
 			continue
 		}
+		if len(fn.FuncSym.GenericParamIDs) > 0 {
+			l.genericTemplates[fn.FuncSym.ID] = genericTemplate{
+				fn: fn,
+				df: l.tp.DropPlan.Functions[fn.FuncSym.ID],
+			}
+			continue
+		}
 		if _, exists := l.fnIDMap[fn.FuncSym.ID]; !exists {
-			l.fnIDMap[fn.FuncSym.ID] = nextFID
-			nextFID++
+			l.fnIDMap[fn.FuncSym.ID] = l.nextFID
+			l.specUsedNames[fn.Name] = true
+			l.nextFID++
 		}
 	}
+}
+
+func (l *lowerer) internSpecialization(sym *symbols.Symbol, rawArgs []types.TypeID) (tir.FunctionID, string, bool) {
+	if sym == nil || len(sym.GenericParamIDs) == 0 || len(rawArgs) != len(sym.GenericParamIDs) {
+		return tir.InvalidFunc, "", false
+	}
+	tmpl, ok := l.genericTemplates[sym.ID]
+	if !ok || tmpl.fn == nil {
+		return tir.InvalidFunc, "", false
+	}
+	concreteArgs := make([]types.TypeID, len(rawArgs))
+	var keyB strings.Builder
+	fmt.Fprintf(&keyB, "%d:", sym.ID)
+	for i, a := range rawArgs {
+		if len(l.activeSubst) > 0 {
+			a = l.tp.Types.Substitute(a, l.activeSubst)
+		}
+		concreteArgs[i] = a
+		if i > 0 {
+			keyB.WriteByte(',')
+		}
+		fmt.Fprintf(&keyB, "%d", a)
+	}
+	key := keyB.String()
+	if existing, ok := l.specByKey[key]; ok {
+		return existing.id, existing.name, true
+	}
+
+	fid := l.nextFID
+	l.nextFID++
+	mangled := l.mangleSpecName(sym.Name, concreteArgs)
+	if l.specUsedNames[mangled] {
+		mangled = fmt.Sprintf("%s_%d", mangled, fid)
+	}
+	l.specUsedNames[mangled] = true
+
+	subst := make(map[uint64]types.TypeID, len(sym.GenericParamIDs))
+	for i, gid := range sym.GenericParamIDs {
+		subst[uint64(gid)] = concreteArgs[i]
+	}
+	l.specByKey[key] = specEntry{id: fid, name: mangled}
+	l.specQueue = append(l.specQueue, specJob{
+		id:    fid,
+		name:  mangled,
+		sym:   sym,
+		subst: subst,
+		tmpl:  tmpl,
+	})
+	return fid, mangled, true
+}
+
+func (l *lowerer) mangleSpecName(base string, args []types.TypeID) string {
+	parts := make([]string, len(args))
+	for i, a := range args {
+		parts[i] = sanitizeCIdent(l.tp.Types.Format(a))
+	}
+	return base + "__" + strings.Join(parts, "_")
+}
+
+func sanitizeCIdent(s string) string {
+	var b strings.Builder
+	for i := 0; i < len(s); i++ {
+		ch := s[i]
+		if (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') || ch == '_' {
+			b.WriteByte(ch)
+		} else if ch == '&' {
+			b.WriteString("ref_")
+		} else if ch == '*' {
+			b.WriteString("ptr_")
+		} else if ch == ' ' || ch == ']' {
+			continue
+		} else {
+			b.WriteByte('_')
+		}
+	}
+	if b.Len() == 0 {
+		return "T"
+	}
+	return b.String()
 }
 
 func (l *lowerer) lowerDropGlues() {
@@ -466,14 +597,18 @@ func (fc *fnLowerCtx) typeOfVal(tv tir.ValueID) tir.TypeID {
 }
 
 func (l *lowerer) lowerFunction(fn *cfg.FuncCFG, df *drop.DropElaboratedFunc) (*tir.Function, error) {
-	if len(fn.Blocks) == 0 {
-		return nil, fmt.Errorf("函数 '%s' 没有任何基本块", fn.Name)
-	}
 	fid := tir.FunctionID(1)
 	if fn.FuncSym != nil {
 		if mapped, ok := l.fnIDMap[fn.FuncSym.ID]; ok {
 			fid = mapped
 		}
+	}
+	return l.lowerFunctionWithOverride(fn, df, fid, fn.Name)
+}
+
+func (l *lowerer) lowerFunctionWithOverride(fn *cfg.FuncCFG, df *drop.DropElaboratedFunc, fid tir.FunctionID, fnName string) (*tir.Function, error) {
+	if len(fn.Blocks) == 0 {
+		return nil, fmt.Errorf("函数 '%s' 没有任何基本块", fn.Name)
 	}
 
 	var paramTypes []tir.TypeID
@@ -496,7 +631,7 @@ func (l *lowerer) lowerFunction(fn *cfg.FuncCFG, df *drop.DropElaboratedFunc) (*
 
 	outFn := &tir.Function{
 		ID:          fid,
-		Name:        fn.Name,
+		Name:        fnName,
 		CallingConv: "WON",
 		ParamTypes:  paramTypes,
 		ReturnType:  l.tconv.convert(fn.ReturnType),
@@ -1295,16 +1430,24 @@ func (fc *fnLowerCtx) lowerCallStatement(tb *tir.BasicBlock, blkID cfg.BlockID, 
 
 	// 标准内部 WON 函数/方法调用
 	var targetFID tir.FunctionID
+	calleeName := st.CalleeName
 	if st.Callee != nil {
-		targetFID = fc.l.fnIDMap[st.Callee.ID]
+		if len(st.Callee.GenericParamIDs) > 0 && len(st.GenericArgs) > 0 {
+			if specID, specName, ok := fc.l.internSpecialization(st.Callee, st.GenericArgs); ok {
+				targetFID = specID
+				calleeName = specName
+			}
+		} else {
+			targetFID = fc.l.fnIDMap[st.Callee.ID]
+		}
 	}
 	if targetFID == tir.InvalidFunc {
 		tb.Instructions = append(tb.Instructions, tir.Instruction{
 			Kind:        tir.OpBuiltinCall,
 			Type:        retType,
 			Dest:        dest,
-			BuiltinKind: classifyBuiltin(st.CalleeName),
-			CalleeName:  st.CalleeName,
+			BuiltinKind: classifyBuiltin(calleeName),
+			CalleeName:  calleeName,
 			CallingConv: "WON",
 			Args:        args,
 			Span:        toTIRSpan(st.Span),
@@ -1316,7 +1459,7 @@ func (fc *fnLowerCtx) lowerCallStatement(tb *tir.BasicBlock, blkID cfg.BlockID, 
 		Type:        retType,
 		Dest:        dest,
 		CalleeFunc:  targetFID,
-		CalleeName:  st.CalleeName,
+		CalleeName:  calleeName,
 		CallingConv: "WON",
 		Args:        args,
 		Span:        toTIRSpan(st.Span),

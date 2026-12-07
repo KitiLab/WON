@@ -14,13 +14,14 @@ import (
 // TypedProgram 表示语义分析通过后生成的类型化程序模型
 // 该抽象与具体后端（C11/LLVM/QBE）解耦，作为后续降级为控制流图 TIR (ADR-009) 的正式前端输入边界。
 type TypedProgram struct {
-	AST         *ast.Program
-	Types       *types.Context
-	Symbols     *symbols.Table
-	ExprTypes   map[ast.Expr]types.TypeID
-	CallTargets map[ast.Expr]*symbols.Symbol
-	FieldRefs   map[ast.Node]*symbols.FieldInfo
-	VariantRefs map[ast.Node]*symbols.VariantInfo
+	AST             *ast.Program
+	Types           *types.Context
+	Symbols         *symbols.Table
+	ExprTypes       map[ast.Expr]types.TypeID
+	CallTargets     map[ast.Expr]*symbols.Symbol
+	CallGenericArgs map[ast.Expr][]types.TypeID
+	FieldRefs       map[ast.Node]*symbols.FieldInfo
+	VariantRefs     map[ast.Node]*symbols.VariantInfo
 
 	// Phase 2B.1~2B.3 所有权控制流图、借用校验与确定性 Drop 展开计划
 	CFG              *cfg.ProgramCFG
@@ -48,6 +49,11 @@ func (tp *TypedProgram) ExprType(expr ast.Expr) types.TypeID { return tp.ExprTyp
 // CallTarget 实现 cfg.SemanticView 接口，查询调用表达式解析到的目标符号。
 func (tp *TypedProgram) CallTarget(expr ast.Expr) *symbols.Symbol { return tp.CallTargets[expr] }
 
+// CallGenericArgList 返回泛型函数调用解析/推导后的具体类型实参列表。
+func (tp *TypedProgram) CallGenericArgList(expr ast.Expr) []types.TypeID {
+	return tp.CallGenericArgs[expr]
+}
+
 // FieldRef 实现 cfg.SemanticView 接口，查询成员访问解析到的字段元数据。
 func (tp *TypedProgram) FieldRef(node ast.Node) *symbols.FieldInfo { return tp.FieldRefs[node] }
 
@@ -62,6 +68,7 @@ func NewTypedProgram(prog *ast.Program, tctx *types.Context, symTab *symbols.Tab
 		Symbols:          symTab,
 		ExprTypes:        make(map[ast.Expr]types.TypeID, 128),
 		CallTargets:      make(map[ast.Expr]*symbols.Symbol, 64),
+		CallGenericArgs:  make(map[ast.Expr][]types.TypeID, 32),
 		FieldRefs:        make(map[ast.Node]*symbols.FieldInfo, 64),
 		VariantRefs:      make(map[ast.Node]*symbols.VariantInfo, 32),
 		CodegenSupported: true,

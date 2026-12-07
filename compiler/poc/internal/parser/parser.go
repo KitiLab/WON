@@ -1785,14 +1785,19 @@ func (p *Parser) parsePostfix() ast.Expr {
 				}
 			} else {
 				calleeName := ""
+				var gArgs []ast.TypeNode
 				if id, ok := expr.(*ast.Identifier); ok {
 					calleeName = id.Name
+				} else if path, ok := expr.(*ast.PathExpr); ok && len(path.Segments) == 1 {
+					calleeName = path.Segments[0]
+					gArgs = path.GenericArgs
 				}
 				expr = &ast.CallExpr{
-					Callee:     calleeName,
-					CalleeExpr: expr,
-					Args:       args,
-					Span:       diagnostic.Span{File: p.srcFile, Start: expr.GetSpan().Start, End: end},
+					Callee:      calleeName,
+					CalleeExpr:  expr,
+					GenericArgs: gArgs,
+					Args:        args,
+					Span:        diagnostic.Span{File: p.srcFile, Start: expr.GetSpan().Start, End: end},
 				}
 			}
 			continue

@@ -74,7 +74,7 @@ func (c *Checker) verifyFnBackendCaps(fn *ast.FunctionDecl, sliceAliasVars map[s
 		return
 	}
 	if len(fn.GenericParams) > 0 {
-		c.typed.markCodegenUnsupported(fmt.Sprintf("泛型函数 '%s' 尚未在 C11 后端实现单态化", fn.Name), fn.Span)
+		// 泛型函数模板将由 TIR 降级阶段按具体调用点执行单态化，此处跳过未实例化形参校验
 		return
 	}
 

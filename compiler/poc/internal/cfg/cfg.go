@@ -103,6 +103,7 @@ type Statement struct {
 	SrcTemp     ValueID
 	Callee      *symbols.Symbol
 	CalleeName  string
+	GenericArgs []types.TypeID
 	ArgTemps    []ValueID
 	ArgPlaces   []Place
 	AggTemps    []AggTemp

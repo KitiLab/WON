@@ -14,6 +14,7 @@ type typeConverter struct {
 	syms         *symbols.Table
 	tt           *tir.TypeTable
 	opaqueOwners map[string]string
+	subst        map[uint64]types.TypeID
 	cache        map[types.TypeID]tir.TypeID
 }
 
@@ -30,6 +31,9 @@ func newTypeConverter(src *types.Context, syms *symbols.Table, tt *tir.TypeTable
 func (tc *typeConverter) convert(id types.TypeID) tir.TypeID {
 	if id == types.Invalid {
 		return tc.tt.Unit()
+	}
+	if len(tc.subst) > 0 {
+		id = tc.src.Substitute(id, tc.subst)
 	}
 	if cached, ok := tc.cache[id]; ok {
 		return cached

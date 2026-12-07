@@ -1268,25 +1268,19 @@ func (c *Checker) checkCallExpr(e *ast.CallExpr, expected types.TypeID, scope *s
 			return types.Invalid
 		}
 		c.typed.CallTargets[e] = sym
-		if len(sym.GenericParamIDs) > 0 && len(e.GenericArgs) == 0 {
-			c.report.AddDiagnostic(diagnostic.Diagnostic{
-				Code:        "WON-SEM-010",
-				Severity:    "error",
-				Message:     fmt.Sprintf("泛型函数 '%s' 的自动类型实参推断尚未在 Phase 2A 实现", sym.Name),
-				File:        e.Span.File,
-				Span:        e.Span,
-				Explanation: "Phase 2A 支持已知泛型结构体/枚举实例与显式类型解析；泛型函数实参自动推导将在后续里程碑完成。",
-			})
+		if len(sym.GenericParamIDs) > 0 {
+			resolvedArgs, subst := c.resolveGenericCallArgs(sym, e.GenericArgs, e.Args, scope, e.Span)
+			if len(resolvedArgs) == len(sym.GenericParamIDs) {
+				c.typed.CallGenericArgs[e] = resolvedArgs
+				subParams := make([]types.TypeID, len(sym.ParamTypes))
+				for i, pt := range sym.ParamTypes {
+					subParams[i] = c.types.Substitute(pt, subst)
+				}
+				c.checkCallArgsAgainstSignature(sym.Name, subParams, e.Args, scope, e.Span)
+				return c.types.Substitute(sym.ReturnType, subst)
+			}
+			c.checkCallArgsAgainstSignature(sym.Name, sym.ParamTypes, e.Args, scope, e.Span)
 			return sym.ReturnType
-		}
-		if len(e.GenericArgs) > 0 && len(e.GenericArgs) != len(sym.GenericParamIDs) {
-			c.report.AddDiagnostic(diagnostic.Diagnostic{
-				Code:     "WON-ADT-007",
-				Severity: "error",
-				Message:  fmt.Sprintf("函数 '%s' 期望 %d 个泛型实参，实际传入 %d 个", sym.Name, len(sym.GenericParamIDs), len(e.GenericArgs)),
-				File:     e.Span.File,
-				Span:     e.Span,
-			})
 		}
 
 		c.checkCallArgsAgainstSignature(sym.Name, sym.ParamTypes, e.Args, scope, e.Span)
@@ -1304,6 +1298,106 @@ func (c *Checker) checkCallExpr(e *ast.CallExpr, expected types.TypeID, scope *s
 		Span:     e.Span,
 	})
 	return types.Invalid
+}
+
+func (c *Checker) resolveGenericCallArgs(sym *symbols.Symbol, explicitArgs []ast.TypeNode, callArgs []ast.Expr, scope *symbols.Scope, callSpan diagnostic.Span) ([]types.TypeID, map[uint64]types.TypeID) {
+	nParams := len(sym.GenericParamIDs)
+	subst := make(map[uint64]types.TypeID, nParams)
+	resolved := make([]types.TypeID, 0, nParams)
+
+	if len(explicitArgs) > 0 {
+		if len(explicitArgs) != nParams {
+			c.report.AddDiagnostic(diagnostic.Diagnostic{
+				Code:     "WON-ADT-007",
+				Severity: "error",
+				Message:  fmt.Sprintf("函数 '%s' 期望 %d 个泛型实参，实际传入 %d 个", sym.Name, nParams, len(explicitArgs)),
+				File:     callSpan.File,
+				Span:     callSpan,
+			})
+			return nil, nil
+		}
+		for i, tn := range explicitArgs {
+			tid := c.resolveAstType(tn, scope)
+			if tid == types.Invalid {
+				return nil, nil
+			}
+			subst[uint64(sym.GenericParamIDs[i])] = tid
+			resolved = append(resolved, tid)
+		}
+		return resolved, subst
+	}
+
+	// 从实参类型执行局部结构化合一推导
+	for i, arg := range callArgs {
+		if i >= len(sym.ParamTypes) {
+			break
+		}
+		argT := c.checkExpr(arg, types.Invalid, scope)
+		if argT == types.Invalid {
+			continue
+		}
+		c.unifyGenericParam(sym.ParamTypes[i], argT, subst)
+	}
+	for _, gid := range sym.GenericParamIDs {
+		tid, ok := subst[uint64(gid)]
+		if !ok || tid == types.Invalid {
+			c.report.AddDiagnostic(diagnostic.Diagnostic{
+				Code:        "WON-SEM-010",
+				Severity:    "error",
+				Message:     fmt.Sprintf("泛型函数 '%s' 无法从实参唯一推导全部类型参数，请显式指定泛型实参", sym.Name),
+				File:        callSpan.File,
+				Span:        callSpan,
+				Explanation: "可通过 fn_name[Type](...) 显式提供泛型类型实参。",
+			})
+			return nil, nil
+		}
+		resolved = append(resolved, tid)
+	}
+	return resolved, subst
+}
+
+func (c *Checker) unifyGenericParam(paramT, argT types.TypeID, subst map[uint64]types.TypeID) {
+	if paramT == types.Invalid || argT == types.Invalid {
+		return
+	}
+	pInfo := c.types.Info(paramT)
+	aInfo := c.types.Info(argT)
+	switch pInfo.Kind {
+	case types.KindTypeParam:
+		if _, exists := subst[pInfo.SymbolID]; !exists {
+			subst[pInfo.SymbolID] = argT
+		}
+	case types.KindRef:
+		if aInfo.Kind == types.KindRef && pInfo.IsMut == aInfo.IsMut {
+			c.unifyGenericParam(pInfo.Elem, aInfo.Elem, subst)
+		}
+	case types.KindRawPtr:
+		if aInfo.Kind == types.KindRawPtr && pInfo.IsMut == aInfo.IsMut {
+			c.unifyGenericParam(pInfo.Elem, aInfo.Elem, subst)
+		}
+	case types.KindArray:
+		if aInfo.Kind == types.KindArray && pInfo.Len == aInfo.Len {
+			c.unifyGenericParam(pInfo.Elem, aInfo.Elem, subst)
+		}
+	case types.KindSlice:
+		if aInfo.Kind == types.KindSlice {
+			c.unifyGenericParam(pInfo.Elem, aInfo.Elem, subst)
+		} else if aInfo.Kind == types.KindArray {
+			c.unifyGenericParam(pInfo.Elem, aInfo.Elem, subst)
+		}
+	case types.KindTuple:
+		if aInfo.Kind == types.KindTuple && len(pInfo.Elems) == len(aInfo.Elems) {
+			for i := range pInfo.Elems {
+				c.unifyGenericParam(pInfo.Elems[i], aInfo.Elems[i], subst)
+			}
+		}
+	case types.KindStruct, types.KindEnum:
+		if aInfo.Kind == pInfo.Kind && aInfo.SymbolID == pInfo.SymbolID && len(pInfo.GenericArgs) == len(aInfo.GenericArgs) {
+			for i := range pInfo.GenericArgs {
+				c.unifyGenericParam(pInfo.GenericArgs[i], aInfo.GenericArgs[i], subst)
+			}
+		}
+	}
 }
 
 func (c *Checker) checkCallArgsAgainstSignature(fnName string, paramTypes []types.TypeID, args []ast.Expr, scope *symbols.Scope, callSpan diagnostic.Span) {

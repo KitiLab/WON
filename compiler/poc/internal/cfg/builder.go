@@ -3338,7 +3338,11 @@ func (b *funcBuilder) lowerExpr(expr ast.Expr) (ValueID, BridgeValID) {
 				}
 			}
 		}
-		return b.emitCallExpr(calSym, e.Callee, e.Args, exprType, e.Span, nil, InvalidBridgeVal, callCat, "")
+		var genericArgs []types.TypeID
+		if gaProvider, ok := b.view.(interface{ CallGenericArgList(ast.Expr) []types.TypeID }); ok {
+			genericArgs = gaProvider.CallGenericArgList(e)
+		}
+		return b.emitCallExpr(calSym, e.Callee, e.Args, exprType, e.Span, nil, InvalidBridgeVal, callCat, "", genericArgs...)
 
 	case *ast.NamespacedCallExpr:
 		calSym := b.view.CallTarget(e)
@@ -3760,7 +3764,7 @@ func containsTryExpr(expr ast.Expr) bool {
 	return false
 }
 
-func (b *funcBuilder) emitCallExpr(calSym *symbols.Symbol, fallbackName string, args []ast.Expr, exprType types.TypeID, span diagnostic.Span, selfTemp *ValueID, selfBV BridgeValID, callCat CallCategory, foreignNS string) (ValueID, BridgeValID) {
+func (b *funcBuilder) emitCallExpr(calSym *symbols.Symbol, fallbackName string, args []ast.Expr, exprType types.TypeID, span diagnostic.Span, selfTemp *ValueID, selfBV BridgeValID, callCat CallCategory, foreignNS string, genericArgs ...types.TypeID) (ValueID, BridgeValID) {
 	argTemps := make([]ValueID, 0, len(args)+1)
 	argPlaces := make([]Place, 0, len(args)+1)
 	argVals := make([]BridgeValID, 0, len(args)+1)
@@ -3808,14 +3812,15 @@ func (b *funcBuilder) emitCallExpr(calSym *symbols.Symbol, fallbackName string, 
 		retBV = b.allocBridgeVal(exprType, false, span)
 	}
 	b.emit(Statement{
-		Kind:       OpCall,
-		Callee:     calSym,
-		CalleeName: name,
-		ArgTemps:   argTemps,
-		ArgPlaces:  argPlaces,
-		ValTemp:    retTemp,
-		Type:       exprType,
-		Span:       span,
+		Kind:        OpCall,
+		Callee:      calSym,
+		CalleeName:  name,
+		GenericArgs: append([]types.TypeID(nil), genericArgs...),
+		ArgTemps:    argTemps,
+		ArgPlaces:   argPlaces,
+		ValTemp:     retTemp,
+		Type:        exprType,
+		Span:        span,
 		Bridge: &StatementBridge{
 			ResultVal: retBV,
 			ArgVals:   argVals,

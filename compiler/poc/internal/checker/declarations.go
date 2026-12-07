@@ -114,9 +114,6 @@ func (c *Checker) collectAndResolveDeclarations(prog *ast.Program) {
 				c.emitDuplicateDecl(d.Name, d.Span, existing.Span)
 			}
 			pFuncs = append(pFuncs, pendingFunc{decl: d, sym: sym, gs: gScope})
-			if len(d.GenericParams) > 0 {
-				c.typed.markCodegenUnsupported("泛型函数单态化尚未在 C11 后端实现代码生成", d.Span)
-			}
 
 		case *ast.ImplBlock:
 			pImpls = append(pImpls, d)
