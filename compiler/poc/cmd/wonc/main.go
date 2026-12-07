@@ -12,10 +12,12 @@ import (
 
 	"github.com/KitiLab/WON/compiler/poc/internal/ast"
 	"github.com/KitiLab/WON/compiler/poc/internal/bindgen"
+	"github.com/KitiLab/WON/compiler/poc/internal/cache"
 	"github.com/KitiLab/WON/compiler/poc/internal/checker"
 	"github.com/KitiLab/WON/compiler/poc/internal/codegen/c11"
 	"github.com/KitiLab/WON/compiler/poc/internal/diagnostic"
 	"github.com/KitiLab/WON/compiler/poc/internal/lexer"
+	"github.com/KitiLab/WON/compiler/poc/internal/module"
 	"github.com/KitiLab/WON/compiler/poc/internal/parser"
 	"github.com/KitiLab/WON/compiler/poc/internal/tir"
 	"github.com/KitiLab/WON/compiler/poc/internal/tir/lower"
@@ -185,16 +187,13 @@ func runCheck(args []string) {
 	}
 
 	srcFile := files[0]
-	content, err := os.ReadFile(srcFile)
+	report := diagnostic.NewReport()
+	loaded, err := module.LoadProgram(srcFile, report)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "无法读取文件 %s: %v\n", srcFile, err)
+		fmt.Fprintf(os.Stderr, "%v\n", err)
 		os.Exit(1)
 	}
-
-	report := diagnostic.NewReport()
-	lex := lexer.New(srcFile, string(content), report)
-	p := parser.New(lex, report, srcFile)
-	prog := p.ParseProgram()
+	prog := loaded.Program
 
 	if !report.HasErrors() {
 		bindings, err := resolveBindings(prog)
@@ -286,6 +285,7 @@ func runBuild(args []string) {
 	targetFlag := fs.String("target", "", "目标平台配置 (默认宿主机原生: linux-x86_64-gnu | macos-x86_64 | macos-arm64)")
 	includeDir := fs.String("I", "", "附加 C 头文件包含目录")
 	keepC := fs.Bool("emit-c", false, "保留生成的中间 C 代码")
+	noCache := fs.Bool("no-cache", false, "禁用增量构建缓存")
 	_ = fs.Parse(args)
 
 	target, targetErr := c11.ParseTarget(*targetFlag)
@@ -306,16 +306,13 @@ func runBuild(args []string) {
 	}
 
 	srcFile := files[0]
-	content, err := os.ReadFile(srcFile)
+	report := diagnostic.NewReport()
+	loaded, err := module.LoadProgram(srcFile, report)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "无法读取文件 %s: %v\n", srcFile, err)
+		fmt.Fprintf(os.Stderr, "%v\n", err)
 		os.Exit(1)
 	}
-
-	report := diagnostic.NewReport()
-	lex := lexer.New(srcFile, string(content), report)
-	p := parser.New(lex, report, srcFile)
-	prog := p.ParseProgram()
+	prog := loaded.Program
 
 	var bindings map[string]*bindgen.BindingMeta
 	var typedProg *checker.TypedProgram
@@ -331,6 +328,44 @@ func runBuild(args []string) {
 				Span:     prog.GetSpan(),
 			})
 		}
+	}
+
+	baseName := strings.TrimSuffix(filepath.Base(srcFile), filepath.Ext(srcFile))
+	cFile := baseName + ".won.c"
+	outBin := *output
+	if outBin == "" {
+		outBin = baseName
+	}
+
+	extraLibs := []string{"-lz"}
+	cacheKey := ""
+	cacheDir := cache.DefaultDir()
+	if !report.HasErrors() && !*noCache {
+		if dt, dtErr := toolchain.DiscoverToolchain(target, ""); dtErr == nil {
+			bindHashes := make(map[string]string, len(bindings))
+			for ns, bm := range bindings {
+				if bm != nil {
+					bindHashes[ns] = bm.HeaderSHA256
+				}
+			}
+			cacheKey = cache.ComputeKey(cache.KeyInput{
+				TargetID:      target.ID,
+				CompilerID:    dt.Path + ":" + dt.Version,
+				SDKRoot:       dt.SDKRoot,
+				FileHashes:    loaded.FileHashes,
+				BindingHashes: bindHashes,
+				OptLevel:      "-O3",
+				Static:        *static,
+				ExtraLibs:     extraLibs,
+			})
+			if hit, err := cache.Lookup(cacheDir, cacheKey, outBin, cFile, *keepC); err == nil && hit {
+				fmt.Printf("[wonc] 命中增量构建缓存 (%s): %s\n", target.ID, outBin)
+				return
+			}
+		}
+	}
+
+	if !report.HasErrors() {
 		chk := checker.New(report, bindings)
 		typedProg = chk.CheckProgram(prog)
 	}
@@ -403,16 +438,9 @@ func runBuild(args []string) {
 		os.Exit(1)
 	}
 
-	baseName := strings.TrimSuffix(filepath.Base(srcFile), filepath.Ext(srcFile))
-	cFile := baseName + ".won.c"
 	if err := os.WriteFile(cFile, []byte(cSource), 0644); err != nil {
 		fmt.Fprintf(os.Stderr, "写入生成的中间 C 文件失败: %v\n", err)
 		os.Exit(1)
-	}
-
-	outBin := *output
-	if outBin == "" {
-		outBin = baseName
 	}
 
 	extraCFlags := []string{"-I.", "-Ibenchmarks/phase0/payloads"}
@@ -447,6 +475,10 @@ func runBuild(args []string) {
 			fmt.Fprintf(os.Stderr, "[wonc 编译错误]: %v\n", compileErr)
 		}
 		os.Exit(1)
+	}
+
+	if !*noCache && cacheKey != "" {
+		_ = cache.Store(cacheDir, cacheKey, target.ID, outBin, cSource)
 	}
 
 	fmt.Printf("[wonc] 成功编译生成原生机器码可执行文件: %s\n", outBin)
