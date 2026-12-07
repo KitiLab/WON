@@ -1,0 +1,493 @@
+#import <won_rt.h>
+import std::collections::vec
+import std::strings::utf8
+import compiler::wonc::diagnostics::diag
+
+// Token 类型常量（与 WON 词法规范一致）
+pub fn tok_eof() -> i64:
+    return 0
+pub fn tok_newline() -> i64:
+    return 1
+pub fn tok_indent() -> i64:
+    return 2
+pub fn tok_dedent() -> i64:
+    return 3
+pub fn tok_ident() -> i64:
+    return 4
+pub fn tok_int() -> i64:
+    return 5
+pub fn tok_str() -> i64:
+    return 6
+pub fn tok_hash_import() -> i64:
+    return 7
+// 关键字 10..49
+pub fn tok_fn() -> i64:
+    return 10
+pub fn tok_pub() -> i64:
+    return 11
+pub fn tok_let() -> i64:
+    return 12
+pub fn tok_var() -> i64:
+    return 13
+pub fn tok_if() -> i64:
+    return 14
+pub fn tok_elif() -> i64:
+    return 15
+pub fn tok_else() -> i64:
+    return 16
+pub fn tok_while() -> i64:
+    return 17
+pub fn tok_for() -> i64:
+    return 18
+pub fn tok_in() -> i64:
+    return 19
+pub fn tok_match() -> i64:
+    return 20
+pub fn tok_return() -> i64:
+    return 21
+pub fn tok_break() -> i64:
+    return 22
+pub fn tok_continue() -> i64:
+    return 23
+pub fn tok_struct() -> i64:
+    return 24
+pub fn tok_enum() -> i64:
+    return 25
+pub fn tok_impl() -> i64:
+    return 26
+pub fn tok_import() -> i64:
+    return 27
+pub fn tok_from() -> i64:
+    return 28
+pub fn tok_as() -> i64:
+    return 29
+pub fn tok_unsafe() -> i64:
+    return 30
+pub fn tok_and() -> i64:
+    return 31
+pub fn tok_or() -> i64:
+    return 32
+pub fn tok_true() -> i64:
+    return 33
+pub fn tok_false() -> i64:
+    return 34
+pub fn tok_mut() -> i64:
+    return 35
+// 标点与运算符 50..99
+pub fn tok_lparen() -> i64:
+    return 50
+pub fn tok_rparen() -> i64:
+    return 51
+pub fn tok_lbracket() -> i64:
+    return 52
+pub fn tok_rbracket() -> i64:
+    return 53
+pub fn tok_lbrace() -> i64:
+    return 54
+pub fn tok_rbrace() -> i64:
+    return 55
+pub fn tok_colon() -> i64:
+    return 56
+pub fn tok_coloncolon() -> i64:
+    return 57
+pub fn tok_comma() -> i64:
+    return 58
+pub fn tok_dot() -> i64:
+    return 59
+pub fn tok_arrow() -> i64:
+    return 60
+pub fn tok_fatarrow() -> i64:
+    return 61
+pub fn tok_assign() -> i64:
+    return 62
+pub fn tok_eq() -> i64:
+    return 63
+pub fn tok_ne() -> i64:
+    return 64
+pub fn tok_lt() -> i64:
+    return 65
+pub fn tok_le() -> i64:
+    return 66
+pub fn tok_gt() -> i64:
+    return 67
+pub fn tok_ge() -> i64:
+    return 68
+pub fn tok_plus() -> i64:
+    return 69
+pub fn tok_minus() -> i64:
+    return 70
+pub fn tok_star() -> i64:
+    return 71
+pub fn tok_slash() -> i64:
+    return 72
+pub fn tok_percent() -> i64:
+    return 73
+pub fn tok_amp() -> i64:
+    return 74
+pub fn tok_pipe() -> i64:
+    return 75
+pub fn tok_caret() -> i64:
+    return 76
+pub fn tok_bang() -> i64:
+    return 77
+pub fn tok_question() -> i64:
+    return 78
+pub fn tok_shl() -> i64:
+    return 79
+pub fn tok_shr() -> i64:
+    return 80
+pub fn tok_dotdot() -> i64:
+    return 81
+pub fn tok_at() -> i64:
+    return 82
+
+// 每个 Token 在 I64Buf 中占 5 个 i64 槽位: [kind, off, len, line, col]
+pub struct TokenStream:
+    pub var data: vec::I64Buf
+    pub var count: u64
+
+pub fn ts_push(ts: &mut TokenStream, kind: i64, off: u64, length: u64, line: i32, col: i32):
+    vec::i64buf_push(&mut (ts.data), kind)
+    vec::i64buf_push(&mut (ts.data), off as i64)
+    vec::i64buf_push(&mut (ts.data), length as i64)
+    vec::i64buf_push(&mut (ts.data), line as i64)
+    vec::i64buf_push(&mut (ts.data), col as i64)
+    ts.count = ts.count + 1
+
+pub fn ts_kind(ts: &TokenStream, idx: u64) -> i64:
+    return vec::i64buf_get(&(ts.data), idx * 5)
+
+pub fn ts_off(ts: &TokenStream, idx: u64) -> u64:
+    return vec::i64buf_get(&(ts.data), idx * 5 + 1) as u64
+
+pub fn ts_len(ts: &TokenStream, idx: u64) -> u64:
+    return vec::i64buf_get(&(ts.data), idx * 5 + 2) as u64
+
+pub fn ts_line(ts: &TokenStream, idx: u64) -> i32:
+    return vec::i64buf_get(&(ts.data), idx * 5 + 3) as i32
+
+pub fn ts_col(ts: &TokenStream, idx: u64) -> i32:
+    return vec::i64buf_get(&(ts.data), idx * 5 + 4) as i32
+
+pub fn ts_free(ts: &mut TokenStream):
+    vec::i64buf_free(&mut (ts.data))
+    ts.count = 0
+
+fn byte_at(src: *const u8, pos: u64) -> u8:
+    var b: u8 = 0
+    unsafe:
+        b = won_rt::won_rt_byte_at(src, pos)
+    return b
+
+fn is_alpha(b: u8) -> bool:
+    return (b >= 65 and b <= 90) or (b >= 97 and b <= 122) or b == 95
+
+fn is_digit(b: u8) -> bool:
+    return b >= 48 and b <= 57
+
+fn match_kw(src: *const u8, off: u64, length: u64, kw: &str) -> bool:
+    let klen = kw.len() as u64
+    if length != klen:
+        return false
+    unsafe:
+        let p = won_rt::won_rt_ptr_add(src as *mut unit, off) as *const u8
+        return utf8::bytes_equal(p, length, kw.as_bytes().as_ptr(), klen)
+
+fn classify_ident(src: *const u8, off: u64, length: u64) -> i64:
+    if match_kw(src, off, length, "fn"):
+        return tok_fn()
+    if match_kw(src, off, length, "pub"):
+        return tok_pub()
+    if match_kw(src, off, length, "let"):
+        return tok_let()
+    if match_kw(src, off, length, "var"):
+        return tok_var()
+    if match_kw(src, off, length, "if"):
+        return tok_if()
+    if match_kw(src, off, length, "elif"):
+        return tok_elif()
+    if match_kw(src, off, length, "else"):
+        return tok_else()
+    if match_kw(src, off, length, "while"):
+        return tok_while()
+    if match_kw(src, off, length, "for"):
+        return tok_for()
+    if match_kw(src, off, length, "in"):
+        return tok_in()
+    if match_kw(src, off, length, "match"):
+        return tok_match()
+    if match_kw(src, off, length, "return"):
+        return tok_return()
+    if match_kw(src, off, length, "break"):
+        return tok_break()
+    if match_kw(src, off, length, "continue"):
+        return tok_continue()
+    if match_kw(src, off, length, "struct"):
+        return tok_struct()
+    if match_kw(src, off, length, "enum"):
+        return tok_enum()
+    if match_kw(src, off, length, "impl"):
+        return tok_impl()
+    if match_kw(src, off, length, "import"):
+        return tok_import()
+    if match_kw(src, off, length, "from"):
+        return tok_from()
+    if match_kw(src, off, length, "as"):
+        return tok_as()
+    if match_kw(src, off, length, "unsafe"):
+        return tok_unsafe()
+    if match_kw(src, off, length, "and"):
+        return tok_and()
+    if match_kw(src, off, length, "or"):
+        return tok_or()
+    if match_kw(src, off, length, "true"):
+        return tok_true()
+    if match_kw(src, off, length, "false"):
+        return tok_false()
+    if match_kw(src, off, length, "mut"):
+        return tok_mut()
+    return tok_ident()
+
+pub fn tokenize(src: *const u8, src_len: u64, rep: &mut diag::DiagReport) -> TokenStream:
+    var ts = TokenStream { data: vec::i64buf_new(), count: 0 }
+    if !utf8::is_valid_utf8(src, src_len):
+        let code = "WON-LEX-001"
+        let msg = "source file is not valid UTF-8"
+        diag::report_add_error(&mut (*rep), code.as_bytes().as_ptr(), code.len() as u64, msg.as_bytes().as_ptr(), msg.len() as u64, 1, 1)
+        ts_push(&mut ts, tok_eof(), src_len, 0, 1, 1)
+        return ts
+
+    var indent_stack = vec::i64buf_new()
+    vec::i64buf_push(&mut indent_stack, 0)
+
+    var pos: u64 = 0
+    var line: i32 = 1
+    var col: i32 = 1
+    var at_line_start: bool = true
+    var paren_depth: i32 = 0
+
+    while pos < src_len:
+        if at_line_start and paren_depth == 0:
+            var spaces: i64 = 0
+            while pos < src_len and byte_at(src, pos) == 32:
+                spaces = spaces + 1
+                pos = pos + 1
+                col = col + 1
+            if pos >= src_len:
+                break
+            let b = byte_at(src, pos)
+            if b == 10:
+                pos = pos + 1
+                line = line + 1
+                col = 1
+                continue
+            if b == 13:
+                pos = pos + 1
+                continue
+            if b == 47 and pos + 1 < src_len and byte_at(src, pos + 1) == 47:
+                while pos < src_len and byte_at(src, pos) != 10:
+                    pos = pos + 1
+                continue
+            at_line_start = false
+            let top = vec::i64buf_get(&indent_stack, indent_stack.len - 1)
+            if spaces > top:
+                vec::i64buf_push(&mut indent_stack, spaces)
+                ts_push(&mut ts, tok_indent(), pos, 0, line, col)
+            elif spaces < top:
+                while indent_stack.len > 1 and vec::i64buf_get(&indent_stack, indent_stack.len - 1) > spaces:
+                    indent_stack.len = indent_stack.len - 1
+                    indent_stack.raw.len = indent_stack.raw.len - 8
+                    ts_push(&mut ts, tok_dedent(), pos, 0, line, col)
+                if vec::i64buf_get(&indent_stack, indent_stack.len - 1) != spaces:
+                    let code = "WON-LEX-002"
+                    let msg = "inconsistent indentation level"
+                    diag::report_add_error(&mut (*rep), code.as_bytes().as_ptr(), code.len() as u64, msg.as_bytes().as_ptr(), msg.len() as u64, line, col)
+            continue
+
+        let b = byte_at(src, pos)
+        if b == 32 or b == 13 or b == 9:
+            pos = pos + 1
+            col = col + 1
+            continue
+        if b == 10:
+            if paren_depth == 0:
+                ts_push(&mut ts, tok_newline(), pos, 1, line, col)
+                at_line_start = true
+            pos = pos + 1
+            line = line + 1
+            col = 1
+            continue
+        if b == 47 and pos + 1 < src_len and byte_at(src, pos + 1) == 47:
+            while pos < src_len and byte_at(src, pos) != 10:
+                pos = pos + 1
+            continue
+
+        let tok_col = col
+        if b == 35:
+            let start = pos
+            while pos < src_len and byte_at(src, pos) != 10:
+                pos = pos + 1
+                col = col + 1
+            ts_push(&mut ts, tok_hash_import(), start, pos - start, line, tok_col)
+            continue
+        if b == 34:
+            pos = pos + 1
+            col = col + 1
+            let start = pos
+            while pos < src_len and byte_at(src, pos) != 34:
+                if byte_at(src, pos) == 92 and pos + 1 < src_len:
+                    pos = pos + 2
+                    col = col + 2
+                else:
+                    pos = pos + 1
+                    col = col + 1
+            let slen = pos - start
+            if pos < src_len and byte_at(src, pos) == 34:
+                pos = pos + 1
+                col = col + 1
+            ts_push(&mut ts, tok_str(), start, slen, line, tok_col)
+            continue
+        if is_alpha(b):
+            let start = pos
+            while pos < src_len and (is_alpha(byte_at(src, pos)) or is_digit(byte_at(src, pos))):
+                pos = pos + 1
+                col = col + 1
+            let k = classify_ident(src, start, pos - start)
+            ts_push(&mut ts, k, start, pos - start, line, tok_col)
+            continue
+        if is_digit(b):
+            let start = pos
+            while pos < src_len and (is_digit(byte_at(src, pos)) or byte_at(src, pos) == 95):
+                pos = pos + 1
+                col = col + 1
+            ts_push(&mut ts, tok_int(), start, pos - start, line, tok_col)
+            continue
+
+        // 两字符运算符
+        if pos + 1 < src_len:
+            let b2 = byte_at(src, pos + 1)
+            if b == 58 and b2 == 58:
+                ts_push(&mut ts, tok_coloncolon(), pos, 2, line, tok_col)
+                pos = pos + 2
+                col = col + 2
+                continue
+            if b == 45 and b2 == 62:
+                ts_push(&mut ts, tok_arrow(), pos, 2, line, tok_col)
+                pos = pos + 2
+                col = col + 2
+                continue
+            if b == 61 and b2 == 62:
+                ts_push(&mut ts, tok_fatarrow(), pos, 2, line, tok_col)
+                pos = pos + 2
+                col = col + 2
+                continue
+            if b == 61 and b2 == 61:
+                ts_push(&mut ts, tok_eq(), pos, 2, line, tok_col)
+                pos = pos + 2
+                col = col + 2
+                continue
+            if b == 33 and b2 == 61:
+                ts_push(&mut ts, tok_ne(), pos, 2, line, tok_col)
+                pos = pos + 2
+                col = col + 2
+                continue
+            if b == 60 and b2 == 61:
+                ts_push(&mut ts, tok_le(), pos, 2, line, tok_col)
+                pos = pos + 2
+                col = col + 2
+                continue
+            if b == 62 and b2 == 61:
+                ts_push(&mut ts, tok_ge(), pos, 2, line, tok_col)
+                pos = pos + 2
+                col = col + 2
+                continue
+            if b == 60 and b2 == 60:
+                ts_push(&mut ts, tok_shl(), pos, 2, line, tok_col)
+                pos = pos + 2
+                col = col + 2
+                continue
+            if b == 62 and b2 == 62:
+                ts_push(&mut ts, tok_shr(), pos, 2, line, tok_col)
+                pos = pos + 2
+                col = col + 2
+                continue
+            if b == 46 and b2 == 46:
+                ts_push(&mut ts, tok_dotdot(), pos, 2, line, tok_col)
+                pos = pos + 2
+                col = col + 2
+                continue
+
+        // 单字符符号
+        var sk: i64 = 0
+        if b == 40:
+            sk = tok_lparen()
+            paren_depth = paren_depth + 1
+        elif b == 41:
+            sk = tok_rparen()
+            if paren_depth > 0:
+                paren_depth = paren_depth - 1
+        elif b == 91:
+            sk = tok_lbracket()
+            paren_depth = paren_depth + 1
+        elif b == 93:
+            sk = tok_rbracket()
+            if paren_depth > 0:
+                paren_depth = paren_depth - 1
+        elif b == 123:
+            sk = tok_lbrace()
+            paren_depth = paren_depth + 1
+        elif b == 125:
+            sk = tok_rbrace()
+            if paren_depth > 0:
+                paren_depth = paren_depth - 1
+        elif b == 58:
+            sk = tok_colon()
+        elif b == 44:
+            sk = tok_comma()
+        elif b == 46:
+            sk = tok_dot()
+        elif b == 61:
+            sk = tok_assign()
+        elif b == 60:
+            sk = tok_lt()
+        elif b == 62:
+            sk = tok_gt()
+        elif b == 43:
+            sk = tok_plus()
+        elif b == 45:
+            sk = tok_minus()
+        elif b == 42:
+            sk = tok_star()
+        elif b == 47:
+            sk = tok_slash()
+        elif b == 37:
+            sk = tok_percent()
+        elif b == 38:
+            sk = tok_amp()
+        elif b == 124:
+            sk = tok_pipe()
+        elif b == 94:
+            sk = tok_caret()
+        elif b == 33:
+            sk = tok_bang()
+        elif b == 63:
+            sk = tok_question()
+        elif b == 64:
+            sk = tok_at()
+
+        if sk == 0:
+            let code = "WON-LEX-003"
+            let msg = "unexpected character"
+            diag::report_add_error(&mut (*rep), code.as_bytes().as_ptr(), code.len() as u64, msg.as_bytes().as_ptr(), msg.len() as u64, line, tok_col)
+        else:
+            ts_push(&mut ts, sk, pos, 1, line, tok_col)
+        pos = pos + 1
+        col = col + 1
+
+    while indent_stack.len > 1:
+        indent_stack.len = indent_stack.len - 1
+        indent_stack.raw.len = indent_stack.raw.len - 8
+        ts_push(&mut ts, tok_dedent(), src_len, 0, line, col)
+    vec::i64buf_free(&mut indent_stack)
+    ts_push(&mut ts, tok_eof(), src_len, 0, line, col)
+    return ts

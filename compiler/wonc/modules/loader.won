@@ -1,0 +1,306 @@
+#import <won_rt.h>
+import std::collections::vec
+import std::strings::utf8
+import std::io::files
+import compiler::wonc::diagnostics::diag
+
+fn b_at(p: *const u8, i: u64) -> u8:
+    var b: u8 = 0
+    unsafe:
+        b = won_rt::won_rt_byte_at(p, i)
+    return b
+
+fn append_str(out: &mut vec::ByteBuf, s: &str):
+    let _ok = vec::bytebuf_append(out, s.as_bytes().as_ptr(), s.len() as u64)
+    return
+
+fn append_slice(out: &mut vec::ByteBuf, p: *const u8, off: u64, n: u64):
+    if n == 0:
+        return
+    unsafe:
+        let sp = won_rt::won_rt_ptr_add(p as *mut unit, off) as *const u8
+        let _ok = vec::bytebuf_append(out, sp, n)
+    return
+
+fn span_eq_str(p: *const u8, off: u64, n: u64, s: &str) -> bool:
+    let sl = s.len() as u64
+    if n != sl:
+        return false
+    unsafe:
+        let sp = won_rt::won_rt_ptr_add(p as *mut unit, off) as *const u8
+        return utf8::bytes_equal(sp, n, s.as_bytes().as_ptr(), sl)
+
+fn spans_eq(a: *const u8, ao: u64, an: u64, b: *const u8, bo: u64, bn: u64) -> bool:
+    if an != bn:
+        return false
+    unsafe:
+        let ap = won_rt::won_rt_ptr_add(a as *mut unit, ao) as *const u8
+        let bp = won_rt::won_rt_ptr_add(b as *mut unit, bo) as *const u8
+        return utf8::bytes_equal(ap, an, bp, bn)
+
+fn is_ident_ch(c: u8) -> bool:
+    return (c >= 65 and c <= 90) or (c >= 97 and c <= 122) or (c >= 48 and c <= 57) or c == 95
+
+// 维护已加载模块列表与函数/别名索引
+pub struct ModLoader:
+    pub var visited_paths: vec::ByteBuf
+    pub var visited_offs: vec::I64Buf
+    pub var visited_lens: vec::I64Buf
+    pub var visited_cnt: u64
+    pub var c_imports: vec::ByteBuf
+    pub var merged: vec::ByteBuf
+    pub var repo_root: vec::ByteBuf
+
+pub fn loader_new() -> ModLoader:
+    var rr = vec::bytebuf_new()
+    // 探测仓库根路径（当前目录或 ../..）
+    let p0 = "std/runtime/won_rt.h"
+    let p1 = "../../std/runtime/won_rt.h"
+    if files::file_exists(p0.as_bytes().as_ptr(), p0.len() as u64):
+        append_str(&mut rr, "")
+    elif files::file_exists(p1.as_bytes().as_ptr(), p1.len() as u64):
+        append_str(&mut rr, "../../")
+    return ModLoader {
+        visited_paths: vec::bytebuf_new(),
+        visited_offs: vec::i64buf_new(),
+        visited_lens: vec::i64buf_new(),
+        visited_cnt: 0,
+        c_imports: vec::bytebuf_new(),
+        merged: vec::bytebuf_new(),
+        repo_root: rr,
+    }
+
+pub fn loader_free(l: &mut ModLoader):
+    vec::bytebuf_free(&mut (l.visited_paths))
+    vec::i64buf_free(&mut (l.visited_offs))
+    vec::i64buf_free(&mut (l.visited_lens))
+    vec::bytebuf_free(&mut (l.c_imports))
+    vec::bytebuf_free(&mut (l.merged))
+    vec::bytebuf_free(&mut (l.repo_root))
+
+fn already_visited(l: &ModLoader, path: *const u8, plen: u64) -> bool:
+    var i: u64 = 0
+    while i < l.visited_cnt:
+        let vo = vec::i64buf_get(&(l.visited_offs), i) as u64
+        let vl = vec::i64buf_get(&(l.visited_lens), i) as u64
+        if spans_eq(l.visited_paths.ptr as *const u8, vo, vl, path, 0, plen):
+            return true
+        i = i + 1
+    return false
+
+fn mark_visited(l: &mut ModLoader, path: *const u8, plen: u64):
+    let off = l.visited_paths.len
+    let _ok = vec::bytebuf_append(&mut (l.visited_paths), path, plen)
+    vec::i64buf_push(&mut (l.visited_offs), off as i64)
+    vec::i64buf_push(&mut (l.visited_lens), plen as i64)
+    l.visited_cnt = l.visited_cnt + 1
+    return
+
+// 将 `import a::b::c` 转换为 `<repo_root>a/b/c.won` 并返回 mod_key (`a_b_c`) 与别名 (`c`)
+fn resolve_import_path(l: &ModLoader, imp: *const u8, imp_len: u64, out_path: &mut vec::ByteBuf, out_key: &mut vec::ByteBuf, out_alias: &mut vec::ByteBuf):
+    if l.repo_root.len > 0:
+        let _ok = vec::bytebuf_append(&mut (*out_path), l.repo_root.ptr as *const u8, l.repo_root.len)
+    var i: u64 = 0
+    var last_seg_start: u64 = 0
+    while i < imp_len:
+        let c = b_at(imp, i)
+        if c == 58 and i + 1 < imp_len and b_at(imp, i + 1) == 58:
+            vec::bytebuf_push(&mut (*out_path), 47 as u8)
+            vec::bytebuf_push(&mut (*out_key), 95 as u8)
+            i = i + 2
+            last_seg_start = i
+            continue
+        vec::bytebuf_push(&mut (*out_path), c)
+        vec::bytebuf_push(&mut (*out_key), c)
+        i = i + 1
+    append_str(&mut (*out_path), ".won")
+    append_slice(&mut (*out_alias), imp, last_seg_start, imp_len - last_seg_start)
+    return
+
+fn load_mod_recursive(l: &mut ModLoader, path: *const u8, plen: u64, mod_key: *const u8, key_len: u64, is_entry: bool, rep: &mut diag::DiagReport):
+    if already_visited(&(*l), path, plen):
+        return
+    mark_visited(&mut (*l), path, plen)
+
+    let fd = files::read_file_bytes(path, plen)
+    if fd.err != 0:
+        let code = "WON-NAM-004"
+        let msg = "failed to load module file"
+        diag::report_add_error(&mut (*rep), code.as_bytes().as_ptr(), code.len() as u64, msg.as_bytes().as_ptr(), msg.len() as u64, 1, 1)
+        return
+
+    let src = fd.ptr as *const u8
+    let slen = fd.len
+
+    // Pass 1: 递归加载 `import ...` 并收集本模块别名表与顶层函数名表
+    var alias_buf = vec::bytebuf_new()
+    var alias_offs = vec::i64buf_new()
+    var alias_lens = vec::i64buf_new()
+    var key_offs = vec::i64buf_new()
+    var key_lens = vec::i64buf_new()
+    var alias_cnt: u64 = 0
+
+    var fn_buf = vec::bytebuf_new()
+    var fn_offs = vec::i64buf_new()
+    var fn_lens = vec::i64buf_new()
+    var fn_cnt: u64 = 0
+
+    var pos: u64 = 0
+    while pos < slen:
+        var line_end = pos
+        while line_end < slen and b_at(src, line_end) != 10:
+            line_end = line_end + 1
+        let line_len = line_end - pos
+        if line_len > 7 and span_eq_str(src, pos, 7, "import "):
+            var imp_end = line_end
+            if imp_end > pos and b_at(src, imp_end - 1) == 13:
+                imp_end = imp_end - 1
+            var dep_path = vec::bytebuf_new()
+            var dep_key = vec::bytebuf_new()
+            var dep_alias = vec::bytebuf_new()
+            unsafe:
+                let imp_p = won_rt::won_rt_ptr_add(src as *mut unit, pos + 7) as *const u8
+                resolve_import_path(&(*l), imp_p, imp_end - (pos + 7), &mut dep_path, &mut dep_key, &mut dep_alias)
+            let ao = alias_buf.len
+            let _ok1 = vec::bytebuf_append(&mut alias_buf, dep_alias.ptr as *const u8, dep_alias.len)
+            let ko = alias_buf.len
+            let _ok2 = vec::bytebuf_append(&mut alias_buf, dep_key.ptr as *const u8, dep_key.len)
+            vec::i64buf_push(&mut alias_offs, ao as i64)
+            vec::i64buf_push(&mut alias_lens, dep_alias.len as i64)
+            vec::i64buf_push(&mut key_offs, ko as i64)
+            vec::i64buf_push(&mut key_lens, dep_key.len as i64)
+            alias_cnt = alias_cnt + 1
+
+            load_mod_recursive(&mut (*l), dep_path.ptr as *const u8, dep_path.len, dep_key.ptr as *const u8, dep_key.len, false, &mut (*rep))
+            vec::bytebuf_free(&mut dep_path)
+            vec::bytebuf_free(&mut dep_key)
+            vec::bytebuf_free(&mut dep_alias)
+        elif !is_entry:
+            var fn_start: u64 = 0
+            var has_fn: bool = false
+            if line_len > 3 and span_eq_str(src, pos, 3, "fn "):
+                fn_start = pos + 3
+                has_fn = true
+            elif line_len > 7 and span_eq_str(src, pos, 7, "pub fn "):
+                fn_start = pos + 7
+                has_fn = true
+            if has_fn:
+                var ne = fn_start
+                while ne < line_end and is_ident_ch(b_at(src, ne)):
+                    ne = ne + 1
+                if ne > fn_start:
+                    let fo = fn_buf.len
+                    append_slice(&mut fn_buf, src, fn_start, ne - fn_start)
+                    vec::i64buf_push(&mut fn_offs, fo as i64)
+                    vec::i64buf_push(&mut fn_lens, (ne - fn_start) as i64)
+                    fn_cnt = fn_cnt + 1
+        pos = line_end + 1
+
+    // Pass 2: 逐行重写并追加到 l.merged
+    pos = 0
+    while pos < slen:
+        var line_end = pos
+        while line_end < slen and b_at(src, line_end) != 10:
+            line_end = line_end + 1
+        let line_len = line_end - pos
+        if line_len >= 7 and span_eq_str(src, pos, 7, "import "):
+            pos = line_end + 1
+            continue
+        if line_len >= 8 and span_eq_str(src, pos, 8, "#import "):
+            // 去重 C 头文件导入，仅在 merged 顶部输出一次
+            if l.c_imports.len == 0:
+                append_slice(&mut (l.c_imports), src, pos, line_len)
+                append_str(&mut (l.c_imports), "\n")
+            pos = line_end + 1
+            continue
+
+        // 逐 token 重写该行: `alias::fn(` -> `__won_mod_key__fn(`, `alias::Type` -> `Type`, 局部函数 `fn(` -> `__won_mod_key__fn(`
+        var cp = pos
+        var in_str: bool = false
+        while cp < line_end:
+            let ch = b_at(src, cp)
+            if ch == 34:
+                in_str = !in_str
+                vec::bytebuf_push(&mut (l.merged), ch)
+                cp = cp + 1
+                continue
+            if !in_str and is_ident_ch(ch):
+                var ie = cp
+                while ie < line_end and is_ident_ch(b_at(src, ie)):
+                    ie = ie + 1
+                let ilen = ie - cp
+                // 检查 `ident::`
+                if ie + 2 <= line_end and b_at(src, ie) == 58 and b_at(src, ie + 1) == 58:
+                    var ai: u64 = 0
+                    var matched_alias: bool = false
+                    while ai < alias_cnt:
+                        let ao = vec::i64buf_get(&alias_offs, ai) as u64
+                        let al = vec::i64buf_get(&alias_lens, ai) as u64
+                        if spans_eq(src, cp, ilen, alias_buf.ptr as *const u8, ao, al):
+                            let ko = vec::i64buf_get(&key_offs, ai) as u64
+                            let kl = vec::i64buf_get(&key_lens, ai) as u64
+                            // 读出 `::` 后成员名
+                            var me = ie + 2
+                            while me < line_end and is_ident_ch(b_at(src, me)):
+                                me = me + 1
+                            // 若后随 `(` 则为跨模块函数调用；否则为类型引用 `alias::Type`（若后随 `::` 则是 Enum::Var）
+                            if me < line_end and b_at(src, me) == 40:
+                                append_str(&mut (l.merged), "__won_mod_")
+                                append_slice(&mut (l.merged), alias_buf.ptr as *const u8, ko, kl)
+                                append_str(&mut (l.merged), "__")
+                                append_slice(&mut (l.merged), src, ie + 2, me - (ie + 2))
+                            else:
+                                append_slice(&mut (l.merged), src, ie + 2, me - (ie + 2))
+                            cp = me
+                            matched_alias = true
+                            break
+                        ai = ai + 1
+                    if matched_alias:
+                        continue
+                // 检查局部函数定义/调用 `ident(`
+                if !is_entry and ie < line_end and b_at(src, ie) == 40:
+                    var fi: u64 = 0
+                    var matched_fn: bool = false
+                    while fi < fn_cnt:
+                        let fo = vec::i64buf_get(&fn_offs, fi) as u64
+                        let fl = vec::i64buf_get(&fn_lens, fi) as u64
+                        if spans_eq(src, cp, ilen, fn_buf.ptr as *const u8, fo, fl):
+                            append_str(&mut (l.merged), "__won_mod_")
+                            append_slice(&mut (l.merged), mod_key, 0, key_len)
+                            append_str(&mut (l.merged), "__")
+                            append_slice(&mut (l.merged), src, cp, ilen)
+                            cp = ie
+                            matched_fn = true
+                            break
+                        fi = fi + 1
+                    if matched_fn:
+                        continue
+                append_slice(&mut (l.merged), src, cp, ilen)
+                cp = ie
+                continue
+            vec::bytebuf_push(&mut (l.merged), ch)
+            cp = cp + 1
+        append_str(&mut (l.merged), "\n")
+        pos = line_end + 1
+
+    vec::bytebuf_free(&mut alias_buf)
+    vec::i64buf_free(&mut alias_offs)
+    vec::i64buf_free(&mut alias_lens)
+    vec::i64buf_free(&mut key_offs)
+    vec::i64buf_free(&mut key_lens)
+    vec::bytebuf_free(&mut fn_buf)
+    vec::i64buf_free(&mut fn_offs)
+    vec::i64buf_free(&mut fn_lens)
+    files::free_file_data(fd)
+    return
+
+pub fn load_program_source(entry_path: *const u8, entry_len: u64, rep: &mut diag::DiagReport) -> vec::ByteBuf:
+    var l = loader_new()
+    let ek = "entry"
+    load_mod_recursive(&mut l, entry_path, entry_len, ek.as_bytes().as_ptr(), 5, true, &mut (*rep))
+    var full = vec::bytebuf_new()
+    if l.c_imports.len > 0:
+        let _ok1 = vec::bytebuf_append(&mut full, l.c_imports.ptr as *const u8, l.c_imports.len)
+    let _ok2 = vec::bytebuf_append(&mut full, l.merged.ptr as *const u8, l.merged.len)
+    loader_free(&mut l)
+    return full

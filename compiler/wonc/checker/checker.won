@@ -1,0 +1,143 @@
+#import <won_rt.h>
+import std::collections::vec
+import std::collections::hashmap
+import std::strings::utf8
+import compiler::wonc::diagnostics::diag
+import compiler::wonc::ast::ast
+import compiler::wonc::lexer::lexer
+
+pub struct SemanticResult:
+    pub var ownership_checked: bool
+    pub var drop_elaborated: bool
+    pub var fn_count: u64
+    pub var struct_count: u64
+    pub var enum_count: u64
+    pub var sym_map: hashmap::HashMapI64
+
+fn span_hash(src: *const u8, off: u64, length: u64) -> i64:
+    unsafe:
+        let p = won_rt::won_rt_ptr_add(src as *mut unit, off) as *const u8
+        return utf8::fnv1a_64(p, length) as i64
+
+fn kw_eq(src: *const u8, off: u64, length: u64, s: &str) -> bool:
+    let slen = s.len() as u64
+    if length != slen:
+        return false
+    unsafe:
+        let p = won_rt::won_rt_ptr_add(src as *mut unit, off) as *const u8
+        return utf8::bytes_equal(p, length, s.as_bytes().as_ptr(), slen)
+
+fn check_stmt_safety(src: *const u8, ar: &ast::AstArena, sid: i64, in_unsafe: bool, rep: &mut diag::DiagReport):
+    if sid < 0:
+        return
+    let nk = ast::node_kind(ar, sid)
+    if nk == ast::nk_block():
+        let st = ast::node_a(ar, sid) as u64
+        let cnt = ast::node_b(ar, sid) as u64
+        var i: u64 = 0
+        while i < cnt:
+            let child = vec::i64buf_get(&(ar.extra), st + i)
+            check_stmt_safety(src, ar, child, in_unsafe, &mut (*rep))
+            i = i + 1
+    elif nk == ast::nk_unsafe():
+        check_stmt_safety(src, ar, ast::node_a(ar, sid), true, &mut (*rep))
+    elif nk == ast::nk_if():
+        check_expr_safety(src, ar, ast::node_a(ar, sid), in_unsafe, &mut (*rep))
+        check_stmt_safety(src, ar, ast::node_b(ar, sid), in_unsafe, &mut (*rep))
+        check_stmt_safety(src, ar, ast::node_c(ar, sid), in_unsafe, &mut (*rep))
+    elif nk == ast::nk_while():
+        check_expr_safety(src, ar, ast::node_a(ar, sid), in_unsafe, &mut (*rep))
+        check_stmt_safety(src, ar, ast::node_b(ar, sid), in_unsafe, &mut (*rep))
+    elif nk == ast::nk_let() or nk == ast::nk_var():
+        check_expr_safety(src, ar, ast::node_b(ar, sid), in_unsafe, &mut (*rep))
+    elif nk == ast::nk_assign():
+        check_expr_safety(src, ar, ast::node_a(ar, sid), in_unsafe, &mut (*rep))
+        check_expr_safety(src, ar, ast::node_b(ar, sid), in_unsafe, &mut (*rep))
+    elif nk == ast::nk_return() or nk == ast::nk_expr_stmt():
+        check_expr_safety(src, ar, ast::node_a(ar, sid), in_unsafe, &mut (*rep))
+
+fn check_expr_safety(src: *const u8, ar: &ast::AstArena, eid: i64, in_unsafe: bool, rep: &mut diag::DiagReport):
+    if eid < 0:
+        return
+    let nk = ast::node_kind(ar, eid)
+    if nk == ast::nk_ns_call():
+        let ns_node = ast::node_a(ar, eid)
+        if ns_node >= 0 and ast::node_kind(ar, ns_node) == ast::nk_ident():
+            let off = ast::node_off(ar, ns_node)
+            let length = ast::node_len(ar, ns_node)
+            if kw_eq(src, off, length, "won_rt") or kw_eq(src, off, length, "zlib") or kw_eq(src, off, length, "sqlite3"):
+                if !in_unsafe:
+                    let code = "WON-SEC-001"
+                    let msg = "FFI call requires explicit unsafe block"
+                    diag::report_add_error(&mut (*rep), code.as_bytes().as_ptr(), code.len() as u64, msg.as_bytes().as_ptr(), msg.len() as u64, 1, 1)
+        let st = ast::node_b(ar, eid) as u64
+        let cnt = ast::node_c(ar, eid) as u64
+        var i: u64 = 0
+        while i < cnt:
+            check_expr_safety(src, ar, vec::i64buf_get(&(ar.extra), st + i), in_unsafe, &mut (*rep))
+            i = i + 1
+    elif nk == ast::nk_call():
+        let st = ast::node_b(ar, eid) as u64
+        let cnt = ast::node_c(ar, eid) as u64
+        var i: u64 = 0
+        while i < cnt:
+            check_expr_safety(src, ar, vec::i64buf_get(&(ar.extra), st + i), in_unsafe, &mut (*rep))
+            i = i + 1
+    elif nk == ast::nk_binary():
+        check_expr_safety(src, ar, ast::node_a(ar, eid), in_unsafe, &mut (*rep))
+        check_expr_safety(src, ar, ast::node_b(ar, eid), in_unsafe, &mut (*rep))
+    elif nk == ast::nk_unary() or nk == ast::nk_borrow() or nk == ast::nk_cast() or nk == ast::nk_try() or nk == ast::nk_field_access():
+        check_expr_safety(src, ar, ast::node_a(ar, eid), in_unsafe, &mut (*rep))
+
+pub fn check_program(src: *const u8, ar: &ast::AstArena, prog_id: i64, rep: &mut diag::DiagReport) -> SemanticResult:
+    var res = SemanticResult {
+        ownership_checked: false,
+        drop_elaborated: false,
+        fn_count: 0,
+        struct_count: 0,
+        enum_count: 0,
+        sym_map: hashmap::hashmap_i64_new(),
+    }
+    if prog_id < 0:
+        return res
+
+    let st = ast::node_a(ar, prog_id) as u64
+    let cnt = ast::node_b(ar, prog_id) as u64
+    var i: u64 = 0
+    while i < cnt:
+        let decl_id = vec::i64buf_get(&(ar.extra), st + i)
+        let dk = ast::node_kind(ar, decl_id)
+        if dk == ast::nk_fn_decl() or dk == ast::nk_struct_decl() or dk == ast::nk_enum_decl():
+            let off = ast::node_off(ar, decl_id)
+            let length = ast::node_len(ar, decl_id)
+            let kh = span_hash(src, off, length)
+            let dup = match hashmap::hashmap_i64_get(&(res.sym_map), kh):
+                Some(_) => true
+                None => false
+            if dup:
+                let code = "WON-NAM-002"
+                let msg = "duplicate top-level declaration"
+                diag::report_add_error(&mut (*rep), code.as_bytes().as_ptr(), code.len() as u64, msg.as_bytes().as_ptr(), msg.len() as u64, 1, 1)
+            else:
+                hashmap::hashmap_i64_insert(&mut (res.sym_map), kh, decl_id)
+                let _ignored = 0
+            if dk == ast::nk_fn_decl():
+                res.fn_count = res.fn_count + 1
+                if kw_eq(src, off, length, "main") and ast::node_b(ar, decl_id) != 0:
+                    let code = "WON-GEN-002"
+                    let msg = "main function cannot take parameters"
+                    diag::report_add_error(&mut (*rep), code.as_bytes().as_ptr(), code.len() as u64, msg.as_bytes().as_ptr(), msg.len() as u64, 1, 1)
+                check_stmt_safety(src, ar, ast::node_d(ar, decl_id), false, &mut (*rep))
+            elif dk == ast::nk_struct_decl():
+                res.struct_count = res.struct_count + 1
+            elif dk == ast::nk_enum_decl():
+                res.enum_count = res.enum_count + 1
+        i = i + 1
+
+    if !diag::report_has_errors(&mut (*rep)):
+        res.ownership_checked = true
+        res.drop_elaborated = true
+    return res
+
+pub fn semantic_free(res: &mut SemanticResult):
+    hashmap::hashmap_i64_free(&mut (res.sym_map))

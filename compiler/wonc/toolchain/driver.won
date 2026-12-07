@@ -1,0 +1,67 @@
+#import <won_rt.h>
+import std::collections::vec
+import std::process::process
+
+@derive(Copy)
+pub enum TargetID:
+    LinuxX86_64GNU
+    MacOSX86_64
+    MacOSARM64
+
+pub fn host_target() -> TargetID:
+    var code: i32 = 1
+    unsafe:
+        code = won_rt::won_rt_host_target_code()
+    if code == 3:
+        return TargetID::MacOSARM64
+    elif code == 2:
+        return TargetID::MacOSX86_64
+    return TargetID::LinuxX86_64GNU
+
+pub fn target_name(t: TargetID) -> &str:
+    return match t:
+        TargetID::LinuxX86_64GNU => "linux-x86_64-gnu"
+        TargetID::MacOSX86_64 => "macos-x86_64"
+        TargetID::MacOSARM64 => "macos-arm64"
+
+pub fn target_obj_format(t: TargetID) -> &str:
+    return match t:
+        TargetID::LinuxX86_64GNU => "ELF64"
+        TargetID::MacOSX86_64 => "Mach-O"
+        TargetID::MacOSARM64 => "Mach-O"
+
+fn append_arg(buf: &mut vec::ByteBuf, s: *const u8, n: u64):
+    vec::bytebuf_append(&mut (*buf), s, n)
+    vec::bytebuf_push(&mut (*buf), 0 as u8)
+    return
+
+pub fn compile_c_native(t: TargetID, c_path: *const u8, c_len: u64, out_path: *const u8, out_len: u64, rt_inc: *const u8, rt_inc_len: u64, link_zlib: bool, link_sqlite3: bool) -> i32:
+    var args = vec::bytebuf_new()
+    let f_std = "-std=c11"
+    let f_o2 = "-O2"
+    let f_out = "-o"
+    let f_inc = "-I"
+    append_arg(&mut args, f_std.as_bytes().as_ptr(), 8)
+    append_arg(&mut args, f_o2.as_bytes().as_ptr(), 3)
+    if rt_inc_len > 0:
+        append_arg(&mut args, f_inc.as_bytes().as_ptr(), 2)
+        append_arg(&mut args, rt_inc, rt_inc_len)
+    append_arg(&mut args, f_out.as_bytes().as_ptr(), 2)
+    append_arg(&mut args, out_path, out_len)
+    append_arg(&mut args, c_path, c_len)
+    if link_zlib:
+        let lz = "-lz"
+        append_arg(&mut args, lz.as_bytes().as_ptr(), 3)
+    if link_sqlite3:
+        let ls = "-lsqlite3"
+        append_arg(&mut args, ls.as_bytes().as_ptr(), 8)
+
+    let cc = match t:
+        TargetID::LinuxX86_64GNU => "gcc"
+        TargetID::MacOSX86_64 => "clang"
+        TargetID::MacOSARM64 => "clang"
+    let eo = process::run_exec(cc.as_bytes().as_ptr(), cc.len() as u64, args.ptr as *const u8, args.len)
+    let rc = eo.exit_code
+    process::free_exec_output(eo)
+    vec::bytebuf_free(&mut args)
+    return rc

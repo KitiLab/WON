@@ -1,0 +1,629 @@
+#import <won_rt.h>
+import std::collections::vec
+import std::collections::hashmap
+import std::strings::utf8
+import compiler::wonc::ast::ast
+import compiler::wonc::lexer::lexer
+import compiler::wonc::tir::tir
+import compiler::wonc::toolchain::driver
+
+fn hash_span(src: *const u8, off: u64, length: u64) -> i64:
+    unsafe:
+        let p = won_rt::won_rt_ptr_add(src as *mut unit, off) as *const u8
+        return utf8::fnv1a_64(p, length) as i64
+
+fn is_ptr_struct_type(src: *const u8, ar: &ast::AstArena, tid: i64) -> bool:
+    if tid < 0:
+        return false
+    if ast::node_kind(ar, tid) != ast::nk_type_ref():
+        return false
+    let inner = ast::node_a(ar, tid)
+    if ast::node_flags(ar, tid) == 0 and inner >= 0 and ast::node_kind(ar, inner) == ast::nk_type_named() and span_eq(src, ast::node_off(ar, inner), ast::node_len(ar, inner), "str"):
+        return false
+    return true
+
+fn emit_str(out: &mut vec::ByteBuf, s: &str):
+    let _ok = vec::bytebuf_append(out, s.as_bytes().as_ptr(), s.len() as u64)
+    return
+
+fn emit_span(out: &mut vec::ByteBuf, src: *const u8, off: u64, length: u64):
+    if length == 0:
+        return
+    unsafe:
+        let p = won_rt::won_rt_ptr_add(src as *mut unit, off) as *const u8
+        let _ok = vec::bytebuf_append(out, p, length)
+    return
+
+fn span_eq(src: *const u8, off: u64, length: u64, s: &str) -> bool:
+    let slen = s.len() as u64
+    if length != slen:
+        return false
+    unsafe:
+        let p = won_rt::won_rt_ptr_add(src as *mut unit, off) as *const u8
+        return utf8::bytes_equal(p, length, s.as_bytes().as_ptr(), slen)
+
+fn spans_equal(src: *const u8, o1: u64, l1: u64, o2: u64, l2: u64) -> bool:
+    if l1 != l2:
+        return false
+    unsafe:
+        let p1 = won_rt::won_rt_ptr_add(src as *mut unit, o1) as *const u8
+        let p2 = won_rt::won_rt_ptr_add(src as *mut unit, o2) as *const u8
+        return utf8::bytes_equal(p1, l1, p2, l2)
+
+fn emit_c_type(out: &mut vec::ByteBuf, src: *const u8, ar: &ast::AstArena, tid: i64):
+    if tid < 0:
+        emit_str(&mut (*out), "void")
+        return
+    let nk = ast::node_kind(ar, tid)
+    if nk == ast::nk_type_ref():
+        let inner = ast::node_a(ar, tid)
+        if ast::node_flags(ar, tid) == 0 and inner >= 0 and ast::node_kind(ar, inner) == ast::nk_type_named() and span_eq(src, ast::node_off(ar, inner), ast::node_len(ar, inner), "str"):
+            emit_str(&mut (*out), "_won_str_t")
+            return
+        emit_c_type(&mut (*out), src, ar, inner)
+        emit_str(&mut (*out), "*")
+        return
+    if nk == ast::nk_type_ptr():
+        if ast::node_flags(ar, tid) == 0:
+            emit_str(&mut (*out), "const ")
+        emit_c_type(&mut (*out), src, ar, ast::node_a(ar, tid))
+        emit_str(&mut (*out), "*")
+        return
+    let off = ast::node_off(ar, tid)
+    let length = ast::node_len(ar, tid)
+    if span_eq(src, off, length, "i32"):
+        emit_str(&mut (*out), "int32_t")
+    elif span_eq(src, off, length, "i64"):
+        emit_str(&mut (*out), "int64_t")
+    elif span_eq(src, off, length, "u8"):
+        emit_str(&mut (*out), "uint8_t")
+    elif span_eq(src, off, length, "u32"):
+        emit_str(&mut (*out), "uint32_t")
+    elif span_eq(src, off, length, "u64"):
+        emit_str(&mut (*out), "uint64_t")
+    elif span_eq(src, off, length, "usize"):
+        emit_str(&mut (*out), "size_t")
+    elif span_eq(src, off, length, "isize"):
+        emit_str(&mut (*out), "ptrdiff_t")
+    elif span_eq(src, off, length, "bool"):
+        emit_str(&mut (*out), "bool")
+    elif span_eq(src, off, length, "unit"):
+        emit_str(&mut (*out), "void")
+    elif span_eq(src, off, length, "Option"):
+        emit_str(&mut (*out), "_won_opt_i64_t")
+    else:
+        emit_span(&mut (*out), src, off, length)
+    return
+
+// 依据表达式推断基础 C11 类型（用于无显式类型标注的 let/var 绑定）
+fn emit_inferred_type(out: &mut vec::ByteBuf, src: *const u8, ar: &ast::AstArena, prog_id: i64, tp: &tir::TirProgram, eid: i64):
+    if eid < 0:
+        emit_str(&mut (*out), "int64_t")
+        return
+    let nk = ast::node_kind(ar, eid)
+    if nk == ast::nk_bool():
+        emit_str(&mut (*out), "bool")
+        return
+    if nk == ast::nk_str():
+        emit_str(&mut (*out), "_won_str_t")
+        return
+    if nk == ast::nk_struct_lit():
+        emit_span(&mut (*out), src, ast::node_off(ar, eid), ast::node_len(ar, eid))
+        return
+    if nk == ast::nk_cast():
+        emit_c_type(&mut (*out), src, ar, ast::node_b(ar, eid))
+        return
+    if nk == ast::nk_path():
+        let base = ast::node_a(ar, eid)
+        if base >= 0 and ast::node_kind(ar, base) == ast::nk_ident():
+            emit_span(&mut (*out), src, ast::node_off(ar, base), ast::node_len(ar, base))
+            return
+    if nk == ast::nk_binary():
+        let op = ast::node_flags(ar, eid)
+        if op == lexer::tok_eq() or op == lexer::tok_ne() or op == lexer::tok_lt() or op == lexer::tok_le() or op == lexer::tok_gt() or op == lexer::tok_ge() or op == lexer::tok_and() or op == lexer::tok_or():
+            emit_str(&mut (*out), "bool")
+            return
+    if nk == ast::nk_unary() and ast::node_flags(ar, eid) == lexer::tok_bang():
+        emit_str(&mut (*out), "bool")
+        return
+    if nk == ast::nk_ns_call():
+        let moff = ast::node_off(ar, eid)
+        let mlen = ast::node_len(ar, eid)
+        if span_eq(src, moff, mlen, "won_rt_alloc") or span_eq(src, moff, mlen, "won_rt_realloc") or span_eq(src, moff, mlen, "won_rt_ptr_add"):
+            emit_str(&mut (*out), "void*")
+            return
+        if span_eq(src, moff, mlen, "won_rt_file_read") or span_eq(src, moff, mlen, "won_rt_exec"):
+            emit_str(&mut (*out), "uint8_t*")
+            return
+        if span_eq(src, moff, mlen, "won_rt_argv_ptr"):
+            emit_str(&mut (*out), "const uint8_t*")
+            return
+        var fi: u64 = 0
+        while fi < tp.fn_count:
+            let fn_id = vec::i64buf_get(&(tp.funcs), fi * 5)
+            if spans_equal(src, moff, mlen, ast::node_off(ar, fn_id), ast::node_len(ar, fn_id)):
+                emit_c_type(&mut (*out), src, ar, ast::node_c(ar, fn_id))
+                return
+            fi = fi + 1
+    if nk == ast::nk_call():
+        let callee = ast::node_a(ar, eid)
+        if callee >= 0 and ast::node_kind(ar, callee) == ast::nk_ident():
+            let coff = ast::node_off(ar, callee)
+            let clen = ast::node_len(ar, callee)
+            var fi: u64 = 0
+            while fi < tp.fn_count:
+                let fn_id = vec::i64buf_get(&(tp.funcs), fi * 5)
+                if spans_equal(src, coff, clen, ast::node_off(ar, fn_id), ast::node_len(ar, fn_id)):
+                    emit_c_type(&mut (*out), src, ar, ast::node_c(ar, fn_id))
+                    return
+                fi = fi + 1
+    if nk == ast::nk_match():
+        let ast_st = ast::node_b(ar, eid) as u64
+        let acnt = ast::node_c(ar, eid) as u64
+        if acnt > 0:
+            let arm0 = vec::i64buf_get(&(ar.extra), ast_st)
+            emit_inferred_type(&mut (*out), src, ar, prog_id, tp, ast::node_b(ar, arm0))
+            return
+    emit_str(&mut (*out), "int64_t")
+    return
+
+fn emit_expr(out: &mut vec::ByteBuf, src: *const u8, ar: &ast::AstArena, eid: i64, ret_ty: i64, ptr_vars: &hashmap::HashMapI64):
+    if eid < 0:
+        return
+    let nk = ast::node_kind(ar, eid)
+    if nk == ast::nk_int():
+        emit_span(&mut (*out), src, ast::node_off(ar, eid), ast::node_len(ar, eid))
+    elif nk == ast::nk_bool():
+        if ast::node_flags(ar, eid) != 0:
+            emit_str(&mut (*out), "true")
+        else:
+            emit_str(&mut (*out), "false")
+    elif nk == ast::nk_str():
+        emit_str(&mut (*out), "((_won_str_t)")
+        vec::bytebuf_push(&mut (*out), 123 as u8)
+        emit_str(&mut (*out), " .ptr = (const uint8_t*)\"")
+        emit_span(&mut (*out), src, ast::node_off(ar, eid), ast::node_len(ar, eid))
+        emit_str(&mut (*out), "\", .len = ")
+        // 字符串字面量长度直接用 sizeof("...") - 1 由 C11 编译期求值
+        emit_str(&mut (*out), "(sizeof(\"")
+        emit_span(&mut (*out), src, ast::node_off(ar, eid), ast::node_len(ar, eid))
+        emit_str(&mut (*out), "\") - 1) ")
+        vec::bytebuf_push(&mut (*out), 125 as u8)
+        emit_str(&mut (*out), ")")
+    elif nk == ast::nk_ident():
+        if span_eq(src, ast::node_off(ar, eid), ast::node_len(ar, eid), "None"):
+            emit_str(&mut (*out), "((_won_opt_i64_t)")
+            vec::bytebuf_push(&mut (*out), 123 as u8)
+            emit_str(&mut (*out), " .is_some = false ")
+            vec::bytebuf_push(&mut (*out), 125 as u8)
+            emit_str(&mut (*out), ")")
+        else:
+            emit_span(&mut (*out), src, ast::node_off(ar, eid), ast::node_len(ar, eid))
+    elif nk == ast::nk_path():
+        let base = ast::node_a(ar, eid)
+        if base >= 0 and ast::node_kind(ar, base) == ast::nk_ident():
+            emit_span(&mut (*out), src, ast::node_off(ar, base), ast::node_len(ar, base))
+            emit_str(&mut (*out), "__")
+        emit_span(&mut (*out), src, ast::node_off(ar, eid), ast::node_len(ar, eid))
+    elif nk == ast::nk_struct_lit():
+        emit_str(&mut (*out), "((")
+        emit_span(&mut (*out), src, ast::node_off(ar, eid), ast::node_len(ar, eid))
+        emit_str(&mut (*out), ")")
+        vec::bytebuf_push(&mut (*out), 123 as u8)
+        let st = ast::node_a(ar, eid) as u64
+        let cnt = ast::node_b(ar, eid) as u64
+        var i: u64 = 0
+        while i < cnt:
+            if i > 0:
+                emit_str(&mut (*out), ", ")
+            let fi = vec::i64buf_get(&(ar.extra), st + i)
+            emit_str(&mut (*out), ".")
+            emit_span(&mut (*out), src, ast::node_off(ar, fi), ast::node_len(ar, fi))
+            emit_str(&mut (*out), " = ")
+            emit_expr(&mut (*out), src, ar, ast::node_a(ar, fi), ret_ty, ptr_vars)
+            i = i + 1
+        vec::bytebuf_push(&mut (*out), 125 as u8)
+        emit_str(&mut (*out), ")")
+    elif nk == ast::nk_borrow():
+        emit_str(&mut (*out), "(&(")
+        emit_expr(&mut (*out), src, ar, ast::node_a(ar, eid), ret_ty, ptr_vars)
+        emit_str(&mut (*out), "))")
+    elif nk == ast::nk_unary():
+        let op = ast::node_flags(ar, eid)
+        if op == lexer::tok_minus():
+            emit_str(&mut (*out), "(-")
+        elif op == lexer::tok_bang():
+            emit_str(&mut (*out), "(!")
+        elif op == lexer::tok_star():
+            emit_str(&mut (*out), "(*")
+        emit_expr(&mut (*out), src, ar, ast::node_a(ar, eid), ret_ty, ptr_vars)
+        emit_str(&mut (*out), ")")
+    elif nk == ast::nk_binary():
+        let op = ast::node_flags(ar, eid)
+        emit_str(&mut (*out), "(")
+        emit_expr(&mut (*out), src, ar, ast::node_a(ar, eid), ret_ty, ptr_vars)
+        if op == lexer::tok_plus():
+            emit_str(&mut (*out), " + ")
+        elif op == lexer::tok_minus():
+            emit_str(&mut (*out), " - ")
+        elif op == lexer::tok_star():
+            emit_str(&mut (*out), " * ")
+        elif op == lexer::tok_slash():
+            emit_str(&mut (*out), " / ")
+        elif op == lexer::tok_percent():
+            emit_str(&mut (*out), " % ")
+        elif op == lexer::tok_eq():
+            emit_str(&mut (*out), " == ")
+        elif op == lexer::tok_ne():
+            emit_str(&mut (*out), " != ")
+        elif op == lexer::tok_lt():
+            emit_str(&mut (*out), " < ")
+        elif op == lexer::tok_le():
+            emit_str(&mut (*out), " <= ")
+        elif op == lexer::tok_gt():
+            emit_str(&mut (*out), " > ")
+        elif op == lexer::tok_ge():
+            emit_str(&mut (*out), " >= ")
+        elif op == lexer::tok_and():
+            emit_str(&mut (*out), " && ")
+        elif op == lexer::tok_or():
+            emit_str(&mut (*out), " || ")
+        elif op == lexer::tok_amp():
+            emit_str(&mut (*out), " & ")
+        elif op == lexer::tok_pipe():
+            emit_str(&mut (*out), " | ")
+        elif op == lexer::tok_caret():
+            emit_str(&mut (*out), " ^ ")
+        elif op == lexer::tok_shl():
+            emit_str(&mut (*out), " << ")
+        elif op == lexer::tok_shr():
+            emit_str(&mut (*out), " >> ")
+        emit_expr(&mut (*out), src, ar, ast::node_b(ar, eid), ret_ty, ptr_vars)
+        emit_str(&mut (*out), ")")
+    elif nk == ast::nk_cast():
+        emit_str(&mut (*out), "((")
+        emit_c_type(&mut (*out), src, ar, ast::node_b(ar, eid))
+        emit_str(&mut (*out), ")(")
+        emit_expr(&mut (*out), src, ar, ast::node_a(ar, eid), ret_ty, ptr_vars)
+        emit_str(&mut (*out), "))")
+    elif nk == ast::nk_field_access():
+        let obj = ast::node_a(ar, eid)
+        var is_ptr: bool = false
+        if obj >= 0 and ast::node_kind(ar, obj) == ast::nk_ident():
+            let h = hash_span(src, ast::node_off(ar, obj), ast::node_len(ar, obj))
+            is_ptr = match hashmap::hashmap_i64_get(ptr_vars, h):
+                Some(_) => true
+                None => false
+        emit_str(&mut (*out), "(")
+        emit_expr(&mut (*out), src, ar, obj, ret_ty, ptr_vars)
+        if is_ptr:
+            emit_str(&mut (*out), ")->")
+        else:
+            emit_str(&mut (*out), ").")
+        emit_span(&mut (*out), src, ast::node_off(ar, eid), ast::node_len(ar, eid))
+    elif nk == ast::nk_method_call():
+        let rec = ast::node_a(ar, eid)
+        if span_eq(src, ast::node_off(ar, eid), ast::node_len(ar, eid), "as_ptr"):
+            emit_str(&mut (*out), "((")
+            emit_expr(&mut (*out), src, ar, rec, ret_ty, ptr_vars)
+            emit_str(&mut (*out), ").ptr)")
+        elif span_eq(src, ast::node_off(ar, eid), ast::node_len(ar, eid), "as_bytes"):
+            emit_expr(&mut (*out), src, ar, rec, ret_ty, ptr_vars)
+        elif span_eq(src, ast::node_off(ar, eid), ast::node_len(ar, eid), "len"):
+            emit_str(&mut (*out), "((int64_t)((")
+            emit_expr(&mut (*out), src, ar, rec, ret_ty, ptr_vars)
+            emit_str(&mut (*out), ").len))")
+    elif nk == ast::nk_call():
+        let callee = ast::node_a(ar, eid)
+        let is_println = callee >= 0 and ast::node_kind(ar, callee) == ast::nk_ident() and span_eq(src, ast::node_off(ar, callee), ast::node_len(ar, callee), "println")
+        let is_some = callee >= 0 and ast::node_kind(ar, callee) == ast::nk_ident() and span_eq(src, ast::node_off(ar, callee), ast::node_len(ar, callee), "Some")
+        let st = ast::node_b(ar, eid) as u64
+        let cnt = ast::node_c(ar, eid) as u64
+        if is_println:
+            if cnt > 0:
+                let a0 = vec::i64buf_get(&(ar.extra), st)
+                emit_str(&mut (*out), "printf(\"%.*s\\n\", (int)(")
+                emit_expr(&mut (*out), src, ar, a0, ret_ty, ptr_vars)
+                emit_str(&mut (*out), ").len, (const char*)(")
+                emit_expr(&mut (*out), src, ar, a0, ret_ty, ptr_vars)
+                emit_str(&mut (*out), ").ptr)")
+            else:
+                emit_str(&mut (*out), "printf(\"\\n\")")
+        elif is_some and cnt > 0:
+            emit_str(&mut (*out), "((_won_opt_i64_t)")
+            vec::bytebuf_push(&mut (*out), 123 as u8)
+            emit_str(&mut (*out), " .is_some = true, .val = (int64_t)(")
+            emit_expr(&mut (*out), src, ar, vec::i64buf_get(&(ar.extra), st), ret_ty, ptr_vars)
+            emit_str(&mut (*out), ") ")
+            vec::bytebuf_push(&mut (*out), 125 as u8)
+            emit_str(&mut (*out), ")")
+        else:
+            emit_expr(&mut (*out), src, ar, callee, ret_ty, ptr_vars)
+            emit_str(&mut (*out), "(")
+            var i: u64 = 0
+            while i < cnt:
+                if i > 0:
+                    emit_str(&mut (*out), ", ")
+                emit_expr(&mut (*out), src, ar, vec::i64buf_get(&(ar.extra), st + i), ret_ty, ptr_vars)
+                i = i + 1
+            emit_str(&mut (*out), ")")
+    elif nk == ast::nk_ns_call():
+        emit_span(&mut (*out), src, ast::node_off(ar, eid), ast::node_len(ar, eid))
+        emit_str(&mut (*out), "(")
+        let st = ast::node_b(ar, eid) as u64
+        let cnt = ast::node_c(ar, eid) as u64
+        var i: u64 = 0
+        while i < cnt:
+            if i > 0:
+                emit_str(&mut (*out), ", ")
+            emit_expr(&mut (*out), src, ar, vec::i64buf_get(&(ar.extra), st + i), ret_ty, ptr_vars)
+            i = i + 1
+        emit_str(&mut (*out), ")")
+    elif nk == ast::nk_match():
+        // C11 三元条件链 (subj == pat0 ? body0 : (subj == pat1 ? body1 : bodyN))
+        let subj = ast::node_a(ar, eid)
+        let ast_st = ast::node_b(ar, eid) as u64
+        let acnt = ast::node_c(ar, eid) as u64
+        emit_str(&mut (*out), "(")
+        var i: u64 = 0
+        while i + 1 < acnt:
+            let arm = vec::i64buf_get(&(ar.extra), ast_st + i)
+            let pat = ast::node_a(ar, arm)
+            let body = ast::node_b(ar, arm)
+            // 支持 Some(x) / None 与 Enum::Variant
+            if pat >= 0 and ast::node_kind(ar, pat) == ast::nk_call():
+                emit_str(&mut (*out), "(")
+                emit_expr(&mut (*out), src, ar, subj, ret_ty, ptr_vars)
+                emit_str(&mut (*out), ").is_some ? (")
+                emit_expr(&mut (*out), src, ar, body, ret_ty, ptr_vars)
+                emit_str(&mut (*out), ") : (")
+            elif pat >= 0 and ast::node_kind(ar, pat) == ast::nk_ident() and span_eq(src, ast::node_off(ar, pat), ast::node_len(ar, pat), "None"):
+                emit_str(&mut (*out), "!(")
+                emit_expr(&mut (*out), src, ar, subj, ret_ty, ptr_vars)
+                emit_str(&mut (*out), ").is_some ? (")
+                emit_expr(&mut (*out), src, ar, body, ret_ty, ptr_vars)
+                emit_str(&mut (*out), ") : (")
+            else:
+                emit_str(&mut (*out), "(")
+                emit_expr(&mut (*out), src, ar, subj, ret_ty, ptr_vars)
+                emit_str(&mut (*out), " == ")
+                emit_expr(&mut (*out), src, ar, pat, ret_ty, ptr_vars)
+                emit_str(&mut (*out), ") ? (")
+                emit_expr(&mut (*out), src, ar, body, ret_ty, ptr_vars)
+                emit_str(&mut (*out), ") : (")
+            i = i + 1
+        if acnt > 0:
+            let last_arm = vec::i64buf_get(&(ar.extra), ast_st + (acnt - 1))
+            emit_expr(&mut (*out), src, ar, ast::node_b(ar, last_arm), ret_ty, ptr_vars)
+        var ci: u64 = 0
+        while ci + 1 < acnt:
+            emit_str(&mut (*out), ")")
+            ci = ci + 1
+        emit_str(&mut (*out), ")")
+    return
+
+fn emit_stmt(out: &mut vec::ByteBuf, src: *const u8, ar: &ast::AstArena, prog_id: i64, tp: &tir::TirProgram, sid: i64, ret_ty: i64, ptr_vars: &mut hashmap::HashMapI64):
+    if sid < 0:
+        return
+    let nk = ast::node_kind(ar, sid)
+    if nk == ast::nk_block():
+        let st = ast::node_a(ar, sid) as u64
+        let cnt = ast::node_b(ar, sid) as u64
+        var i: u64 = 0
+        while i < cnt:
+            emit_stmt(&mut (*out), src, ar, prog_id, tp, vec::i64buf_get(&(ar.extra), st + i), ret_ty, &mut (*ptr_vars))
+            i = i + 1
+    elif nk == ast::nk_unsafe():
+        vec::bytebuf_push(&mut (*out), 123 as u8)
+        emit_str(&mut (*out), "\n")
+        emit_stmt(&mut (*out), src, ar, prog_id, tp, ast::node_a(ar, sid), ret_ty, &mut (*ptr_vars))
+        vec::bytebuf_push(&mut (*out), 125 as u8)
+        emit_str(&mut (*out), "\n")
+    elif nk == ast::nk_let() or nk == ast::nk_var():
+        let ty = ast::node_a(ar, sid)
+        let init_e = ast::node_b(ar, sid)
+        if ty >= 0 and is_ptr_struct_type(src, ar, ty):
+            let _okp = hashmap::hashmap_i64_insert(&mut (*ptr_vars), hash_span(src, ast::node_off(ar, sid), ast::node_len(ar, sid)), 1)
+        if ty >= 0:
+            emit_c_type(&mut (*out), src, ar, ty)
+        else:
+            emit_inferred_type(&mut (*out), src, ar, prog_id, tp, init_e)
+        emit_str(&mut (*out), " ")
+        emit_span(&mut (*out), src, ast::node_off(ar, sid), ast::node_len(ar, sid))
+        if init_e >= 0:
+            emit_str(&mut (*out), " = ")
+            emit_expr(&mut (*out), src, ar, init_e, ret_ty, &(*ptr_vars))
+        elif ty >= 0 and ast::node_kind(ar, ty) == ast::nk_type_ptr():
+            emit_str(&mut (*out), " = NULL")
+        emit_str(&mut (*out), ";\n")
+    elif nk == ast::nk_assign():
+        emit_expr(&mut (*out), src, ar, ast::node_a(ar, sid), ret_ty, &(*ptr_vars))
+        emit_str(&mut (*out), " = ")
+        emit_expr(&mut (*out), src, ar, ast::node_b(ar, sid), ret_ty, &(*ptr_vars))
+        emit_str(&mut (*out), ";\n")
+    elif nk == ast::nk_return():
+        emit_str(&mut (*out), "return")
+        let rv = ast::node_a(ar, sid)
+        if rv >= 0:
+            emit_str(&mut (*out), " ")
+            emit_expr(&mut (*out), src, ar, rv, ret_ty, &(*ptr_vars))
+        emit_str(&mut (*out), ";\n")
+    elif nk == ast::nk_if():
+        emit_str(&mut (*out), "if (")
+        emit_expr(&mut (*out), src, ar, ast::node_a(ar, sid), ret_ty, &(*ptr_vars))
+        emit_str(&mut (*out), ") ")
+        vec::bytebuf_push(&mut (*out), 123 as u8)
+        emit_str(&mut (*out), "\n")
+        emit_stmt(&mut (*out), src, ar, prog_id, tp, ast::node_b(ar, sid), ret_ty, &mut (*ptr_vars))
+        vec::bytebuf_push(&mut (*out), 125 as u8)
+        let el = ast::node_c(ar, sid)
+        if el >= 0:
+            emit_str(&mut (*out), " else ")
+            vec::bytebuf_push(&mut (*out), 123 as u8)
+            emit_str(&mut (*out), "\n")
+            emit_stmt(&mut (*out), src, ar, prog_id, tp, el, ret_ty, &mut (*ptr_vars))
+            vec::bytebuf_push(&mut (*out), 125 as u8)
+        emit_str(&mut (*out), "\n")
+    elif nk == ast::nk_while():
+        emit_str(&mut (*out), "while (")
+        emit_expr(&mut (*out), src, ar, ast::node_a(ar, sid), ret_ty, &(*ptr_vars))
+        emit_str(&mut (*out), ") ")
+        vec::bytebuf_push(&mut (*out), 123 as u8)
+        emit_str(&mut (*out), "\n")
+        emit_stmt(&mut (*out), src, ar, prog_id, tp, ast::node_b(ar, sid), ret_ty, &mut (*ptr_vars))
+        vec::bytebuf_push(&mut (*out), 125 as u8)
+        emit_str(&mut (*out), "\n")
+    elif nk == ast::nk_break():
+        emit_str(&mut (*out), "break;\n")
+    elif nk == ast::nk_continue():
+        emit_str(&mut (*out), "continue;\n")
+    elif nk == ast::nk_expr_stmt():
+        emit_expr(&mut (*out), src, ar, ast::node_a(ar, sid), ret_ty, &(*ptr_vars))
+        emit_str(&mut (*out), ";\n")
+    return
+
+fn emit_fn_sig(out: &mut vec::ByteBuf, src: *const u8, ar: &ast::AstArena, fn_id: i64):
+    let noff = ast::node_off(ar, fn_id)
+    let nlen = ast::node_len(ar, fn_id)
+    let is_main = span_eq(src, noff, nlen, "main")
+    let ret_ty = ast::node_c(ar, fn_id)
+    if is_main:
+        emit_str(&mut (*out), "int main(void)")
+        return
+    emit_c_type(&mut (*out), src, ar, ret_ty)
+    emit_str(&mut (*out), " ")
+    emit_span(&mut (*out), src, noff, nlen)
+    emit_str(&mut (*out), "(")
+    let pst = ast::node_a(ar, fn_id) as u64
+    let pcnt = ast::node_b(ar, fn_id) as u64
+    if pcnt == 0:
+        emit_str(&mut (*out), "void")
+    else:
+        var pi: u64 = 0
+        while pi < pcnt:
+            if pi > 0:
+                emit_str(&mut (*out), ", ")
+            let pid = vec::i64buf_get(&(ar.extra), pst + pi)
+            emit_c_type(&mut (*out), src, ar, ast::node_a(ar, pid))
+            emit_str(&mut (*out), " ")
+            emit_span(&mut (*out), src, ast::node_off(ar, pid), ast::node_len(ar, pid))
+            pi = pi + 1
+    emit_str(&mut (*out), ")")
+    return
+
+pub fn emit_c11(tgt: driver::TargetID, src: *const u8, ar: &ast::AstArena, prog_id: i64, tp: &tir::TirProgram) -> vec::ByteBuf:
+    var out = vec::bytebuf_new()
+    if !tp.verified:
+        return out
+
+    emit_str(&mut out, "/* Generated by WON self-hosted compiler (wonc1/wonc2) */\n")
+    let tname = driver::target_name(tgt)
+    emit_str(&mut out, "/* Target: ")
+    emit_str(&mut out, tname)
+    emit_str(&mut out, " */\n")
+    emit_str(&mut out, "#include <stdio.h>\n#include <stdlib.h>\n#include <stddef.h>\n#include <stdint.h>\n#include <stdbool.h>\n#include <limits.h>\n#include <string.h>\n")
+    emit_str(&mut out, "_Static_assert(sizeof(void*) == 8 && sizeof(long) == 8 && CHAR_BIT == 8, \"WON LP64\");\n")
+    emit_str(&mut out, "typedef struct ")
+    vec::bytebuf_push(&mut out, 123 as u8)
+    emit_str(&mut out, " const uint8_t* ptr; size_t len; ")
+    vec::bytebuf_push(&mut out, 125 as u8)
+    emit_str(&mut out, " _won_str_t;\n")
+    emit_str(&mut out, "typedef struct ")
+    vec::bytebuf_push(&mut out, 123 as u8)
+    emit_str(&mut out, " bool is_some; int64_t val; ")
+    vec::bytebuf_push(&mut out, 125 as u8)
+    emit_str(&mut out, " _won_opt_i64_t;\n\n")
+
+    // Emit #import headers
+    let st = ast::node_a(ar, prog_id) as u64
+    let cnt = ast::node_b(ar, prog_id) as u64
+    var i: u64 = 0
+    while i < cnt:
+        let decl_id = vec::i64buf_get(&(ar.extra), st + i)
+        if ast::node_kind(ar, decl_id) == ast::nk_c_import():
+            emit_span(&mut out, src, ast::node_off(ar, decl_id), ast::node_len(ar, decl_id))
+            emit_str(&mut out, "\n")
+        i = i + 1
+    emit_str(&mut out, "\n")
+
+    // Emit enum & struct declarations
+    i = 0
+    while i < cnt:
+        let decl_id = vec::i64buf_get(&(ar.extra), st + i)
+        let dk = ast::node_kind(ar, decl_id)
+        if dk == ast::nk_enum_decl():
+            emit_str(&mut out, "typedef enum ")
+            vec::bytebuf_push(&mut out, 123 as u8)
+            emit_str(&mut out, " ")
+            let vst = ast::node_a(ar, decl_id) as u64
+            let vcnt = ast::node_b(ar, decl_id) as u64
+            var vi: u64 = 0
+            while vi < vcnt:
+                if vi > 0:
+                    emit_str(&mut out, ", ")
+                let vid = vec::i64buf_get(&(ar.extra), vst + vi)
+                emit_span(&mut out, src, ast::node_off(ar, decl_id), ast::node_len(ar, decl_id))
+                emit_str(&mut out, "__")
+                emit_span(&mut out, src, ast::node_off(ar, vid), ast::node_len(ar, vid))
+                vi = vi + 1
+            emit_str(&mut out, " ")
+            vec::bytebuf_push(&mut out, 125 as u8)
+            emit_str(&mut out, " ")
+            emit_span(&mut out, src, ast::node_off(ar, decl_id), ast::node_len(ar, decl_id))
+            emit_str(&mut out, ";\n")
+        elif dk == ast::nk_struct_decl():
+            emit_str(&mut out, "typedef struct ")
+            vec::bytebuf_push(&mut out, 123 as u8)
+            emit_str(&mut out, "\n")
+            let fst = ast::node_a(ar, decl_id) as u64
+            let fcnt = ast::node_b(ar, decl_id) as u64
+            var fidx: u64 = 0
+            while fidx < fcnt:
+                let fid = vec::i64buf_get(&(ar.extra), fst + fidx)
+                emit_str(&mut out, "    ")
+                emit_c_type(&mut out, src, ar, ast::node_a(ar, fid))
+                emit_str(&mut out, " ")
+                emit_span(&mut out, src, ast::node_off(ar, fid), ast::node_len(ar, fid))
+                emit_str(&mut out, ";\n")
+                fidx = fidx + 1
+            vec::bytebuf_push(&mut out, 125 as u8)
+            emit_str(&mut out, " ")
+            emit_span(&mut out, src, ast::node_off(ar, decl_id), ast::node_len(ar, decl_id))
+            emit_str(&mut out, ";\n")
+        i = i + 1
+    emit_str(&mut out, "\n")
+
+    // Forward prototypes for all verified TIR functions
+    var fi: u64 = 0
+    while fi < tp.fn_count:
+        let fn_id = vec::i64buf_get(&(tp.funcs), fi * 5)
+        emit_fn_sig(&mut out, src, ar, fn_id)
+        emit_str(&mut out, ";\n")
+        fi = fi + 1
+    emit_str(&mut out, "\n")
+
+    // Emit function bodies
+    fi = 0
+    while fi < tp.fn_count:
+        let fn_id = vec::i64buf_get(&(tp.funcs), fi * 5)
+        let ret_ty = ast::node_c(ar, fn_id)
+        emit_fn_sig(&mut out, src, ar, fn_id)
+        emit_str(&mut out, " ")
+        vec::bytebuf_push(&mut out, 123 as u8)
+        emit_str(&mut out, "\n")
+        var ptr_vars = hashmap::hashmap_i64_new()
+        let pst = ast::node_a(ar, fn_id) as u64
+        let pcnt = ast::node_b(ar, fn_id) as u64
+        var pi: u64 = 0
+        while pi < pcnt:
+            let pid = vec::i64buf_get(&(ar.extra), pst + pi)
+            let pty = ast::node_a(ar, pid)
+            if pty >= 0 and is_ptr_struct_type(src, ar, pty):
+                let _okp = hashmap::hashmap_i64_insert(&mut ptr_vars, hash_span(src, ast::node_off(ar, pid), ast::node_len(ar, pid)), 1)
+            pi = pi + 1
+        emit_stmt(&mut out, src, ar, prog_id, tp, ast::node_d(ar, fn_id), ret_ty, &mut ptr_vars)
+        hashmap::hashmap_i64_free(&mut ptr_vars)
+        vec::bytebuf_push(&mut out, 125 as u8)
+        emit_str(&mut out, "\n\n")
+        fi = fi + 1
+    return out

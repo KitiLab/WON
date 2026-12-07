@@ -1,0 +1,148 @@
+#import <won_rt.h>
+import std::collections::vec
+
+// AST 节点类型常量
+// 顶层声明 1..9
+pub fn nk_program() -> i64:
+    return 1
+pub fn nk_c_import() -> i64:
+    return 2
+pub fn nk_mod_import() -> i64:
+    return 3
+pub fn nk_fn_decl() -> i64:
+    return 4
+pub fn nk_struct_decl() -> i64:
+    return 5
+pub fn nk_enum_decl() -> i64:
+    return 6
+pub fn nk_param() -> i64:
+    return 7
+pub fn nk_field() -> i64:
+    return 8
+pub fn nk_variant() -> i64:
+    return 9
+
+// 语句 10..29
+pub fn nk_block() -> i64:
+    return 10
+pub fn nk_let() -> i64:
+    return 11
+pub fn nk_var() -> i64:
+    return 12
+pub fn nk_assign() -> i64:
+    return 13
+pub fn nk_return() -> i64:
+    return 14
+pub fn nk_if() -> i64:
+    return 15
+pub fn nk_while() -> i64:
+    return 16
+pub fn nk_break() -> i64:
+    return 17
+pub fn nk_continue() -> i64:
+    return 18
+pub fn nk_expr_stmt() -> i64:
+    return 19
+pub fn nk_unsafe() -> i64:
+    return 20
+
+// 表达式 30..59
+pub fn nk_int() -> i64:
+    return 30
+pub fn nk_str() -> i64:
+    return 31
+pub fn nk_bool() -> i64:
+    return 32
+pub fn nk_ident() -> i64:
+    return 33
+pub fn nk_unary() -> i64:
+    return 34
+pub fn nk_binary() -> i64:
+    return 35
+pub fn nk_call() -> i64:
+    return 36
+pub fn nk_ns_call() -> i64:
+    return 37
+pub fn nk_method_call() -> i64:
+    return 38
+pub fn nk_field_access() -> i64:
+    return 39
+pub fn nk_borrow() -> i64:
+    return 40
+pub fn nk_cast() -> i64:
+    return 41
+pub fn nk_try() -> i64:
+    return 42
+pub fn nk_struct_lit() -> i64:
+    return 43
+pub fn nk_match() -> i64:
+    return 44
+pub fn nk_match_arm() -> i64:
+    return 45
+pub fn nk_path() -> i64:
+    return 46
+pub fn nk_field_init() -> i64:
+    return 47
+
+// 类型节点 60..69
+pub fn nk_type_named() -> i64:
+    return 60
+pub fn nk_type_ref() -> i64:
+    return 61
+pub fn nk_type_ptr() -> i64:
+    return 62
+
+// 每个 AST 节点占 8 个 i64 槽位: [kind, off, len, flags, a, b, c, d]
+pub struct AstArena:
+    pub var nodes: vec::I64Buf
+    pub var extra: vec::I64Buf
+    pub var node_count: i64
+
+pub fn arena_new() -> AstArena:
+    return AstArena {
+        nodes: vec::i64buf_new(),
+        extra: vec::i64buf_new(),
+        node_count: 0,
+    }
+
+pub fn arena_alloc(ar: &mut AstArena, kind: i64, off: u64, length: u64, flags: i64, a: i64, b: i64, c: i64, d: i64) -> i64:
+    let id = ar.node_count
+    vec::i64buf_push(&mut (ar.nodes), kind)
+    vec::i64buf_push(&mut (ar.nodes), off as i64)
+    vec::i64buf_push(&mut (ar.nodes), length as i64)
+    vec::i64buf_push(&mut (ar.nodes), flags)
+    vec::i64buf_push(&mut (ar.nodes), a)
+    vec::i64buf_push(&mut (ar.nodes), b)
+    vec::i64buf_push(&mut (ar.nodes), c)
+    vec::i64buf_push(&mut (ar.nodes), d)
+    ar.node_count = ar.node_count + 1
+    return id
+
+pub fn node_kind(ar: &AstArena, id: i64) -> i64:
+    return vec::i64buf_get(&(ar.nodes), (id * 8) as u64)
+
+pub fn node_off(ar: &AstArena, id: i64) -> u64:
+    return vec::i64buf_get(&(ar.nodes), (id * 8 + 1) as u64) as u64
+
+pub fn node_len(ar: &AstArena, id: i64) -> u64:
+    return vec::i64buf_get(&(ar.nodes), (id * 8 + 2) as u64) as u64
+
+pub fn node_flags(ar: &AstArena, id: i64) -> i64:
+    return vec::i64buf_get(&(ar.nodes), (id * 8 + 3) as u64)
+
+pub fn node_a(ar: &AstArena, id: i64) -> i64:
+    return vec::i64buf_get(&(ar.nodes), (id * 8 + 4) as u64)
+
+pub fn node_b(ar: &AstArena, id: i64) -> i64:
+    return vec::i64buf_get(&(ar.nodes), (id * 8 + 5) as u64)
+
+pub fn node_c(ar: &AstArena, id: i64) -> i64:
+    return vec::i64buf_get(&(ar.nodes), (id * 8 + 6) as u64)
+
+pub fn node_d(ar: &AstArena, id: i64) -> i64:
+    return vec::i64buf_get(&(ar.nodes), (id * 8 + 7) as u64)
+
+pub fn arena_free(ar: &mut AstArena):
+    vec::i64buf_free(&mut (ar.nodes))
+    vec::i64buf_free(&mut (ar.extra))
+    ar.node_count = 0

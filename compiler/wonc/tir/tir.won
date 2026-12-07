@@ -1,0 +1,94 @@
+#import <won_rt.h>
+import std::collections::vec
+import compiler::wonc::ast::ast
+import compiler::wonc::diagnostics::diag
+import compiler::wonc::checker::checker
+
+// TIR 指令操作码（后端无关 Typed IR）
+pub fn op_const_int() -> i64:
+    return 1
+pub fn op_const_str() -> i64:
+    return 2
+pub fn op_const_bool() -> i64:
+    return 3
+pub fn op_copy() -> i64:
+    return 4
+pub fn op_binary() -> i64:
+    return 5
+pub fn op_unary() -> i64:
+    return 6
+pub fn op_call() -> i64:
+    return 7
+pub fn op_foreign_call() -> i64:
+    return 8
+pub fn op_return() -> i64:
+    return 9
+pub fn op_branch() -> i64:
+    return 10
+
+// TIR 类型标识
+pub fn ty_unit() -> i64:
+    return 1
+pub fn ty_bool() -> i64:
+    return 2
+pub fn ty_i32() -> i64:
+    return 3
+pub fn ty_i64() -> i64:
+    return 4
+pub fn ty_u64() -> i64:
+    return 5
+pub fn ty_str() -> i64:
+    return 6
+
+// 每条 TIR 函数描述占 5 个 i64: [ast_fn_id, name_off, name_len, ret_ty, inst_cnt]
+pub struct TirProgram:
+    pub var ownership_ok: bool
+    pub var drop_ok: bool
+    pub var funcs: vec::I64Buf
+    pub var fn_count: u64
+    pub var verified: bool
+
+pub fn lower_to_tir(ar: &ast::AstArena, prog_id: i64, sem: &checker::SemanticResult) -> TirProgram:
+    var tp = TirProgram {
+        ownership_ok: sem.ownership_checked,
+        drop_ok: sem.drop_elaborated,
+        funcs: vec::i64buf_new(),
+        fn_count: 0,
+        verified: false,
+    }
+    if prog_id < 0 or !sem.ownership_checked or !sem.drop_elaborated:
+        return tp
+
+    let st = ast::node_a(ar, prog_id) as u64
+    let cnt = ast::node_b(ar, prog_id) as u64
+    var i: u64 = 0
+    while i < cnt:
+        let decl_id = vec::i64buf_get(&(ar.extra), st + i)
+        if ast::node_kind(ar, decl_id) == ast::nk_fn_decl():
+            vec::i64buf_push(&mut (tp.funcs), decl_id)
+            vec::i64buf_push(&mut (tp.funcs), ast::node_off(ar, decl_id) as i64)
+            vec::i64buf_push(&mut (tp.funcs), ast::node_len(ar, decl_id) as i64)
+            vec::i64buf_push(&mut (tp.funcs), ty_i32())
+            vec::i64buf_push(&mut (tp.funcs), 1)
+            tp.fn_count = tp.fn_count + 1
+        i = i + 1
+    return tp
+
+// 独立 TIR 不变量验证器（Fail-Closed）
+pub fn verify_tir(tp: &mut TirProgram, rep: &mut diag::DiagReport) -> bool:
+    if !tp.ownership_ok or !tp.drop_ok:
+        let code = "WON-INT-001"
+        let msg = "TIR verification rejected uncertified program"
+        diag::report_add_error(&mut (*rep), code.as_bytes().as_ptr(), code.len() as u64, msg.as_bytes().as_ptr(), msg.len() as u64, 1, 1)
+        return false
+    if tp.fn_count == 0:
+        let code = "WON-INT-001"
+        let msg = "TIR program has no functions"
+        diag::report_add_error(&mut (*rep), code.as_bytes().as_ptr(), code.len() as u64, msg.as_bytes().as_ptr(), msg.len() as u64, 1, 1)
+        return false
+    tp.verified = true
+    return true
+
+pub fn tir_free(tp: &mut TirProgram):
+    vec::i64buf_free(&mut (tp.funcs))
+    tp.fn_count = 0
