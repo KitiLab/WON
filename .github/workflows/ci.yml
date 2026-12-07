@@ -117,10 +117,11 @@ jobs:
       - name: Verify Required C Toolchains and Sanitizer Runtimes
         run: |
           set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y libsqlite3-dev zlib1g-dev
           for cc in gcc clang; do
             if ! command -v "$cc" >/dev/null 2>&1; then
               echo "::notice::缺少 $cc 编译器，正在安装"
-              sudo apt-get update
               sudo apt-get install -y "$cc"
             fi
             "$cc" --version | head -1
@@ -165,3 +166,36 @@ jobs:
           go run ./cmd/wonc check ../../tests/language-spec/valid/types/struct_and_enum.won
           go run ./cmd/wonc check ../../tests/language-spec/valid/types/full_width_integers.won
           go run ./cmd/wonc check ../../tests/language-spec/valid/enums/option_result_try.won
+
+  test-macos:
+    name: macOS Native Compiler Tests (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-15-intel]
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Go Toolchain
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.22'
+
+      - name: Verify Native Apple Clang & SDK
+        run: |
+          clang --version
+          xcrun --show-sdk-path
+
+      - name: Run Go Vet & Cross-Platform Native Suite
+        run: |
+          cd compiler/poc
+          go vet ./...
+          go test -v ./internal/toolchain/... ./internal/bindgen/... ./internal/module/... ./internal/cache/... ./cmd/wonc/...
+          go test -v ./internal/codegen/c11 -run "TestSupportedTargetsValidateAndParse|TestHostTargetMatchesRuntime|TestEmitterHeaderReflectsTarget|TestC11RealZlibRoundTripFromTIR|TestC11GenericMonomorphizationNativeExecution|TestGenericsFailClosedOnDeferredTraitBoundsAndUnresolvableTypeArgs"
+          go test -v ./tests -run "TestMultiFileModuleAndIncrementalCacheCLI|TestPhase2ThreeNativeApplications|TestPhase2C0CLITIRIntegration|TestEndToEndZlibCompression|TestJSONDiagnosticsProtocol"
+
+      - name: Run Native Performance Baseline Harness
+        run: |
+          python3 tools/bench_phase2_native.py
