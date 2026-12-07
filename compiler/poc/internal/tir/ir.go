@@ -690,18 +690,19 @@ type Instruction struct {
 	ParentPlace *Place
 
 	// 调用与 FFI 元数据
-	CalleeFunc      FunctionID
-	CalleeNamespace string
-	CalleeName      string
-	CallingConv     string
-	BuiltinKind     BuiltinKind
-	Args            []Operand
-	ArgPlaces       []Place
-	ArgOwnership    []FFIOwnership
-	ReturnOwnership FFIOwnership
-	ContractID      ContractID
-	HasContract     bool
-	InUnsafe        bool
+	CalleeFunc         FunctionID
+	CalleeNamespace    string
+	CalleeName         string
+	CallingConv        string
+	BuiltinKind        BuiltinKind
+	Args               []Operand
+	ArgPlaces          []Place
+	ArgOwnership       []FFIOwnership
+	ForeignParamCTypes []string
+	ReturnOwnership    FFIOwnership
+	ContractID         ContractID
+	HasContract        bool
+	InUnsafe           bool
 
 	// Drop 胶水与标志维护
 	GlueID   DropGlueID

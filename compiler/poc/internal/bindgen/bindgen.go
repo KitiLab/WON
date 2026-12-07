@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 )
@@ -67,11 +68,64 @@ func CalculateHeaderSHA256(headerPath string) (string, error) {
 	return hex.EncodeToString(hash[:]), nil
 }
 
-// CalculateCompositeFingerprint 综合计算主头文件、传递依赖头文件、Clang版本与目标架构的确定性 SHA-256 指纹
-func CalculateCompositeFingerprint(headerPath string, extraArgs ...string) (string, []string, error) {
-	if headerPath == "" {
-		headerPath = "/usr/include/zlib.h"
+// DetectHostSDKRoot 在 Darwin 宿主机上通过 xcrun 探测当前活跃的 macOS SDK 路径。
+func DetectHostSDKRoot() string {
+	if runtime.GOOS != "darwin" {
+		return ""
 	}
+	out, err := exec.Command("xcrun", "--show-sdk-path").Output()
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(out))
+}
+
+// ResolveSystemHeader 解析给定系统 C 头文件在当前目标宿主机上的真实路径。
+// 在 macOS 上优先探测 Xcode CLT SDK 的 usr/include 目录，而非硬编码 Linux /usr/include。
+func ResolveSystemHeader(headerName string) (string, error) {
+	cleanName := strings.TrimPrefix(strings.Trim(headerName, "<>\""), "/usr/include/")
+	if cleanName == "" {
+		return "", fmt.Errorf("系统头文件名称为空")
+	}
+	var candidates []string
+	if runtime.GOOS == "darwin" {
+		if sdk := DetectHostSDKRoot(); sdk != "" {
+			candidates = append(candidates, filepath.Join(sdk, "usr", "include", cleanName))
+		}
+	}
+	candidates = append(candidates, filepath.Join("/usr/include", cleanName))
+	if runtime.GOOS == "linux" {
+		candidates = append(candidates, filepath.Join("/usr/include/x86_64-linux-gnu", cleanName))
+	}
+	for _, p := range candidates {
+		if _, err := os.Stat(p); err == nil {
+			return p, nil
+		}
+	}
+	return candidates[0], fmt.Errorf("未在系统路径或 SDK 中找到头文件 %q (尝试路径: %v)", cleanName, candidates)
+}
+
+func resolveZlibHeaderPath(headerPath string) string {
+	if headerPath == "" || (runtime.GOOS == "darwin" && filepath.Clean(headerPath) == "/usr/include/zlib.h") {
+		if resolved, err := ResolveSystemHeader("zlib.h"); err == nil {
+			return resolved
+		}
+	}
+	if headerPath == "" {
+		return "/usr/include/zlib.h"
+	}
+	return headerPath
+}
+
+// CalculateCompositeFingerprint 综合计算主头文件、传递依赖头文件、Clang版本、SDK与目标架构的确定性 SHA-256 指纹
+func CalculateCompositeFingerprint(headerPath string, extraArgs ...string) (string, []string, error) {
+	headerPath = resolveZlibHeaderPath(headerPath)
+	sdkRoot := DetectHostSDKRoot()
+	var clangSysArgs []string
+	if sdkRoot != "" {
+		clangSysArgs = append(clangSysArgs, "-isysroot", sdkRoot)
+	}
+	clangSysArgs = append(clangSysArgs, extraArgs...)
 
 	// 1. 获取 Clang 版本
 	clangVerCmd := exec.Command("clang", "--version")
@@ -95,7 +149,7 @@ func CalculateCompositeFingerprint(headerPath string, extraArgs ...string) (stri
 	if headerDir != "" && headerDir != "." {
 		mmArgs = append(mmArgs, "-I", headerDir)
 	}
-	mmArgs = append(mmArgs, extraArgs...)
+	mmArgs = append(mmArgs, clangSysArgs...)
 	mmArgs = append(mmArgs, headerPath)
 
 	depFilesMap := make(map[string]bool)
@@ -124,7 +178,10 @@ func CalculateCompositeFingerprint(headerPath string, extraArgs ...string) (stri
 	h := sha256.New()
 	h.Write([]byte("clang: " + clangVer + "\n"))
 	h.Write([]byte("target: " + targetTriple + "\n"))
-	h.Write([]byte("flags: -Xclang -ast-dump=json -fsyntax-only " + strings.Join(extraArgs, " ") + "\n"))
+	if sdkRoot != "" {
+		h.Write([]byte("sdk: " + sdkRoot + "\n"))
+	}
+	h.Write([]byte("flags: -Xclang -ast-dump=json -fsyntax-only " + strings.Join(clangSysArgs, " ") + "\n"))
 
 	for _, f := range depFiles {
 		content, readErr := os.ReadFile(f)
@@ -144,9 +201,7 @@ func CalculateCompositeFingerprint(headerPath string, extraArgs ...string) (stri
 
 // GetOrExtractZlibBindings 获取并验证绑定元数据。若存在有效缓存且复合哈希完全匹配则直接读取，否则重新调用 Clang 提取
 func GetOrExtractZlibBindings(headerPath, cacheFile string) (*BindingMeta, error) {
-	if headerPath == "" {
-		headerPath = "/usr/include/zlib.h"
-	}
+	headerPath = resolveZlibHeaderPath(headerPath)
 
 	currentHash, _, err := CalculateCompositeFingerprint(headerPath)
 	if err != nil {
@@ -183,11 +238,9 @@ func GetOrExtractZlibBindings(headerPath, cacheFile string) (*BindingMeta, error
 	return meta, nil
 }
 
-// ExtractZlibBindings 执行 Clang 提取真实 /usr/include/zlib.h 绑定
+// ExtractZlibBindings 执行 Clang 提取真实 zlib.h 绑定
 func ExtractZlibBindings(headerPath string) (*BindingMeta, error) {
-	if headerPath == "" {
-		headerPath = "/usr/include/zlib.h"
-	}
+	headerPath = resolveZlibHeaderPath(headerPath)
 
 	compositeHash, depFiles, err := CalculateCompositeFingerprint(headerPath)
 	if err != nil {
@@ -207,7 +260,12 @@ func ExtractZlibBindings(headerPath string) (*BindingMeta, error) {
 	}
 
 	// 调用 Clang 提取语义 JSON AST
-	cmd := exec.Command("clang", "-Xclang", "-ast-dump=json", "-fsyntax-only", headerPath)
+	astArgs := []string{"-Xclang", "-ast-dump=json", "-fsyntax-only"}
+	if sdkRoot := DetectHostSDKRoot(); sdkRoot != "" {
+		astArgs = append(astArgs, "-isysroot", sdkRoot)
+	}
+	astArgs = append(astArgs, headerPath)
+	cmd := exec.Command("clang", astArgs...)
 	astOut, err := cmd.Output()
 	if err != nil {
 		return nil, fmt.Errorf("执行 Clang AST dump 失败: %w", err)

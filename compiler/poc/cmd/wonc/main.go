@@ -23,8 +23,8 @@ import (
 )
 
 const (
-	Version   = "0.1.0-poc"
-	Milestone = "Phase 0B (Proof of Concept)"
+	Version   = "0.2.0-phase2"
+	Milestone = "Phase 2 (Multi-Target Core Compiler)"
 )
 
 func main() {
@@ -37,7 +37,11 @@ func main() {
 
 	switch command {
 	case "version":
-		fmt.Printf("wonc version %s (%s)\nTarget ABI: Linux x86_64\nOwner: KitiLab\n", Version, Milestone)
+		targetDesc := "unknown"
+		if ht, err := c11.HostTarget(); err == nil {
+			targetDesc = fmt.Sprintf("%s (%s, %s)", ht.ID, ht.Triple, ht.ObjFormat)
+		}
+		fmt.Printf("wonc version %s (%s)\nHost Target: %s\nOwner: KitiLab\n", Version, Milestone, targetDesc)
 
 	case "parse":
 		runParse(os.Args[2:])
@@ -123,8 +127,12 @@ func resolveBindings(prog *ast.Program) (map[string]*bindgen.BindingMeta, error)
 		header := strings.Trim(imp.HeaderPath, "<>\"")
 		switch header {
 		case "zlib.h":
+			hdrPath, hdrErr := bindgen.ResolveSystemHeader("zlib.h")
+			if hdrErr != nil {
+				return nil, fmt.Errorf("解析 C 头文件 <%s> 绑定失败: %w", header, hdrErr)
+			}
 			cacheFile := findBindingCache("zlib_binding.json")
-			meta, err := bindgen.GetOrExtractZlibBindings("/usr/include/zlib.h", cacheFile)
+			meta, err := bindgen.GetOrExtractZlibBindings(hdrPath, cacheFile)
 			if err != nil {
 				return nil, fmt.Errorf("解析 C 头文件 <%s> 绑定失败: %w", header, err)
 			}
@@ -242,7 +250,11 @@ func runBindings(args []string) {
 		os.Exit(1)
 	}
 
-	headerPath := "/usr/include/zlib.h"
+	headerPath, err := bindgen.ResolveSystemHeader("zlib.h")
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "定位系统 zlib.h 失败: %v\n", err)
+		os.Exit(1)
+	}
 	fmt.Printf("[wonc] 正在调用 Clang 语义 AST 分析系统头文件: %s ...\n", headerPath)
 	meta, err := bindgen.ExtractZlibBindings(headerPath)
 	if err != nil {
@@ -271,9 +283,21 @@ func runBuild(args []string) {
 	lto := fs.Bool("lto", false, "启用链接时优化 (-flto)")
 	format := fs.String("format", "text", "诊断输出格式: text | json")
 	output := fs.String("o", "", "输出二进制路径")
+	targetFlag := fs.String("target", "", "目标平台配置 (默认宿主机原生: linux-x86_64-gnu | macos-x86_64 | macos-arm64)")
 	includeDir := fs.String("I", "", "附加 C 头文件包含目录")
 	keepC := fs.Bool("emit-c", false, "保留生成的中间 C 代码")
 	_ = fs.Parse(args)
+
+	target, targetErr := c11.ParseTarget(*targetFlag)
+	if targetErr != nil {
+		fmt.Fprintf(os.Stderr, "[wonc 目标错误]: %v\n", targetErr)
+		os.Exit(1)
+	}
+	hostTarget, hostErr := c11.HostTarget()
+	if hostErr == nil && target.ID != hostTarget.ID {
+		fmt.Fprintf(os.Stderr, "[wonc 目标错误]: Phase 2 仅支持原生目标构建 (%s)，暂不支持跨平台编译到 %s\n", hostTarget.ID, target.ID)
+		os.Exit(1)
+	}
 
 	files := fs.Args()
 	if len(files) == 0 {
@@ -332,7 +356,7 @@ func runBuild(args []string) {
 	// 2. 通过纯 TIR 驱动的 C11 后端执行能力校验并生成 ISO C11 源码（严禁回退至旧 AST 发射路径）
 	var cSource string
 	if !report.HasErrors() {
-		em := c11.NewEmitter(c11.DefaultLinuxX86_64())
+		em := c11.NewEmitter(target)
 		var emitErr error
 		cSource, emitErr = em.Emit(tirProg)
 		if emitErr != nil {
@@ -399,15 +423,15 @@ func runBuild(args []string) {
 		extraCFlags = append(extraCFlags, "-flto")
 	}
 
-	// 3. 原生编译链接
+	// 3. 原生编译链接（根据目标平台自动发现并校验编译器与 SDK）
 	toolOpts := toolchain.Options{
-		CompilerPath: "gcc",
-		SourcePath:   cFile,
-		OutputPath:   outBin,
-		Static:       *static,
-		OptLevel:     "-O3",
-		ExtraCFlags:  extraCFlags,
-		ExtraLibs:    []string{"-lz"},
+		Target:      target,
+		SourcePath:  cFile,
+		OutputPath:  outBin,
+		Static:      *static,
+		OptLevel:    "-O3",
+		ExtraCFlags: extraCFlags,
+		ExtraLibs:   []string{"-lz"},
 	}
 
 	_, compileErr := toolchain.CompileNative(toolOpts)

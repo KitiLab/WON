@@ -24,6 +24,8 @@ type Generator struct {
 	strictOwnershipGate bool
 	sb                  strings.Builder
 	indent              int
+	tempCounter         int
+	pendingPostLines    []string
 }
 
 // New 创建基于语义校验结果的 C11 代码生成器（兼容未显式传入 TypedProgram 的直接调用场景）
@@ -65,6 +67,18 @@ func (g *Generator) writeLine(s string) {
 	g.sb.WriteString(strings.Repeat("    ", g.indent))
 	g.sb.WriteString(s)
 	g.sb.WriteString("\n")
+}
+
+func (g *Generator) flushPostLines() {
+	for _, line := range g.pendingPostLines {
+		g.writeLine(line)
+	}
+	g.pendingPostLines = g.pendingPostLines[:0]
+}
+
+func isULongPtrCType(cType string) bool {
+	norm := strings.ReplaceAll(strings.TrimSpace(cType), " ", "")
+	return norm == "uLongf*" || norm == "unsignedlong*"
 }
 
 // Generate 执行代码生成，返回严格符合 ISO C11 规范的 C 语言源码
@@ -267,6 +281,7 @@ func (g *Generator) genStatement(stmt ast.Stmt) error {
 			return err
 		}
 		g.writeLine(fmt.Sprintf("%s %s %s;", targetStr, op, valStr))
+		g.flushPostLines()
 		return nil
 
 	case *ast.IfStmt:
@@ -372,6 +387,7 @@ func (g *Generator) genStatement(stmt ast.Stmt) error {
 		if exprStr != "" {
 			g.writeLine(fmt.Sprintf("%s;", exprStr))
 		}
+		g.flushPostLines()
 		return nil
 
 	default:
@@ -469,6 +485,7 @@ func (g *Generator) genLet(s *ast.LetStmt) error {
 		return err
 	}
 	g.writeLine(fmt.Sprintf("%s %s = %s;", cType, s.Name, initStr))
+	g.flushPostLines()
 	return nil
 }
 
@@ -482,6 +499,7 @@ func (g *Generator) genUnsafeBlockAssign(b *ast.BlockStmt, targetVar string) err
 					return err
 				}
 				g.writeLine(fmt.Sprintf("%s = %s;", targetVar, exprStr))
+				g.flushPostLines()
 				continue
 			}
 		}
@@ -690,8 +708,29 @@ func (g *Generator) genExpr(expr ast.Expr) (string, error) {
 		return fmt.Sprintf("%s(%s)", e.Callee, strings.Join(args, ", ")), nil
 
 	case *ast.NamespacedCallExpr:
+		var paramCTypes []string
+		if bm, ok := g.bindings[e.Namespace]; ok && bm != nil {
+			if fnMeta, ok := bm.Functions[e.Function]; ok {
+				paramCTypes = fnMeta.ParamTypes
+			}
+		}
 		args := make([]string, 0, len(e.Args))
-		for _, arg := range e.Args {
+		for i, arg := range e.Args {
+			// Darwin LP64 下 uint64_t* 与 uLongf* (unsigned long*) 类型不兼容，通过临时变量写回消除告警
+			if i < len(paramCTypes) && isULongPtrCType(paramCTypes[i]) {
+				if be, ok := arg.(*ast.BorrowExpr); ok && be.IsMut {
+					targetExpr, err := g.genExpr(be.Expr)
+					if err != nil {
+						return "", err
+					}
+					g.tempCounter++
+					tmp := fmt.Sprintf("_won_ul_%d", g.tempCounter)
+					g.writeLine(fmt.Sprintf("unsigned long %s = (unsigned long)(%s);", tmp, targetExpr))
+					g.pendingPostLines = append(g.pendingPostLines, fmt.Sprintf("%s = (uint64_t)%s;", targetExpr, tmp))
+					args = append(args, fmt.Sprintf("(&%s)", tmp))
+					continue
+				}
+			}
 			argStr, err := g.genExpr(arg)
 			if err != nil {
 				return "", err

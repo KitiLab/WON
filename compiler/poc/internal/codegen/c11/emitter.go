@@ -30,8 +30,9 @@ func (e *Emitter) Emit(prog *tir.Program) (string, error) {
 	}
 
 	ctx := &emitCtx{
-		prog: prog,
-		tt:   prog.Types,
+		prog:   prog,
+		tt:     prog.Types,
+		target: e.target.withDefaults(),
 	}
 	if err := ctx.emitProgram(); err != nil {
 		return "", err
@@ -42,6 +43,7 @@ func (e *Emitter) Emit(prog *tir.Program) (string, error) {
 type emitCtx struct {
 	prog               *tir.Program
 	tt                 *tir.TypeTable
+	target             Target
 	layout             *TargetLayout
 	sb                 strings.Builder
 	indent             int
@@ -104,7 +106,7 @@ func (c *emitCtx) registerStringLit(val string) string {
 }
 
 func (c *emitCtx) emitProgram() error {
-	tl, err := BuildTargetLayout(DefaultLinuxX86_64(), c.tt)
+	tl, err := BuildTargetLayout(c.target, c.tt)
 	if err != nil {
 		return err
 	}
@@ -145,16 +147,19 @@ func (c *emitCtx) emitProgram() error {
 		}
 	}
 
-	c.writeLine("/* 由 WON Phase 2C.1 TIR->C11 (Phase 2C.2 扩展) 后端自动生成 - 严格遵循 ISO C11 标准 (Linux x86_64 LP64 ABI) */")
-	c.writeLine("#define _POSIX_C_SOURCE 200809L")
+	c.writeLine(fmt.Sprintf("/* 由 WON Phase 2C.1 TIR->C11 后端自动生成 - 严格遵循 ISO C11 标准 (%s / %s) */", c.target.ID, c.target.Triple))
+	if c.target.OS == "linux" {
+		c.writeLine("#define _POSIX_C_SOURCE 200809L")
+	}
 	c.writeLine("#include <stdio.h>")
 	c.writeLine("#include <stdlib.h>")
 	c.writeLine("#include <stddef.h>")
 	c.writeLine("#include <stdint.h>")
 	c.writeLine("#include <stdbool.h>")
 	c.writeLine("#include <inttypes.h>")
+	c.writeLine("#include <limits.h>")
 	c.writeLine("#include <string.h>")
-	c.writeLine(`_Static_assert(sizeof(void*) == 8 && sizeof(long) == 8, "WON C11 backend targets 64-bit LP64 ABI");`)
+	c.writeLine(`_Static_assert(sizeof(void*) == 8 && sizeof(long) == 8 && sizeof(size_t) == 8 && sizeof(ptrdiff_t) == 8 && CHAR_BIT == 8, "WON C11 backend targets 64-bit LP64 ABI");`)
 
 	c.emitHeaderIncludes()
 	c.writeLine("")
@@ -174,6 +179,7 @@ func (c *emitCtx) emitProgram() error {
 	bodyBuf := &emitCtx{
 		prog:         c.prog,
 		tt:           c.tt,
+		target:       c.target,
 		layout:       c.layout,
 		litByContent: c.litByContent,
 	}
@@ -2345,6 +2351,12 @@ func (fs *fnEmitState) emitForeignCall(inst tir.Instruction) error {
 		}
 	}
 
+	type ulWriteback struct {
+		tmpName string
+		ptrExpr string
+	}
+	var writebacks []ulWriteback
+
 	args := make([]string, len(inst.Args))
 	for i, a := range inst.Args {
 		s, err := fs.operandCExpr(a)
@@ -2352,8 +2364,21 @@ func (fs *fnEmitState) emitForeignCall(inst tir.Instruction) error {
 			return err
 		}
 		// 若 drop/ffi.go 为 @borrow 参数合成了 OpBorrow 间接引用层而 C 契约按句柄/指针原值接收，自动解引用还原 C ABI 实参类型
+		var cParamType string
+		if contract != nil && i < len(contract.Params) {
+			cParamType = contract.Params[i].CType
+		} else if i < len(inst.ForeignParamCTypes) {
+			cParamType = inst.ForeignParamCTypes[i]
+		}
 		if fs.shouldDerefSyntheticBorrow(inst, contract, i, a) {
 			s = fmt.Sprintf("(*(%s))", s)
+		} else if cParamType != "" && isForeignULongPtrParam(cParamType) && isMutU64Ref(c.tt, a.Type) {
+			// Darwin LP64 下 uint64_t 为 unsigned long long，与 C unsigned long* / uLongf* 指针类型不兼容；
+			// 通过局部 unsigned long 临时变量执行类型安全的拷入/拷出，避免严格别名未定义行为。
+			tmp := fmt.Sprintf("_won_ffi_ul_%d_%d", inst.Dest, i)
+			c.writeLine(fmt.Sprintf("unsigned long %s = (unsigned long)(*(%s));", tmp, s))
+			writebacks = append(writebacks, ulWriteback{tmpName: tmp, ptrExpr: s})
+			s = "&" + tmp
 		}
 		args[i] = s
 	}
@@ -2363,7 +2388,24 @@ func (fs *fnEmitState) emitForeignCall(inst tir.Instruction) error {
 	} else {
 		c.writeLine(callExpr + ";")
 	}
+	for _, wb := range writebacks {
+		c.writeLine(fmt.Sprintf("*(%s) = (uint64_t)%s;", wb.ptrExpr, wb.tmpName))
+	}
 	return nil
+}
+
+func isForeignULongPtrParam(cType string) bool {
+	norm := strings.TrimSpace(cType)
+	return norm == "uLongf *" || norm == "uLongf*" || norm == "unsigned long *" || norm == "unsigned long*"
+}
+
+func isMutU64Ref(tt *tir.TypeTable, tid tir.TypeID) bool {
+	ti := tt.Info(tid)
+	if ti.Kind != tir.TypeRef || !ti.IsMut {
+		return false
+	}
+	ei := tt.Info(ti.Elem)
+	return ei.Kind == tir.TypeInt && !ei.Signed && ei.Bits == 64 && !ei.IsPtrSized
 }
 
 func (fs *fnEmitState) shouldDerefSyntheticBorrow(inst tir.Instruction, contract *tir.FFIContractDesc, idx int, arg tir.Operand) bool {

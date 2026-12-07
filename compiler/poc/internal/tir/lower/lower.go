@@ -1252,21 +1252,28 @@ func (fc *fnLowerCtx) lowerCallStatement(tb *tir.BasicBlock, blkID cfg.BlockID, 
 				hasContract = true
 			}
 		}
+		var foreignParamCTypes []string
+		if bm := fc.l.bindings[ns]; bm != nil {
+			if fsig, ok := bm.Functions[fnName]; ok && len(fsig.ParamTypes) > 0 {
+				foreignParamCTypes = append([]string(nil), fsig.ParamTypes...)
+			}
+		}
 		tb.Instructions = append(tb.Instructions, tir.Instruction{
-			Kind:            tir.OpForeignCall,
-			Type:            retType,
-			Dest:            dest,
-			CalleeNamespace: ns,
-			CalleeName:      fnName,
-			CallingConv:     "C",
-			Args:            args,
-			ArgPlaces:       argPlaces,
-			ArgOwnership:    argOwn,
-			ReturnOwnership: retOwn,
-			ContractID:      cid,
-			HasContract:     hasContract,
-			InUnsafe:        true,
-			Span:            toTIRSpan(st.Span),
+			Kind:               tir.OpForeignCall,
+			Type:               retType,
+			Dest:               dest,
+			CalleeNamespace:    ns,
+			CalleeName:         fnName,
+			CallingConv:        "C",
+			Args:               args,
+			ArgPlaces:          argPlaces,
+			ArgOwnership:       argOwn,
+			ForeignParamCTypes: foreignParamCTypes,
+			ReturnOwnership:    retOwn,
+			ContractID:         cid,
+			HasContract:        hasContract,
+			InUnsafe:           true,
+			Span:               toTIRSpan(st.Span),
 		})
 		return nil
 	}
