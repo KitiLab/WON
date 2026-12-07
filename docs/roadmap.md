@@ -1,8 +1,8 @@
 # WON Development Roadmap
 
-> **Document Status**: `IMPLEMENTED` (Phase 0B–2C.3.0 `IMPLEMENTED`; Phase 2C.2.3 `@repr(C)` Pending Specification)  
+> **Document Status**: `IMPLEMENTED` (Phase 0B–2C.3.0.2 `IMPLEMENTED`; `@repr(C)`/`@repr(packed)` Deferred per ADR-012)  
 > **Author**: KitiLab Engineering  
-> **Last Updated**: Phase 2C.3.0 (Read-Only Borrowed Dynamic Slices & Native Iteration Verified)
+> **Last Updated**: Phase 2C.3.0.2 (Canonical Empty Slices & ZST Safety Verified)
 
 ---
 

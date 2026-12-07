@@ -8,7 +8,7 @@
 
 ---
 
-[![Project Status](https://img.shields.io/badge/status-Phase%202C.2%20%28Owned%20String%20%26%20Native%20Layouts%29-brightgreen.svg)](#4-current-development-status)
+[![Project Status](https://img.shields.io/badge/status-Phase%202C.3%20%28Read--Only%20Dynamic%20Slices%29-brightgreen.svg)](#4-current-development-status)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 [![Organization](https://img.shields.io/badge/org-KitiLab-black.svg)](https://github.com/KitiLab)
 
