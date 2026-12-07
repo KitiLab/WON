@@ -1,13 +1,12 @@
 {
-  "header_path": "/usr/include/zlib.h",
-  "header_sha256": "52ec39f105951afae8e41db0376109096a3333fed08b9537349bb7b4ecfd5d0f",
+  "header_path": "/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/include/zlib.h",
+  "header_sha256": "a7197315eeae532c2da79db59f97717a3e01df7d7c3f33fdee67191db55f50e0",
   "dependency_files": [
-    "/usr/include/zconf.h",
-    "/usr/include/zlib.h",
-    "/usr/include/zlib_name_mangling.h"
+    "/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/include/zconf.h",
+    "/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/include/zlib.h"
   ],
-  "target_triple": "x86_64-redhat-linux-gnu",
-  "clang_version": "clang version 23.1.5 (Fedora 23.1.5-2.fc45)",
+  "target_triple": "x86_64-apple-darwin25.6.0",
+  "clang_version": "Apple clang version 21.0.0 (clang-2100.1.1.101)",
   "clang_flags": "-Xclang -ast-dump=json -fsyntax-only",
   "typedefs": {
     "Byte": {
@@ -34,32 +33,32 @@
   "functions": {
     "compress": {
       "name": "compress",
-      "qual_type": "int (unsigned char *, unsigned long *, const unsigned char *, unsigned long)",
+      "qual_type": "int (Bytef *, uLongf *, const Bytef *, uLong)",
       "return_type": "int",
       "param_types": [
-        "unsigned char *",
-        "unsigned long *",
-        "const unsigned char *",
-        "unsigned long"
+        "Bytef *",
+        "uLongf *",
+        "const Bytef *",
+        "uLong"
       ]
     },
     "compressBound": {
       "name": "compressBound",
-      "qual_type": "unsigned long (unsigned long)",
-      "return_type": "unsigned long",
+      "qual_type": "uLong (uLong)",
+      "return_type": "uLong",
       "param_types": [
-        "unsigned long"
+        "uLong"
       ]
     },
     "uncompress": {
       "name": "uncompress",
-      "qual_type": "int (unsigned char *, unsigned long *, const unsigned char *, unsigned long)",
+      "qual_type": "int (Bytef *, uLongf *, const Bytef *, uLong)",
       "return_type": "int",
       "param_types": [
-        "unsigned char *",
-        "unsigned long *",
-        "const unsigned char *",
-        "unsigned long"
+        "Bytef *",
+        "uLongf *",
+        "const Bytef *",
+        "uLong"
       ]
     },
     "zlibVersion": {
