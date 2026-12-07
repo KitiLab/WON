@@ -1,0 +1,21 @@
+#import <won_rt.h>
+
+fn main() -> i32:
+    var t0: u64 = 0
+    var t1: u64 = 0
+    var buf: *mut unit
+    var sum: i32 = 0
+    unsafe:
+        t0 = won_rt::won_rt_now_ns()
+        buf = won_rt::won_rt_alloc(64 as u64)
+        var i: u64 = 0
+        while i < 10:
+            won_rt::won_rt_set_byte(buf as *mut u8, i, (i + 1) as u8)
+            sum = sum + (won_rt::won_rt_byte_at(buf as *const u8, i) as i32)
+            i = i + 1
+        won_rt::won_rt_free(buf)
+        t1 = won_rt::won_rt_now_ns()
+    if sum == 55 and t1 >= t0:
+        println("ffi_buffer: OK sum=55")
+        return 0
+    return 1

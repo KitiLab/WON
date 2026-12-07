@@ -1,0 +1,25 @@
+import std::collections::vec
+import std::collections::hashmap
+import std::json::json
+
+fn main() -> i32:
+    let s = "hello\"won"
+    let esc_len = json::escaped_len(s.as_bytes().as_ptr(), s.len() as u64)
+    let q_needs = json::needs_json_escape(34 as u8)
+
+    var obj = vec::bytebuf_new()
+    vec::bytebuf_push(&mut obj, 123 as u8)
+    let k = "count"
+    vec::bytebuf_append(&mut obj, k.as_bytes().as_ptr(), k.len() as u64)
+    vec::bytebuf_push(&mut obj, 125 as u8)
+
+    var hm = hashmap::hashmap_i64_new()
+    let _ins = hashmap::hashmap_i64_insert(&mut hm, 100, esc_len as i64)
+    let got = hashmap::hashmap_i64_get(&hm, 100)
+    var ok: i32 = 1
+    if q_needs and esc_len == 10 and obj.len == 7 and got.is_some:
+        println("json_pipeline: OK")
+        ok = 0
+    hashmap::hashmap_i64_free(&mut hm)
+    vec::bytebuf_free(&mut obj)
+    return ok
