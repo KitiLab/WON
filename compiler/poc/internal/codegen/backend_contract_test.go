@@ -235,7 +235,7 @@ func TestBackendUnsupportedCasesRejectBeforeCodegen(t *testing.T) {
 		{"StructDecl", "struct S:\n    v: i32\nfn main() -> i32:\n    return 0\n"},
 		{"EnumDecl", "enum E:\n    A\nfn main() -> i32:\n    return 0\n"},
 		{"ArrayReturn", "fn arr() -> [u8; 4]:\n    var b: [u8; 4] = [0; 4]\n    return b\nfn main() -> i32:\n    return 0\n"},
-		{"SliceParam", "fn take(s: &[u8]):\n    return\nfn main() -> i32:\n    return 0\n"},
+		{"SliceReturn", "fn give(s: &[u8]) -> &[u8]:\n    return s\nfn main() -> i32:\n    return 0\n"},
 		{"ForLoop", "fn main() -> i32:\n    for i in 0..3:\n        return i as i32\n    return 0\n"},
 		{"UnsupportedUnitTupleLiteralReturn", "fn bad() -> unit:\n    return ()\nfn main() -> i32:\n    return 0\n"},
 		{"UnsupportedUnitMultiStmtUnsafeReturn", "fn cleanup() -> unit:\n    println(\"ok\")\nfn bad() -> unit:\n    return unsafe:\n        println(\"step1\")\n        cleanup()\nfn main() -> i32:\n    return 0\n"},

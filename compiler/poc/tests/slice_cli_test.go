@@ -112,9 +112,9 @@ fn main() -> i32:
 			want: []string{"WON-TYP-001", "WON-GEN-002"},
 		},
 		{
-			name: "slice_param",
+			name: "mut_slice_param",
 			src: `
-fn take(s: &[u8]):
+fn take(s: &mut [u8]):
     return
 fn main() -> i32:
     return 0
