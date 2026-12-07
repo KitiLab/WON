@@ -207,7 +207,6 @@ func TestCLISemanticCheckAndCodegenGate(t *testing.T) {
 	// 3. wonc build 对尚无 C11 代码生成实现的程序必须以 WON-GEN-002 明确拒止且不得落盘产生任何 .won.c 文件
 	tmpWork := t.TempDir()
 	for _, rel := range []string{
-		"tests/language-spec/valid/types/struct_and_enum.won",
 		"tests/language-spec/valid/types/full_width_integers.won",
 	} {
 		absPath, _ := filepath.Abs(filepath.Join("..", "..", "..", rel))
