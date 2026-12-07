@@ -381,4 +381,10 @@ static inline int32_t won_rt_host_target_code(void) {
 #endif
 }
 
+static inline void won_rt_write_stdout(const uint8_t *buf, uint64_t len) {
+    if (buf != NULL && len > 0) {
+        fwrite(buf, 1, (size_t)len, stdout);
+    }
+}
+
 #endif

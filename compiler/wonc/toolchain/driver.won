@@ -35,14 +35,23 @@ fn append_arg(buf: &mut vec::ByteBuf, s: *const u8, n: u64):
     vec::bytebuf_push(&mut (*buf), 0 as u8)
     return
 
-pub fn compile_c_native(t: TargetID, c_path: *const u8, c_len: u64, out_path: *const u8, out_len: u64, rt_inc: *const u8, rt_inc_len: u64, link_zlib: bool, link_sqlite3: bool) -> i32:
+pub fn compile_c_native(t: TargetID, c_path: *const u8, c_len: u64, out_path: *const u8, out_len: u64, rt_inc: *const u8, rt_inc_len: u64, link_zlib: bool, link_sqlite3: bool, opt_level: i32) -> i32:
     var args = vec::bytebuf_new()
     let f_std = "-std=c11"
     let f_o2 = "-O2"
+    let f_o3 = "-O3"
+    let f_dbg = "-g"
+    let f_o0 = "-O0"
     let f_out = "-o"
     let f_inc = "-I"
     append_arg(&mut args, f_std.as_bytes().as_ptr(), 8)
-    append_arg(&mut args, f_o2.as_bytes().as_ptr(), 3)
+    if opt_level == 1:
+        append_arg(&mut args, f_o3.as_bytes().as_ptr(), 3)
+    elif opt_level == 2:
+        append_arg(&mut args, f_dbg.as_bytes().as_ptr(), 2)
+        append_arg(&mut args, f_o0.as_bytes().as_ptr(), 3)
+    else:
+        append_arg(&mut args, f_o2.as_bytes().as_ptr(), 3)
     if rt_inc_len > 0:
         append_arg(&mut args, f_inc.as_bytes().as_ptr(), 2)
         append_arg(&mut args, rt_inc, rt_inc_len)

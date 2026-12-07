@@ -337,6 +337,7 @@ func ExtractWonRtBindings(headerPath string) (*BindingMeta, error) {
 		"won_rt_argv_ptr":         true,
 		"won_rt_argv_len":         true,
 		"won_rt_host_target_code": true,
+		"won_rt_write_stdout":     true,
 	}
 	meta, err := extractHeaderBindings(headerPath, targetFuncs, map[string]bool{})
 	if err != nil {

@@ -20,51 +20,265 @@ fn arg_eq(idx: i32, s: &str) -> bool:
         n = won_rt::won_rt_argv_len(idx)
     return utf8::bytes_equal(p, n, s.as_bytes().as_ptr(), s.len() as u64)
 
-fn print_version():
+fn arg_eq_ptr(idx: i32, p2: *const u8, n2: u64) -> bool:
+    var p: *const u8
+    var n: u64 = 0
+    unsafe:
+        p = won_rt::won_rt_argv_ptr(idx)
+        n = won_rt::won_rt_argv_len(idx)
+    return utf8::bytes_equal(p, n, p2, n2)
+
+fn jb_str(out: &mut vec::ByteBuf, s: &str):
+    vec::bytebuf_append(&mut (*out), s.as_bytes().as_ptr(), s.len() as u64)
+    return
+
+fn jb_qstr(out: &mut vec::ByteBuf, s: &str):
+    vec::bytebuf_push(&mut (*out), 34 as u8)
+    vec::bytebuf_append(&mut (*out), s.as_bytes().as_ptr(), s.len() as u64)
+    vec::bytebuf_push(&mut (*out), 34 as u8)
+    return
+
+fn jb_qspan(out: &mut vec::ByteBuf, src: *const u8, off: u64, n: u64):
+    vec::bytebuf_push(&mut (*out), 34 as u8)
+    var i: u64 = 0
+    while i < n:
+        var ch: u8 = 0
+        unsafe:
+            let p = won_rt::won_rt_ptr_add(src as *mut unit, off + i) as *const u8
+            ch = won_rt::won_rt_byte_at(p, 0)
+        if ch == 34 or ch == 92:
+            vec::bytebuf_push(&mut (*out), 92 as u8)
+            vec::bytebuf_push(&mut (*out), ch)
+        elif ch >= 32:
+            vec::bytebuf_push(&mut (*out), ch)
+        i = i + 1
+    vec::bytebuf_push(&mut (*out), 34 as u8)
+    return
+
+fn jb_u64(out: &mut vec::ByteBuf, v: u64):
+    if v == 0:
+        vec::bytebuf_push(&mut (*out), 48 as u8)
+        return
+    var rev = vec::bytebuf_new()
+    var cur = v
+    while cur > 0:
+        vec::bytebuf_push(&mut rev, (48 + (cur % 10)) as u8)
+        cur = cur / 10
+    var i = rev.len
+    while i > 0:
+        i = i - 1
+        unsafe:
+            let ch = won_rt::won_rt_byte_at(rev.ptr as *const u8, i)
+            vec::bytebuf_push(&mut (*out), ch)
+    vec::bytebuf_free(&mut rev)
+    return
+
+fn write_stdout_buf(buf: &vec::ByteBuf):
+    unsafe:
+        won_rt::won_rt_write_stdout(buf.ptr as *const u8, buf.len)
+    return
+
+fn print_version(json_mode: bool):
     let tgt = driver::host_target()
     let tname = driver::target_name(tgt)
     let fmt = driver::target_obj_format(tgt)
-    println("wonc version 0.3.0-selfhosted (WON Stage 1/2)")
-    println(tname)
-    println(fmt)
+    if !json_mode:
+        println("wonc version 0.3.0-selfhosted (WON Stage 1/2)")
+        println(tname)
+        println(fmt)
+        return
+    var out = vec::bytebuf_new()
+    vec::bytebuf_push(&mut out, 123 as u8)
+    jb_qstr(&mut out, "schema_version")
+    jb_str(&mut out, ":")
+    jb_qstr(&mut out, "won.cli/v1")
+    jb_str(&mut out, ",")
+    jb_qstr(&mut out, "compiler_version")
+    jb_str(&mut out, ":")
+    jb_qstr(&mut out, "0.3.0-selfhosted")
+    jb_str(&mut out, ",")
+    jb_qstr(&mut out, "command")
+    jb_str(&mut out, ":")
+    jb_qstr(&mut out, "version")
+    jb_str(&mut out, ",")
+    jb_qstr(&mut out, "status")
+    jb_str(&mut out, ":")
+    jb_qstr(&mut out, "ok")
+    jb_str(&mut out, ",")
+    jb_qstr(&mut out, "target")
+    jb_str(&mut out, ":")
+    jb_qstr(&mut out, tname)
+    jb_str(&mut out, ",")
+    jb_qstr(&mut out, "object_format")
+    jb_str(&mut out, ":")
+    jb_qstr(&mut out, fmt)
+    vec::bytebuf_push(&mut out, 125 as u8)
+    jb_str(&mut out, "\n")
+    write_stdout_buf(&out)
+    vec::bytebuf_free(&mut out)
+
+fn emit_json_result(cmd: &str, status: &str, tname: &str, src: *const u8, ar: &ast::AstArena, prog_id: i64, sem: &checker::SemanticResult, tp: &tir::TirProgram, rep: &diag::DiagReport, include_symbols: bool):
+    var out = vec::bytebuf_new()
+    vec::bytebuf_push(&mut out, 123 as u8)
+    jb_qstr(&mut out, "schema_version")
+    jb_str(&mut out, ":")
+    jb_qstr(&mut out, "won.cli/v1")
+    jb_str(&mut out, ",")
+    jb_qstr(&mut out, "compiler_version")
+    jb_str(&mut out, ":")
+    jb_qstr(&mut out, "0.3.0-selfhosted")
+    jb_str(&mut out, ",")
+    jb_qstr(&mut out, "command")
+    jb_str(&mut out, ":")
+    jb_qstr(&mut out, cmd)
+    jb_str(&mut out, ",")
+    jb_qstr(&mut out, "status")
+    jb_str(&mut out, ":")
+    jb_qstr(&mut out, status)
+    jb_str(&mut out, ",")
+    jb_qstr(&mut out, "target")
+    jb_str(&mut out, ":")
+    jb_qstr(&mut out, tname)
+    jb_str(&mut out, ",")
+    jb_qstr(&mut out, "error_count")
+    jb_str(&mut out, ":")
+    jb_u64(&mut out, rep.error_count)
+    jb_str(&mut out, ",")
+    jb_qstr(&mut out, "first_line")
+    jb_str(&mut out, ":")
+    jb_u64(&mut out, rep.first_line as u64)
+    jb_str(&mut out, ",")
+    jb_qstr(&mut out, "first_col")
+    jb_str(&mut out, ":")
+    jb_u64(&mut out, rep.first_col as u64)
+    jb_str(&mut out, ",")
+    jb_qstr(&mut out, "facts")
+    jb_str(&mut out, ":")
+    vec::bytebuf_push(&mut out, 123 as u8)
+    jb_qstr(&mut out, "fn_count")
+    jb_str(&mut out, ":")
+    jb_u64(&mut out, sem.fn_count)
+    jb_str(&mut out, ",")
+    jb_qstr(&mut out, "struct_count")
+    jb_str(&mut out, ":")
+    jb_u64(&mut out, sem.struct_count)
+    jb_str(&mut out, ",")
+    jb_qstr(&mut out, "enum_count")
+    jb_str(&mut out, ":")
+    jb_u64(&mut out, sem.enum_count)
+    jb_str(&mut out, ",")
+    jb_qstr(&mut out, "tir_fn_count")
+    jb_str(&mut out, ":")
+    jb_u64(&mut out, tp.fn_count)
+    jb_str(&mut out, ",")
+    jb_qstr(&mut out, "tir_verified")
+    jb_str(&mut out, ":")
+    if tp.verified:
+        jb_str(&mut out, "true")
+    else:
+        jb_str(&mut out, "false")
+    if include_symbols and prog_id >= 0:
+        jb_str(&mut out, ",")
+        jb_qstr(&mut out, "symbols")
+        jb_str(&mut out, ":[")
+        let st = ast::node_a(ar, prog_id) as u64
+        let cnt = ast::node_b(ar, prog_id) as u64
+        var i: u64 = 0
+        var emitted: u64 = 0
+        while i < cnt:
+            let did = vec::i64buf_get(&(ar.extra), st + i)
+            let dk = ast::node_kind(ar, did)
+            if dk == ast::nk_fn_decl() or dk == ast::nk_struct_decl() or dk == ast::nk_enum_decl():
+                if emitted > 0:
+                    jb_str(&mut out, ",")
+                vec::bytebuf_push(&mut out, 123 as u8)
+                jb_qstr(&mut out, "kind")
+                jb_str(&mut out, ":")
+                if dk == ast::nk_fn_decl():
+                    jb_qstr(&mut out, "fn")
+                elif dk == ast::nk_struct_decl():
+                    jb_qstr(&mut out, "struct")
+                else:
+                    jb_qstr(&mut out, "enum")
+                jb_str(&mut out, ",")
+                jb_qstr(&mut out, "name")
+                jb_str(&mut out, ":")
+                jb_qspan(&mut out, src, ast::node_off(ar, did), ast::node_len(ar, did))
+                jb_str(&mut out, ",")
+                jb_qstr(&mut out, "arity")
+                jb_str(&mut out, ":")
+                jb_u64(&mut out, ast::node_b(ar, did) as u64)
+                vec::bytebuf_push(&mut out, 125 as u8)
+                emitted = emitted + 1
+            i = i + 1
+        jb_str(&mut out, "]")
+    vec::bytebuf_push(&mut out, 125 as u8)
+    vec::bytebuf_push(&mut out, 125 as u8)
+    jb_str(&mut out, "\n")
+    write_stdout_buf(&out)
+    vec::bytebuf_free(&mut out)
 
 fn main() -> i32:
     var argc: i32 = 0
     unsafe:
         argc = won_rt::won_rt_argc()
     if argc < 2:
-        println("usage: wonc [version|--version|check|build] [-o out] [--emit-c] <file.won>")
+        println("usage: wonc [version|--version|check|build|inspect] [-o out] [--emit-c] [--release] [--debug] [--format=json] [--target t] <file.won>")
         return 1
 
+    var json_mode: bool = false
+    var i_scan: i32 = 2
+    while i_scan < argc:
+        if arg_eq(i_scan, "--format=json") or arg_eq(i_scan, "--json"):
+            json_mode = true
+        i_scan = i_scan + 1
+
     if arg_eq(1, "version") or arg_eq(1, "--version"):
-        print_version()
+        print_version(json_mode)
         return 0
 
     let is_check = arg_eq(1, "check")
     let is_build = arg_eq(1, "build")
-    if !is_check and !is_build:
+    let is_inspect = arg_eq(1, "inspect")
+    if !is_check and !is_build and !is_inspect:
         println("wonc error: unknown subcommand")
         return 1
 
     var emit_c: bool = false
+    var opt_level: i32 = 0
+    var target_idx: i32 = -1
     var out_idx: i32 = -1
     var src_idx: i32 = -1
     var i: i32 = 2
     while i < argc:
         if arg_eq(i, "--emit-c"):
             emit_c = true
+        elif arg_eq(i, "--format=json") or arg_eq(i, "--json"):
+            json_mode = true
+        elif arg_eq(i, "--release"):
+            opt_level = 1
+        elif arg_eq(i, "--debug"):
+            opt_level = 2
         elif arg_eq(i, "-o"):
             if i + 1 < argc:
                 out_idx = i + 1
                 i = i + 1
         elif arg_eq(i, "--target"):
             if i + 1 < argc:
+                target_idx = i + 1
                 i = i + 1
         elif arg_eq(i, "--no-cache"):
             i = i
         else:
             src_idx = i
         i = i + 1
+
+    let tgt = driver::host_target()
+    let tname = driver::target_name(tgt)
+    if target_idx >= 0:
+        if !arg_eq_ptr(target_idx, tname.as_bytes().as_ptr(), tname.len() as u64):
+            println("wonc error: unsupported cross-target build requested")
+            return 1
 
     if src_idx < 0:
         println("wonc error: missing input .won file")
@@ -96,8 +310,16 @@ fn main() -> i32:
         let _w = files::write_file_bytes(ep.as_bytes().as_ptr(), ep.len() as u64, rep.pool.ptr as *const u8, rep.pool.len)
         let mp = "/tmp/wonc1_merged.won"
         let _wm = files::write_file_bytes(mp.as_bytes().as_ptr(), mp.len() as u64, merged_src.ptr as *const u8, merged_src.len)
-        println("wonc error line/col:", rep.first_line, "|", rep.first_col)
-        println("wonc check/build failed with diagnostics")
+        if json_mode:
+            var cmd_s = "build"
+            if is_check:
+                cmd_s = "check"
+            elif is_inspect:
+                cmd_s = "inspect"
+            emit_json_result(cmd_s, "error", tname, merged_src.ptr as *const u8, &(p.ar), prog_id, &sem, &tp, &rep, is_inspect)
+        else:
+            println("wonc error line/col:", rep.first_line, "|", rep.first_col)
+            println("wonc check/build failed with diagnostics")
         tir::tir_free(&mut tp)
         checker::semantic_free(&mut sem)
         ast::arena_free(&mut (p.ar))
@@ -106,8 +328,8 @@ fn main() -> i32:
         vec::bytebuf_free(&mut merged_src)
         return 1
 
-    if is_check:
-        println("wonc check: OK")
+    if is_inspect:
+        emit_json_result("inspect", "ok", tname, merged_src.ptr as *const u8, &(p.ar), prog_id, &sem, &tp, &rep, true)
         tir::tir_free(&mut tp)
         checker::semantic_free(&mut sem)
         ast::arena_free(&mut (p.ar))
@@ -116,7 +338,19 @@ fn main() -> i32:
         vec::bytebuf_free(&mut merged_src)
         return 0
 
-    let tgt = driver::host_target()
+    if is_check:
+        if json_mode:
+            emit_json_result("check", "ok", tname, merged_src.ptr as *const u8, &(p.ar), prog_id, &sem, &tp, &rep, false)
+        else:
+            println("wonc check: OK")
+        tir::tir_free(&mut tp)
+        checker::semantic_free(&mut sem)
+        ast::arena_free(&mut (p.ar))
+        lexer::ts_free(&mut (p.ts))
+        diag::report_free(&mut rep)
+        vec::bytebuf_free(&mut merged_src)
+        return 0
+
     var c_buf = c11::emit_c11(tgt, merged_src.ptr as *const u8, &(p.ar), prog_id, &tp)
 
     var out_ptr: *const u8
@@ -152,7 +386,17 @@ fn main() -> i32:
     let p_chk = "std/runtime/won_rt.h"
     if !files::file_exists(p_chk.as_bytes().as_ptr(), p_chk.len() as u64):
         rt_inc = "../../std/runtime"
-    let rc = driver::compile_c_native(tgt, c_path.ptr as *const u8, c_path.len, out_ptr, out_len, rt_inc.as_bytes().as_ptr(), rt_inc.len() as u64, false, false)
+    let rc = driver::compile_c_native(tgt, c_path.ptr as *const u8, c_path.len, out_ptr, out_len, rt_inc.as_bytes().as_ptr(), rt_inc.len() as u64, false, false, opt_level)
+
+    if rc != 0:
+        if json_mode:
+            emit_json_result("build", "error", tname, merged_src.ptr as *const u8, &(p.ar), prog_id, &sem, &tp, &rep, false)
+        else:
+            println("wonc error: native C compilation failed")
+    elif json_mode:
+        emit_json_result("build", "ok", tname, merged_src.ptr as *const u8, &(p.ar), prog_id, &sem, &tp, &rep, false)
+    else:
+        println("wonc build: OK")
 
     vec::bytebuf_free(&mut c_path)
     vec::bytebuf_free(&mut c_buf)
@@ -164,7 +408,5 @@ fn main() -> i32:
     vec::bytebuf_free(&mut merged_src)
 
     if rc != 0:
-        println("wonc error: native C compilation failed")
         return 1
-    println("wonc build: OK")
     return 0
