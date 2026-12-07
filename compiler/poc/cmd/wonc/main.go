@@ -139,6 +139,16 @@ func resolveBindings(prog *ast.Program) (map[string]*bindgen.BindingMeta, error)
 				return nil, fmt.Errorf("解析 C 头文件 <%s> 绑定失败: %w", header, err)
 			}
 			bindings["zlib"] = meta
+		case "sqlite3.h":
+			hdrPath, hdrErr := bindgen.ResolveSystemHeader("sqlite3.h")
+			if hdrErr != nil {
+				return nil, fmt.Errorf("解析 C 头文件 <%s> 绑定失败: %w", header, hdrErr)
+			}
+			meta, err := bindgen.GetOrExtractSqlite3Bindings(hdrPath, "")
+			if err != nil {
+				return nil, fmt.Errorf("解析 C 头文件 <%s> 绑定失败: %w", header, err)
+			}
+			bindings["sqlite3"] = meta
 		case "payload_loader.h":
 			meta := &bindgen.BindingMeta{
 				HeaderPath: "payload_loader.h",
@@ -157,6 +167,27 @@ func resolveBindings(prog *ast.Program) (map[string]*bindgen.BindingMeta, error)
 		}
 	}
 	return bindings, nil
+}
+
+func resolveLinkLibs(prog *ast.Program) []string {
+	var libs []string
+	seen := make(map[string]bool)
+	for _, imp := range prog.Imports {
+		header := strings.Trim(imp.HeaderPath, "<>\"")
+		switch header {
+		case "zlib.h":
+			if !seen["-lz"] {
+				seen["-lz"] = true
+				libs = append(libs, "-lz")
+			}
+		case "sqlite3.h":
+			if !seen["-lsqlite3"] {
+				seen["-lsqlite3"] = true
+				libs = append(libs, "-lsqlite3")
+			}
+		}
+	}
+	return libs
 }
 
 func findBindingCache(filename string) string {
@@ -244,18 +275,24 @@ func runBindings(args []string) {
 		libName = args[0]
 	}
 
-	if libName != "zlib" {
-		fmt.Fprintf(os.Stderr, "错误: Phase 0B 目前仅支持提取 zlib 绑定，暂不支持 %q\n", libName)
+	if libName != "zlib" && libName != "sqlite3" {
+		fmt.Fprintf(os.Stderr, "错误: 目前仅支持提取 zlib 或 sqlite3 绑定，暂不支持 %q\n", libName)
 		os.Exit(1)
 	}
 
-	headerPath, err := bindgen.ResolveSystemHeader("zlib.h")
+	hdrName := libName + ".h"
+	headerPath, err := bindgen.ResolveSystemHeader(hdrName)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "定位系统 zlib.h 失败: %v\n", err)
+		fmt.Fprintf(os.Stderr, "定位系统 %s 失败: %v\n", hdrName, err)
 		os.Exit(1)
 	}
 	fmt.Printf("[wonc] 正在调用 Clang 语义 AST 分析系统头文件: %s ...\n", headerPath)
-	meta, err := bindgen.ExtractZlibBindings(headerPath)
+	var meta *bindgen.BindingMeta
+	if libName == "sqlite3" {
+		meta, err = bindgen.ExtractSqlite3Bindings(headerPath)
+	} else {
+		meta, err = bindgen.ExtractZlibBindings(headerPath)
+	}
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "提取绑定失败: %v\n", err)
 		os.Exit(1)
@@ -337,7 +374,7 @@ func runBuild(args []string) {
 		outBin = baseName
 	}
 
-	extraLibs := []string{"-lz"}
+	extraLibs := resolveLinkLibs(prog)
 	cacheKey := ""
 	cacheDir := cache.DefaultDir()
 	if !report.HasErrors() && !*noCache {
@@ -459,7 +496,7 @@ func runBuild(args []string) {
 		Static:      *static,
 		OptLevel:    "-O3",
 		ExtraCFlags: extraCFlags,
-		ExtraLibs:   []string{"-lz"},
+		ExtraLibs:   extraLibs,
 	}
 
 	_, compileErr := toolchain.CompileNative(toolOpts)

@@ -202,18 +202,27 @@ func CalculateCompositeFingerprint(headerPath string, extraArgs ...string) (stri
 // GetOrExtractZlibBindings 获取并验证绑定元数据。若存在有效缓存且复合哈希完全匹配则直接读取，否则重新调用 Clang 提取
 func GetOrExtractZlibBindings(headerPath, cacheFile string) (*BindingMeta, error) {
 	headerPath = resolveZlibHeaderPath(headerPath)
+	return getOrExtractHeaderBindings(headerPath, cacheFile, ExtractZlibBindings)
+}
 
+// GetOrExtractSqlite3Bindings 获取并验证 sqlite3.h 绑定元数据（含旁路 FFI 契约验证）。
+func GetOrExtractSqlite3Bindings(headerPath, cacheFile string) (*BindingMeta, error) {
+	if resolved, err := ResolveSystemHeader("sqlite3.h"); err == nil {
+		headerPath = resolved
+	}
+	return getOrExtractHeaderBindings(headerPath, cacheFile, ExtractSqlite3Bindings)
+}
+
+func getOrExtractHeaderBindings(headerPath, cacheFile string, extractFn func(string) (*BindingMeta, error)) (*BindingMeta, error) {
 	currentHash, _, err := CalculateCompositeFingerprint(headerPath)
 	if err != nil {
 		return nil, fmt.Errorf("计算复合头文件依赖指纹失败 %s: %w", headerPath, err)
 	}
 
-	// 尝试检查缓存
 	if cacheFile != "" {
 		if cacheBytes, err := os.ReadFile(cacheFile); err == nil {
 			var cached BindingMeta
 			if err := json.Unmarshal(cacheBytes, &cached); err == nil {
-				// 校验高防伪复合指纹与符号完备性
 				if cached.HeaderSHA256 == currentHash && len(cached.Functions) > 0 {
 					return &cached, nil
 				}
@@ -221,13 +230,11 @@ func GetOrExtractZlibBindings(headerPath, cacheFile string) (*BindingMeta, error
 		}
 	}
 
-	// 缓存缺失或已过时，执行真实 Clang 语义提取
-	meta, err := ExtractZlibBindings(headerPath)
+	meta, err := extractFn(headerPath)
 	if err != nil {
 		return nil, err
 	}
 
-	// 如果指定了缓存路径，则写回最新有效缓存
 	if cacheFile != "" {
 		_ = os.MkdirAll(filepath.Dir(cacheFile), 0755)
 		if jsonBytes, err := json.MarshalIndent(meta, "", "  "); err == nil {
@@ -241,7 +248,73 @@ func GetOrExtractZlibBindings(headerPath, cacheFile string) (*BindingMeta, error
 // ExtractZlibBindings 执行 Clang 提取真实 zlib.h 绑定
 func ExtractZlibBindings(headerPath string) (*BindingMeta, error) {
 	headerPath = resolveZlibHeaderPath(headerPath)
+	targetFuncs := map[string]bool{
+		"compress":      true,
+		"uncompress":    true,
+		"compressBound": true,
+		"zlibVersion":   true,
+	}
+	targetTypedefs := map[string]bool{
+		"Byte":   true,
+		"Bytef":  true,
+		"uInt":   true,
+		"uLong":  true,
+		"uLongf": true,
+	}
+	return extractHeaderBindings(headerPath, targetFuncs, targetTypedefs)
+}
 
+// ExtractSqlite3Bindings 执行 Clang 提取真实 sqlite3.h 绑定并附带校验通过的旁路 FFI 契约清单。
+func ExtractSqlite3Bindings(headerPath string) (*BindingMeta, error) {
+	if resolved, err := ResolveSystemHeader("sqlite3.h"); err == nil {
+		headerPath = resolved
+	}
+	targetFuncs := map[string]bool{
+		"sqlite3_libversion":  true,
+		"sqlite3_open":        true,
+		"sqlite3_close":       true,
+		"sqlite3_exec":        true,
+		"sqlite3_errmsg":      true,
+		"sqlite3_prepare_v2":  true,
+		"sqlite3_step":        true,
+		"sqlite3_finalize":    true,
+		"sqlite3_column_int":  true,
+		"sqlite3_column_text": true,
+		"sqlite3_changes":     true,
+	}
+	targetTypedefs := map[string]bool{
+		"sqlite3":      true,
+		"sqlite3_stmt": true,
+	}
+	meta, err := extractHeaderBindings(headerPath, targetFuncs, targetTypedefs)
+	if err != nil {
+		return nil, err
+	}
+	fnContracts := make(map[string]FFIFuncContract, len(meta.Functions))
+	for fnName, sig := range meta.Functions {
+		params := make([]FFIParamContract, len(sig.ParamTypes))
+		for i := range sig.ParamTypes {
+			params[i] = FFIParamContract{
+				ParamIndex: i,
+				Ownership:  "raw_unmanaged",
+			}
+		}
+		fnContracts[fnName] = FFIFuncContract{
+			ContractID: "sqlite3." + fnName,
+			Params:     params,
+			Return:     FFIReturnContract{Ownership: "raw_unmanaged", BorrowsParam: -1},
+		}
+	}
+	meta.Contracts = &FFIContractCatalog{
+		SchemaVersion: SupportedFFIContractSchemaVersion,
+		HeaderPath:    headerPath,
+		Namespace:     "sqlite3",
+		Functions:     fnContracts,
+	}
+	return meta, nil
+}
+
+func extractHeaderBindings(headerPath string, targetFuncs, targetTypedefs map[string]bool) (*BindingMeta, error) {
 	compositeHash, depFiles, err := CalculateCompositeFingerprint(headerPath)
 	if err != nil {
 		return nil, fmt.Errorf("计算复合指纹失败: %w", err)
@@ -285,21 +358,6 @@ func ExtractZlibBindings(headerPath string) (*BindingMeta, error) {
 		ClangFlags:      "-Xclang -ast-dump=json -fsyntax-only",
 		Typedefs:        make(map[string]TypedefMapping),
 		Functions:       make(map[string]FunctionSig),
-	}
-
-	// 目标提取的符号
-	targetFuncs := map[string]bool{
-		"compress":      true,
-		"uncompress":    true,
-		"compressBound": true,
-		"zlibVersion":   true,
-	}
-	targetTypedefs := map[string]bool{
-		"Byte":   true,
-		"Bytef":  true,
-		"uInt":   true,
-		"uLong":  true,
-		"uLongf": true,
 	}
 
 	for _, node := range root.Inner {
