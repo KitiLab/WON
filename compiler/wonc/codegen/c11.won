@@ -4,6 +4,7 @@ import std::collections::hashmap
 import std::strings::utf8
 import compiler::wonc::ast::ast
 import compiler::wonc::lexer::lexer
+import compiler::wonc::diagnostics::diag
 import compiler::wonc::tir::tir
 import compiler::wonc::toolchain::driver
 
@@ -71,8 +72,18 @@ fn emit_c_type(out: &mut vec::ByteBuf, src: *const u8, ar: &ast::AstArena, tid: 
         return
     let off = ast::node_off(ar, tid)
     let length = ast::node_len(ar, tid)
-    if span_eq(src, off, length, "i32"):
+    if span_eq(src, off, length, "i8"):
+        emit_str(&mut (*out), "int8_t")
+    elif span_eq(src, off, length, "i16"):
+        emit_str(&mut (*out), "int16_t")
+    elif span_eq(src, off, length, "i32"):
         emit_str(&mut (*out), "int32_t")
+    elif span_eq(src, off, length, "u16"):
+        emit_str(&mut (*out), "uint16_t")
+    elif span_eq(src, off, length, "f32"):
+        emit_str(&mut (*out), "float")
+    elif span_eq(src, off, length, "f64"):
+        emit_str(&mut (*out), "double")
     elif span_eq(src, off, length, "i64"):
         emit_str(&mut (*out), "int64_t")
     elif span_eq(src, off, length, "u8"):
@@ -511,6 +522,130 @@ fn emit_fn_sig(out: &mut vec::ByteBuf, src: *const u8, ar: &ast::AstArena, fn_id
     emit_str(&mut (*out), ")")
     return
 
+
+// ==================== WP9: L2 ABI 结构体布局计算与 WON-GEN-002 门禁 ====================
+
+pub struct StructLayout:
+    pub var size: i64
+    pub var align: i64
+    pub var known: bool
+
+fn emit_u64(out: &mut vec::ByteBuf, v: u64):
+    if v == 0:
+        vec::bytebuf_push(&mut (*out), 48 as u8)
+        return
+    var digits = vec::bytebuf_new()
+    var n = v
+    while n > 0:
+        let d = (n % 10) as u8
+        vec::bytebuf_push(&mut digits, (48 + (d as i64)) as u8)
+        n = n / 10
+    var i: i64 = (digits.len as i64) - 1
+    while i >= 0:
+        var ch: u8 = 48
+        unsafe:
+            ch = won_rt::won_rt_byte_at(digits.ptr as *const u8, i as u64)
+        vec::bytebuf_push(&mut (*out), ch)
+        i = i - 1
+    vec::bytebuf_free(&mut digits)
+
+fn align_up(off: i64, al: i64) -> i64:
+    if al <= 1:
+        return off
+    let rem = off % al
+    if rem == 0:
+        return off
+    return off + (al - rem)
+
+pub fn type_layout_lp64(src: *const u8, ar: &ast::AstArena, prog_id: i64, tid: i64, depth: i64) -> StructLayout:
+    if tid < 0 or depth > 16:
+        return StructLayout { size: 0, align: 1, known: false }
+    let nk = ast::node_kind(ar, tid)
+    if nk == ast::nk_type_ptr():
+        return StructLayout { size: 8, align: 8, known: true }
+    if nk == ast::nk_type_ref():
+        let inner = ast::node_a(ar, tid)
+        if inner >= 0 and ast::node_kind(ar, inner) == ast::nk_type_named() and span_eq(src, ast::node_off(ar, inner), ast::node_len(ar, inner), "str"):
+            return StructLayout { size: 16, align: 8, known: true }
+        return StructLayout { size: 8, align: 8, known: true }
+    if nk != ast::nk_type_named():
+        return StructLayout { size: 0, align: 1, known: false }
+    let off = ast::node_off(ar, tid)
+    let length = ast::node_len(ar, tid)
+    if span_eq(src, off, length, "bool") or span_eq(src, off, length, "i8") or span_eq(src, off, length, "u8"):
+        return StructLayout { size: 1, align: 1, known: true }
+    if span_eq(src, off, length, "i16") or span_eq(src, off, length, "u16"):
+        return StructLayout { size: 2, align: 2, known: true }
+    if span_eq(src, off, length, "i32") or span_eq(src, off, length, "u32") or span_eq(src, off, length, "f32"):
+        return StructLayout { size: 4, align: 4, known: true }
+    if span_eq(src, off, length, "i64") or span_eq(src, off, length, "u64") or span_eq(src, off, length, "f64") or span_eq(src, off, length, "isize") or span_eq(src, off, length, "usize"):
+        return StructLayout { size: 8, align: 8, known: true }
+    if span_eq(src, off, length, "Option"):
+        return StructLayout { size: 16, align: 8, known: true }
+    if prog_id >= 0:
+        let st = ast::node_a(ar, prog_id) as u64
+        let cnt = ast::node_b(ar, prog_id) as u64
+        var di: u64 = 0
+        while di < cnt:
+            let did = vec::i64buf_get(&(ar.extra), st + di)
+            let dk = ast::node_kind(ar, did)
+            if spans_equal(src, off, length, ast::node_off(ar, did), ast::node_len(ar, did)):
+                if dk == ast::nk_enum_decl():
+                    return StructLayout { size: 4, align: 4, known: true }
+                if dk == ast::nk_struct_decl():
+                    return compute_struct_layout(src, ar, prog_id, did, depth + 1)
+            di = di + 1
+    return StructLayout { size: 0, align: 1, known: false }
+
+pub fn compute_struct_layout(src: *const u8, ar: &ast::AstArena, prog_id: i64, decl_id: i64, depth: i64) -> StructLayout:
+    if decl_id < 0 or depth > 16:
+        return StructLayout { size: 0, align: 1, known: false }
+    let fst = ast::node_a(ar, decl_id) as u64
+    let fcnt = ast::node_b(ar, decl_id) as u64
+    if fcnt == 0:
+        return StructLayout { size: 0, align: 1, known: false }
+    var cur_off: i64 = 0
+    var max_align: i64 = 1
+    var fi: u64 = 0
+    while fi < fcnt:
+        let fid = vec::i64buf_get(&(ar.extra), fst + fi)
+        let fl = type_layout_lp64(src, ar, prog_id, ast::node_a(ar, fid), depth + 1)
+        if !fl.known:
+            return StructLayout { size: 0, align: 1, known: false }
+        if fl.align > max_align:
+            max_align = fl.align
+        cur_off = align_up(cur_off, fl.align)
+        cur_off = cur_off + fl.size
+        fi = fi + 1
+    let final_size = align_up(cur_off, max_align)
+    return StructLayout { size: final_size, align: max_align, known: true }
+
+fn type_contains_i128(src: *const u8, ar: &ast::AstArena, tid: i64) -> bool:
+    if tid < 0:
+        return false
+    let nk = ast::node_kind(ar, tid)
+    if nk == ast::nk_type_ref() or nk == ast::nk_type_ptr():
+        return type_contains_i128(src, ar, ast::node_a(ar, tid))
+    if nk == ast::nk_type_named():
+        let off = ast::node_off(ar, tid)
+        let length = ast::node_len(ar, tid)
+        return span_eq(src, off, length, "i128") or span_eq(src, off, length, "u128")
+    return false
+
+// 检查程序是否包含当前可移植 C11 后端不支持的 128 位整数类型 (Fail-Closed: WON-GEN-002)
+pub fn check_c11_lowerable(src: *const u8, ar: &ast::AstArena, prog_id: i64, rep: &mut diag::DiagReport) -> bool:
+    var i: i64 = 0
+    while i < ar.node_count:
+        let nid = i
+        let nk = ast::node_kind(ar, nid)
+        if nk == ast::nk_type_named() and type_contains_i128(src, ar, nid):
+            let code = "WON-GEN-002"
+            let msg = "portable C11 backend does not support i128/u128 lowering (ADR-003 fail-closed)"
+            diag::report_add_error(&mut (*rep), code.as_bytes().as_ptr(), code.len() as u64, msg.as_bytes().as_ptr(), msg.len() as u64, 1, 1)
+            return false
+        i = i + 1
+    return true
+
 // 仅当 TIR 已通过完整验证，或调用方显式传入 allow_unverified_ownership 自举标志时才生成 C11 代码
 pub fn emit_c11(tgt: driver::TargetID, src: *const u8, ar: &ast::AstArena, prog_id: i64, tp: &tir::TirProgram, allow_unverified_ownership: bool) -> vec::ByteBuf:
     var out = vec::bytebuf_new()
@@ -521,6 +656,20 @@ pub fn emit_c11(tgt: driver::TargetID, src: *const u8, ar: &ast::AstArena, prog_
     let tname = driver::target_name(tgt)
     emit_str(&mut out, "/* Target: ")
     emit_str(&mut out, tname)
+    emit_str(&mut out, " */\n")
+    emit_str(&mut out, "/* TIR: verified=")
+    if tp.verified:
+        emit_str(&mut out, "true")
+    else:
+        emit_str(&mut out, "false")
+    emit_str(&mut out, ", fns=")
+    emit_u64(&mut out, tp.fn_count)
+    emit_str(&mut out, ", blocks=")
+    emit_u64(&mut out, tp.block_count as u64)
+    emit_str(&mut out, ", drops=")
+    emit_u64(&mut out, tp.drop_count as u64)
+    emit_str(&mut out, ", drop_flags=")
+    emit_u64(&mut out, tp.drop_flag_count as u64)
     emit_str(&mut out, " */\n")
     emit_str(&mut out, "#ifndef _POSIX_C_SOURCE\n#define _POSIX_C_SOURCE 200809L\n#endif\n#include <stdio.h>\n#include <stdlib.h>\n#include <stddef.h>\n#include <stdint.h>\n#include <stdbool.h>\n#include <limits.h>\n#include <string.h>\n")
     emit_str(&mut out, "_Static_assert(sizeof(void*) == 8 && sizeof(long) == 8 && CHAR_BIT == 8, \"WON LP64\");\n")
@@ -591,6 +740,17 @@ pub fn emit_c11(tgt: driver::TargetID, src: *const u8, ar: &ast::AstArena, prog_
             emit_str(&mut out, " ")
             emit_span(&mut out, src, ast::node_off(ar, decl_id), ast::node_len(ar, decl_id))
             emit_str(&mut out, ";\n")
+            let lay = compute_struct_layout(src, ar, prog_id, decl_id, 0)
+            if lay.known:
+                emit_str(&mut out, "_Static_assert(sizeof(")
+                emit_span(&mut out, src, ast::node_off(ar, decl_id), ast::node_len(ar, decl_id))
+                emit_str(&mut out, ") == ")
+                emit_u64(&mut out, lay.size as u64)
+                emit_str(&mut out, " && _Alignof(")
+                emit_span(&mut out, src, ast::node_off(ar, decl_id), ast::node_len(ar, decl_id))
+                emit_str(&mut out, ") == ")
+                emit_u64(&mut out, lay.align as u64)
+                emit_str(&mut out, ", \"WON L2 ABI layout\");\n")
         i = i + 1
     emit_str(&mut out, "\n")
 

@@ -432,6 +432,18 @@ fn main() -> i32:
         write_stdout_buf(&tb)
         vec::bytebuf_free(&mut tb)
 
+    if !c11::check_c11_lowerable(merged_src.ptr as *const u8, &(p.ar), prog_id, &mut rep):
+        if json_mode:
+            emit_json_result("build", "error", tname, merged_src.ptr as *const u8, &(p.ar), prog_id, &sem, &tp, &rep, false)
+        else:
+            println("[ERROR] WON-GEN-002: portable C11 backend does not support i128/u128 lowering")
+        tir::tir_free(&mut tp)
+        checker::semantic_free(&mut sem)
+        ast::arena_free(&mut (p.ar))
+        lexer::ts_free(&mut (p.ts))
+        diag::report_free(&mut rep)
+        vec::bytebuf_free(&mut merged_src)
+        return 1
     var c_buf = c11::emit_c11(tgt, merged_src.ptr as *const u8, &(p.ar), prog_id, &tp, allow_unverified_ownership)
 
     var out_ptr: *const u8

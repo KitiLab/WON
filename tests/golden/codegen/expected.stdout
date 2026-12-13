@@ -1,0 +1,9 @@
+PASS codegen.layout_inner_16_8
+PASS codegen.layout_outer_24_8
+PASS codegen.lowerable_ok
+PASS codegen.emits_tir_header
+PASS codegen.emits_inner_static_assert
+PASS codegen.emits_outer_static_assert
+PASS codegen.reject_i128_gen_002
+PASS codegen.reject_u128_gen_002
+ALL_CODEGEN_GOLDEN_TESTS_PASSED
