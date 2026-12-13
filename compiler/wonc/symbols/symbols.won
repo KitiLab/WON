@@ -67,6 +67,8 @@ pub struct SymbolTable:
     pub var entry_count: i64
     pub var cur_scope: i64
     pub var module_scope: i64
+    pub var members: vec::I64Buf
+    pub var member_count: i64
 
 pub fn hash_bytes(ptr: *const u8, length: u64) -> i64:
     return utf8::fnv1a_64(ptr, length) as i64
@@ -98,6 +100,8 @@ pub fn symtab_new() -> SymbolTable:
         entry_count: 0,
         cur_scope: 0,
         module_scope: 0,
+        members: vec::i64buf_new(),
+        member_count: 0,
     }
     // 槽位 0 保留为无效符号 ID
     var k: i64 = 0
@@ -118,6 +122,8 @@ pub fn symtab_free(st: &mut SymbolTable):
     st.scope_count = 0
     st.entry_count = 0
     st.cur_scope = -1
+    vec::i64buf_free(&mut (st.members))
+    st.member_count = 0
     st.module_scope = -1
 
 // 注册内置全局符号 (Option, Result, Vec, println, Some, None, Ok, Err 等)
@@ -253,3 +259,53 @@ pub fn sym_set_type(st: &mut SymbolTable, sid: i64, type_id: i64):
 pub fn sym_set_ret_type(st: &mut SymbolTable, sid: i64, ret_type: i64):
     if sid > 0 and sid < st.sym_count:
         vec::i64buf_set(&mut (st.syms), (sid * 8 + 7) as u64, ret_type)
+
+// 成员表：记录结构体字段或枚举变体，每项占 4 个 i64 槽位 [0:owner_sym, 1:name_hash, 2:type_id, 3:is_mut]
+pub fn sym_add_member(st: &mut SymbolTable, owner_sym: i64, name_hash: i64, type_id: i64, is_mut: i64) -> i64:
+    let idx = st.member_count
+    vec::i64buf_push(&mut (st.members), owner_sym)
+    vec::i64buf_push(&mut (st.members), name_hash)
+    vec::i64buf_push(&mut (st.members), type_id)
+    vec::i64buf_push(&mut (st.members), is_mut)
+    st.member_count = st.member_count + 1
+    return idx
+
+pub fn sym_find_member(st: &SymbolTable, owner_sym: i64, name_hash: i64) -> i64:
+    var i: i64 = 0
+    while i < st.member_count:
+        let base = (i * 4) as u64
+        if vec::i64buf_get(&(st.members), base) == owner_sym and vec::i64buf_get(&(st.members), base + 1) == name_hash:
+            return i
+        i = i + 1
+    return -1
+
+pub fn sym_member_type(st: &SymbolTable, idx: i64) -> i64:
+    if idx < 0 or idx >= st.member_count:
+        return types::ty_invalid()
+    return vec::i64buf_get(&(st.members), (idx * 4 + 2) as u64)
+
+pub fn sym_member_is_mut(st: &SymbolTable, idx: i64) -> bool:
+    if idx < 0 or idx >= st.member_count:
+        return false
+    return vec::i64buf_get(&(st.members), (idx * 4 + 3) as u64) != 0
+
+pub fn sym_member_count(st: &SymbolTable, owner_sym: i64) -> i64:
+    var cnt: i64 = 0
+    var i: i64 = 0
+    while i < st.member_count:
+        if vec::i64buf_get(&(st.members), (i * 4) as u64) == owner_sym:
+            cnt = cnt + 1
+        i = i + 1
+    return cnt
+
+pub fn sym_member_hash_at(st: &SymbolTable, owner_sym: i64, nth: i64) -> i64:
+    var seen: i64 = 0
+    var i: i64 = 0
+    while i < st.member_count:
+        let base = (i * 4) as u64
+        if vec::i64buf_get(&(st.members), base) == owner_sym:
+            if seen == nth:
+                return vec::i64buf_get(&(st.members), base + 1)
+            seen = seen + 1
+        i = i + 1
+    return 0

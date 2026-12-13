@@ -3,6 +3,7 @@ import std::collections::vec
 import std::strings::utf8
 import compiler::wonc::diagnostics::diag
 import compiler::wonc::ast::ast
+import compiler::wonc::lexer::lexer
 import compiler::wonc::types::types
 import compiler::wonc::symbols::symbols
 
@@ -72,15 +73,14 @@ fn resolve_type_node(src: *const u8, ar: &ast::AstArena, tid: i64, res: &mut Sem
     if nk == ast::nk_type_named():
         let off = ast::node_off(ar, tid)
         let length = ast::node_len(ar, tid)
-        // 先检查泛型实参子节点
         let ga = ast::node_a(ar, tid)
         let gb = ast::node_b(ar, tid)
+        var ta = types::ty_invalid()
+        var tb = types::ty_invalid()
         if ga >= 0:
-            let _ta = resolve_type_node(src, ar, ga, &mut (*res), &mut (*rep))
-            let _ig1 = 0
+            ta = resolve_type_node(src, ar, ga, &mut (*res), &mut (*rep))
         if gb >= 0:
-            let _tb = resolve_type_node(src, ar, gb, &mut (*res), &mut (*rep))
-            let _ig2 = 0
+            tb = resolve_type_node(src, ar, gb, &mut (*res), &mut (*rep))
         let builtin_ty = types::resolve_builtin_type_name(&(res.tctx), src, off, length)
         if builtin_ty != types::ty_invalid():
             return builtin_ty
@@ -88,9 +88,10 @@ fn resolve_type_node(src: *const u8, ar: &ast::AstArena, tid: i64, res: &mut Sem
         let sid = symbols::scope_lookup(&(res.symtab), kh)
         if sid > 0:
             let sk = symbols::sym_kind(&(res.symtab), sid)
+            if sk == symbols::sym_enum() and (ta != types::ty_invalid() or tb != types::ty_invalid()):
+                return types::type_enum_gen(&mut (res.tctx), sid, ta, tb)
             if sk == symbols::sym_struct() or sk == symbols::sym_enum() or sk == symbols::sym_type_alias() or sk == symbols::sym_type_param():
                 return symbols::sym_type(&(res.symtab), sid)
-        // 放行单字符泛型形参 (T, E, K, V) 以及 Self 占位符
         if kw_eq(src, off, length, "Self") or kw_eq(src, off, length, "T") or kw_eq(src, off, length, "E"):
             return types::ty_invalid()
         emit_err(&mut (*rep), src, off, "WON-NAM-003", "unknown type annotation")
@@ -105,60 +106,127 @@ fn check_sized_value_type(src: *const u8, ar: &ast::AstArena, tid: i64, resolved
         let off = ast::node_off(ar, tid)
         emit_err(&mut (*rep), src, off, "WON-TYP-006", "unsized type cannot be used by value; use a reference")
 
-fn check_stmt(src: *const u8, ar: &ast::AstArena, sid: i64, in_unsafe: bool, push_block_scope: bool, res: &mut SemanticResult, rep: &mut diag::DiagReport):
-    if sid < 0:
+// 辅助：提取 match 分支模式中的变量绑定（如 Some(v) 中的 v），防止自举代码误报未定义标识符
+fn bind_match_pattern(src: *const u8, ar: &ast::AstArena, pat: i64, res: &mut SemanticResult):
+    if pat < 0:
         return
-    let nk = ast::node_kind(ar, sid)
-    if nk == ast::nk_block():
-        if push_block_scope:
-            let _sc = symbols::scope_push(&mut (res.symtab), symbols::scope_block(), 0)
-            let _ig = 0
-        let st = ast::node_a(ar, sid) as u64
-        let cnt = ast::node_b(ar, sid) as u64
+    let pk = ast::node_kind(ar, pat)
+    if pk == ast::nk_call() or pk == ast::nk_ns_call():
+        let st = ast::node_b(ar, pat) as u64
+        let cnt = ast::node_c(ar, pat) as u64
         var i: u64 = 0
         while i < cnt:
-            let child = vec::i64buf_get(&(ar.extra), st + i)
-            check_stmt(src, ar, child, in_unsafe, true, &mut (*res), &mut (*rep))
+            let arg = vec::i64buf_get(&(ar.extra), st + i)
+            if arg >= 0 and ast::node_kind(ar, arg) == ast::nk_ident():
+                let off = ast::node_off(ar, arg)
+                let length = ast::node_len(ar, arg)
+                if !kw_eq(src, off, length, "_"):
+                    let kh = symbols::hash_span(src, off, length)
+                    let _s = symbols::scope_insert(&mut (res.symtab), symbols::sym_var(), kh, types::ty_invalid(), symbols::flag_defined(), arg)
+                    let _ig = 0
             i = i + 1
-        if push_block_scope:
-            symbols::scope_pop(&mut (res.symtab))
-    elif nk == ast::nk_unsafe():
-        check_stmt(src, ar, ast::node_a(ar, sid), true, true, &mut (*res), &mut (*rep))
-    elif nk == ast::nk_if():
-        check_expr_safety(src, ar, ast::node_a(ar, sid), in_unsafe, &mut (*rep))
-        check_stmt(src, ar, ast::node_b(ar, sid), in_unsafe, true, &mut (*res), &mut (*rep))
-        check_stmt(src, ar, ast::node_c(ar, sid), in_unsafe, true, &mut (*res), &mut (*rep))
-    elif nk == ast::nk_while():
-        check_expr_safety(src, ar, ast::node_a(ar, sid), in_unsafe, &mut (*rep))
-        check_stmt(src, ar, ast::node_b(ar, sid), in_unsafe, true, &mut (*res), &mut (*rep))
-    elif nk == ast::nk_let() or nk == ast::nk_var():
-        let ty_node = ast::node_a(ar, sid)
-        var resolved_ty = types::ty_invalid()
-        if ty_node >= 0:
-            resolved_ty = resolve_type_node(src, ar, ty_node, &mut (*res), &mut (*rep))
-            check_sized_value_type(src, ar, ty_node, resolved_ty, &(*res), &mut (*rep))
-        check_expr_safety(src, ar, ast::node_b(ar, sid), in_unsafe, &mut (*rep))
-        let off = ast::node_off(ar, sid)
-        let length = ast::node_len(ar, sid)
-        // 通配丢弃绑定 '_' 不参与重名冲突检测
-        if !kw_eq(src, off, length, "_"):
-            let kh = symbols::hash_span(src, off, length)
-            var flags = symbols::flag_defined()
-            if nk == ast::nk_var():
-                flags = flags + symbols::flag_mut()
-            let inserted = symbols::scope_insert(&mut (res.symtab), symbols::sym_var(), kh, resolved_ty, flags, sid)
-            if inserted == 0:
-                emit_err(&mut (*rep), src, off, "WON-NAM-002", "duplicate declaration in the same lexical scope")
-    elif nk == ast::nk_assign():
-        check_expr_safety(src, ar, ast::node_a(ar, sid), in_unsafe, &mut (*rep))
-        check_expr_safety(src, ar, ast::node_b(ar, sid), in_unsafe, &mut (*rep))
-    elif nk == ast::nk_return() or nk == ast::nk_expr_stmt():
-        check_expr_safety(src, ar, ast::node_a(ar, sid), in_unsafe, &mut (*rep))
 
-fn check_expr_safety(src: *const u8, ar: &ast::AstArena, eid: i64, in_unsafe: bool, rep: &mut diag::DiagReport):
+// 双向表达式类型推断与语义安全检查
+fn infer_expr(src: *const u8, ar: &ast::AstArena, eid: i64, expected_ty: i64, cur_fn_ret: i64, in_unsafe: bool, res: &mut SemanticResult, rep: &mut diag::DiagReport) -> i64:
     if eid < 0:
-        return
+        return types::ty_invalid()
     let nk = ast::node_kind(ar, eid)
+
+    if nk == ast::nk_int():
+        if expected_ty != types::ty_invalid() and types::type_is_integer(&(res.tctx), expected_ty):
+            let off = ast::node_off(ar, eid)
+            let length = ast::node_len(ar, eid)
+            if !types::fits_decimal_literal(&(res.tctx), src, off, length, false, expected_ty):
+                emit_err(&mut (*rep), src, off, "WON-TYP-003", "integer literal overflows target type")
+            return expected_ty
+        return res.tctx.ty_i64
+
+    if nk == ast::nk_str():
+        return res.tctx.ty_str_view
+
+    if nk == ast::nk_bool():
+        return res.tctx.ty_bool
+
+    if nk == ast::nk_ident():
+        let off = ast::node_off(ar, eid)
+        let length = ast::node_len(ar, eid)
+        if kw_eq(src, off, length, "_"):
+            return types::ty_invalid()
+        let kh = symbols::hash_span(src, off, length)
+        let sid = symbols::scope_lookup(&(res.symtab), kh)
+        if sid <= 0:
+            emit_err(&mut (*rep), src, off, "WON-NAM-001", "undefined identifier")
+            return types::ty_invalid()
+        return symbols::sym_type(&(res.symtab), sid)
+
+    if nk == ast::nk_unary():
+        let op = ast::node_flags(ar, eid)
+        let sub = ast::node_a(ar, eid)
+        let uoff = ast::node_off(ar, eid)
+        if op == lexer::tok_minus():
+            if sub >= 0 and ast::node_kind(ar, sub) == ast::nk_int() and expected_ty != types::ty_invalid() and types::type_is_integer(&(res.tctx), expected_ty):
+                let soff = ast::node_off(ar, sub)
+                let slen = ast::node_len(ar, sub)
+                if !types::fits_decimal_literal(&(res.tctx), src, soff, slen, true, expected_ty):
+                    emit_err(&mut (*rep), src, uoff, "WON-TYP-003", "negative integer literal overflows target type")
+                return expected_ty
+            return infer_expr(src, ar, sub, expected_ty, cur_fn_ret, in_unsafe, &mut (*res), &mut (*rep))
+        if op == lexer::tok_bang():
+            let _bt = infer_expr(src, ar, sub, res.tctx.ty_bool, cur_fn_ret, in_unsafe, &mut (*res), &mut (*rep))
+            return res.tctx.ty_bool
+        if op == lexer::tok_star():
+            let st = infer_expr(src, ar, sub, types::ty_invalid(), cur_fn_ret, in_unsafe, &mut (*res), &mut (*rep))
+            if st != types::ty_invalid():
+                let sk = types::type_kind(&(res.tctx), st)
+                if sk == types::kind_raw_ptr():
+                    if !in_unsafe:
+                        emit_err(&mut (*rep), src, uoff, "WON-SEC-002", "raw pointer dereference requires explicit unsafe block")
+                    return types::type_elem(&(res.tctx), st)
+                if sk == types::kind_ref():
+                    return types::type_elem(&(res.tctx), st)
+            return types::ty_invalid()
+        return infer_expr(src, ar, sub, types::ty_invalid(), cur_fn_ret, in_unsafe, &mut (*res), &mut (*rep))
+
+    if nk == ast::nk_borrow():
+        let is_mut = ast::node_flags(ar, eid) != 0
+        let sub = ast::node_a(ar, eid)
+        let inner_ty = infer_expr(src, ar, sub, types::ty_invalid(), cur_fn_ret, in_unsafe, &mut (*res), &mut (*rep))
+        if inner_ty != types::ty_invalid():
+            return types::type_ref(&mut (res.tctx), is_mut, inner_ty)
+        return types::ty_invalid()
+
+    if nk == ast::nk_binary():
+        let op = ast::node_flags(ar, eid)
+        let lt = infer_expr(src, ar, ast::node_a(ar, eid), types::ty_invalid(), cur_fn_ret, in_unsafe, &mut (*res), &mut (*rep))
+        let rt = infer_expr(src, ar, ast::node_b(ar, eid), lt, cur_fn_ret, in_unsafe, &mut (*res), &mut (*rep))
+        if op == lexer::tok_eq() or op == lexer::tok_ne() or op == lexer::tok_lt() or op == lexer::tok_le() or op == lexer::tok_gt() or op == lexer::tok_ge() or op == lexer::tok_and() or op == lexer::tok_or():
+            return res.tctx.ty_bool
+        if lt != types::ty_invalid():
+            return lt
+        return rt
+
+    if nk == ast::nk_cast():
+        let _inner = infer_expr(src, ar, ast::node_a(ar, eid), types::ty_invalid(), cur_fn_ret, in_unsafe, &mut (*res), &mut (*rep))
+        return resolve_type_node(src, ar, ast::node_b(ar, eid), &mut (*res), &mut (*rep))
+
+    if nk == ast::nk_call():
+        let callee = ast::node_a(ar, eid)
+        var ret_ty = types::ty_invalid()
+        if callee >= 0 and ast::node_kind(ar, callee) == ast::nk_ident():
+            let coff = ast::node_off(ar, callee)
+            let clen = ast::node_len(ar, callee)
+            let ckh = symbols::hash_span(src, coff, clen)
+            let csid = symbols::scope_lookup(&(res.symtab), ckh)
+            if csid > 0:
+                ret_ty = symbols::sym_ret_type(&(res.symtab), csid)
+        let st = ast::node_b(ar, eid) as u64
+        let cnt = ast::node_c(ar, eid) as u64
+        var i: u64 = 0
+        while i < cnt:
+            let _at = infer_expr(src, ar, vec::i64buf_get(&(ar.extra), st + i), types::ty_invalid(), cur_fn_ret, in_unsafe, &mut (*res), &mut (*rep))
+            i = i + 1
+        return ret_ty
+
     if nk == ast::nk_ns_call():
         let ns_node = ast::node_a(ar, eid)
         if ns_node >= 0 and ast::node_kind(ar, ns_node) == ast::nk_ident():
@@ -171,20 +239,276 @@ fn check_expr_safety(src: *const u8, ar: &ast::AstArena, eid: i64, in_unsafe: bo
         let cnt = ast::node_c(ar, eid) as u64
         var i: u64 = 0
         while i < cnt:
-            check_expr_safety(src, ar, vec::i64buf_get(&(ar.extra), st + i), in_unsafe, &mut (*rep))
+            let _at = infer_expr(src, ar, vec::i64buf_get(&(ar.extra), st + i), types::ty_invalid(), cur_fn_ret, in_unsafe, &mut (*res), &mut (*rep))
             i = i + 1
-    elif nk == ast::nk_call():
+        return expected_ty
+
+    if nk == ast::nk_method_call():
+        let recv = ast::node_a(ar, eid)
+        let _rty = infer_expr(src, ar, recv, types::ty_invalid(), cur_fn_ret, in_unsafe, &mut (*res), &mut (*rep))
+        let moff = ast::node_off(ar, eid)
+        let mlen = ast::node_len(ar, eid)
         let st = ast::node_b(ar, eid) as u64
         let cnt = ast::node_c(ar, eid) as u64
         var i: u64 = 0
         while i < cnt:
-            check_expr_safety(src, ar, vec::i64buf_get(&(ar.extra), st + i), in_unsafe, &mut (*rep))
+            let _at = infer_expr(src, ar, vec::i64buf_get(&(ar.extra), st + i), types::ty_invalid(), cur_fn_ret, in_unsafe, &mut (*res), &mut (*rep))
             i = i + 1
-    elif nk == ast::nk_binary():
-        check_expr_safety(src, ar, ast::node_a(ar, eid), in_unsafe, &mut (*rep))
-        check_expr_safety(src, ar, ast::node_b(ar, eid), in_unsafe, &mut (*rep))
-    elif nk == ast::nk_unary() or nk == ast::nk_borrow() or nk == ast::nk_cast() or nk == ast::nk_try() or nk == ast::nk_field_access():
-        check_expr_safety(src, ar, ast::node_a(ar, eid), in_unsafe, &mut (*rep))
+        if kw_eq(src, moff, mlen, "len") or kw_eq(src, moff, mlen, "as_bytes") or kw_eq(src, moff, mlen, "as_ptr"):
+            if cnt != 0:
+                let err_off = ast::node_off(ar, recv)
+                emit_err(&mut (*rep), src, err_off, "WON-TYP-001", "built-in method takes 0 arguments")
+            if kw_eq(src, moff, mlen, "len"):
+                return res.tctx.ty_usize
+        return types::ty_invalid()
+
+    if nk == ast::nk_field_access():
+        let recv = ast::node_a(ar, eid)
+        var rty = infer_expr(src, ar, recv, types::ty_invalid(), cur_fn_ret, in_unsafe, &mut (*res), &mut (*rep))
+        if rty != types::ty_invalid() and types::type_kind(&(res.tctx), rty) == types::kind_ref():
+            rty = types::type_elem(&(res.tctx), rty)
+        if rty != types::ty_invalid() and types::type_kind(&(res.tctx), rty) == types::kind_struct():
+            let owner_sid = types::type_sym_id(&(res.tctx), rty)
+            let foff = ast::node_off(ar, eid)
+            let flen = ast::node_len(ar, eid)
+            let fkh = symbols::hash_span(src, foff, flen)
+            let midx = symbols::sym_find_member(&(res.symtab), owner_sid, fkh)
+            if midx < 0:
+                emit_err(&mut (*rep), src, foff, "WON-ADT-001", "unknown struct field")
+                return types::ty_invalid()
+            return symbols::sym_member_type(&(res.symtab), midx)
+        return types::ty_invalid()
+
+    if nk == ast::nk_struct_lit():
+        let soff = ast::node_off(ar, eid)
+        let slen = ast::node_len(ar, eid)
+        let skh = symbols::hash_span(src, soff, slen)
+        let s_sid = symbols::scope_lookup(&(res.symtab), skh)
+        let est = ast::node_a(ar, eid) as u64
+        let cnt = ast::node_b(ar, eid) as u64
+        var provided = vec::i64buf_new()
+        var i: u64 = 0
+        while i < cnt:
+            let fi = vec::i64buf_get(&(ar.extra), est + i)
+            let foff = ast::node_off(ar, fi)
+            let flen = ast::node_len(ar, fi)
+            let fkh = symbols::hash_span(src, foff, flen)
+            var f_exp = types::ty_invalid()
+            if s_sid > 0 and symbols::sym_kind(&(res.symtab), s_sid) == symbols::sym_struct():
+                let midx = symbols::sym_find_member(&(res.symtab), s_sid, fkh)
+                if midx < 0:
+                    emit_err(&mut (*rep), src, foff, "WON-ADT-001", "unknown field in struct literal")
+                else:
+                    f_exp = symbols::sym_member_type(&(res.symtab), midx)
+            vec::i64buf_push(&mut provided, fkh)
+            let _ft = infer_expr(src, ar, ast::node_a(ar, fi), f_exp, cur_fn_ret, in_unsafe, &mut (*res), &mut (*rep))
+            i = i + 1
+        // 检查结构体字面量是否缺失必填字段 (WON-ADT-002)
+        if s_sid > 0 and symbols::sym_kind(&(res.symtab), s_sid) == symbols::sym_struct():
+            let decl_cnt = symbols::sym_member_count(&(res.symtab), s_sid)
+            var di: i64 = 0
+            while di < decl_cnt:
+                let req_h = symbols::sym_member_hash_at(&(res.symtab), s_sid, di)
+                var found = false
+                var pi: u64 = 0
+                while pi < provided.len:
+                    if vec::i64buf_get(&provided, pi) == req_h:
+                        found = true
+                        break
+                    pi = pi + 1
+                if !found:
+                    emit_err(&mut (*rep), src, soff, "WON-ADT-002", "missing required field in struct literal")
+                    break
+                di = di + 1
+        vec::i64buf_free(&mut provided)
+        if s_sid > 0:
+            return symbols::sym_type(&(res.symtab), s_sid)
+        return types::ty_invalid()
+
+    if nk == ast::nk_match():
+        let moff = ast::node_off(ar, eid)
+        let subj = ast::node_a(ar, eid)
+        let subj_ty = infer_expr(src, ar, subj, types::ty_invalid(), cur_fn_ret, in_unsafe, &mut (*res), &mut (*rep))
+        let ast_st = ast::node_b(ar, eid) as u64
+        let acnt = ast::node_c(ar, eid) as u64
+
+        var covered = vec::i64buf_new()
+        var has_wildcard = false
+        var joined_ty = types::ty_invalid()
+        var i: u64 = 0
+        while i < acnt:
+            let arm = vec::i64buf_get(&(ar.extra), ast_st + i)
+            let pat = ast::node_a(ar, arm)
+            let body = ast::node_b(ar, arm)
+            // 记录已覆盖的枚举变体或通配分支 '_'
+            if pat >= 0:
+                let pk = ast::node_kind(ar, pat)
+                if pk == ast::nk_ident():
+                    let poff = ast::node_off(ar, pat)
+                    let plen = ast::node_len(ar, pat)
+                    if kw_eq(src, poff, plen, "_"):
+                        has_wildcard = true
+                    else:
+                        let _p = vec::i64buf_push(&mut covered, symbols::hash_span(src, poff, plen))
+                elif pk == ast::nk_path():
+                    let poff = ast::node_off(ar, pat)
+                    let plen = ast::node_len(ar, pat)
+                    let _p2 = vec::i64buf_push(&mut covered, symbols::hash_span(src, poff, plen))
+            let _asc = symbols::scope_push(&mut (res.symtab), symbols::scope_match_arm(), 0)
+            bind_match_pattern(src, ar, pat, &mut (*res))
+            let arm_ty = infer_expr(src, ar, body, expected_ty, cur_fn_ret, in_unsafe, &mut (*res), &mut (*rep))
+            symbols::scope_pop(&mut (res.symtab))
+            if joined_ty == types::ty_invalid():
+                joined_ty = arm_ty
+            elif arm_ty != types::ty_invalid():
+                let next_j = types::type_join(&mut (res.tctx), joined_ty, arm_ty)
+                if next_j == types::ty_invalid():
+                    let boff = ast::node_off(ar, body)
+                    emit_err(&mut (*rep), src, boff, "WON-MAT-003", "match arm has incompatible type")
+                else:
+                    if expected_ty != types::ty_invalid() and !types::can_assign(&(res.tctx), next_j, expected_ty):
+                        let boff = ast::node_off(ar, body)
+                        emit_err(&mut (*rep), src, boff, "WON-MAT-003", "joined match type is incompatible with expected type")
+                    joined_ty = next_j
+            i = i + 1
+
+        // 枚举穷尽性检查 (WON-MAT-001)
+        if !has_wildcard and subj_ty != types::ty_invalid() and types::type_kind(&(res.tctx), subj_ty) == types::kind_enum():
+            let esid = types::type_sym_id(&(res.tctx), subj_ty)
+            let vcnt = symbols::sym_member_count(&(res.symtab), esid)
+            if vcnt > 0:
+                var vi: i64 = 0
+                while vi < vcnt:
+                    let vh = symbols::sym_member_hash_at(&(res.symtab), esid, vi)
+                    var seen = false
+                    var ci: u64 = 0
+                    while ci < covered.len:
+                        if vec::i64buf_get(&covered, ci) == vh:
+                            seen = true
+                            break
+                        ci = ci + 1
+                    if !seen:
+                        emit_err(&mut (*rep), src, moff, "WON-MAT-001", "non-exhaustive match on enum")
+                        break
+                    vi = vi + 1
+        vec::i64buf_free(&mut covered)
+        return joined_ty
+
+    if nk == ast::nk_try():
+        let toff = ast::node_off(ar, eid)
+        let inner = ast::node_a(ar, eid)
+        let ity = infer_expr(src, ar, inner, types::ty_invalid(), cur_fn_ret, in_unsafe, &mut (*res), &mut (*rep))
+        if ity != types::ty_invalid() and types::type_kind(&(res.tctx), ity) == types::kind_enum() and types::type_extra_count(&(res.tctx), ity) == 2:
+            let ok_ty = types::type_gen_arg(&(res.tctx), ity, 0)
+            let err_ty = types::type_gen_arg(&(res.tctx), ity, 1)
+            if cur_fn_ret != types::ty_invalid() and types::type_kind(&(res.tctx), cur_fn_ret) == types::kind_enum() and types::type_extra_count(&(res.tctx), cur_fn_ret) == 2:
+                let fn_err_ty = types::type_gen_arg(&(res.tctx), cur_fn_ret, 1)
+                if err_ty != types::ty_invalid() and fn_err_ty != types::ty_invalid() and !types::can_assign(&(res.tctx), err_ty, fn_err_ty):
+                    emit_err(&mut (*rep), src, toff, "WON-ERR-001", "try (?) error type does not match enclosing Result error type")
+            return ok_ty
+        return types::ty_invalid()
+
+    if nk == ast::nk_path():
+        return expected_ty
+
+    return types::ty_invalid()
+
+fn check_stmt(src: *const u8, ar: &ast::AstArena, sid: i64, cur_fn_ret: i64, in_unsafe: bool, push_block_scope: bool, res: &mut SemanticResult, rep: &mut diag::DiagReport):
+    if sid < 0:
+        return
+    let nk = ast::node_kind(ar, sid)
+    if nk == ast::nk_block():
+        if push_block_scope:
+            let _sc = symbols::scope_push(&mut (res.symtab), symbols::scope_block(), 0)
+            let _ig = 0
+        let st = ast::node_a(ar, sid) as u64
+        let cnt = ast::node_b(ar, sid) as u64
+        var i: u64 = 0
+        while i < cnt:
+            let child = vec::i64buf_get(&(ar.extra), st + i)
+            check_stmt(src, ar, child, cur_fn_ret, in_unsafe, true, &mut (*res), &mut (*rep))
+            i = i + 1
+        if push_block_scope:
+            symbols::scope_pop(&mut (res.symtab))
+    elif nk == ast::nk_unsafe():
+        check_stmt(src, ar, ast::node_a(ar, sid), cur_fn_ret, true, true, &mut (*res), &mut (*rep))
+    elif nk == ast::nk_if():
+        let cond = ast::node_a(ar, sid)
+        let cty = infer_expr(src, ar, cond, res.tctx.ty_bool, cur_fn_ret, in_unsafe, &mut (*res), &mut (*rep))
+        if cty != types::ty_invalid() and types::type_kind(&(res.tctx), cty) != types::kind_bool() and types::type_kind(&(res.tctx), cty) != types::kind_never():
+            let coff = ast::node_off(ar, cond)
+            emit_err(&mut (*rep), src, coff, "WON-TYP-002", "if condition must have type bool")
+        check_stmt(src, ar, ast::node_b(ar, sid), cur_fn_ret, in_unsafe, true, &mut (*res), &mut (*rep))
+        check_stmt(src, ar, ast::node_c(ar, sid), cur_fn_ret, in_unsafe, true, &mut (*res), &mut (*rep))
+    elif nk == ast::nk_while():
+        let cond = ast::node_a(ar, sid)
+        let cty = infer_expr(src, ar, cond, res.tctx.ty_bool, cur_fn_ret, in_unsafe, &mut (*res), &mut (*rep))
+        if cty != types::ty_invalid() and types::type_kind(&(res.tctx), cty) != types::kind_bool() and types::type_kind(&(res.tctx), cty) != types::kind_never():
+            let coff = ast::node_off(ar, cond)
+            emit_err(&mut (*rep), src, coff, "WON-TYP-002", "while condition must have type bool")
+        check_stmt(src, ar, ast::node_b(ar, sid), cur_fn_ret, in_unsafe, true, &mut (*res), &mut (*rep))
+    elif nk == ast::nk_let() or nk == ast::nk_var():
+        let ty_node = ast::node_a(ar, sid)
+        var resolved_ty = types::ty_invalid()
+        if ty_node >= 0:
+            resolved_ty = resolve_type_node(src, ar, ty_node, &mut (*res), &mut (*rep))
+            check_sized_value_type(src, ar, ty_node, resolved_ty, &(*res), &mut (*rep))
+        let init_ty = infer_expr(src, ar, ast::node_b(ar, sid), resolved_ty, cur_fn_ret, in_unsafe, &mut (*res), &mut (*rep))
+        var bind_ty = resolved_ty
+        if bind_ty == types::ty_invalid():
+            bind_ty = init_ty
+        let off = ast::node_off(ar, sid)
+        let length = ast::node_len(ar, sid)
+        if !kw_eq(src, off, length, "_"):
+            let kh = symbols::hash_span(src, off, length)
+            var flags = symbols::flag_defined()
+            if nk == ast::nk_var():
+                flags = flags + symbols::flag_mut()
+            let inserted = symbols::scope_insert(&mut (res.symtab), symbols::sym_var(), kh, bind_ty, flags, sid)
+            if inserted == 0:
+                emit_err(&mut (*rep), src, off, "WON-NAM-002", "duplicate declaration in the same lexical scope")
+    elif nk == ast::nk_assign():
+        let lhs = ast::node_a(ar, sid)
+        let rhs = ast::node_b(ar, sid)
+        let lty = infer_expr(src, ar, lhs, types::ty_invalid(), cur_fn_ret, in_unsafe, &mut (*res), &mut (*rep))
+        let _rty = infer_expr(src, ar, rhs, lty, cur_fn_ret, in_unsafe, &mut (*res), &mut (*rep))
+        if lhs >= 0 and ast::node_kind(ar, lhs) == ast::nk_ident():
+            let loff = ast::node_off(ar, lhs)
+            let llen = ast::node_len(ar, lhs)
+            let lkh = symbols::hash_span(src, loff, llen)
+            let lsid = symbols::scope_lookup(&(res.symtab), lkh)
+            if lsid > 0 and symbols::sym_kind(&(res.symtab), lsid) == symbols::sym_var() and !symbols::sym_is_mut(&(res.symtab), lsid):
+                emit_err(&mut (*rep), src, loff, "WON-MUT-001", "cannot assign to immutable let binding")
+        elif lhs >= 0 and ast::node_kind(ar, lhs) == ast::nk_field_access():
+            let base = ast::node_a(ar, lhs)
+            let foff = ast::node_off(ar, lhs)
+            let flen = ast::node_len(ar, lhs)
+            var base_ty = types::ty_invalid()
+            var field_err = false
+            if base >= 0 and ast::node_kind(ar, base) == ast::nk_ident():
+                let boff = ast::node_off(ar, base)
+                let blen = ast::node_len(ar, base)
+                let bkh = symbols::hash_span(src, boff, blen)
+                let bsid = symbols::scope_lookup(&(res.symtab), bkh)
+                if bsid > 0:
+                    base_ty = symbols::sym_type(&(res.symtab), bsid)
+                    if symbols::sym_kind(&(res.symtab), bsid) == symbols::sym_var() and !symbols::sym_is_mut(&(res.symtab), bsid):
+                        emit_err(&mut (*rep), src, foff, "WON-ADT-004", "cannot mutate field of immutable struct binding")
+                        field_err = true
+            if !field_err and base_ty != types::ty_invalid():
+                var eff_ty = base_ty
+                if types::type_kind(&(res.tctx), eff_ty) == types::kind_ref():
+                    eff_ty = types::type_elem(&(res.tctx), eff_ty)
+                if types::type_kind(&(res.tctx), eff_ty) == types::kind_struct():
+                    let ssid = types::type_sym_id(&(res.tctx), eff_ty)
+                    let fkh = symbols::hash_span(src, foff, flen)
+                    let mid = symbols::sym_find_member(&(res.symtab), ssid, fkh)
+                    if mid >= 0 and !symbols::sym_member_is_mut(&(res.symtab), mid):
+                        emit_err(&mut (*rep), src, foff, "WON-ADT-004", "cannot mutate immutable struct field")
+    elif nk == ast::nk_return():
+        let _rt = infer_expr(src, ar, ast::node_a(ar, sid), cur_fn_ret, cur_fn_ret, in_unsafe, &mut (*res), &mut (*rep))
+    elif nk == ast::nk_expr_stmt():
+        let _et = infer_expr(src, ar, ast::node_a(ar, sid), types::ty_invalid(), cur_fn_ret, in_unsafe, &mut (*res), &mut (*rep))
 
 pub fn check_program(src: *const u8, ar: &ast::AstArena, prog_id: i64, rep: &mut diag::DiagReport) -> SemanticResult:
     var res = SemanticResult {
@@ -203,7 +527,7 @@ pub fn check_program(src: *const u8, ar: &ast::AstArena, prog_id: i64, rep: &mut
     let st = ast::node_a(ar, prog_id) as u64
     let cnt = ast::node_b(ar, prog_id) as u64
 
-    // 第一遍：收集全部顶层声明并建立模块级符号表与结构体/枚举 TypeID
+    // 第一遍：收集全部顶层声明、枚举变体并建立模块级符号表与 TypeID
     var i: u64 = 0
     while i < cnt:
         let decl_id = vec::i64buf_get(&(ar.extra), st + i)
@@ -227,6 +551,14 @@ pub fn check_program(src: *const u8, ar: &ast::AstArena, prog_id: i64, rep: &mut
                 elif dk == ast::nk_enum_decl():
                     let ety = types::type_enum(&mut (res.tctx), sid)
                     symbols::sym_set_type(&mut (res.symtab), sid, ety)
+                    let vst = ast::node_a(ar, decl_id) as u64
+                    let vcnt = ast::node_b(ar, decl_id) as u64
+                    var vi: u64 = 0
+                    while vi < vcnt:
+                        let vn = vec::i64buf_get(&(ar.extra), vst + vi)
+                        let vkh = symbols::hash_span(src, ast::node_off(ar, vn), ast::node_len(ar, vn))
+                        let _mi = symbols::sym_add_member(&mut (res.symtab), sid, vkh, ety, 0)
+                        vi = vi + 1
             if dk == ast::nk_fn_decl():
                 res.fn_count = res.fn_count + 1
             elif dk == ast::nk_struct_decl():
@@ -235,12 +567,16 @@ pub fn check_program(src: *const u8, ar: &ast::AstArena, prog_id: i64, rep: &mut
                 res.enum_count = res.enum_count + 1
         i = i + 1
 
-    // 第二遍：解析类型标注、检查 main 参数约束以及函数体词法作用域与安全规则
-    var j: u64 = 0
-    while j < cnt:
-        let decl_id = vec::i64buf_get(&(ar.extra), st + j)
+    // 第二遍：解析结构体字段表与函数返回类型（支持前向调用返回类型查询）
+    var k: u64 = 0
+    while k < cnt:
+        let decl_id = vec::i64buf_get(&(ar.extra), st + k)
         let dk = ast::node_kind(ar, decl_id)
         if dk == ast::nk_struct_decl():
+            let off = ast::node_off(ar, decl_id)
+            let length = ast::node_len(ar, decl_id)
+            let kh = symbols::hash_span(src, off, length)
+            let s_sid = symbols::scope_lookup(&(res.symtab), kh)
             let fst = ast::node_a(ar, decl_id) as u64
             let fcnt = ast::node_b(ar, decl_id) as u64
             var fi: u64 = 0
@@ -249,16 +585,41 @@ pub fn check_program(src: *const u8, ar: &ast::AstArena, prog_id: i64, rep: &mut
                 let fty_node = ast::node_a(ar, fld)
                 let fty = resolve_type_node(src, ar, fty_node, &mut res, &mut (*rep))
                 check_sized_value_type(src, ar, fty_node, fty, &res, &mut (*rep))
+                if s_sid > 0:
+                    let fkh = symbols::hash_span(src, ast::node_off(ar, fld), ast::node_len(ar, fld))
+                    let is_fvar = ast::node_flags(ar, fld)
+                    let _mi = symbols::sym_add_member(&mut (res.symtab), s_sid, fkh, fty, is_fvar)
+                    let _ig = 0
                 fi = fi + 1
         elif dk == ast::nk_fn_decl():
             let off = ast::node_off(ar, decl_id)
             let length = ast::node_len(ar, decl_id)
+            let kh = symbols::hash_span(src, off, length)
+            let f_sid = symbols::scope_lookup(&(res.symtab), kh)
+            let ret_node = ast::node_c(ar, decl_id)
+            if ret_node >= 0:
+                let rty = resolve_type_node(src, ar, ret_node, &mut res, &mut (*rep))
+                check_sized_value_type(src, ar, ret_node, rty, &res, &mut (*rep))
+                if f_sid > 0:
+                    symbols::sym_set_ret_type(&mut (res.symtab), f_sid, rty)
+        k = k + 1
+
+    // 第三遍：检查每个函数签名与函数体语句/表达式语义
+    var j: u64 = 0
+    while j < cnt:
+        let decl_id = vec::i64buf_get(&(ar.extra), st + j)
+        let dk = ast::node_kind(ar, decl_id)
+        if dk == ast::nk_fn_decl():
+            let off = ast::node_off(ar, decl_id)
+            let length = ast::node_len(ar, decl_id)
+            let kh = symbols::hash_span(src, off, length)
+            let f_sid = symbols::scope_lookup(&(res.symtab), kh)
+            let cur_fn_ret = symbols::sym_ret_type(&(res.symtab), f_sid)
             let pst = ast::node_a(ar, decl_id) as u64
             let pcnt = ast::node_b(ar, decl_id) as u64
-            let ret_node = ast::node_c(ar, decl_id)
             if kw_eq(src, off, length, "main") and pcnt != 0:
                 emit_err(&mut (*rep), src, off, "WON-GEN-002", "main function cannot take parameters")
-            let _fsc = symbols::scope_push(&mut (res.symtab), symbols::scope_function(), 0)
+            let _fsc = symbols::scope_push(&mut (res.symtab), symbols::scope_function(), f_sid)
             var pi: u64 = 0
             while pi < pcnt:
                 let pn = vec::i64buf_get(&(ar.extra), pst + pi)
@@ -272,10 +633,7 @@ pub fn check_program(src: *const u8, ar: &ast::AstArena, prog_id: i64, rep: &mut
                 if psid == 0:
                     emit_err(&mut (*rep), src, poff, "WON-NAM-002", "duplicate parameter declaration")
                 pi = pi + 1
-            if ret_node >= 0:
-                let rty = resolve_type_node(src, ar, ret_node, &mut res, &mut (*rep))
-                check_sized_value_type(src, ar, ret_node, rty, &res, &mut (*rep))
-            check_stmt(src, ar, ast::node_d(ar, decl_id), false, false, &mut res, &mut (*rep))
+            check_stmt(src, ar, ast::node_d(ar, decl_id), cur_fn_ret, false, false, &mut res, &mut (*rep))
             symbols::scope_pop(&mut (res.symtab))
         j = j + 1
 

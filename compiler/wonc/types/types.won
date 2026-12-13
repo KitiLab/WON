@@ -505,3 +505,160 @@ pub fn resolve_builtin_type_name(ctx: &TypeContext, src: *const u8, off: u64, le
     if name_eq(src, off, length, "String"):
         return ctx.ty_string
     return ty_invalid()
+
+// 驻留带 1 或 2 个泛型实参的枚举类型（如 Option[T]、Result[T, E]）
+pub fn type_enum_gen(ctx: &mut TypeContext, sym_id: i64, arg0: i64, arg1: i64) -> i64:
+    var cnt: i64 = 0
+    if arg0 != ty_invalid():
+        cnt = 1
+        if arg1 != ty_invalid():
+            cnt = 2
+    if cnt == 0:
+        return type_enum(&mut (*ctx), sym_id)
+    // 线性精确查重
+    var i: i64 = 0
+    while i < ctx.count:
+        let base = (i * 8) as u64
+        if vec::i64buf_get(&(ctx.entries), base) == kind_enum() and vec::i64buf_get(&(ctx.entries), base + 4) == sym_id and vec::i64buf_get(&(ctx.entries), base + 6) == cnt:
+            let est = vec::i64buf_get(&(ctx.entries), base + 5) as u64
+            let a0 = vec::i64buf_get(&(ctx.extra), est)
+            if cnt == 1 and a0 == arg0:
+                return i
+            if cnt == 2 and a0 == arg0 and vec::i64buf_get(&(ctx.extra), est + 1) == arg1:
+                return i
+        i = i + 1
+    let st = ctx.extra.len as i64
+    vec::i64buf_push(&mut (ctx.extra), arg0)
+    if cnt == 2:
+        vec::i64buf_push(&mut (ctx.extra), arg1)
+    var key = hash_mix(2166136261, kind_enum())
+    key = hash_mix(key, sym_id)
+    key = hash_mix(key, arg0)
+    key = hash_mix(key, arg1)
+    return intern_entry(&mut (*ctx), key, kind_enum(), 0, 0, 0, sym_id, st, cnt, 0)
+
+pub fn type_gen_arg(ctx: &TypeContext, id: i64, idx: i64) -> i64:
+    let cnt = type_extra_count(ctx, id)
+    if idx < 0 or idx >= cnt:
+        return ty_invalid()
+    let st = type_extra_start(ctx, id) as u64
+    return vec::i64buf_get(&(ctx.extra), st + (idx as u64))
+
+// 计算两个分支类型的最小公共类型 (用于 match 分支类型汇合判定)
+pub fn type_join(ctx: &mut TypeContext, a: i64, b: i64) -> i64:
+    if a == ty_invalid() or type_kind(&(*ctx), a) == kind_never():
+        return b
+    if b == ty_invalid() or type_kind(&(*ctx), b) == kind_never():
+        return a
+    if a == b:
+        return a
+    if type_kind(&(*ctx), a) == kind_ref() and type_kind(&(*ctx), b) == kind_ref():
+        let ea = type_elem(&(*ctx), a)
+        let eb = type_elem(&(*ctx), b)
+        if ea == eb:
+            // &mut T 与 &T 汇合降级为不可变引用 &T
+            return type_ref(&mut (*ctx), false, ea)
+    return ty_invalid()
+
+// 比较纯十进制数字切片 (去除前导零与下划线) 与最大无符号数字串：<= 返回 true
+fn dec_le_str(src: *const u8, off: u64, length: u64, limit: &str) -> bool:
+    // 提取有效十进制数字长度与起始位置
+    var digits_len: u64 = 0
+    var started = false
+    var i: u64 = 0
+    while i < length:
+        var b: u8 = 0
+        unsafe:
+            b = won_rt::won_rt_byte_at(src, off + i)
+        if b == 95:
+            i = i + 1
+            continue
+        if b < 48 or b > 57:
+            return true
+        if !started and b == 48:
+            i = i + 1
+            continue
+        started = true
+        digits_len = digits_len + 1
+        i = i + 1
+    if digits_len == 0:
+        return true
+    let lim_len = limit.len() as u64
+    if digits_len < lim_len:
+        return true
+    if digits_len > lim_len:
+        return false
+    // 等长逐位字典序比较
+    var li: u64 = 0
+    var j: u64 = 0
+    started = false
+    let lptr: *const u8 = limit.as_bytes().as_ptr()
+    while j < length and li < lim_len:
+        var b: u8 = 0
+        unsafe:
+            b = won_rt::won_rt_byte_at(src, off + j)
+        if b == 95:
+            j = j + 1
+            continue
+        if !started and b == 48:
+            j = j + 1
+            continue
+        started = true
+        var lb: u8 = 0
+        unsafe:
+            lb = won_rt::won_rt_byte_at(lptr, li)
+        if b < lb:
+            return true
+        if b > lb:
+            return false
+        li = li + 1
+        j = j + 1
+    return true
+
+// 任意精度十进制整数字面量边界校验（涵盖 i8..i128 / u8..u128 / isize / usize，消除 BLK-005）
+pub fn fits_decimal_literal(ctx: &TypeContext, src: *const u8, off: u64, length: u64, is_neg: bool, target: i64) -> bool:
+    let k = type_kind(ctx, target)
+    // 跳过 0x / 0b / 0o 非十进制字面量
+    if length >= 2:
+        var b0: u8 = 0
+        var b1: u8 = 0
+        unsafe:
+            b0 = won_rt::won_rt_byte_at(src, off)
+            b1 = won_rt::won_rt_byte_at(src, off + 1)
+        if b0 == 48 and (b1 == 120 or b1 == 88 or b1 == 98 or b1 == 66 or b1 == 111 or b1 == 79):
+            return true
+    if is_neg:
+        if type_is_unsigned(ctx, target):
+            return dec_le_str(src, off, length, "0")
+        if k == kind_i8():
+            return dec_le_str(src, off, length, "128")
+        if k == kind_i16():
+            return dec_le_str(src, off, length, "32768")
+        if k == kind_i32():
+            return dec_le_str(src, off, length, "2147483648")
+        if k == kind_i64() or k == kind_isize():
+            return dec_le_str(src, off, length, "9223372036854775808")
+        if k == kind_i128():
+            return dec_le_str(src, off, length, "170141183460469231731687303715884105728")
+        return false
+    if k == kind_i8():
+        return dec_le_str(src, off, length, "127")
+    if k == kind_i16():
+        return dec_le_str(src, off, length, "32767")
+    if k == kind_i32():
+        return dec_le_str(src, off, length, "2147483647")
+    if k == kind_i64() or k == kind_isize():
+        return dec_le_str(src, off, length, "9223372036854775807")
+    if k == kind_i128():
+        return dec_le_str(src, off, length, "170141183460469231731687303715884105727")
+    if k == kind_u8():
+        return dec_le_str(src, off, length, "255")
+    if k == kind_u16():
+        return dec_le_str(src, off, length, "65535")
+    if k == kind_u32():
+        return dec_le_str(src, off, length, "4294967295")
+    if k == kind_u64() or k == kind_usize():
+        return dec_le_str(src, off, length, "18446744073709551615")
+    if k == kind_u128():
+        return dec_le_str(src, off, length, "340282366920938463463374607431768211455")
+    return false

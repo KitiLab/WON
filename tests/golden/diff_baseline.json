@@ -34,43 +34,13 @@
       "code(WON-SEM-010!=WON-SYN-006)",
       "loc(11:5!=11:12)"
     ],
-    "tests/language-spec/invalid/errors/mismatched_try_error.won": [
-      "exit(1!=0)",
-      "code(WON-ERR-001!=none)",
-      "loc(11:16!=none)"
-    ],
     "tests/language-spec/invalid/ffi/foreign_call_outside_unsafe.won": [
       "code(WON-SEC-001!=WON-SYN-006)",
       "loc(13:17!=12:5)"
     ],
-    "tests/language-spec/invalid/ffi/raw_ptr_deref_outside_unsafe.won": [
-      "exit(1!=0)",
-      "code(WON-SEC-002!=none)",
-      "loc(8:12!=none)"
-    ],
-    "tests/language-spec/invalid/names/undefined_identifier.won": [
-      "exit(1!=0)",
-      "code(WON-NAM-001!=none)",
-      "loc(8:12!=none)"
-    ],
     "tests/language-spec/invalid/ownership/use_after_move.won": [
       "code(WON-TYP-006!=WON-SYN-006)",
       "loc(9:5!=16:45)"
-    ],
-    "tests/language-spec/invalid/patterns/match_incompatible_join.won": [
-      "exit(1!=0)",
-      "code(WON-MAT-003!=none)",
-      "loc(10:18!=none)"
-    ],
-    "tests/language-spec/invalid/patterns/non_exhaustive_match.won": [
-      "exit(1!=0)",
-      "code(WON-MAT-001!=none)",
-      "loc(13:12!=none)"
-    ],
-    "tests/language-spec/invalid/structs/missing_and_immutable_field.won": [
-      "exit(1!=0)",
-      "code(WON-ADT-002!=none)",
-      "loc(12:22!=none)"
     ],
     "tests/language-spec/invalid/syntax/brace_block_syntax.won": [
       "code(WON-SYN-005!=WON-LEX-003)",
@@ -121,26 +91,6 @@
       "code(WON-TYP-001!=WON-SYN-006)",
       "loc(10:29!=10:45)"
     ],
-    "tests/language-spec/invalid/types/int_overflow_u128.won": [
-      "exit(1!=0)",
-      "code(WON-TYP-003!=none)",
-      "loc(8:31!=none)"
-    ],
-    "tests/language-spec/invalid/types/integer_literal_overflow.won": [
-      "exit(1!=0)",
-      "code(WON-TYP-003!=none)",
-      "loc(8:24!=none)"
-    ],
-    "tests/language-spec/invalid/types/invalid_method_args.won": [
-      "exit(1!=0)",
-      "code(WON-TYP-001!=none)",
-      "loc(9:18!=none)"
-    ],
-    "tests/language-spec/invalid/types/non_bool_condition.won": [
-      "exit(1!=0)",
-      "code(WON-TYP-002!=none)",
-      "loc(8:8!=none)"
-    ],
     "tests/language-spec/invalid/utf8/invalid_utf8.won": [
       "code(WON-LEX-004!=WON-LEX-001)",
       "loc(7:14!=1:1)"
@@ -186,8 +136,8 @@
       "c11(BUILD_MISMATCH)"
     ]
   },
-  "matches": 4,
-  "mismatches": 43,
+  "matches": 14,
+  "mismatches": 33,
   "schema": "won.diff-baseline/v1",
   "total_files": 47
 }

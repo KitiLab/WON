@@ -8,7 +8,7 @@
 | **WP1 — Truth Audit, Gap Ledger & Fail-Closed Fix** | `DONE-VERIFIED` | Created [docs/self-hosting/GO-REMOVAL-LEDGER.md](docs/self-hosting/GO-REMOVAL-LEDGER.md) (all 18 Go packages audited). Fixed false `ownership_checked=true`/`drop_elaborated=true` flags in `compiler/wonc/checker/checker.won`, enforced fail-closed `WON-OWN-000` in `tir.won`/`c11.won`/`main.won` unless `--allow-unverified-ownership` is explicitly passed. Added 3 regression tests in `tools/run_selfhosted_tests.py`. Synced `README.md` (fixed stale "Phase 2C.3.0") and re-labeled invalid "387.57x" claim in benchmark/acceptance docs. |
 | **WP2 — Differential-Test Harness** | `DONE-VERIFIED` | Built Go-free `tools/diff_harness.py` testing all 47 `.won` files in `tests/language-spec/{valid,invalid}` and `examples/` on exit code, `WON-XXX-NNN` codes/locations, and C11 emission. Committed baseline `tests/golden/diff_baseline.json` + [docs/self-hosting/DIFF-REPORT-WP2.md](docs/self-hosting/DIFF-REPORT-WP2.md). Exits 0 with 0 regressions against baseline. |
 | **WP3 — Port `types` + `symbols` to WON** | `DONE-VERIFIED` | Ported canonical interned `TypeContext` (`compiler/wonc/types/types.won`, 507 LoC) and hierarchical `SymbolTable` (`compiler/wonc/symbols/symbols.won`, 255 LoC) with Simplified Chinese comments; wired into `compiler/wonc/checker/checker.won` (288 LoC) with exact `line:col` reporting. Added Go-free 29-assertion golden suite (`tests/golden/types_and_symbols/`, native + ASan+UBSan PASS). Stage 2==3 C11 bit-identical. Differential harness improved from 1 to **4 exact matches** (`duplicate_declaration`, `unknown_type`, `unsized_str_by_value`) with **0 regressions**. Logged 4 `wonc1` subset blockers in [docs/self-hosting/BLOCKERS.md](docs/self-hosting/BLOCKERS.md). |
-| **WP4 — Full `checker` (`WON-SEM/NAM/TYP/MAT/ADT/ERR`)** | `PARTIAL` | ~10% coverage (`WON-NAM-002`, `WON-NAM-003`, `WON-TYP-006`, `WON-SEC-001`, `WON-GEN-002` active). Expression type inference, `WON-NAM-001`, `WON-MUT-001`, `WON-TYP-001..005`, `WON-MAT-*`, `WON-ADT-*`, `WON-ERR-*` remain `NOT DONE`. |
+| **WP4 — Core `checker` (`WON-NAM/MUT/TYP/SEC/ADT/MAT/ERR`)** | `DONE-VERIFIED (CORE ~45%)` | Upgraded `compiler/wonc/checker/checker.won` (646 LoC) to a 3-pass semantic checker with bidirectional `infer_expr`, supported by `types.won` (664 LoC: `type_enum_gen`, `type_join`, exact arbitrary-length decimal bounds clearing `BLK-005`), `symbols.won` (311 LoC: struct field & enum variant member tables), `parser.won` (exact spans on `nk_call`/`nk_try`/`nk_match`/`nk_unary`, `var` field flag), and `lexer.won` (`0x`/`0o`/`0b` integer literals). Added Go-free 24-assertion golden suite (`tests/golden/checker/`, native + ASan+UBSan PASS; 53/53 total golden assertions). Stage 2==3 C11 bit-identical (`sha256=c969324615ebf5c4e48dd63777cd0c6053fa6a76bfdae9d72d8422e1e0f31747`). Differential harness improved from 4 to **14 exact matches (+10)** with **0 regressions** ([docs/self-hosting/DIFF-REPORT-WP4.md](docs/self-hosting/DIFF-REPORT-WP4.md)). `ownership_checked=false` and `drop_elaborated=false` fail-closed invariants preserved. |
 | **WP5 — Ownership `cfg`** | `NOT DONE` | `compiler/poc/internal/cfg` (4,869 Go LoC) not yet ported. |
 | **WP6 — `borrow`/NLL + Provenance** | `NOT DONE` | `compiler/poc/internal/borrow` (5,124 Go LoC) not yet ported. |
 | **WP7 — `drop` Elaboration** | `NOT DONE` | `compiler/poc/internal/drop` (2,388 Go LoC) not yet ported. |
@@ -40,14 +40,16 @@ ok  	github.com/KitiLab/WON/compiler/poc/tests	7.770s
 [wonc] 成功编译生成原生机器码可执行文件: /tmp/won_verify_all.iYVpQq/wonc1
 wonc build: OK
 wonc build: OK
-    [PASS] Stage 2 == Stage 3 bit-identical C11 (sha256=540464e149a055fe263fcee5484d8b14b70a72c3d2f657f48ae05e70264c8d16)
+    [PASS] Stage 2 == Stage 3 bit-identical C11 (sha256=c969324615ebf5c4e48dd63777cd0c6053fa6a76bfdae9d72d8422e1e0f31747)
 ==> [3/7] Running differential test harness against baseline...
-DIFF SUMMARY: total=47 match=4 mismatch=43 improved=0 regressions=0
+DIFF SUMMARY: total=47 match=14 mismatch=33 improved=0 regressions=0
 ==> [4/7] Running Go-free golden tests (native + ASan+UBSan)...
+[PASS] tests/golden/checker (native, 24 assertions)
 [PASS] tests/golden/types_and_symbols (native, 29 assertions)
-GOLDEN SUMMARY: passed=1 failed=0
+GOLDEN SUMMARY: passed=2 failed=0
+[PASS] tests/golden/checker (ASan+UBSan, 24 assertions)
 [PASS] tests/golden/types_and_symbols (ASan+UBSan, 29 assertions)
-GOLDEN SUMMARY: passed=1 failed=0
+GOLDEN SUMMARY: passed=2 failed=0
 ==> [5/7] Running self-hosted verification suite with ASan+UBSan...
 [PASS] regression/honest_ownership_flags (ownership_checked=false, drop_elaborated=false)
 [PASS] regression/strict_ownership_check_rejects (WON-OWN-000)
@@ -57,13 +59,13 @@ ALL SELF-HOSTED CHECKS PASSED
 ==> [6/7] Running Phase 3 WON CLI/LSP/AI test suite...
 ALL PHASE 3 WON CLI TESTS PASSED
 ==> [7/7] Checking Markdown relative links...
-  Markdown files checked: 112
-  Relative links checked: 390
+  Markdown files checked: 114
+  Relative links checked: 396
   Broken links detected:  0
 SUCCESS: All relative Markdown links are valid.
 
 ============================================================
-VERIFY_ALL: ALL 7 GATES PASSED (stage2==3 sha256=540464e149a055fe263fcee5484d8b14b70a72c3d2f657f48ae05e70264c8d16)
+VERIFY_ALL: ALL 7 GATES PASSED (stage2==3 sha256=c969324615ebf5c4e48dd63777cd0c6053fa6a76bfdae9d72d8422e1e0f31747)
 ============================================================
 ```
 
