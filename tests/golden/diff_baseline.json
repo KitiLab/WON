@@ -1,0 +1,208 @@
+{
+  "known_gaps": {
+    "examples/fast_cli/main.won": [
+      "c11(DIFF)"
+    ],
+    "examples/ffi_buffer/main.won": [
+      "c11(BUILD_MISMATCH)"
+    ],
+    "examples/json_pipeline/main.won": [
+      "exit(1!=0)",
+      "code(WON-ADT-001!=none)",
+      "loc(20:55!=none)"
+    ],
+    "examples/phase2_apps/multi_mod_app/main.won": [
+      "exit(0!=1)",
+      "c11(BUILD_MISMATCH)"
+    ],
+    "examples/phase2_apps/multi_mod_app/math_utils.won": [
+      "exit(0!=1)",
+      "code(none!=WON-SYN-005)",
+      "loc(none!=8:22)",
+      "c11(DIFF)"
+    ],
+    "examples/phase2_apps/sqlite_app/main.won": [
+      "c11(BUILD_MISMATCH)"
+    ],
+    "examples/zlib_compression.won": [
+      "exit(0!=1)",
+      "code(none!=WON-LEX-003)",
+      "loc(none!=16:28)",
+      "c11(BUILD_MISMATCH)"
+    ],
+    "tests/language-spec/invalid/concurrency/race_condition_capture.won": [
+      "code(WON-SEM-010!=WON-SYN-006)",
+      "loc(11:5!=11:12)"
+    ],
+    "tests/language-spec/invalid/errors/mismatched_try_error.won": [
+      "exit(1!=0)",
+      "code(WON-ERR-001!=none)",
+      "loc(11:16!=none)"
+    ],
+    "tests/language-spec/invalid/ffi/foreign_call_outside_unsafe.won": [
+      "code(WON-SEC-001!=WON-SYN-006)",
+      "loc(13:17!=12:5)"
+    ],
+    "tests/language-spec/invalid/ffi/raw_ptr_deref_outside_unsafe.won": [
+      "exit(1!=0)",
+      "code(WON-SEC-002!=none)",
+      "loc(8:12!=none)"
+    ],
+    "tests/language-spec/invalid/names/duplicate_declaration.won": [
+      "exit(1!=0)",
+      "code(WON-NAM-002!=none)",
+      "loc(9:9!=none)"
+    ],
+    "tests/language-spec/invalid/names/undefined_identifier.won": [
+      "exit(1!=0)",
+      "code(WON-NAM-001!=none)",
+      "loc(8:12!=none)"
+    ],
+    "tests/language-spec/invalid/names/unknown_type.won": [
+      "exit(1!=0)",
+      "code(WON-NAM-003!=none)",
+      "loc(7:12!=none)"
+    ],
+    "tests/language-spec/invalid/ownership/use_after_move.won": [
+      "code(WON-TYP-006!=WON-SYN-006)",
+      "loc(9:5!=16:45)"
+    ],
+    "tests/language-spec/invalid/patterns/match_incompatible_join.won": [
+      "exit(1!=0)",
+      "code(WON-MAT-003!=none)",
+      "loc(10:18!=none)"
+    ],
+    "tests/language-spec/invalid/patterns/non_exhaustive_match.won": [
+      "exit(1!=0)",
+      "code(WON-MAT-001!=none)",
+      "loc(13:12!=none)"
+    ],
+    "tests/language-spec/invalid/structs/missing_and_immutable_field.won": [
+      "exit(1!=0)",
+      "code(WON-ADT-002!=none)",
+      "loc(12:22!=none)"
+    ],
+    "tests/language-spec/invalid/syntax/brace_block_syntax.won": [
+      "code(WON-SYN-005!=WON-LEX-003)",
+      "loc(7:18!=8:13)"
+    ],
+    "tests/language-spec/invalid/syntax/inconsistent_dedentation.won": [
+      "code(WON-SYN-003!=WON-LEX-002)",
+      "loc(10:1!=10:7)"
+    ],
+    "tests/language-spec/invalid/syntax/invalid_assignment_target.won": [
+      "exit(1!=0)",
+      "code(WON-SYN-009!=none)",
+      "loc(8:11!=none)"
+    ],
+    "tests/language-spec/invalid/syntax/invalid_interpolation_delimiter.won": [
+      "exit(1!=0)",
+      "code(WON-SYN-007!=none)",
+      "loc(9:21!=none)"
+    ],
+    "tests/language-spec/invalid/syntax/malformed_function_declaration.won": [
+      "code(WON-SYN-008!=WON-SYN-005)",
+      "loc(7:7!=7:4)"
+    ],
+    "tests/language-spec/invalid/syntax/malformed_generic_args.won": [
+      "code(WON-SYN-005!=WON-SYN-006)",
+      "loc(8:17!=8:16)"
+    ],
+    "tests/language-spec/invalid/syntax/malformed_range_expression.won": [
+      "code(WON-SYN-009!=WON-SYN-006)",
+      "loc(8:18!=8:14)"
+    ],
+    "tests/language-spec/invalid/syntax/missing_block_body.won": [
+      "code(WON-SYN-004!=WON-SYN-006)"
+    ],
+    "tests/language-spec/invalid/syntax/missing_closing_delimiter.won": [
+      "code(WON-SYN-007!=WON-SYN-005)"
+    ],
+    "tests/language-spec/invalid/syntax/tab_indentation.won": [
+      "exit(1!=0)",
+      "code(WON-SYN-001!=none)",
+      "loc(9:1!=none)"
+    ],
+    "tests/language-spec/invalid/syntax/unexpected_indentation.won": [
+      "code(WON-SYN-002!=WON-SYN-006)",
+      "loc(9:1!=9:9)"
+    ],
+    "tests/language-spec/invalid/types/implicit_coercion.won": [
+      "code(WON-TYP-001!=WON-SYN-006)",
+      "loc(10:29!=10:45)"
+    ],
+    "tests/language-spec/invalid/types/int_overflow_u128.won": [
+      "exit(1!=0)",
+      "code(WON-TYP-003!=none)",
+      "loc(8:31!=none)"
+    ],
+    "tests/language-spec/invalid/types/integer_literal_overflow.won": [
+      "exit(1!=0)",
+      "code(WON-TYP-003!=none)",
+      "loc(8:24!=none)"
+    ],
+    "tests/language-spec/invalid/types/invalid_method_args.won": [
+      "exit(1!=0)",
+      "code(WON-TYP-001!=none)",
+      "loc(9:18!=none)"
+    ],
+    "tests/language-spec/invalid/types/non_bool_condition.won": [
+      "exit(1!=0)",
+      "code(WON-TYP-002!=none)",
+      "loc(8:8!=none)"
+    ],
+    "tests/language-spec/invalid/types/unsized_str_by_value.won": [
+      "exit(1!=0)",
+      "code(WON-TYP-006!=none)",
+      "loc(8:14!=none)"
+    ],
+    "tests/language-spec/invalid/utf8/invalid_utf8.won": [
+      "code(WON-LEX-004!=WON-LEX-001)",
+      "loc(7:14!=1:1)"
+    ],
+    "tests/language-spec/valid/basics/hello.won": [
+      "c11(BUILD_MISMATCH)"
+    ],
+    "tests/language-spec/valid/concurrency/structured_scope.won": [
+      "code(WON-SEM-010!=WON-SYN-005)",
+      "loc(11:5!=10:30)"
+    ],
+    "tests/language-spec/valid/enums/option_result_try.won": [
+      "c11(BUILD_MISMATCH)"
+    ],
+    "tests/language-spec/valid/errors/result_propagation.won": [
+      "code(WON-TYP-006!=WON-LEX-003)",
+      "loc(8:5!=19:14)"
+    ],
+    "tests/language-spec/valid/ffi/zlib_interop.won": [
+      "code(WON-INT-001!=WON-LEX-003)",
+      "loc(7:1!=19:24)"
+    ],
+    "tests/language-spec/valid/names/forward_calls_and_shadowing.won": [
+      "c11(BUILD_MISMATCH)"
+    ],
+    "tests/language-spec/valid/ownership/borrow_and_move.won": [
+      "code(WON-ADT-004!=WON-LEX-003)",
+      "loc(17:9!=8:14)"
+    ],
+    "tests/language-spec/valid/patterns/match_variants_and_bool.won": [
+      "exit(0!=1)",
+      "code(none!=WON-SYN-005)",
+      "loc(none!=18:21)",
+      "c11(DIFF)"
+    ],
+    "tests/language-spec/valid/types/full_width_integers.won": [
+      "c11(DIFF)"
+    ],
+    "tests/language-spec/valid/types/struct_and_enum.won": [
+      "exit(0!=1)",
+      "code(none!=WON-SYN-005)",
+      "loc(none!=15:25)",
+      "c11(BUILD_MISMATCH)"
+    ]
+  },
+  "matches": 1,
+  "mismatches": 46,
+  "schema": "won.diff-baseline/v1",
+  "total_files": 47
+}
