@@ -156,6 +156,10 @@ fn emit_inferred_type(out: &mut vec::ByteBuf, src: *const u8, ar: &ast::AstArena
                 emit_c_type(&mut (*out), src, ar, ast::node_c(ar, fn_id))
                 return
             fi = fi + 1
+    if nk == ast::nk_method_call():
+        if span_eq(src, ast::node_off(ar, eid), ast::node_len(ar, eid), "as_ptr"):
+            emit_str(&mut (*out), "const uint8_t*")
+            return
     if nk == ast::nk_call():
         let callee = ast::node_a(ar, eid)
         if callee >= 0 and ast::node_kind(ar, callee) == ast::nk_ident():
