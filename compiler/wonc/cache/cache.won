@@ -92,7 +92,7 @@ fn sha256_k_table() -> vec::I64Buf:
 
 fn emit_hex_u32(out: &mut vec::ByteBuf, v: u64):
     let hex = "0123456789abcdef"
-    let hp = hex.as_bytes().as_ptr()
+    let hp: *const u8 = hex.as_bytes().as_ptr()
     var shift: i64 = 28
     while shift >= 0:
         let nib = (v >> (shift as u64)) & 15
