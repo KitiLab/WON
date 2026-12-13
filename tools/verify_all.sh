@@ -8,6 +8,7 @@
 #   5. 自举编译器冒烟/回归/ASan+UBSan 测试套件 (tools/run_selfhosted_tests.py --asan)
 #   6. Phase 3 WON CLI / LSP / AI 测试套件 (tools/test_won_cli.py)
 #   7. Markdown 相对链接校验 (tools/check_markdown_links.py)
+#   8. Phase 4 安全审计、加固构建、ASan+UBSan 前端模糊测试与 TSan 并发零竞争校验 (tests/fuzz/run_fuzz.py)
 
 set -euo pipefail
 
@@ -27,7 +28,7 @@ has_real_gnu_gcc() {
     command -v gcc >/dev/null 2>&1 && gcc --version 2>&1 | grep -qiE "free software foundation|gcc" && ! gcc --version 2>&1 | grep -qi "clang"
 }
 
-echo "==> [1/7] Building and testing Go reference oracle (wonc0)..."
+echo "==> [1/8] Building and testing Go reference oracle (wonc0)..."
 if ! command -v go >/dev/null 2>&1; then
     echo "ERROR: 'go' not found in PATH. Install Go >= 1.22 to run full verification." >&2
     exit 1
@@ -50,7 +51,7 @@ if command -v git >/dev/null 2>&1 && [[ -d "${REPO_ROOT}/.git" ]]; then
     (cd "${REPO_ROOT}" && git checkout -- bindings/zlib/generated/zlib_binding.json 2>/dev/null || true)
 fi
 
-echo "==> [2/7] Running Stage 1 -> Stage 2 -> Stage 3 self-hosting bootstrap & convergence..."
+echo "==> [2/8] Running Stage 1 -> Stage 2 -> Stage 3 self-hosting bootstrap & convergence..."
 (cd "${REPO_ROOT}" && "${WONC0_BIN}" build -no-cache -o "${TMP_DIR}/wonc1" compiler/wonc/main.won)
 (cd "${REPO_ROOT}" && "${TMP_DIR}/wonc1" build -o "${TMP_DIR}/wonc2" compiler/wonc/main.won)
 (cd "${REPO_ROOT}" && "${TMP_DIR}/wonc2" build -o "${TMP_DIR}/wonc3" compiler/wonc/main.won)
@@ -62,23 +63,26 @@ fi
 STAGE_SHA="$(sha256_of "${TMP_DIR}/wonc2.won.c")"
 echo "    [PASS] Stage 2 == Stage 3 bit-identical C11 (sha256=${STAGE_SHA})"
 
-echo "==> [3/7] Running differential test harness against baseline..."
+echo "==> [3/8] Running differential test harness against baseline..."
 (cd "${REPO_ROOT}" && python3 tools/diff_harness.py --wonc0 "${WONC0_BIN}" --wonc "${TMP_DIR}/wonc2" --baseline tests/golden/diff_baseline.json | tail -n 5)
 
-echo "==> [4/7] Running Go-free golden tests (native + ASan+UBSan)..."
+echo "==> [4/8] Running Go-free golden tests (native + ASan+UBSan)..."
 (cd "${REPO_ROOT}" && python3 tools/run_golden_tests.py --wonc "${TMP_DIR}/wonc2")
 (cd "${REPO_ROOT}" && python3 tools/run_golden_tests.py --wonc "${TMP_DIR}/wonc2" --asan)
 
-echo "==> [5/7] Running self-hosted verification suite with ASan+UBSan..."
+echo "==> [5/8] Running self-hosted verification suite with ASan+UBSan..."
 (cd "${REPO_ROOT}" && python3 tools/run_selfhosted_tests.py --wonc "${TMP_DIR}/wonc2" --wonc0 "${WONC0_BIN}" --asan)
 
-echo "==> [6/7] Running Phase 3 WON CLI/LSP/AI test suite..."
+echo "==> [6/8] Running Phase 3 WON CLI/LSP/AI test suite..."
 (cd "${REPO_ROOT}" && WONC_BIN="${TMP_DIR}/wonc2" python3 tools/test_won_cli.py)
 
-echo "==> [7/7] Checking Markdown relative links..."
+echo "==> [7/8] Checking Markdown relative links..."
 (cd "${REPO_ROOT}" && python3 tools/check_markdown_links.py)
+
+echo "==> [8/8] Running Phase 4 security audit, hardened build, ASan+UBSan fuzzing & TSan verification..."
+(cd "${REPO_ROOT}" && python3 tests/fuzz/run_fuzz.py --wonc "${TMP_DIR}/wonc2" --iterations 100)
 
 echo ""
 echo "============================================================"
-echo "VERIFY_ALL: ALL 7 GATES PASSED (stage2==3 sha256=${STAGE_SHA})"
+echo "VERIFY_ALL: ALL 8 GATES PASSED (stage2==3 sha256=${STAGE_SHA})"
 echo "============================================================"

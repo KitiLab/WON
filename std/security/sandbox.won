@@ -1,0 +1,35 @@
+#import <won_rt.h>
+
+// Phase 4 操作系统进程沙箱与加固标准库封装
+
+pub fn restrict_no_new_privs() -> bool:
+    var ok: bool = false
+    unsafe:
+        ok = won_rt::won_rt_sandbox_no_new_privs()
+    return ok
+
+pub fn harden_process() -> bool:
+    var ok: bool = false
+    unsafe:
+        ok = won_rt::won_rt_sandbox_harden_process()
+    return ok
+
+pub fn is_hardened() -> bool:
+    var active: bool = false
+    unsafe:
+        active = won_rt::won_rt_sandbox_is_hardened()
+    return active
+
+pub fn backend_code() -> i32:
+    var code: i32 = 0
+    unsafe:
+        code = won_rt::won_rt_sandbox_backend_code()
+    return code
+
+pub fn backend_name() -> &str:
+    let code = backend_code()
+    if code == 1:
+        return "linux-prctl-rlimit"
+    if code == 2:
+        return "macos-rlimit"
+    return "posix-rlimit"

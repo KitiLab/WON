@@ -512,6 +512,56 @@ def main(argv: list[str] | None = None) -> int:
     if cmd == "profile":
         entry = _resolve_entry(next((a for a in rest if not a.startswith("-")), None), Path.cwd())
         return run_profile(entry, json_mode=json_mode)
+    if cmd == "audit":
+        wonc = find_wonc()
+        if wonc is None:
+            print("won error: wonc native compiler binary not found", file=sys.stderr)
+            return 1
+        entry_arg = None
+        allow_caps = None
+        i = 0
+        while i < len(rest):
+            a = rest[i]
+            if a == "--allow-caps" and i + 1 < len(rest):
+                allow_caps = rest[i + 1]
+                i += 1
+            elif a.startswith("--allow-caps="):
+                allow_caps = a[len("--allow-caps="):]
+            elif not a.startswith("-"):
+                entry_arg = a
+            i += 1
+        cwd = Path.cwd()
+        entry = _resolve_entry(entry_arg, cwd).resolve()
+        if not entry.exists():
+            print(f"won error: entry file not found: {entry}", file=sys.stderr)
+            return 1
+        if allow_caps is None:
+            manifest = load_manifest(cwd)
+            caps_sec = manifest.get("capabilities", {})
+            if isinstance(caps_sec, dict) and "allow" in caps_sec:
+                allow_val = caps_sec["allow"]
+                if isinstance(allow_val, list):
+                    allow_caps = ",".join(str(x) for x in allow_val)
+                elif isinstance(allow_val, str):
+                    allow_caps = allow_val
+        cmd_vec = [str(wonc), "audit", "--format=json"]
+        if allow_caps is not None:
+            cmd_vec.append(f"--allow-caps={allow_caps}")
+        cmd_vec.append(str(entry))
+        run_cwd = cwd if (cwd / "std" / "runtime").exists() else repo_root()
+        res = subprocess.run(cmd_vec, cwd=run_cwd, capture_output=True, text=True)
+        if json_mode:
+            sys.stdout.write(res.stdout)
+        else:
+            try:
+                data = json.loads(res.stdout.strip())
+                caps_s = ", ".join(data.get("capabilities", [])) or "none"
+                viol_s = ", ".join(data.get("violations", [])) or "none"
+                print(f"won audit: status={data.get('status')} caps=[{caps_s}] violations=[{viol_s}] unsafe_blocks={data.get('unsafe_blocks', 0)} c_imports={data.get('c_imports', 0)} foreign_calls={data.get('foreign_calls', 0)}")
+            except Exception:
+                sys.stdout.write(res.stdout)
+        sys.stderr.write(res.stderr)
+        return res.returncode
 
     print(f"won error: unknown subcommand '{cmd}'", file=sys.stderr)
     return 1

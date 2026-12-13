@@ -1,0 +1,79 @@
+import std::collections::vec
+import compiler::wonc::diagnostics::diag
+import compiler::wonc::lexer::lexer
+import compiler::wonc::ast::ast
+import compiler::wonc::parser::parser
+import compiler::wonc::security::cap
+
+// Phase 4 黄金测试：编译期能力追踪、清单门禁 WON-SEC-001 与审计报告
+
+fn audit_snippet(src: &str) -> cap::AuditReport:
+    var rep = diag::report_new()
+    let p = src.as_bytes().as_ptr()
+    let n = src.len() as u64
+    var ts = lexer::tokenize(p, n, &mut rep)
+    var par = parser::parser_new(p, n, ts)
+    let _pid = parser::parse_program(&mut par, &mut rep)
+    let aud = cap::analyze_program(p, &(par.ar))
+    ast::arena_free(&mut (par.ar))
+    lexer::ts_free(&mut (par.ts))
+    diag::report_free(&mut rep)
+    return aud
+
+fn main() -> i32:
+    var fail: i32 = 0
+
+    let pure_src = "fn add(a: i64, b: i64) -> i64:\n    return a + b\nfn main() -> i32:\n    return 0\n"
+    var a1 = audit_snippet(pure_src)
+    if a1.caps_mask == 0 and a1.unsafe_count == 0 and a1.c_import_count == 0:
+        println("PASS: pure_zero_caps")
+    else:
+        println("FAIL: pure_zero_caps")
+        fail = fail + 1
+
+    let full_src = "#import <won_rt.h>\nfn main() -> i32:\n    unsafe:\n        let _a = won_rt::won_rt_file_exists(0 as *const u8, 0)\n        let _b = won_rt::won_rt_mkdir_p(0 as *const u8, 0)\n        let _c = won_rt::won_rt_tcp_connect(80)\n        let _d = won_rt::won_rt_tcp_listen(0, 0 as *mut i32)\n        let _e = won_rt::won_rt_getcwd(0 as *mut u64)\n        let _f = won_rt::won_rt_exec(0 as *const u8, 0, 0 as *const u8, 0, 0 as *mut u64, 0 as *mut u64)\n    return 0\n"
+    var a2 = audit_snippet(full_src)
+    if a2.caps_mask == cap::cap_all() and a2.unsafe_count == 1 and a2.c_import_count == 1 and a2.foreign_call_count == 6:
+        println("PASS: all_seven_caps_detected")
+    else:
+        println("FAIL: all_seven_caps_detected")
+        fail = fail + 1
+
+    let csv = "cap::fs_read, cap::net_connect, unsafe_ffi"
+    let parsed = cap::parse_caps_csv(csv.as_bytes().as_ptr(), csv.len() as u64)
+    let expect_mask = cap::cap_fs_read() | cap::cap_net_connect() | cap::cap_unsafe_ffi()
+    if parsed == expect_mask:
+        println("PASS: parse_caps_csv")
+    else:
+        println("FAIL: parse_caps_csv")
+        fail = fail + 1
+
+    var r_ok = diag::report_new()
+    let ok_allow = cap::enforce_manifest(&mut a2, cap::cap_all(), &mut r_ok)
+    if ok_allow and !diag::report_has_errors(&r_ok) and a2.violation_mask == 0:
+        println("PASS: manifest_allow_pass")
+    else:
+        println("FAIL: manifest_allow_pass")
+        fail = fail + 1
+    diag::report_free(&mut r_ok)
+
+    var r_deny = diag::report_new()
+    let ok_deny = cap::enforce_manifest(&mut a2, cap::cap_fs_read(), &mut r_deny)
+    let expect_viol = cap::cap_all() - cap::cap_fs_read()
+    if !ok_deny and diag::report_has_errors(&r_deny) and a2.violation_mask == expect_viol:
+        println("PASS: manifest_violation_reject")
+    else:
+        println("FAIL: manifest_violation_reject")
+        fail = fail + 1
+    diag::report_free(&mut r_deny)
+
+    var jb = vec::bytebuf_new()
+    cap::append_caps_json(&mut jb, cap::cap_fs_read() | cap::cap_exec())
+    if jb.len > 10:
+        println("PASS: caps_json_nonempty")
+    else:
+        println("FAIL: caps_json_nonempty")
+        fail = fail + 1
+    vec::bytebuf_free(&mut jb)
+
+    return fail

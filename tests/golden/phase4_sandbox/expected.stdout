@@ -1,0 +1,5 @@
+PASS: initial_not_hardened
+PASS: restrict_no_new_privs
+PASS: harden_process
+PASS: is_hardened_true
+PASS: backend_known

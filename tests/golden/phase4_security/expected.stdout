@@ -1,0 +1,6 @@
+PASS: pure_zero_caps
+PASS: all_seven_caps_detected
+PASS: parse_caps_csv
+PASS: manifest_allow_pass
+PASS: manifest_violation_reject
+PASS: caps_json_nonempty

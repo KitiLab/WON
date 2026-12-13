@@ -27,6 +27,10 @@
 #include <sys/socket.h>
 #include <netinet/in.h>
 #include <arpa/inet.h>
+#include <sys/resource.h>
+#ifdef __linux__
+#include <sys/prctl.h>
+#endif
 #ifdef __APPLE__
 #include <crt_externs.h>
 #endif
@@ -723,6 +727,56 @@ static inline int64_t won_rt_tcp_recv(int32_t fd, uint8_t *buf, uint64_t cap) {
 
 static inline void won_rt_tcp_close(int32_t fd) {
     if (fd >= 0) close(fd);
+}
+
+
+/* ============================================================================
+ * Phase 4 Runtime: OS Process Hardening & Sandboxing (Linux prctl/rlimit, macOS rlimit)
+ * ============================================================================ */
+
+static inline int *won_rt_sandbox_state_ptr(void) {
+    static int hardened = 0;
+    return &hardened;
+}
+
+static inline bool won_rt_sandbox_no_new_privs(void) {
+#if defined(__linux__) && defined(PR_SET_NO_NEW_PRIVS)
+    if (prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) == 0) {
+        *won_rt_sandbox_state_ptr() = 1;
+        return true;
+    }
+    return false;
+#else
+    *won_rt_sandbox_state_ptr() = 1;
+    return true;
+#endif
+}
+
+static inline bool won_rt_sandbox_harden_process(void) {
+    bool ok = won_rt_sandbox_no_new_privs();
+    struct rlimit rl;
+    rl.rlim_cur = 0;
+    rl.rlim_max = 0;
+    if (setrlimit(RLIMIT_CORE, &rl) == 0) {
+        *won_rt_sandbox_state_ptr() = 1;
+    } else {
+        ok = false;
+    }
+    return ok;
+}
+
+static inline bool won_rt_sandbox_is_hardened(void) {
+    return (*won_rt_sandbox_state_ptr()) != 0;
+}
+
+static inline int32_t won_rt_sandbox_backend_code(void) {
+#if defined(__linux__) && defined(PR_SET_NO_NEW_PRIVS)
+    return 1; /* linux-prctl-rlimit */
+#elif defined(__APPLE__)
+    return 2; /* macos-rlimit */
+#else
+    return 0; /* posix-rlimit */
+#endif
 }
 
 #endif

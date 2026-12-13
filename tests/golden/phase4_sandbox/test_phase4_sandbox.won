@@ -1,0 +1,38 @@
+import std::security::sandbox
+
+// Phase 4 黄金测试：操作系统进程沙箱与加固标准库
+
+fn main() -> i32:
+    var fail: i32 = 0
+    if !sandbox::is_hardened():
+        println("PASS: initial_not_hardened")
+    else:
+        println("FAIL: initial_not_hardened")
+        fail = fail + 1
+
+    if sandbox::restrict_no_new_privs():
+        println("PASS: restrict_no_new_privs")
+    else:
+        println("FAIL: restrict_no_new_privs")
+        fail = fail + 1
+
+    if sandbox::harden_process():
+        println("PASS: harden_process")
+    else:
+        println("FAIL: harden_process")
+        fail = fail + 1
+
+    if sandbox::is_hardened():
+        println("PASS: is_hardened_true")
+    else:
+        println("FAIL: is_hardened_true")
+        fail = fail + 1
+
+    let code = sandbox::backend_code()
+    let bname = sandbox::backend_name()
+    if (code == 1 or code == 2) and bname.len() > 0:
+        println("PASS: backend_known")
+    else:
+        println("FAIL: backend_known")
+        fail = fail + 1
+    return fail

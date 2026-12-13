@@ -1,8 +1,8 @@
 # WON Security & Sandboxing Model
 
-> **Document Status**: `SPECIFIED`  
+> **Document Status**: `IMPLEMENTED` (Phase 4 core security, capability audit, hardened builds & process hardening; Landlock/Seatbelt kernel profiles `PLANNED`)  
 > **Author**: KitiLab Engineering  
-> **Last Updated**: Phase 0A
+> **Last Updated**: 2026-12-14 (Phase 4)
 
 ---
 

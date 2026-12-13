@@ -1,0 +1,213 @@
+#import <won_rt.h>
+import std::collections::vec
+import compiler::wonc::ast::ast
+import compiler::wonc::diagnostics::diag
+
+// Phase 4 编译期能力追踪与安全审计引擎 (docs/security-model.md)
+
+pub fn cap_fs_read() -> u64:
+    return 1
+pub fn cap_fs_write() -> u64:
+    return 2
+pub fn cap_net_connect() -> u64:
+    return 4
+pub fn cap_net_listen() -> u64:
+    return 8
+pub fn cap_env_read() -> u64:
+    return 16
+pub fn cap_exec() -> u64:
+    return 32
+pub fn cap_unsafe_ffi() -> u64:
+    return 64
+pub fn cap_all() -> u64:
+    return 127
+
+@derive(Copy)
+pub struct AuditReport:
+    pub var caps_mask: u64
+    pub var unsafe_count: i64
+    pub var c_import_count: i64
+    pub var foreign_call_count: i64
+    pub var violation_mask: u64
+
+fn slice_eq_lit(src: *const u8, off: u64, n: u64, lit: &str) -> bool:
+    let ln = lit.len() as u64
+    if n != ln:
+        return false
+    var ok: bool = false
+    unsafe:
+        let sp = won_rt::won_rt_ptr_add(src as *mut unit, off) as *const u8
+        let r = won_rt::won_rt_memcmp(sp as *const unit, lit.as_bytes().as_ptr() as *const unit, n)
+        ok = r == 0
+    return ok
+
+fn slice_has_prefix(src: *const u8, off: u64, n: u64, pfx: &str) -> bool:
+    let ln = pfx.len() as u64
+    if n < ln:
+        return false
+    var ok: bool = false
+    unsafe:
+        let sp = won_rt::won_rt_ptr_add(src as *mut unit, off) as *const u8
+        let r = won_rt::won_rt_memcmp(sp as *const unit, pfx.as_bytes().as_ptr() as *const unit, ln)
+        ok = r == 0
+    return ok
+
+fn tok_to_cap(src: *const u8, off: u64, n: u64) -> u64:
+    if slice_eq_lit(src, off, n, "cap::fs_read") or slice_eq_lit(src, off, n, "fs_read"):
+        return cap_fs_read()
+    if slice_eq_lit(src, off, n, "cap::fs_write") or slice_eq_lit(src, off, n, "fs_write"):
+        return cap_fs_write()
+    if slice_eq_lit(src, off, n, "cap::net_connect") or slice_eq_lit(src, off, n, "net_connect"):
+        return cap_net_connect()
+    if slice_eq_lit(src, off, n, "cap::net_listen") or slice_eq_lit(src, off, n, "net_listen"):
+        return cap_net_listen()
+    if slice_eq_lit(src, off, n, "cap::env_read") or slice_eq_lit(src, off, n, "env_read"):
+        return cap_env_read()
+    if slice_eq_lit(src, off, n, "cap::exec") or slice_eq_lit(src, off, n, "exec"):
+        return cap_exec()
+    if slice_eq_lit(src, off, n, "cap::unsafe_ffi") or slice_eq_lit(src, off, n, "unsafe_ffi"):
+        return cap_unsafe_ffi()
+    if slice_eq_lit(src, off, n, "all"):
+        return cap_all()
+    return 0
+
+pub fn parse_caps_csv(p: *const u8, n: u64) -> u64:
+    var mask: u64 = 0
+    var pos: u64 = 0
+    while pos < n:
+        var start = pos
+        while pos < n:
+            var b: u8 = 0
+            unsafe:
+                b = won_rt::won_rt_byte_at(p, pos)
+            if b == 44 as u8:
+                break
+            pos = pos + 1
+        var end = pos
+        while start < end:
+            var b2: u8 = 0
+            unsafe:
+                b2 = won_rt::won_rt_byte_at(p, start)
+            if b2 != 32 as u8:
+                break
+            start = start + 1
+        while end > start:
+            var b3: u8 = 0
+            unsafe:
+                b3 = won_rt::won_rt_byte_at(p, end - 1)
+            if b3 != 32 as u8:
+                break
+            end = end - 1
+        if end > start:
+            mask = mask | tok_to_cap(p, start, end - start)
+        if pos < n:
+            pos = pos + 1
+    return mask
+
+pub fn analyze_program(src: *const u8, ar: &ast::AstArena) -> AuditReport:
+    var caps: u64 = 0
+    var unsafe_cnt: i64 = 0
+    var c_imp_cnt: i64 = 0
+    var foreign_cnt: i64 = 0
+    var i: i64 = 0
+    while i < ar.node_count:
+        let k = ast::node_kind(ar, i)
+        if k == ast::nk_c_import():
+            c_imp_cnt = c_imp_cnt + 1
+            caps = caps | cap_unsafe_ffi()
+        elif k == ast::nk_unsafe():
+            unsafe_cnt = unsafe_cnt + 1
+            caps = caps | cap_unsafe_ffi()
+        elif k == ast::nk_ns_call():
+            let off = ast::node_off(ar, i)
+            let n = ast::node_len(ar, i)
+            let ns_id = ast::node_a(ar, i)
+            var is_won_rt: bool = false
+            var is_env_ns: bool = false
+            if ns_id >= 0 and ns_id < ar.node_count:
+                let ns_off = ast::node_off(ar, ns_id)
+                let ns_len = ast::node_len(ar, ns_id)
+                if slice_eq_lit(src, ns_off, ns_len, "won_rt"):
+                    is_won_rt = true
+                if slice_eq_lit(src, ns_off, ns_len, "env"):
+                    is_env_ns = true
+            if is_won_rt or slice_has_prefix(src, off, n, "won_rt_"):
+                foreign_cnt = foreign_cnt + 1
+            if slice_eq_lit(src, off, n, "won_rt_file_read") or slice_eq_lit(src, off, n, "won_rt_file_exists") or slice_eq_lit(src, off, n, "read_file_bytes") or slice_eq_lit(src, off, n, "file_exists"):
+                caps = caps | cap_fs_read()
+            elif slice_eq_lit(src, off, n, "won_rt_file_write") or slice_eq_lit(src, off, n, "won_rt_mkdir_p") or slice_eq_lit(src, off, n, "write_file_bytes") or slice_eq_lit(src, off, n, "mkdir_p"):
+                caps = caps | cap_fs_write()
+            elif slice_eq_lit(src, off, n, "won_rt_tcp_connect") or slice_eq_lit(src, off, n, "tcp_connect"):
+                caps = caps | cap_net_connect()
+            elif slice_eq_lit(src, off, n, "won_rt_tcp_listen") or slice_eq_lit(src, off, n, "won_rt_tcp_accept") or slice_eq_lit(src, off, n, "tcp_listen") or slice_eq_lit(src, off, n, "tcp_accept"):
+                caps = caps | cap_net_listen()
+            elif slice_eq_lit(src, off, n, "won_rt_getenv") or slice_eq_lit(src, off, n, "won_rt_getcwd") or slice_eq_lit(src, off, n, "env_get") or slice_eq_lit(src, off, n, "env_cwd") or (is_env_ns and (slice_eq_lit(src, off, n, "get") or slice_eq_lit(src, off, n, "cwd"))):
+                caps = caps | cap_env_read()
+            elif slice_eq_lit(src, off, n, "won_rt_exec") or slice_eq_lit(src, off, n, "run_exec"):
+                caps = caps | cap_exec()
+        elif k == ast::nk_call():
+            let callee = ast::node_a(ar, i)
+            if callee >= 0 and callee < ar.node_count:
+                let off = ast::node_off(ar, callee)
+                let n = ast::node_len(ar, callee)
+                if slice_has_prefix(src, off, n, "won_rt_"):
+                    foreign_cnt = foreign_cnt + 1
+                if slice_eq_lit(src, off, n, "won_rt_file_read") or slice_eq_lit(src, off, n, "won_rt_file_exists"):
+                    caps = caps | cap_fs_read()
+                elif slice_eq_lit(src, off, n, "won_rt_file_write") or slice_eq_lit(src, off, n, "won_rt_mkdir_p"):
+                    caps = caps | cap_fs_write()
+                elif slice_eq_lit(src, off, n, "won_rt_tcp_connect"):
+                    caps = caps | cap_net_connect()
+                elif slice_eq_lit(src, off, n, "won_rt_tcp_listen") or slice_eq_lit(src, off, n, "won_rt_tcp_accept"):
+                    caps = caps | cap_net_listen()
+                elif slice_eq_lit(src, off, n, "won_rt_getenv") or slice_eq_lit(src, off, n, "won_rt_getcwd"):
+                    caps = caps | cap_env_read()
+                elif slice_eq_lit(src, off, n, "won_rt_exec"):
+                    caps = caps | cap_exec()
+        i = i + 1
+    return AuditReport {
+        caps_mask: caps,
+        unsafe_count: unsafe_cnt,
+        c_import_count: c_imp_cnt,
+        foreign_call_count: foreign_cnt,
+        violation_mask: 0,
+    }
+
+pub fn enforce_manifest(aud: &mut AuditReport, allowed_mask: u64, rep: &mut diag::DiagReport) -> bool:
+    let allowed_used = aud.caps_mask & allowed_mask
+    let viol = aud.caps_mask - allowed_used
+    aud.violation_mask = viol
+    if viol != 0:
+        let ec = "WON-SEC-001"
+        let em = "undeclared capability used outside manifest allow-list"
+        diag::report_add_error(&mut (*rep), ec.as_bytes().as_ptr(), ec.len() as u64, em.as_bytes().as_ptr(), em.len() as u64, 1, 1)
+        return false
+    return true
+
+fn jb_push_cap(out: &mut vec::ByteBuf, first: bool, name: &str) -> bool:
+    if !first:
+        vec::bytebuf_push(&mut (*out), 44 as u8)
+    vec::bytebuf_push(&mut (*out), 34 as u8)
+    vec::bytebuf_append(&mut (*out), name.as_bytes().as_ptr(), name.len() as u64)
+    vec::bytebuf_push(&mut (*out), 34 as u8)
+    return false
+
+pub fn append_caps_json(out: &mut vec::ByteBuf, mask: u64):
+    vec::bytebuf_push(&mut (*out), 91 as u8)
+    var first: bool = true
+    if (mask & cap_fs_read()) != 0:
+        first = jb_push_cap(&mut (*out), first, "cap::fs_read")
+    if (mask & cap_fs_write()) != 0:
+        first = jb_push_cap(&mut (*out), first, "cap::fs_write")
+    if (mask & cap_net_connect()) != 0:
+        first = jb_push_cap(&mut (*out), first, "cap::net_connect")
+    if (mask & cap_net_listen()) != 0:
+        first = jb_push_cap(&mut (*out), first, "cap::net_listen")
+    if (mask & cap_env_read()) != 0:
+        first = jb_push_cap(&mut (*out), first, "cap::env_read")
+    if (mask & cap_exec()) != 0:
+        first = jb_push_cap(&mut (*out), first, "cap::exec")
+    if (mask & cap_unsafe_ffi()) != 0:
+        first = jb_push_cap(&mut (*out), first, "cap::unsafe_ffi")
+    vec::bytebuf_push(&mut (*out), 93 as u8)
+    return
