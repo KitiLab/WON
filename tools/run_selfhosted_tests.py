@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import subprocess
 import sys
@@ -137,13 +138,36 @@ def main() -> int:
         assert res.returncode == 0, f"self check failed: {res.stdout}\n{res.stderr}"
         print("[PASS] check compiler/wonc/main.won")
 
+        # 1b. WP1 regression: honest ownership_checked/drop_elaborated=false and fail-closed default build
+        jchk = run_cmd([str(wonc), "check", "--format=json", "compiler/wonc/main.won"], cwd=repo_root)
+        assert jchk.returncode == 0, f"json check failed: {jchk.stdout}\n{jchk.stderr}"
+        jdata = json.loads(jchk.stdout)
+        assert jdata["facts"]["ownership_checked"] is False, f"expected ownership_checked=false, got {jdata}"
+        assert jdata["facts"]["drop_elaborated"] is False, f"expected drop_elaborated=false, got {jdata}"
+        assert jdata["facts"]["tir_verified"] is False, f"expected tir_verified=false, got {jdata}"
+        print("[PASS] regression/honest_ownership_flags (ownership_checked=false, drop_elaborated=false)")
+
+        schk = run_cmd([str(wonc), "check", "--strict-ownership", "--format=json", "compiler/wonc/main.won"], cwd=repo_root)
+        assert schk.returncode != 0, "strict-ownership check unexpectedly succeeded"
+        sdata = json.loads(schk.stdout)
+        assert sdata["first_code"] == "WON-OWN-000", f"expected WON-OWN-000, got {sdata}"
+        print("[PASS] regression/strict_ownership_check_rejects (WON-OWN-000)")
+
+        gate_src = tmp_dir / "gate_probe.won"
+        gate_src.write_text("fn main() -> i32:\n    return 0\n", encoding="utf-8")
+        gb = run_cmd([str(wonc), "build", "-o", str(tmp_dir / "gate_probe"), str(gate_src)], cwd=repo_root)
+        assert gb.returncode != 0 and "WON-OWN-000" in (gb.stdout + gb.stderr), (
+            f"default build without --allow-unverified-ownership should fail closed with WON-OWN-000, got rc={gb.returncode}: {gb.stdout}{gb.stderr}"
+        )
+        print("[PASS] regression/fail_closed_build_gate (WON-OWN-000)")
+
         # 2. Positive cases (+ optional differential against wonc0 + ASan/UBSan)
         for name, src, exp_rc, exp_out in POSITIVE_CASES:
             src_path = tmp_dir / f"{name}.won"
             bin_path = tmp_dir / name
             src_path.write_text(src, encoding="utf-8")
 
-            b = run_cmd([str(wonc), "build", "-o", str(bin_path), str(src_path)], cwd=repo_root)
+            b = run_cmd([str(wonc), "build", "--allow-unverified-ownership", "-o", str(bin_path), str(src_path)], cwd=repo_root)
             assert b.returncode == 0, f"{name} build failed:\n{b.stdout}\n{b.stderr}"
 
             r = run_cmd([str(bin_path)], cwd=tmp_dir)
@@ -189,7 +213,7 @@ def main() -> int:
             src_path.write_text(src, encoding="utf-8")
             cmd = [str(wonc), mode]
             if mode == "build":
-                cmd.extend(["-o", str(tmp_dir / f"neg_{name}")])
+                cmd.extend(["--allow-unverified-ownership", "-o", str(tmp_dir / f"neg_{name}")])
             cmd.append(str(src_path))
             chk = run_cmd(cmd, cwd=repo_root)
             assert chk.returncode != 0, f"negative/{name} ({mode}) unexpectedly passed"

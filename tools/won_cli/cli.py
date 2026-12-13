@@ -187,6 +187,9 @@ def cmd_check_or_build(cmd_name: str, args: list[str], json_mode: bool) -> int:
 
     t0 = time.perf_counter()
     wonc_cmd = [str(wonc), cmd_name]
+    if cmd_name == "build" and "--strict-ownership" not in pass_args and "--allow-unverified-ownership" not in pass_args:
+        # Bootstrap-only opt-in until compiler/wonc implements ownership CFG + drop elaboration (WP3+)
+        wonc_cmd.append("--allow-unverified-ownership")
     if json_mode:
         wonc_cmd.append("--format=json")
     if cmd_name == "build" and out_arg is None:
@@ -280,7 +283,7 @@ def cmd_test(args: list[str], json_mode: bool) -> int:
     with tempfile.TemporaryDirectory(prefix="won_test_") as td:
         for tf in test_files:
             bin_p = Path(td) / tf.stem
-            b = subprocess.run([str(wonc), "build", "-o", str(bin_p), str(tf.resolve())], cwd=run_cwd, capture_output=True, text=True)
+            b = subprocess.run([str(wonc), "build", "--allow-unverified-ownership", "-o", str(bin_p), str(tf.resolve())], cwd=run_cwd, capture_output=True, text=True)
             if b.returncode != 0:
                 failed += 1
                 results.append({"file": str(tf), "status": "compile_fail", "stderr": b.stdout + b.stderr})

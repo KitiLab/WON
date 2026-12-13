@@ -152,6 +152,10 @@ fn emit_json_result(cmd: &str, status: &str, tname: &str, src: *const u8, ar: &a
     jb_str(&mut out, ":")
     jb_u64(&mut out, rep.first_col as u64)
     jb_str(&mut out, ",")
+    jb_qstr(&mut out, "first_code")
+    jb_str(&mut out, ":")
+    jb_qspan(&mut out, rep.pool.ptr as *const u8, rep.first_code_off, rep.first_code_len)
+    jb_str(&mut out, ",")
     jb_qstr(&mut out, "facts")
     jb_str(&mut out, ":")
     vec::bytebuf_push(&mut out, 123 as u8)
@@ -166,6 +170,20 @@ fn emit_json_result(cmd: &str, status: &str, tname: &str, src: *const u8, ar: &a
     jb_qstr(&mut out, "enum_count")
     jb_str(&mut out, ":")
     jb_u64(&mut out, sem.enum_count)
+    jb_str(&mut out, ",")
+    jb_qstr(&mut out, "ownership_checked")
+    jb_str(&mut out, ":")
+    if sem.ownership_checked:
+        jb_str(&mut out, "true")
+    else:
+        jb_str(&mut out, "false")
+    jb_str(&mut out, ",")
+    jb_qstr(&mut out, "drop_elaborated")
+    jb_str(&mut out, ":")
+    if sem.drop_elaborated:
+        jb_str(&mut out, "true")
+    else:
+        jb_str(&mut out, "false")
     jb_str(&mut out, ",")
     jb_qstr(&mut out, "tir_fn_count")
     jb_str(&mut out, ":")
@@ -245,6 +263,8 @@ fn main() -> i32:
         return 1
 
     var emit_c: bool = false
+    var allow_unverified_ownership: bool = false
+    var strict_ownership: bool = false
     var opt_level: i32 = 0
     var target_idx: i32 = -1
     var out_idx: i32 = -1
@@ -253,6 +273,10 @@ fn main() -> i32:
     while i < argc:
         if arg_eq(i, "--emit-c"):
             emit_c = true
+        elif arg_eq(i, "--allow-unverified-ownership"):
+            allow_unverified_ownership = true
+        elif arg_eq(i, "--strict-ownership"):
+            strict_ownership = true
         elif arg_eq(i, "--format=json") or arg_eq(i, "--json"):
             json_mode = true
         elif arg_eq(i, "--release"):
@@ -303,7 +327,11 @@ fn main() -> i32:
     let prog_id = parser::parse_program(&mut p, &mut rep)
     var sem = checker::check_program(merged_src.ptr as *const u8, &(p.ar), prog_id, &mut rep)
     var tp = tir::lower_to_tir(&(p.ar), prog_id, &sem)
-    let tir_ok = tir::verify_tir(&mut tp, &mut rep)
+    // build 默认启用所有权/析构强门禁（Fail-Closed）；check/inspect 诚实报告 false，除非传入 --strict-ownership
+    var allow_unverified = allow_unverified_ownership
+    if (is_check or is_inspect) and !strict_ownership:
+        allow_unverified = true
+    let tir_ok = tir::verify_tir(&mut tp, &mut rep, allow_unverified)
 
     if diag::report_has_errors(&rep) or !tir_ok:
         let ep = "/tmp/wonc1_diag.txt"
@@ -318,6 +346,20 @@ fn main() -> i32:
                 cmd_s = "inspect"
             emit_json_result(cmd_s, "error", tname, merged_src.ptr as *const u8, &(p.ar), prog_id, &sem, &tp, &rep, is_inspect)
         else:
+            var eb = vec::bytebuf_new()
+            jb_str(&mut eb, "[ERROR] ")
+            if rep.first_code_len > 0:
+                unsafe:
+                    let cp = won_rt::won_rt_ptr_add(rep.pool.ptr as *mut unit, rep.first_code_off) as *const u8
+                    vec::bytebuf_append(&mut eb, cp, rep.first_code_len)
+            jb_str(&mut eb, ": ")
+            if rep.first_msg_len > 0:
+                unsafe:
+                    let mp2 = won_rt::won_rt_ptr_add(rep.pool.ptr as *mut unit, rep.first_msg_off) as *const u8
+                    vec::bytebuf_append(&mut eb, mp2, rep.first_msg_len)
+            jb_str(&mut eb, "\n")
+            write_stdout_buf(&eb)
+            vec::bytebuf_free(&mut eb)
             println("wonc error line/col:", rep.first_line, "|", rep.first_col)
             println("wonc check/build failed with diagnostics")
         tir::tir_free(&mut tp)
@@ -351,7 +393,7 @@ fn main() -> i32:
         vec::bytebuf_free(&mut merged_src)
         return 0
 
-    var c_buf = c11::emit_c11(tgt, merged_src.ptr as *const u8, &(p.ar), prog_id, &tp)
+    var c_buf = c11::emit_c11(tgt, merged_src.ptr as *const u8, &(p.ar), prog_id, &tp, allow_unverified_ownership)
 
     var out_ptr: *const u8
     var out_len: u64 = 0

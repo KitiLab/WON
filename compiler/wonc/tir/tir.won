@@ -56,7 +56,8 @@ pub fn lower_to_tir(ar: &ast::AstArena, prog_id: i64, sem: &checker::SemanticRes
         fn_count: 0,
         verified: false,
     }
-    if prog_id < 0 or !sem.ownership_checked or !sem.drop_elaborated:
+    // 仅在 AST 根节点无效时提前返回；ownership_ok 与 drop_ok 如实记录语义检查状态
+    if prog_id < 0:
         return tp
 
     let st = ast::node_a(ar, prog_id) as u64
@@ -74,18 +75,21 @@ pub fn lower_to_tir(ar: &ast::AstArena, prog_id: i64, sem: &checker::SemanticRes
         i = i + 1
     return tp
 
-// 独立 TIR 不变量验证器（Fail-Closed）
-pub fn verify_tir(tp: &mut TirProgram, rep: &mut diag::DiagReport) -> bool:
-    if !tp.ownership_ok or !tp.drop_ok:
-        let code = "WON-INT-001"
-        let msg = "TIR verification rejected uncertified program"
-        diag::report_add_error(&mut (*rep), code.as_bytes().as_ptr(), code.len() as u64, msg.as_bytes().as_ptr(), msg.len() as u64, 1, 1)
-        return false
+// 独立 TIR 不变量验证器（默认 Fail-Closed；仅在显式允许自举降级时放行构建且保持 verified=false）
+pub fn verify_tir(tp: &mut TirProgram, rep: &mut diag::DiagReport, allow_unverified_ownership: bool) -> bool:
     if tp.fn_count == 0:
         let code = "WON-INT-001"
         let msg = "TIR program has no functions"
         diag::report_add_error(&mut (*rep), code.as_bytes().as_ptr(), code.len() as u64, msg.as_bytes().as_ptr(), msg.len() as u64, 1, 1)
         return false
+    if !tp.ownership_ok or !tp.drop_ok:
+        tp.verified = false
+        if !allow_unverified_ownership:
+            let code = "WON-OWN-000"
+            let msg = "self-hosted ownership and drop analysis not implemented; pass --allow-unverified-ownership for bootstrap-only build"
+            diag::report_add_error(&mut (*rep), code.as_bytes().as_ptr(), code.len() as u64, msg.as_bytes().as_ptr(), msg.len() as u64, 1, 1)
+            return false
+        return true
     tp.verified = true
     return true
 

@@ -205,7 +205,7 @@ def run_debug(entry: Path, batch: bool = False, json_mode: bool = False) -> int:
         return 1
     with tempfile.TemporaryDirectory(prefix="won_dbg_") as td:
         bin_path = Path(td) / entry.stem
-        b = subprocess.run([str(wonc), "build", "--debug", "-o", str(bin_path), str(entry)], capture_output=True, text=True)
+        b = subprocess.run([str(wonc), "build", "--allow-unverified-ownership", "--debug", "-o", str(bin_path), str(entry)], capture_output=True, text=True)
         if b.returncode != 0:
             sys.stderr.write(b.stdout + b.stderr)
             return 1
@@ -260,7 +260,7 @@ def run_profile(entry: Path, runs: int = 5, json_mode: bool = False) -> int:
     with tempfile.TemporaryDirectory(prefix="won_prof_") as td:
         bin_path = Path(td) / entry.stem
         t_build0 = time.perf_counter()
-        b = subprocess.run([str(wonc), "build", "--release", "-o", str(bin_path), str(entry)], capture_output=True, text=True)
+        b = subprocess.run([str(wonc), "build", "--allow-unverified-ownership", "--release", "-o", str(bin_path), str(entry)], capture_output=True, text=True)
         build_s = time.perf_counter() - t_build0
         if b.returncode != 0:
             sys.stderr.write(b.stdout + b.stderr)

@@ -8,7 +8,7 @@
 
 ---
 
-[![Project Status](https://img.shields.io/badge/status-Phase%202C.3%20%28Read--Only%20Dynamic%20Slices%29-brightgreen.svg)](#4-current-development-status)
+[![Project Status](https://img.shields.io/badge/status-Phase%202%2F3%20%28wonc0%20IMPLEMENTED%2C%20wonc%20EXPERIMENTAL%29-blue.svg)](#4-current-development-status)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 [![Organization](https://img.shields.io/badge/org-KitiLab-black.svg)](https://github.com/KitiLab)
 
@@ -71,10 +71,10 @@ WON is **not** a wrapper around an existing runtime. It is designed from first p
                   TIR Optimization Passes
                            │  Optimized TIR
                            ▼
-                 C Code Generation Backend
+                  C Code Generation Backend
                            │  Generated Standard C Source
                            ▼
-                 Clang / GCC Native Compiler
+                  Clang / GCC Native Compiler
                            │  Machine Code
                            ▼
                Statically Linked Native Binary
@@ -87,24 +87,25 @@ The initial backend generates standard C code, harnessing decades of mature opti
 ## 4. Current Development Status
 
 > [!NOTE]
-> > **WON is in Phase 2 (Core Compiler). Phase 0B/0B.2, Phase 1A/1A.1–1A.2, Phase 1B Canonical Frontend, Phase 2A–2A.2.1 Semantic & C11 Subset Contract, Phase 2B.1–2B.3.2 (Ownership CFG, `@derive(Copy)`, Uninitialized `let`/`var`, Move Analysis, Non-Lexical Lifetimes, Reference Mutability/Provenance, Drop Elaboration & Validated FFI Ownership Contracts), Phase 2C.0 (Backend-Neutral TIR Model, Verified Frontend/Drop Lowering & Structural IR Verifier), Phase 2C.1 (TIR-Driven ISO C11 Backend & Validated Opaque Foreign Resource Native Drop Execution), Phase 2C.2.0–2C.2.1 (Native Aggregate Layout, L2 Descending Alignment, Tagged Enums, Option/Result, Try `?`, and Match Lowering), Phase 2C.2.2 (Owned String Runtime, Checked Allocator Wrappers, Geometric Growth, and Native `GlueString` Drop), and Phase 2C.3.0 (Read-Only Borrowed Dynamic Slices `&[T]`: Zero-Copy Views, Bounds-Safe Indexing, Subslicing, and Native Iteration) are `IMPLEMENTED`.**
+> **Reference Bootstrap Compiler (`compiler/poc`, `wonc0`): `IMPLEMENTED` (Phase 2 complete through 2C.4.4 + Phase 3 developer tooling).**
+> **Self-Hosted WON Compiler (`compiler/wonc`, `wonc`): `EXPERIMENTAL` (bootstrap stages 1–3 converge on its own subset, but full semantic/ownership/borrow/drop/TIR/bindgen parity with `wonc0` is `NOT IMPLEMENTED`; see [GO-REMOVAL-LEDGER.md](docs/self-hosting/GO-REMOVAL-LEDGER.md)).**
 >
-> The bootstrap compiler (`wonc0` under `compiler/poc/`) now implements strict UTF-8 validation (`WON-LEX-004`), the canonical Python-inspired indentation lexer (`INDENT`/`DEDENT`/`NEWLINE` off-side rule), recursive-descent/Pratt parser (Draft 0.1 EBNF + `@derive(Copy)` + uninit `let`/`var`), canonical interned type system (`internal/types`), hierarchical two-pass symbol table (`internal/symbols`), bidirectional type checker (`internal/checker`), place-based Ownership CFG, definite-init/move DFA, NLL borrow checker, Tarjan SCC per-field & candidate reference provenance (`internal/cfg`, `internal/borrow`), deterministic Drop Elaboration & FFI ownership contract lifecycle (`internal/drop`, `internal/bindgen`), backend-neutral TIR representation, verified lowering & independent verifier (`internal/tir`, `internal/tir/lower`), pure TIR-driven strict ISO C11 codegen & runtime FFI resource cleanup (`internal/codegen/c11`), C header ingestion, and autonomous AI coding-agent repair (`let` -> `var`).
+> The Go reference oracle (`wonc0` under `compiler/poc/`, ~38.6k LoC, 257 passing Go tests) implements strict UTF-8 validation (`WON-LEX-004`), the canonical Python-inspired indentation lexer (`INDENT`/`DEDENT`/`NEWLINE` off-side rule), recursive-descent/Pratt parser (Draft 0.1 EBNF + `@derive(Copy)` + uninit `let`/`var`), canonical interned type system (`internal/types`), hierarchical two-pass symbol table (`internal/symbols`), bidirectional type checker (`internal/checker`), place-based Ownership CFG, definite-init/move DFA, NLL borrow checker, Tarjan SCC per-field & candidate reference provenance (`internal/cfg`, `internal/borrow`), deterministic Drop Elaboration & FFI ownership contract lifecycle (`internal/drop`, `internal/bindgen`), backend-neutral TIR representation, verified lowering & independent verifier (`internal/tir`), pure TIR-driven strict ISO C11 codegen & runtime FFI resource cleanup (`internal/codegen/c11`, including slices `&[T]`/`&mut [T]`, `List<T>`, bounded generics, multi-file modules, incremental build cache, `zlib`/`sqlite3` FFI, and `wonc query`).
 >
-> *Note on Scope Boundary*: `wonc check` validates the complete Phase 2A semantic surface, Phase 2B.1–2B.3.2 ownership/move/borrow/NLL/Drop/FFI invariants, and Phase 2C.0 TIR lowering + structural verification (inspectable via `--dump-tir`). `wonc build` enforces `TypedProgram.OwnershipChecked == true && TypedProgram.DropElaborated == true`, lowers to verified TIR (`lower.LowerProgram`), runs the TIR-native `WON-GEN-002` capability validator, and emits strict ISO C11 via `internal/codegen/c11` (supporting C11 primitives, fixed local stack buffers, foreign C calls, native composite aggregates, owned `String` allocation/drop, string interpolation, and deterministic `DropFlag` / recursive aggregate cleanup). Read-only borrowed dynamic slices (`&[T]`, Phase 2C.3.0) are supported for local bindings: zero-copy views over fixed-size arrays (`arr.as_slice()`, `&arr` unsize coercion), runtime length, bounds-safe indexing, subslicing, and iteration. Mutable slices (`&mut [T]`), slice-typed function parameters/returns, slice FFI, slice comparison, generic monomorphization, user `impl Drop` trait dispatch, `@repr(C)` / `@repr(packed)` (`SPECIFIED`), `.wonbind` textual parser syntax (`SPECIFIED`), and concurrency runtimes (Phase 3) remain `SPECIFIED`/`PLANNED` and stay fail-closed via `WON-GEN-002`.
+> *Note on Self-Hosted Compiler (`compiler/wonc`)*: `compiler/wonc` (~2.9k LoC WON) can bootstrap itself through Stages 1–3 with bit-identical C11 convergence when invoked with `--allow-unverified-ownership`. By default, `wonc build` fails closed (`WON-OWN-000`) because full type checking, ownership CFG, NLL borrow checking, drop elaboration, TIR lowering, and Clang bindgen are `NOT IMPLEMENTED` in WON yet. Do not retire `compiler/poc/` until full parity and ADR-010 Criterion 10 owner sign-off are met.
 >
-> *Note on Static Linking*: Standalone static binary generation remains classified as `BLOCKED (Environment)` on this host due to missing system development archives (`libc.a`, `libz.a`). Dynamic native builds link against `/lib64/libz.so.1` and pass 100% of functional gates.
+> *Note on Static Linking*: Standalone `-static` linking is `UNDER INVESTIGATION` (environment-dependent on host archives such as `libc.a` and `libz.a`). Dynamic native builds link against host shared libraries and pass functional gates.
 
-### Working CLI Commands (`wonc`)
+### Working CLI Commands (`wonc0` / `wonc`)
 
 ```bash
-# Build the bootstrap compiler
+# Build the reference Go compiler (wonc0)
 cd compiler/poc && go build -o bin/wonc ./cmd/wonc
 
 # Parse canonical WON syntax (lexical + AST only)
 ./bin/wonc parse ../../tests/language-spec/valid/types/struct_and_enum.won
 
-# Check syntax and full Phase 2A semantics (with terminal or JSON output)
+# Check syntax and full Phase 2 semantics (with terminal or JSON output)
 ./bin/wonc check ../../examples/zlib_compression.won
 ./bin/wonc check ../../tests/language-spec/valid/types/struct_and_enum.won
 ./bin/wonc check --format=json ../../tests/language-spec/invalid/patterns/non_exhaustive_match.won
@@ -122,24 +123,21 @@ cd compiler/poc && go build -o bin/wonc ./cmd/wonc
 | Subsystem / Feature | Current Status | Specification Reference |
 | :--- | :--- | :--- |
 | Repository Architecture & Governance | `IMPLEMENTED` | [AGENTS.md](AGENTS.md), [GOVERNANCE.md](GOVERNANCE.md) |
-| Architecture Decision Records (ADRs 001–010) | `ACCEPTED` | [docs/decisions/](docs/decisions/) |
-| Ownership-Lite Architecture Decision (ADR-011) | `ACCEPTED` (Authorizes Phase 2B.1) | [ADR-011](docs/decisions/ADR-011-ownership-and-borrow-checking-semantics.md), [Approval Record](docs/decisions/OWNER-APPROVAL-ADR-011-2026-11-25.md) |
-| Native String & Aggregate Layout Decision (ADR-012) | `ACCEPTED` (Authorizes Phase 2C.2) | [ADR-012](docs/decisions/ADR-012-native-string-aggregate-layout-and-allocator.md), [Approval Record](docs/decisions/OWNER-APPROVAL-ADR-012-2026-11-28.md) |
+| Architecture Decision Records (ADRs 001–012) | `SPECIFIED` | [docs/decisions/](docs/decisions/) |
 | Language Specification (Draft 0.1) | `SPECIFIED` | [docs/language-spec/](docs/language-spec/README.md) |
-| Canonical Lexer (UTF-8 + Indentation EBNF) & Parser | `IMPLEMENTED` | [docs/language-spec/syntax-and-grammar.md](docs/language-spec/syntax-and-grammar.md) |
-| Core Semantic Analysis & Type System (Phase 2A / 2A.1) | `IMPLEMENTED` | [docs/compiler/phase-2a-semantic-analysis.md](docs/compiler/phase-2a-semantic-analysis.md), [docs/compiler/phase-2a.1-correctness-hardening.md](docs/compiler/phase-2a.1-correctness-hardening.md) |
-| Traits / Generic Monomorphization Solver | `SPECIFIED` (Phase 2B/2C) | [docs/language-spec/type-system.md](docs/language-spec/type-system.md) |
-| Ownership-Lite Analysis (CFG, Move, NLL Borrow, Mutability, Authority, Provenance, Drop Elaboration & FFI Contracts — Phase 2B.1–2B.3) | `IMPLEMENTED` (TIR/C11 Drop execution `IMPLEMENTED` in Phase 2C.1–2C.2.2) | [Phase 2B.0 Architecture](docs/compiler/phase-2b.0-ownership-architecture.md), [Phase 2B.2 Borrow/NLL/Prov](docs/compiler/phase-2b.2-borrow-checker-nll-provenance.md), [Phase 2B.2.1 Closure](docs/compiler/phase-2b.2.1-mutability-and-provenance-closure.md), [Phase 2B.2.2 Closure](docs/compiler/phase-2b.2.2-authority-and-invariant-closure.md), [Phase 2B.3 Drop & FFI](docs/compiler/phase-2b.3-drop-elaboration.md), [Ownership & Borrowing](docs/language-spec/ownership-and-borrowing.md), [ADR-011](docs/decisions/ADR-011-ownership-and-borrow-checking-semantics.md) |
-| Structured Concurrency & Zero-GIL | `SPECIFIED` (Runtime Phase 3) | [docs/language-spec/concurrency-model.md](docs/language-spec/concurrency-model.md) |
-| Self-Hosting & Bootstrap Pipeline | `SPECIFIED` | [docs/language-spec/self-hosting-and-bootstrap.md](docs/language-spec/self-hosting-and-bootstrap.md) |
-| Typed Intermediate Rep (TIR — Model, Lowering & Verifier) | `IMPLEMENTED` (Phase 2C.0) | [Phase 2C.0 TIR Foundation](docs/compiler/phase-2c.0-tir-foundation.md), [ADR-009](docs/decisions/ADR-009-typed-intermediate-representation-architecture.md), [Compiler & IR Spec](docs/language-spec/compiler-and-ir-requirements.md) |
-| TIR-Driven C11 Backend & Initial Native Drop Execution | `IMPLEMENTED` (Phase 2C.1; native ADT/`String` layout & drop `IMPLEMENTED` in Phase 2C.2.0–2C.2.2) | [Phase 2C.1 TIR C11 Backend](docs/compiler/phase-2c.1-tir-c11-backend.md), [Phase 2C.2 Native Layout & Resources](docs/compiler/phase-2c.2-native-layout-and-resource-representation.md), [ADR-001](docs/decisions/ADR-001-c-codegen-backend.md), [Phase 2A.2 Capability Matrix](docs/compiler/phase-2a.2-backend-capability-matrix.md) |
-| C Header Binding Engine (Clang AST) | `IMPLEMENTED` (zlib) | [ADR-006](docs/decisions/ADR-006-c-header-parsing-strategy.md) |
-| Phase 0B Proof of Concept | `IMPLEMENTED` | [docs/phase-0-proof-of-concept.md](docs/phase-0-proof-of-concept.md) |
-| AI Structured JSON Diagnostics | `IMPLEMENTED` | [docs/ai-native-design.md](docs/ai-native-design.md) |
-| AI Agent Autonomous Self-Repair | `IMPLEMENTED` | [docs/phase-0b-ai-agent-experiment.md](docs/phase-0b-ai-agent-experiment.md) |
-| Empirical Benchmark Suite (30 Runs) | `IMPLEMENTED` | [benchmarks/phase0/](benchmarks/phase0/) |
-| Static Linking (-static) | `BLOCKED (Environment)` | [docs/phase-0-proof-of-concept.md#4-static-linking-evaluation--environment-status](docs/phase-0-proof-of-concept.md#4-static-linking-evaluation--environment-status) |
+| Canonical Lexer (UTF-8 + Indentation EBNF) & Parser (`wonc0`) | `IMPLEMENTED` | [docs/language-spec/syntax-and-grammar.md](docs/language-spec/syntax-and-grammar.md) |
+| Core Semantic Analysis & Type System (`wonc0`) | `IMPLEMENTED` | [docs/compiler/phase-2a-semantic-analysis.md](docs/compiler/phase-2a-semantic-analysis.md), [docs/compiler/phase-2a.1-correctness-hardening.md](docs/compiler/phase-2a.1-correctness-hardening.md) |
+| Bounded Generics & Multi-File Modules (`wonc0`) | `IMPLEMENTED` | [docs/language-spec/type-system.md](docs/language-spec/type-system.md) |
+| Full Traits / Unbounded Generics | `SPECIFIED` | [docs/language-spec/type-system.md](docs/language-spec/type-system.md) |
+| Ownership-Lite Analysis (CFG, Move, NLL Borrow, Provenance, Drop & FFI — `wonc0`) | `IMPLEMENTED` | [Phase 2B.0 Architecture](docs/compiler/phase-2b.0-ownership-architecture.md), [Phase 2B.2 Borrow/NLL/Prov](docs/compiler/phase-2b.2-borrow-checker-nll-provenance.md), [Phase 2B.3 Drop & FFI](docs/compiler/phase-2b.3-drop-elaboration.md), [ADR-011](docs/decisions/ADR-011-ownership-and-borrow-checking-semantics.md) |
+| Typed Intermediate Rep (TIR — Model, Lowering & Verifier — `wonc0`) | `IMPLEMENTED` | [Phase 2C.0 TIR Foundation](docs/compiler/phase-2c.0-tir-foundation.md), [ADR-009](docs/decisions/ADR-009-typed-intermediate-representation-architecture.md) |
+| TIR-Driven C11 Backend & Native Drop Execution (`wonc0`) | `IMPLEMENTED` | [Phase 2C.1 TIR C11 Backend](docs/compiler/phase-2c.1-tir-c11-backend.md), [Phase 2C.2 Native Layout & Resources](docs/compiler/phase-2c.2-native-layout-and-resource-representation.md), [ADR-001](docs/decisions/ADR-001-c-codegen-backend.md) |
+| C Header Binding Engine (Clang AST — `wonc0`) | `IMPLEMENTED` | [ADR-006](docs/decisions/ADR-006-c-header-parsing-strategy.md) |
+| Self-Hosted WON Compiler (`compiler/wonc`) | `EXPERIMENTAL` | [GO-REMOVAL-LEDGER.md](docs/self-hosting/GO-REMOVAL-LEDGER.md), [ADR-010](docs/decisions/ADR-010-compiler-self-hosting-bootstrap-pipeline.md) |
+| Self-Hosted Ownership/Borrow/Drop/TIR/Bindgen Parity | `NOT IMPLEMENTED` | [GO-REMOVAL-LEDGER.md](docs/self-hosting/GO-REMOVAL-LEDGER.md) |
+| Developer CLI (`tools/won_cli`), LSP & AI Diagnostics | `IMPLEMENTED` | [docs/ai-native-design.md](docs/ai-native-design.md) |
+| Structured Concurrency & Zero-GIL Runtime | `SPECIFIED` | [docs/language-spec/concurrency-model.md](docs/language-spec/concurrency-model.md) |
+| Static Linking (`-static`) | `UNDER INVESTIGATION` | [docs/phase-0-proof-of-concept.md#4-static-linking-evaluation--environment-status](docs/phase-0-proof-of-concept.md#4-static-linking-evaluation--environment-status) |
 | Production Compiler (v1.0) | `PLANNED` | [docs/roadmap.md](docs/roadmap.md) |
 
 ---

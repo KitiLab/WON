@@ -31,8 +31,8 @@ jobs:
 
       - name: Stage 1 -> Stage 2 -> Stage 3 & Convergence
         run: |
-          /tmp/wonc1 build -o /tmp/wonc2 compiler/wonc/main.won
-          /tmp/wonc2 build -o /tmp/wonc3 compiler/wonc/main.won
+          /tmp/wonc1 build --allow-unverified-ownership -o /tmp/wonc2 compiler/wonc/main.won
+          /tmp/wonc2 build --allow-unverified-ownership -o /tmp/wonc3 compiler/wonc/main.won
           cmp -s /tmp/wonc2.won.c /tmp/wonc3.won.c
           if [ "$(uname -s)" = "Darwin" ]; then
             shasum -a 256 /tmp/wonc2.won.c /tmp/wonc3.won.c

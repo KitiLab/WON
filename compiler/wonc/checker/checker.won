@@ -134,9 +134,8 @@ pub fn check_program(src: *const u8, ar: &ast::AstArena, prog_id: i64, rep: &mut
                 res.enum_count = res.enum_count + 1
         i = i + 1
 
-    if !diag::report_has_errors(&mut (*rep)):
-        res.ownership_checked = true
-        res.drop_elaborated = true
+    // 诚实报告：当前自举编译器尚未实现所有权 CFG、借用/NLL 检查与析构展开，
+    // 因此 ownership_checked 与 drop_elaborated 必须保持为 false（禁止虚假放行）。
     return res
 
 pub fn semantic_free(res: &mut SemanticResult):
