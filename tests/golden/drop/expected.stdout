@@ -1,0 +1,10 @@
+PASS drop.copy_i64_no_drop
+PASS drop.ref_no_drop
+PASS drop.string_needs_drop
+PASS drop.noncopy_struct_needs_drop
+PASS drop.lifo_verified
+PASS drop.lifo_reverse_order
+PASS drop.lifo_op_drop
+PASS drop.moved_local_elided
+PASS drop.cond_drop_flag_synthesized
+ALL_DROP_GOLDEN_TESTS_PASSED

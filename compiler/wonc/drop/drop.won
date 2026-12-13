@@ -1,0 +1,113 @@
+#import <won_rt.h>
+import std::collections::vec
+import compiler::wonc::types::types
+import compiler::wonc::cfg::cfg
+import compiler::wonc::borrow::borrow
+
+// WON 自举确定性析构展开 (Deterministic Drop Elaboration) 与 DropFlag 合成
+// 对齐 compiler/poc/internal/drop/elaborator.go，消费 WP5 (cfg::ProgramCFG) 与
+// WP6 (borrow::BorrowSummary)，按作用域逆序声明顺序为每个非 Copy 拥有型局部生成
+// 无条件 OpDrop 或基于 DropFlag 的条件 OpCondDrop，产出 DropPlan 供 WP8 (TIR) 消费。
+
+// ==================== 1. 类型析构需求判定 ====================
+
+pub fn type_needs_drop(tctx: &types::TypeContext, ty_id: i64) -> bool:
+    if ty_id == types::ty_invalid():
+        return false
+    if types::type_is_copy(tctx, ty_id):
+        return false
+    let k = types::type_kind(tctx, ty_id)
+    if k == types::kind_string():
+        return true
+    if k == types::kind_struct() or k == types::kind_enum():
+        return true
+    if k == types::kind_array():
+        return type_needs_drop(tctx, types::type_elem(tctx, ty_id))
+    return false
+
+// ==================== 2. DropPlan 数据结构 ====================
+
+// events: 每条 6 个 i64 [fn_idx, sym_id, ty_id, op_kind (op_drop / op_cond_drop), drop_flag_id, scope_id]
+pub struct DropPlan:
+    pub var verified: bool
+    pub var funcs_elaborated: i64
+    pub var uncond_drops: i64
+    pub var cond_drops: i64
+    pub var drop_flags: i64
+    pub var events: vec::I64Buf
+    pub var event_count: i64
+
+pub fn drop_plan_new() -> DropPlan:
+    return DropPlan {
+        verified: false,
+        funcs_elaborated: 0,
+        uncond_drops: 0,
+        cond_drops: 0,
+        drop_flags: 0,
+        events: vec::i64buf_new(),
+        event_count: 0,
+    }
+
+pub fn drop_plan_free(dp: &mut DropPlan):
+    vec::i64buf_free(&mut (dp.events))
+    dp.verified = false
+    dp.event_count = 0
+
+pub fn drop_event_fn(dp: &DropPlan, idx: i64) -> i64:
+    return vec::i64buf_get(&(dp.events), (idx * 6) as u64)
+
+pub fn drop_event_sym(dp: &DropPlan, idx: i64) -> i64:
+    return vec::i64buf_get(&(dp.events), (idx * 6 + 1) as u64)
+
+pub fn drop_event_op(dp: &DropPlan, idx: i64) -> i64:
+    return vec::i64buf_get(&(dp.events), (idx * 6 + 3) as u64)
+
+pub fn drop_event_flag(dp: &DropPlan, idx: i64) -> i64:
+    return vec::i64buf_get(&(dp.events), (idx * 6 + 4) as u64)
+
+// ==================== 3. 确定性逆序析构展开引擎 ====================
+
+pub fn elaborate_program_drops(pc: &cfg::ProgramCFG, tctx: &types::TypeContext, bsum: &borrow::BorrowSummary) -> DropPlan:
+    var dp = drop_plan_new()
+    if !bsum.verified:
+        return dp
+    var fidx: i64 = 0
+    while fidx < pc.func_count:
+        let lst = cfg::func_local_start(pc, fidx)
+        let lcnt = cfg::func_local_count(pc, fidx)
+        var next_flag: i64 = 1
+        // 严格按逆序声明顺序 (LIFO) 展开函数内局部变量的析构点
+        var li = lcnt - 1
+        while li >= 0:
+            let gidx = lst + li
+            let sym_id = vec::i64buf_get(&(pc.locals), (gidx * 6) as u64)
+            let ty_id = vec::i64buf_get(&(pc.locals), (gidx * 6 + 1) as u64)
+            let scope_id = vec::i64buf_get(&(pc.locals), (gidx * 6 + 4) as u64)
+            if type_needs_drop(tctx, ty_id):
+                let st = borrow::summary_local_state(bsum, gidx)
+                if st == borrow::state_init():
+                    vec::i64buf_push(&mut (dp.events), fidx)
+                    vec::i64buf_push(&mut (dp.events), sym_id)
+                    vec::i64buf_push(&mut (dp.events), ty_id)
+                    vec::i64buf_push(&mut (dp.events), cfg::op_drop())
+                    vec::i64buf_push(&mut (dp.events), 0)
+                    vec::i64buf_push(&mut (dp.events), scope_id)
+                    dp.event_count = dp.event_count + 1
+                    dp.uncond_drops = dp.uncond_drops + 1
+                elif st == borrow::state_maybe_moved():
+                    let fid = next_flag
+                    next_flag = next_flag + 1
+                    vec::i64buf_push(&mut (dp.events), fidx)
+                    vec::i64buf_push(&mut (dp.events), sym_id)
+                    vec::i64buf_push(&mut (dp.events), ty_id)
+                    vec::i64buf_push(&mut (dp.events), cfg::op_cond_drop())
+                    vec::i64buf_push(&mut (dp.events), fid)
+                    vec::i64buf_push(&mut (dp.events), scope_id)
+                    dp.event_count = dp.event_count + 1
+                    dp.cond_drops = dp.cond_drops + 1
+                    dp.drop_flags = dp.drop_flags + 1
+            li = li - 1
+        dp.funcs_elaborated = dp.funcs_elaborated + 1
+        fidx = fidx + 1
+    dp.verified = true
+    return dp

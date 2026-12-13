@@ -8,6 +8,8 @@ import compiler::wonc::ast::ast
 import compiler::wonc::parser::parser
 import compiler::wonc::checker::checker
 import compiler::wonc::cfg::cfg
+import compiler::wonc::borrow::borrow
+import compiler::wonc::drop::drop
 import compiler::wonc::tir::tir
 import compiler::wonc::codegen::c11
 import compiler::wonc::modules::loader
@@ -266,6 +268,7 @@ fn main() -> i32:
     var emit_c: bool = false
     var allow_unverified_ownership: bool = false
     var strict_ownership: bool = false
+    var dump_tir: bool = false
     var opt_level: i32 = 0
     var target_idx: i32 = -1
     var out_idx: i32 = -1
@@ -278,6 +281,8 @@ fn main() -> i32:
             allow_unverified_ownership = true
         elif arg_eq(i, "--strict-ownership"):
             strict_ownership = true
+        elif arg_eq(i, "--dump-tir"):
+            dump_tir = true
         elif arg_eq(i, "--format=json") or arg_eq(i, "--json"):
             json_mode = true
         elif arg_eq(i, "--release"):
@@ -327,10 +332,23 @@ fn main() -> i32:
     var p = parser::parser_new(merged_src.ptr as *const u8, merged_src.len, ts)
     let prog_id = parser::parse_program(&mut p, &mut rep)
     var sem = checker::check_program(merged_src.ptr as *const u8, &(p.ar), prog_id, &mut rep)
+    var pcfg = cfg::program_cfg_new()
+    var bsum = borrow::summary_new(0)
+    var dplan = drop::drop_plan_new()
     if !diag::report_has_errors(&rep):
-        var pcfg = cfg::build_program_cfg(merged_src.ptr as *const u8, &(p.ar), prog_id, &mut (sem.tctx), &(sem.symtab))
         cfg::program_cfg_free(&mut pcfg)
-    var tp = tir::lower_to_tir(&(p.ar), prog_id, &sem)
+        pcfg = cfg::build_program_cfg(merged_src.ptr as *const u8, &(p.ar), prog_id, &mut (sem.tctx), &(sem.symtab))
+        borrow::summary_free(&mut bsum)
+        bsum = borrow::check_program_borrow(merged_src.ptr as *const u8, &pcfg, &mut rep)
+        sem.ownership_checked = bsum.verified
+        if bsum.verified:
+            drop::drop_plan_free(&mut dplan)
+            dplan = drop::elaborate_program_drops(&pcfg, &(sem.tctx), &bsum)
+            sem.drop_elaborated = dplan.verified
+    var tp = tir::lower_cfg_to_tir(&(p.ar), &pcfg, &dplan, sem.ownership_checked, sem.drop_elaborated)
+    drop::drop_plan_free(&mut dplan)
+    borrow::summary_free(&mut bsum)
+    cfg::program_cfg_free(&mut pcfg)
     // build 默认启用所有权/析构强门禁（Fail-Closed）；check/inspect 诚实报告 false，除非传入 --strict-ownership
     var allow_unverified = allow_unverified_ownership
     if (is_check or is_inspect) and !strict_ownership:
@@ -338,10 +356,6 @@ fn main() -> i32:
     let tir_ok = tir::verify_tir(&mut tp, &mut rep, allow_unverified)
 
     if diag::report_has_errors(&rep) or !tir_ok:
-        let ep = "/tmp/wonc1_diag.txt"
-        let _w = files::write_file_bytes(ep.as_bytes().as_ptr(), ep.len() as u64, rep.pool.ptr as *const u8, rep.pool.len)
-        let mp = "/tmp/wonc1_merged.won"
-        let _wm = files::write_file_bytes(mp.as_bytes().as_ptr(), mp.len() as u64, merged_src.ptr as *const u8, merged_src.len)
         if json_mode:
             var cmd_s = "build"
             if is_check:
@@ -396,6 +410,27 @@ fn main() -> i32:
         diag::report_free(&mut rep)
         vec::bytebuf_free(&mut merged_src)
         return 0
+
+    if dump_tir:
+        var tb = vec::bytebuf_new()
+        jb_str(&mut tb, "TIR(verified=")
+        if tp.verified:
+            jb_str(&mut tb, "true")
+        else:
+            jb_str(&mut tb, "false")
+        jb_str(&mut tb, ", fns=")
+        jb_u64(&mut tb, tp.fn_count)
+        jb_str(&mut tb, ", blocks=")
+        jb_u64(&mut tb, tp.block_count as u64)
+        jb_str(&mut tb, ", insts=")
+        jb_u64(&mut tb, tp.inst_count as u64)
+        jb_str(&mut tb, ", drops=")
+        jb_u64(&mut tb, tp.drop_count as u64)
+        jb_str(&mut tb, ", drop_flags=")
+        jb_u64(&mut tb, tp.drop_flag_count as u64)
+        jb_str(&mut tb, ")\n")
+        write_stdout_buf(&tb)
+        vec::bytebuf_free(&mut tb)
 
     var c_buf = c11::emit_c11(tgt, merged_src.ptr as *const u8, &(p.ar), prog_id, &tp, allow_unverified_ownership)
 

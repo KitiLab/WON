@@ -3,8 +3,15 @@ import std::collections::vec
 import compiler::wonc::ast::ast
 import compiler::wonc::diagnostics::diag
 import compiler::wonc::checker::checker
+import compiler::wonc::cfg::cfg
+import compiler::wonc::drop::drop
 
-// TIR 指令操作码（后端无关 Typed IR）
+// WON 自举后端无关类型化中间表示 (TIR) 降级与独立结构不变量验证器
+// 对齐 compiler/poc/internal/tir/{tir.go, verify.go} 与 internal/tir/lower，
+// 直接消费 WP5 (cfg::ProgramCFG) 与 WP7 (drop::DropPlan)，构建基本块/指令/析构表并验证所有 IR 不变量。
+
+// ==================== 1. TIR 指令操作码 ====================
+
 pub fn op_const_int() -> i64:
     return 1
 pub fn op_const_str() -> i64:
@@ -13,53 +20,200 @@ pub fn op_const_bool() -> i64:
     return 3
 pub fn op_copy() -> i64:
     return 4
-pub fn op_binary() -> i64:
+pub fn op_move() -> i64:
     return 5
-pub fn op_unary() -> i64:
+pub fn op_assign() -> i64:
     return 6
-pub fn op_call() -> i64:
+pub fn op_borrow_shared() -> i64:
     return 7
-pub fn op_foreign_call() -> i64:
+pub fn op_borrow_mut() -> i64:
     return 8
-pub fn op_return() -> i64:
+pub fn op_reborrow() -> i64:
     return 9
-pub fn op_branch() -> i64:
+pub fn op_call() -> i64:
     return 10
+pub fn op_aggregate() -> i64:
+    return 11
+pub fn op_drop() -> i64:
+    return 12
+pub fn op_cond_drop() -> i64:
+    return 13
+pub fn op_return() -> i64:
+    return 14
+pub fn op_nop() -> i64:
+    return 15
 
-// TIR 类型标识
-pub fn ty_unit() -> i64:
+// ==================== 2. TIR 基本块终结指令 ====================
+
+pub fn term_none() -> i64:
+    return 0
+pub fn term_goto() -> i64:
     return 1
-pub fn ty_bool() -> i64:
+pub fn term_switch() -> i64:
     return 2
-pub fn ty_i32() -> i64:
+pub fn term_return() -> i64:
     return 3
-pub fn ty_i64() -> i64:
+pub fn term_unreachable() -> i64:
     return 4
-pub fn ty_u64() -> i64:
-    return 5
-pub fn ty_str() -> i64:
-    return 6
 
-// 每条 TIR 函数描述占 5 个 i64: [ast_fn_id, name_off, name_len, ret_ty, inst_cnt]
+// ==================== 3. TirProgram 平坦竞技场 ====================
+
+// funcs  (8 * i64): [ast_fn_id, name_off, name_len, ret_ty, entry_bb, exit_bb, blk_start, blk_count]
+// blocks (5 * i64): [fn_idx, label_kind, term_kind, inst_start, inst_count]
+// insts  (5 * i64): [tir_op, place_id, ty_id, drop_flag_id, val_temp]
+// edges  (2 * i64): [src_bb, dst_bb]
 pub struct TirProgram:
     pub var ownership_ok: bool
     pub var drop_ok: bool
     pub var funcs: vec::I64Buf
     pub var fn_count: u64
+    pub var blocks: vec::I64Buf
+    pub var block_count: i64
+    pub var insts: vec::I64Buf
+    pub var inst_count: i64
+    pub var edges: vec::I64Buf
+    pub var edge_count: i64
+    pub var drop_count: i64
+    pub var drop_flag_count: i64
     pub var verified: bool
 
-pub fn lower_to_tir(ar: &ast::AstArena, prog_id: i64, sem: &checker::SemanticResult) -> TirProgram:
-    var tp = TirProgram {
-        ownership_ok: sem.ownership_checked,
-        drop_ok: sem.drop_elaborated,
+pub fn tir_new(ownership_ok: bool, drop_ok: bool) -> TirProgram:
+    return TirProgram {
+        ownership_ok: ownership_ok,
+        drop_ok: drop_ok,
         funcs: vec::i64buf_new(),
         fn_count: 0,
+        blocks: vec::i64buf_new(),
+        block_count: 0,
+        insts: vec::i64buf_new(),
+        inst_count: 0,
+        edges: vec::i64buf_new(),
+        edge_count: 0,
+        drop_count: 0,
+        drop_flag_count: 0,
         verified: false,
     }
-    // 仅在 AST 根节点无效时提前返回；ownership_ok 与 drop_ok 如实记录语义检查状态
+
+fn cfg_op_to_tir_op(cop: i64) -> i64:
+    if cop == cfg::op_copy():
+        return op_copy()
+    if cop == cfg::op_move():
+        return op_move()
+    if cop == cfg::op_assign() or cop == cfg::op_init_assign() or cop == cfg::op_reinit():
+        return op_assign()
+    if cop == cfg::op_borrow_shared():
+        return op_borrow_shared()
+    if cop == cfg::op_borrow_mut():
+        return op_borrow_mut()
+    if cop == cfg::op_reborrow():
+        return op_reborrow()
+    if cop == cfg::op_call():
+        return op_call()
+    if cop == cfg::op_aggregate():
+        return op_aggregate()
+    if cop == cfg::op_return():
+        return op_return()
+    if cop == cfg::op_drop():
+        return op_drop()
+    if cop == cfg::op_cond_drop():
+        return op_cond_drop()
+    return op_nop()
+
+// 从 CFG + DropPlan 降级构建真实后端无关 TIR
+pub fn lower_cfg_to_tir(ar: &ast::AstArena, pc: &cfg::ProgramCFG, dp: &drop::DropPlan, ownership_ok: bool, drop_ok: bool) -> TirProgram:
+    var tp = tir_new(ownership_ok, drop_ok)
+    tp.drop_count = dp.uncond_drops + dp.cond_drops
+    tp.drop_flag_count = dp.drop_flags
+
+    // 拷贝全部控制流边
+    var ei: i64 = 0
+    while ei < pc.edge_count:
+        let sbb = vec::i64buf_get(&(pc.edges), (ei * 2) as u64)
+        let dbb = vec::i64buf_get(&(pc.edges), (ei * 2 + 1) as u64)
+        vec::i64buf_push(&mut (tp.edges), sbb)
+        vec::i64buf_push(&mut (tp.edges), dbb)
+        tp.edge_count = tp.edge_count + 1
+        ei = ei + 1
+
+    var fidx: i64 = 0
+    while fidx < pc.func_count:
+        let ast_fn = vec::i64buf_get(&(pc.funcs), (fidx * 10) as u64)
+        let ret_ty = vec::i64buf_get(&(pc.funcs), (fidx * 10 + 2) as u64)
+        let entry_bb = cfg::func_entry(pc, fidx)
+        let exit_bb = cfg::func_exit(pc, fidx)
+        let bst = cfg::func_block_start(pc, fidx)
+        let bcnt = cfg::func_block_count(pc, fidx)
+        var noff: i64 = 0
+        var nlen: i64 = 0
+        if ast_fn >= 0:
+            noff = ast::node_off(ar, ast_fn) as i64
+            nlen = ast::node_len(ar, ast_fn) as i64
+
+        let tir_bst = tp.block_count
+        var bi: i64 = 0
+        while bi < bcnt:
+            let cbb = bst + bi
+            let lbl = cfg::block_label(pc, cbb)
+            let tk = cfg::block_term_kind(pc, cbb)
+            let inst_st = tp.inst_count
+
+            // 降级该基本块内的 CFG 语句为 TIR 指令
+            var sid = cfg::block_stmt_head(pc, cbb)
+            while sid >= 0:
+                let top = cfg_op_to_tir_op(cfg::stmt_kind(pc, sid))
+                if top != op_nop():
+                    vec::i64buf_push(&mut (tp.insts), top)
+                    vec::i64buf_push(&mut (tp.insts), cfg::stmt_place(pc, sid))
+                    vec::i64buf_push(&mut (tp.insts), cfg::stmt_type(pc, sid))
+                    vec::i64buf_push(&mut (tp.insts), 0)
+                    vec::i64buf_push(&mut (tp.insts), cfg::stmt_val_temp(pc, sid))
+                    tp.inst_count = tp.inst_count + 1
+                sid = cfg::stmt_next(pc, sid)
+
+            // 在 exit 基本块注入该函数的确定性析构指令 (OpDrop / OpCondDrop)
+            if cbb == exit_bb:
+                var di: i64 = 0
+                while di < dp.event_count:
+                    if drop::drop_event_fn(dp, di) == fidx:
+                        let dop = cfg_op_to_tir_op(drop::drop_event_op(dp, di))
+                        let dsym = drop::drop_event_sym(dp, di)
+                        let dty = vec::i64buf_get(&(dp.events), (di * 6 + 2) as u64)
+                        let dflg = drop::drop_event_flag(dp, di)
+                        vec::i64buf_push(&mut (tp.insts), dop)
+                        vec::i64buf_push(&mut (tp.insts), dsym)
+                        vec::i64buf_push(&mut (tp.insts), dty)
+                        vec::i64buf_push(&mut (tp.insts), dflg)
+                        vec::i64buf_push(&mut (tp.insts), 0)
+                        tp.inst_count = tp.inst_count + 1
+                    di = di + 1
+
+            let inst_cnt = tp.inst_count - inst_st
+            vec::i64buf_push(&mut (tp.blocks), fidx)
+            vec::i64buf_push(&mut (tp.blocks), lbl)
+            vec::i64buf_push(&mut (tp.blocks), tk)
+            vec::i64buf_push(&mut (tp.blocks), inst_st)
+            vec::i64buf_push(&mut (tp.blocks), inst_cnt)
+            tp.block_count = tp.block_count + 1
+            bi = bi + 1
+
+        vec::i64buf_push(&mut (tp.funcs), ast_fn)
+        vec::i64buf_push(&mut (tp.funcs), noff)
+        vec::i64buf_push(&mut (tp.funcs), nlen)
+        vec::i64buf_push(&mut (tp.funcs), ret_ty)
+        vec::i64buf_push(&mut (tp.funcs), entry_bb)
+        vec::i64buf_push(&mut (tp.funcs), exit_bb)
+        vec::i64buf_push(&mut (tp.funcs), tir_bst)
+        vec::i64buf_push(&mut (tp.funcs), bcnt)
+        tp.fn_count = tp.fn_count + 1
+        fidx = fidx + 1
+
+    return tp
+
+// 兼容旧签名的包装函数（无 CFG 时仅用于兼容）
+pub fn lower_to_tir(ar: &ast::AstArena, prog_id: i64, sem: &checker::SemanticResult) -> TirProgram:
+    var tp = tir_new(sem.ownership_checked, sem.drop_elaborated)
     if prog_id < 0:
         return tp
-
     let st = ast::node_a(ar, prog_id) as u64
     let cnt = ast::node_b(ar, prog_id) as u64
     var i: u64 = 0
@@ -69,30 +223,80 @@ pub fn lower_to_tir(ar: &ast::AstArena, prog_id: i64, sem: &checker::SemanticRes
             vec::i64buf_push(&mut (tp.funcs), decl_id)
             vec::i64buf_push(&mut (tp.funcs), ast::node_off(ar, decl_id) as i64)
             vec::i64buf_push(&mut (tp.funcs), ast::node_len(ar, decl_id) as i64)
-            vec::i64buf_push(&mut (tp.funcs), ty_i32())
-            vec::i64buf_push(&mut (tp.funcs), 1)
+            vec::i64buf_push(&mut (tp.funcs), 0)
+            vec::i64buf_push(&mut (tp.funcs), 0)
+            vec::i64buf_push(&mut (tp.funcs), 0)
+            vec::i64buf_push(&mut (tp.funcs), 0)
+            vec::i64buf_push(&mut (tp.funcs), 0)
             tp.fn_count = tp.fn_count + 1
         i = i + 1
     return tp
 
-// 独立 TIR 不变量验证器（默认 Fail-Closed；仅在显式允许自举降级时放行构建且保持 verified=false）
+// ==================== 4. 独立 TIR 结构不变量验证器 ====================
+
 pub fn verify_tir(tp: &mut TirProgram, rep: &mut diag::DiagReport, allow_unverified_ownership: bool) -> bool:
+    tp.verified = false
     if tp.fn_count == 0:
         let code = "WON-INT-001"
         let msg = "TIR program has no functions"
         diag::report_add_error(&mut (*rep), code.as_bytes().as_ptr(), code.len() as u64, msg.as_bytes().as_ptr(), msg.len() as u64, 1, 1)
         return false
+
+    // 不变量 1：每个函数必须至少有 entry 与 exit 两个基本块，且入口/出口块号在合法范围内
+    var fi: u64 = 0
+    while fi < tp.fn_count:
+        let entry_bb = vec::i64buf_get(&(tp.funcs), fi * 8 + 4)
+        let exit_bb = vec::i64buf_get(&(tp.funcs), fi * 8 + 5)
+        let bcnt = vec::i64buf_get(&(tp.funcs), fi * 8 + 7)
+        if bcnt < 2 or entry_bb < 0 or exit_bb < 0 or entry_bb >= tp.block_count or exit_bb >= tp.block_count:
+            let code2 = "WON-INT-002"
+            let msg2 = "TIR function missing valid entry/exit basic blocks"
+            diag::report_add_error(&mut (*rep), code2.as_bytes().as_ptr(), code2.len() as u64, msg2.as_bytes().as_ptr(), msg2.len() as u64, 1, 1)
+            return false
+        fi = fi + 1
+
+    // 不变量 2：所有基本块必须具有已封口的合法终结指令 (非 TermNone)
+    var bi: i64 = 0
+    while bi < tp.block_count:
+        let tk = vec::i64buf_get(&(tp.blocks), (bi * 5 + 2) as u64)
+        if tk == term_none():
+            let code3 = "WON-INT-003"
+            let msg3 = "TIR basic block has unterminated TermNone"
+            diag::report_add_error(&mut (*rep), code3.as_bytes().as_ptr(), code3.len() as u64, msg3.as_bytes().as_ptr(), msg3.len() as u64, 1, 1)
+            return false
+        bi = bi + 1
+
+    // 不变量 3：所有控制流边的源块与目标块必须在 [0, block_count) 范围内
+    var ei: i64 = 0
+    while ei < tp.edge_count:
+        let sbb = vec::i64buf_get(&(tp.edges), (ei * 2) as u64)
+        let dbb = vec::i64buf_get(&(tp.edges), (ei * 2 + 1) as u64)
+        if sbb < 0 or sbb >= tp.block_count or dbb < 0 or dbb >= tp.block_count:
+            let code4 = "WON-INT-004"
+            let msg4 = "TIR CFG edge references out-of-bounds basic block"
+            diag::report_add_error(&mut (*rep), code4.as_bytes().as_ptr(), code4.len() as u64, msg4.as_bytes().as_ptr(), msg4.len() as u64, 1, 1)
+            return false
+        ei = ei + 1
+
+    // 不变量 4：所有权分析与确定性析构展开必须通过（Fail-Closed）
     if !tp.ownership_ok or !tp.drop_ok:
-        tp.verified = false
         if !allow_unverified_ownership:
-            let code = "WON-OWN-000"
-            let msg = "self-hosted ownership and drop analysis not implemented; pass --allow-unverified-ownership for bootstrap-only build"
-            diag::report_add_error(&mut (*rep), code.as_bytes().as_ptr(), code.len() as u64, msg.as_bytes().as_ptr(), msg.len() as u64, 1, 1)
+            let code5 = "WON-OWN-000"
+            let msg5 = "self-hosted ownership and drop analysis not verified; pass --allow-unverified-ownership for bootstrap-only build"
+            diag::report_add_error(&mut (*rep), code5.as_bytes().as_ptr(), code5.len() as u64, msg5.as_bytes().as_ptr(), msg5.len() as u64, 1, 1)
             return false
         return true
+
     tp.verified = true
     return true
 
 pub fn tir_free(tp: &mut TirProgram):
     vec::i64buf_free(&mut (tp.funcs))
+    vec::i64buf_free(&mut (tp.blocks))
+    vec::i64buf_free(&mut (tp.insts))
+    vec::i64buf_free(&mut (tp.edges))
     tp.fn_count = 0
+    tp.block_count = 0
+    tp.inst_count = 0
+    tp.edge_count = 0
+    tp.verified = false

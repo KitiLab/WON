@@ -138,28 +138,40 @@ def main() -> int:
         assert res.returncode == 0, f"self check failed: {res.stdout}\n{res.stderr}"
         print("[PASS] check compiler/wonc/main.won")
 
-        # 1b. WP1 regression: honest ownership_checked/drop_elaborated=false and fail-closed default build
+        # 1b. WP6-WP8 regression: real ownership_checked/drop_elaborated/tir_verified=true and real borrow rejection
         jchk = run_cmd([str(wonc), "check", "--format=json", "compiler/wonc/main.won"], cwd=repo_root)
         assert jchk.returncode == 0, f"json check failed: {jchk.stdout}\n{jchk.stderr}"
         jdata = json.loads(jchk.stdout)
-        assert jdata["facts"]["ownership_checked"] is False, f"expected ownership_checked=false, got {jdata}"
-        assert jdata["facts"]["drop_elaborated"] is False, f"expected drop_elaborated=false, got {jdata}"
-        assert jdata["facts"]["tir_verified"] is False, f"expected tir_verified=false, got {jdata}"
-        print("[PASS] regression/honest_ownership_flags (ownership_checked=false, drop_elaborated=false)")
+        assert jdata["facts"]["ownership_checked"] is True, f"expected ownership_checked=true, got {jdata}"
+        assert jdata["facts"]["drop_elaborated"] is True, f"expected drop_elaborated=true, got {jdata}"
+        assert jdata["facts"]["tir_verified"] is True, f"expected tir_verified=true, got {jdata}"
+        print("[PASS] regression/verified_ownership_flags (ownership_checked=true, drop_elaborated=true, tir_verified=true)")
 
         schk = run_cmd([str(wonc), "check", "--strict-ownership", "--format=json", "compiler/wonc/main.won"], cwd=repo_root)
-        assert schk.returncode != 0, "strict-ownership check unexpectedly succeeded"
-        sdata = json.loads(schk.stdout)
-        assert sdata["first_code"] == "WON-OWN-000", f"expected WON-OWN-000, got {sdata}"
-        print("[PASS] regression/strict_ownership_check_rejects (WON-OWN-000)")
+        assert schk.returncode == 0, f"strict-ownership check failed: {schk.stdout}\n{schk.stderr}"
+        print("[PASS] regression/strict_ownership_check_passes")
 
         gate_src = tmp_dir / "gate_probe.won"
         gate_src.write_text("fn main() -> i32:\n    return 0\n", encoding="utf-8")
-        gb = run_cmd([str(wonc), "build", "-o", str(tmp_dir / "gate_probe"), str(gate_src)], cwd=repo_root)
-        assert gb.returncode != 0 and "WON-OWN-000" in (gb.stdout + gb.stderr), (
-            f"default build without --allow-unverified-ownership should fail closed with WON-OWN-000, got rc={gb.returncode}: {gb.stdout}{gb.stderr}"
+        gb = run_cmd([str(wonc), "build", "--dump-tir", "-o", str(tmp_dir / "gate_probe"), str(gate_src)], cwd=repo_root)
+        assert gb.returncode == 0 and "TIR(verified=true" in gb.stdout, (
+            f"default build with --dump-tir should pass with verified TIR, got rc={gb.returncode}: {gb.stdout}{gb.stderr}"
         )
-        print("[PASS] regression/fail_closed_build_gate (WON-OWN-000)")
+        print("[PASS] regression/default_verified_build_and_dump_tir")
+
+        neg_borrow_cases = [
+            ("neg_use_after_move", "WON-MEM-001", "struct B:\n    v: i64\nfn take(b: B) -> i64:\n    return b.v\nfn main() -> i32:\n    let x = B { v: 1 }\n    let _a = take(x)\n    let _b = take(x)\n    return 0\n"),
+            ("neg_return_local_ref", "WON-MEM-003", "fn bad() -> &i64:\n    let x: i64 = 1\n    return &x\nfn main() -> i32:\n    return 0\n"),
+            ("neg_double_mut_borrow", "WON-MEM-005", "fn pair(a: &mut i64, b: &mut i64) -> i64:\n    return 0\nfn main() -> i32:\n    var x: i64 = 1\n    let r1 = &mut x\n    let r2 = &mut x\n    let _v = pair(r1, r2)\n    return 0\n"),
+        ]
+        for bname, bcode, bsrc in neg_borrow_cases:
+            bp = tmp_dir / f"{bname}.won"
+            bp.write_text(bsrc, encoding="utf-8")
+            bres = run_cmd([str(wonc), "build", "-o", str(tmp_dir / bname), str(bp)], cwd=repo_root)
+            assert bres.returncode != 0 and bcode in (bres.stdout + bres.stderr), (
+                f"{bname} should fail with {bcode}, got rc={bres.returncode}: {bres.stdout}{bres.stderr}"
+            )
+            print(f"[PASS] regression/{bname} ({bcode})")
 
         # 2. Positive cases (+ optional differential against wonc0 + ASan/UBSan)
         for name, src, exp_rc, exp_out in POSITIVE_CASES:
@@ -167,7 +179,7 @@ def main() -> int:
             bin_path = tmp_dir / name
             src_path.write_text(src, encoding="utf-8")
 
-            b = run_cmd([str(wonc), "build", "--allow-unverified-ownership", "-o", str(bin_path), str(src_path)], cwd=repo_root)
+            b = run_cmd([str(wonc), "build", "-o", str(bin_path), str(src_path)], cwd=repo_root)
             assert b.returncode == 0, f"{name} build failed:\n{b.stdout}\n{b.stderr}"
 
             r = run_cmd([str(bin_path)], cwd=tmp_dir)

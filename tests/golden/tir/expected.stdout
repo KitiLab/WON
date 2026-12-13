@@ -1,0 +1,9 @@
+PASS tir.lower_and_verify_ok
+PASS tir.fn_and_block_counts
+PASS tir.drop_metadata_preserved
+PASS tir.reject_empty_001
+PASS tir.reject_bad_entry_exit_002
+PASS tir.reject_unterminated_003
+PASS tir.reject_oob_edge_004
+PASS tir.fail_closed_own_000
+ALL_TIR_GOLDEN_TESTS_PASSED

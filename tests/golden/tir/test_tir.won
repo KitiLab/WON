@@ -1,0 +1,121 @@
+#import <won_rt.h>
+import std::collections::vec
+import std::strings::utf8
+import compiler::wonc::diagnostics::diag
+import compiler::wonc::lexer::lexer
+import compiler::wonc::ast::ast
+import compiler::wonc::parser::parser
+import compiler::wonc::checker::checker
+import compiler::wonc::cfg::cfg
+import compiler::wonc::borrow::borrow
+import compiler::wonc::drop::drop
+import compiler::wonc::tir::tir
+
+fn print_ok(name: &str, ok: bool) -> i32:
+    if ok:
+        unsafe:
+            let pfx = "PASS "
+            won_rt::won_rt_write_stdout(pfx.as_bytes().as_ptr(), pfx.len() as u64)
+            won_rt::won_rt_write_stdout(name.as_bytes().as_ptr(), name.len() as u64)
+            let nl = "\n"
+            won_rt::won_rt_write_stdout(nl.as_bytes().as_ptr(), 1)
+        return 0
+    unsafe:
+        let pfx = "FAIL "
+        won_rt::won_rt_write_stdout(pfx.as_bytes().as_ptr(), pfx.len() as u64)
+        won_rt::won_rt_write_stdout(name.as_bytes().as_ptr(), name.len() as u64)
+        let nl = "\n"
+        won_rt::won_rt_write_stdout(nl.as_bytes().as_ptr(), 1)
+    return 1
+
+fn code_matches(rep: &diag::DiagReport, expected: &str) -> bool:
+    if rep.first_code_len != (expected.len() as u64):
+        return false
+    var cp: *const u8 = expected.as_bytes().as_ptr()
+    unsafe:
+        cp = won_rt::won_rt_ptr_add(rep.pool.ptr as *mut unit, rep.first_code_off) as *const u8
+    return utf8::bytes_equal(cp, rep.first_code_len, expected.as_bytes().as_ptr(), expected.len() as u64)
+
+fn main() -> i32:
+    var failures: i32 = 0
+
+    // 1. 完整管线降级 CFG+Drop -> TIR 并通过所有结构不变量验证
+    let src = "struct Res:\n    v: i64\nfn f(c: bool) -> i64:\n    let r = Res { v: 10 }\n    if c:\n        return r.v\n    return 0\n"
+    var rep = diag::report_new()
+    var ts = lexer::tokenize(src.as_bytes().as_ptr(), src.len() as u64, &mut rep)
+    var p = parser::parser_new(src.as_bytes().as_ptr(), src.len() as u64, ts)
+    let pid = parser::parse_program(&mut p, &mut rep)
+    var sem = checker::check_program(src.as_bytes().as_ptr(), &(p.ar), pid, &mut rep)
+    var pcfg = cfg::build_program_cfg(src.as_bytes().as_ptr(), &(p.ar), pid, &mut (sem.tctx), &(sem.symtab))
+    var bsum = borrow::check_program_borrow(src.as_bytes().as_ptr(), &pcfg, &mut rep)
+    var dplan = drop::elaborate_program_drops(&pcfg, &(sem.tctx), &bsum)
+    var tp = tir::lower_cfg_to_tir(&(p.ar), &pcfg, &dplan, bsum.verified, dplan.verified)
+    let ok1 = tir::verify_tir(&mut tp, &mut rep, false)
+    failures = failures + print_ok("tir.lower_and_verify_ok", ok1 and tp.verified)
+    failures = failures + print_ok("tir.fn_and_block_counts", tp.fn_count == 1 and tp.block_count >= 4 and tp.inst_count > 0)
+    failures = failures + print_ok("tir.drop_metadata_preserved", tp.drop_count >= 1)
+
+    // 2. 负向测试: WON-INT-001 (空程序无函数)
+    var tp_empty = tir::tir_new(true, true)
+    var rep_e1 = diag::report_new()
+    let ok_e1 = tir::verify_tir(&mut tp_empty, &mut rep_e1, false)
+    failures = failures + print_ok("tir.reject_empty_001", !ok_e1 and code_matches(&rep_e1, "WON-INT-001"))
+    diag::report_free(&mut rep_e1)
+    tir::tir_free(&mut tp_empty)
+
+    // 3. 负向测试: WON-INT-002 (函数入口/出口块号越界)
+    var tp_bad_fn = tir::tir_new(true, true)
+    vec::i64buf_push(&mut (tp_bad_fn.funcs), 0)
+    vec::i64buf_push(&mut (tp_bad_fn.funcs), 0)
+    vec::i64buf_push(&mut (tp_bad_fn.funcs), 1)
+    vec::i64buf_push(&mut (tp_bad_fn.funcs), 0)
+    vec::i64buf_push(&mut (tp_bad_fn.funcs), 99)
+    vec::i64buf_push(&mut (tp_bad_fn.funcs), 100)
+    vec::i64buf_push(&mut (tp_bad_fn.funcs), 0)
+    vec::i64buf_push(&mut (tp_bad_fn.funcs), 1)
+    tp_bad_fn.fn_count = 1
+    var rep_e2 = diag::report_new()
+    let ok_e2 = tir::verify_tir(&mut tp_bad_fn, &mut rep_e2, false)
+    failures = failures + print_ok("tir.reject_bad_entry_exit_002", !ok_e2 and code_matches(&rep_e2, "WON-INT-002"))
+    diag::report_free(&mut rep_e2)
+    tir::tir_free(&mut tp_bad_fn)
+
+    // 4. 负向测试: WON-INT-003 (基本块缺少终结指令 TermNone)
+    vec::i64buf_set(&mut (tp.blocks), 2, tir::term_none())
+    var rep_e3 = diag::report_new()
+    let ok_e3 = tir::verify_tir(&mut tp, &mut rep_e3, false)
+    failures = failures + print_ok("tir.reject_unterminated_003", !ok_e3 and code_matches(&rep_e3, "WON-INT-003"))
+    diag::report_free(&mut rep_e3)
+    vec::i64buf_set(&mut (tp.blocks), 2, tir::term_goto())
+
+    // 5. 负向测试: WON-INT-004 (控制流边引用越界基本块)
+    vec::i64buf_push(&mut (tp.edges), 0)
+    vec::i64buf_push(&mut (tp.edges), 9999)
+    tp.edge_count = tp.edge_count + 1
+    var rep_e4 = diag::report_new()
+    let ok_e4 = tir::verify_tir(&mut tp, &mut rep_e4, false)
+    failures = failures + print_ok("tir.reject_oob_edge_004", !ok_e4 and code_matches(&rep_e4, "WON-INT-004"))
+    diag::report_free(&mut rep_e4)
+    tp.edge_count = tp.edge_count - 1
+
+    // 6. 负向测试: WON-OWN-000 (Fail-Closed: 未验证所有权时默认拒绝)
+    tp.ownership_ok = false
+    var rep_e5 = diag::report_new()
+    let ok_e5 = tir::verify_tir(&mut tp, &mut rep_e5, false)
+    failures = failures + print_ok("tir.fail_closed_own_000", !ok_e5 and code_matches(&rep_e5, "WON-OWN-000"))
+    diag::report_free(&mut rep_e5)
+
+    tir::tir_free(&mut tp)
+    drop::drop_plan_free(&mut dplan)
+    borrow::summary_free(&mut bsum)
+    cfg::program_cfg_free(&mut pcfg)
+    checker::semantic_free(&mut sem)
+    ast::arena_free(&mut (p.ar))
+    lexer::ts_free(&mut (p.ts))
+    diag::report_free(&mut rep)
+
+    if failures == 0:
+        println("ALL_TIR_GOLDEN_TESTS_PASSED")
+        return 0
+    println("TIR_GOLDEN_FAILURES:", failures)
+    return 1

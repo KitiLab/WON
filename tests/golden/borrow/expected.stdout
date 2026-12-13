@@ -1,0 +1,17 @@
+PASS borrow.copy_multi_use
+PASS borrow.use_after_move_001
+PASS borrow.maybe_moved_branch_001
+PASS borrow.reinit_after_move_ok
+PASS borrow.return_local_ref_003
+PASS borrow.return_param_ref_ok
+PASS borrow.shared_and_mut_conflict_004
+PASS borrow.read_while_mut_borrowed_004
+PASS borrow.double_mut_borrow_005
+PASS borrow.assign_while_borrowed_006
+PASS borrow.move_while_borrowed_006
+PASS borrow.uninit_use_008
+PASS borrow.move_out_of_deref_010
+PASS borrow.nll_last_use_release_ok
+PASS borrow.disjoint_field_borrows_ok
+PASS borrow.multi_shared_borrows_ok
+ALL_BORROW_GOLDEN_TESTS_PASSED

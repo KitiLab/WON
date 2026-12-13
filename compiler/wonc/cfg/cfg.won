@@ -587,6 +587,9 @@ fn add_edge(pc: &mut ProgramCFG, src_bb: i64, dst_bb: i64):
 fn set_term_goto(pc: &mut ProgramCFG, bb: i64, target: i64, span_off: u64):
     if bb < 0 or block_term_kind(&(*pc), bb) != term_none():
         return
+    if block_label(&(*pc), bb) == lbl_unreachable():
+        set_term_unreachable(&mut (*pc), bb, span_off)
+        return
     vec::i64buf_set(&mut (pc.blocks), (bb * 8 + 2) as u64, term_goto())
     vec::i64buf_set(&mut (pc.blocks), (bb * 8 + 6) as u64, span_off as i64)
     add_edge(&mut (*pc), bb, target)
@@ -666,13 +669,19 @@ fn fb_cur_scope(fb: &FnBuilder) -> i64:
         return 0
     return vec::i64buf_get(&(fb.scope_stack), ((fb.scope_depth - 1) * 4) as u64)
 
+fn buf_write_at(buf: &mut vec::I64Buf, idx: u64, val: i64):
+    while buf.len <= idx:
+        vec::i64buf_push(&mut (*buf), 0)
+    vec::i64buf_set(&mut (*buf), idx, val)
+
 fn fb_push_scope(fb: &mut FnBuilder, pc: &mut ProgramCFG, loop_brk: i64, loop_cnt: i64, span_off: u64) -> i64:
     let sid = fb.next_scope
     fb.next_scope = fb.next_scope + 1
-    vec::i64buf_push(&mut (fb.scope_stack), sid)
-    vec::i64buf_push(&mut (fb.scope_stack), fb.binding_count)
-    vec::i64buf_push(&mut (fb.scope_stack), loop_brk)
-    vec::i64buf_push(&mut (fb.scope_stack), loop_cnt)
+    let base = (fb.scope_depth * 4) as u64
+    buf_write_at(&mut (fb.scope_stack), base, sid)
+    buf_write_at(&mut (fb.scope_stack), base + 1, fb.binding_count)
+    buf_write_at(&mut (fb.scope_stack), base + 2, loop_brk)
+    buf_write_at(&mut (fb.scope_stack), base + 3, loop_cnt)
     fb.scope_depth = fb.scope_depth + 1
     emit_stmt(&mut (*pc), fb.cur_bb, op_scope_enter(), invalid_place(), 0, sid, span_off, 0, 0, invalid_place(), 0, 0)
     return sid
@@ -695,9 +704,7 @@ fn fb_pop_scope(fb: &mut FnBuilder, pc: &mut ProgramCFG, span_off: u64):
         i = i - 1
     emit_stmt(&mut (*pc), fb.cur_bb, op_scope_exit(), invalid_place(), 0, sid, span_off, 0, 0, invalid_place(), 0, 0)
     fb.binding_count = mark
-    fb.bindings.len = (mark * 6) as u64
     fb.scope_depth = top
-    fb.scope_stack.len = (top * 4) as u64
 
 // 展开当前所有活动作用域的退出事件（用于 return / ? 早退，不破坏栈帧以供后续分支继续使用）
 fn fb_emit_unwind_to(fb: &FnBuilder, pc: &mut ProgramCFG, target_depth: i64, span_off: u64):
@@ -728,12 +735,13 @@ fn fb_bind_local(fb: &mut FnBuilder, pc: &mut ProgramCFG, name_hash: i64, ty_id:
     var pv: i64 = 0
     if is_param:
         pv = 1
-    vec::i64buf_push(&mut (fb.bindings), name_hash)
-    vec::i64buf_push(&mut (fb.bindings), sym_id)
-    vec::i64buf_push(&mut (fb.bindings), ty_id)
-    vec::i64buf_push(&mut (fb.bindings), mv)
-    vec::i64buf_push(&mut (fb.bindings), pv)
-    vec::i64buf_push(&mut (fb.bindings), sid)
+    let bbase = (fb.binding_count * 6) as u64
+    buf_write_at(&mut (fb.bindings), bbase, name_hash)
+    buf_write_at(&mut (fb.bindings), bbase + 1, sym_id)
+    buf_write_at(&mut (fb.bindings), bbase + 2, ty_id)
+    buf_write_at(&mut (fb.bindings), bbase + 3, mv)
+    buf_write_at(&mut (fb.bindings), bbase + 4, pv)
+    buf_write_at(&mut (fb.bindings), bbase + 5, sid)
     fb.binding_count = fb.binding_count + 1
 
     vec::i64buf_push(&mut (pc.locals), sym_id)

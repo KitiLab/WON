@@ -52,8 +52,8 @@ fi
 
 echo "==> [2/7] Running Stage 1 -> Stage 2 -> Stage 3 self-hosting bootstrap & convergence..."
 (cd "${REPO_ROOT}" && "${WONC0_BIN}" build -no-cache -o "${TMP_DIR}/wonc1" compiler/wonc/main.won)
-(cd "${REPO_ROOT}" && "${TMP_DIR}/wonc1" build --allow-unverified-ownership -o "${TMP_DIR}/wonc2" compiler/wonc/main.won)
-(cd "${REPO_ROOT}" && "${TMP_DIR}/wonc2" build --allow-unverified-ownership -o "${TMP_DIR}/wonc3" compiler/wonc/main.won)
+(cd "${REPO_ROOT}" && "${TMP_DIR}/wonc1" build -o "${TMP_DIR}/wonc2" compiler/wonc/main.won)
+(cd "${REPO_ROOT}" && "${TMP_DIR}/wonc2" build -o "${TMP_DIR}/wonc3" compiler/wonc/main.won)
 
 if ! cmp -s "${TMP_DIR}/wonc2.won.c" "${TMP_DIR}/wonc3.won.c"; then
     echo "ERROR: Stage-2 and Stage-3 C11 outputs differ!" >&2
