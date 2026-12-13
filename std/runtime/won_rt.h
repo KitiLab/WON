@@ -1,6 +1,12 @@
 #ifndef WON_RUNTIME_RT_H
 #define WON_RUNTIME_RT_H
 
+#ifdef __APPLE__
+#ifndef _DARWIN_C_SOURCE
+#define _DARWIN_C_SOURCE
+#endif
+#endif
+
 #ifndef _POSIX_C_SOURCE
 #define _POSIX_C_SOURCE 200809L
 #endif
@@ -18,7 +24,6 @@
 #include <time.h>
 #include <unistd.h>
 #include <pthread.h>
-#include <stdatomic.h>
 #include <sys/socket.h>
 #include <netinet/in.h>
 #include <arpa/inet.h>
@@ -398,30 +403,30 @@ static inline void won_rt_write_stdout(const uint8_t *buf, uint64_t len) {
  * ============================================================================ */
 
 typedef struct {
-    _Atomic int64_t val;
+    int64_t val;
 } won_rt_atomic_i64_t;
 
 static inline void *won_rt_atomic_new(int64_t init) {
     won_rt_atomic_i64_t *a = (won_rt_atomic_i64_t *)calloc(1, sizeof(won_rt_atomic_i64_t));
     if (a) {
-        atomic_init(&a->val, init);
+        __atomic_store_n(&a->val, init, __ATOMIC_SEQ_CST);
     }
     return (void *)a;
 }
 
 static inline int64_t won_rt_atomic_load(void *p) {
     if (!p) return 0;
-    return atomic_load(&((won_rt_atomic_i64_t *)p)->val);
+    return __atomic_load_n(&((won_rt_atomic_i64_t *)p)->val, __ATOMIC_SEQ_CST);
 }
 
 static inline void won_rt_atomic_store(void *p, int64_t v) {
     if (!p) return;
-    atomic_store(&((won_rt_atomic_i64_t *)p)->val, v);
+    __atomic_store_n(&((won_rt_atomic_i64_t *)p)->val, v, __ATOMIC_SEQ_CST);
 }
 
 static inline int64_t won_rt_atomic_fetch_add(void *p, int64_t delta) {
     if (!p) return 0;
-    return atomic_fetch_add(&((won_rt_atomic_i64_t *)p)->val, delta);
+    return __atomic_fetch_add(&((won_rt_atomic_i64_t *)p)->val, delta, __ATOMIC_SEQ_CST);
 }
 
 static inline void won_rt_atomic_free(void *p) {
@@ -564,7 +569,7 @@ typedef struct {
     int64_t result;
 } won_rt_task_t;
 
-static void *won_rt_task_trampoline(void *raw) {
+static inline void *won_rt_task_trampoline(void *raw) {
     won_rt_task_t *t = (won_rt_task_t *)raw;
     t->result = t->fn(t->arg);
     return NULL;
@@ -667,7 +672,7 @@ static inline int32_t won_rt_tcp_listen(int32_t port, int32_t *out_port) {
     struct sockaddr_in addr;
     memset(&addr, 0, sizeof(addr));
     addr.sin_family = AF_INET;
-    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    addr.sin_addr.s_addr = htonl(UINT32_C(0x7f000001));
     addr.sin_port = htons((uint16_t)port);
     if (bind(fd, (struct sockaddr *)&addr, sizeof(addr)) != 0) {
         close(fd);
@@ -697,7 +702,7 @@ static inline int32_t won_rt_tcp_connect(int32_t port) {
     struct sockaddr_in addr;
     memset(&addr, 0, sizeof(addr));
     addr.sin_family = AF_INET;
-    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    addr.sin_addr.s_addr = htonl(UINT32_C(0x7f000001));
     addr.sin_port = htons((uint16_t)port);
     if (connect(fd, (struct sockaddr *)&addr, sizeof(addr)) != 0) {
         close(fd);
