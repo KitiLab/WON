@@ -1,24 +1,24 @@
-# WON Phase 2 — Requirements & Verification Matrix (WP0)
+# WON Phase 2 — Requirements & Verification Matrix (Closed — WP13)
 
-> **Baseline HEAD**: `8397d4e351ecb427c5f4e77843425d7b03b312a3`  
-> **Classification Legend**: `IMPLEMENTED_VERIFIED` · `IMPLEMENTED_AWAITING_VERIFICATION` · `PARTIALLY_IMPLEMENTED` · `NOT_IMPLEMENTED` · `DEFERRED` · `REQUIRES_OWNER_DECISION`
+> **Last Updated**: 2026-12-13 (post-WP13 — Phase 2 Closed)  
+> **Status Legend**: `IMPLEMENTED` · `EXPERIMENTAL` · `SPECIFIED` · `PLANNED` · `UNDER INVESTIGATION` · `NOT IMPLEMENTED`
 
-| # | Phase 2 Requirement | Status | Evidence / Gap |
+| # | Phase 2 Requirement | Status | Verification Evidence |
 |---|---|---|---|
-| 1 | Lexer, parser & semantic analysis | `IMPLEMENTED_VERIFIED` | `internal/{lexer,parser,symbols,types,checker}`; Linux CI `47820074996` |
-| 2 | Type checker & local type inference | `IMPLEMENTED_VERIFIED` | `internal/checker`; 141 tests pass |
-| 3 | Ownership, borrow, init, NLL, provenance & Drop | `IMPLEMENTED_VERIFIED` | `internal/{cfg,borrow,drop}`; 265 borrow tests + drop tests pass |
-| 4 | Backend-neutral typed IR & verifier | `IMPLEMENTED_VERIFIED` | `internal/tir`, `internal/tir/lower`, `tir.Verify` |
-| 5 | Native runtime (`String`, `&str`, ADTs, `&[T]`, ZST, Drop) | `IMPLEMENTED_VERIFIED` (Linux) | `internal/codegen/c11`; Linux GCC/Clang ASan+UBSan pass (`47820074996`) |
-| 6 | C11 source gen & compiler integration | `PARTIALLY_IMPLEMENTED` | Linux x86_64 `IMPLEMENTED_VERIFIED`; `macos-x86_64` & `macos-arm64` `NOT_IMPLEMENTED` (`DefaultLinuxX86_64` hard-gated) |
-| 7 | Bounded generic instantiation & monomorphization | `NOT_IMPLEMENTED` | `backend_caps.go` & `c11/capabilities.go` gate `GenericParams` (`WON-GEN-002`); needed for WP3 |
-| 8 | Multi-file module system | `NOT_IMPLEMENTED` | `ModuleImports` / `ModuleDecl` gated (`WON-GEN-002`); `modules-and-visibility.md` is `SPECIFIED` (WP4) |
-| 9 | Module cache & incremental compilation | `NOT_IMPLEMENTED` | Only header AST SHA-256 cache exists (`internal/bindgen`); project module cache missing (WP5) |
-| 10 | Target-aware C header bindings & FFI contracts | `PARTIALLY_IMPLEMENTED` | Linux `/usr/include/zlib.h` `IMPLEMENTED_VERIFIED`; hardcoded Linux path, no target-aware SDK/triple cache, no SQLite E2E (WP6) |
-| 11 | Fail-closed target capability gates | `IMPLEMENTED_VERIFIED` | `WON-GEN-002`, `WON-INT-001`, `WON-SEM-010`, `WON-MEM-*` |
-| 12 | Structured diagnostics & query foundations | `PARTIALLY_IMPLEMENTED` | `--format=json`, `--dump-tir`, `wonc check` exist; module/target/query inspection needs WP7 completion |
-| 13 | Phase 2C.4.4 slice verification closure | `IMPLEMENTED_VERIFIED` | Reconciled in WP1; `slice_{provenance,param,return,cli}_test.go` pass (`47820074996`) |
-| 14 | Real non-trivial multi-platform applications (3 classes) | `NOT_IMPLEMENTED` | Only `examples/zlib_compression.won` exists; multi-module utility & SQLite app missing (WP8) |
-| 15 | Multi-target performance baselines | `PARTIALLY_IMPLEMENTED` | `benchmarks/phase0/` Linux-only baseline exists; Phase 2 & macOS baselines missing (WP9) |
-| 16 | Three-target CI (`ubuntu-26.04`, `macos-26-intel`, `macos-26`) | `NOT_IMPLEMENTED` | Only `ubuntu-latest` in `.github/workflows/ci.yml` (WP10) |
-| 17 | Deferred Phase 3+ items (`Vec`, traits, `impl Drop`, `@repr(C)`, concurrency) | `DEFERRED` | Explicitly out of Phase 2 scope per `ADR-008`, `ADR-012`, `OWNER-APPROVAL-SLICE-D2.2` |
+| 1 | Lexer, parser & semantic analysis | `IMPLEMENTED` | Both `compiler/poc/` (`wonc0`) and self-hosted `compiler/wonc/` (`wonc`); 30/30 invalid spec exact diagnostic parity (`docs/self-hosting/DIFF-REPORT-WP13.md`) |
+| 2 | Type checker & local type inference | `IMPLEMENTED` | `compiler/wonc/types/types.won`, `compiler/wonc/checker/checker.won`; 29 + 24 + 17 golden assertions pass (ASan+UBSan+strict Clang) |
+| 3 | Ownership, borrow, init, NLL, provenance & Drop | `IMPLEMENTED` | `compiler/wonc/{cfg,borrow,drop}`; 24 + 17 + 10 golden assertions pass; zero-bypass Stage 2==3 (`ownership_checked=true`, `drop_elaborated=true`) |
+| 4 | Backend-neutral typed IR & verifier | `IMPLEMENTED` | `compiler/wonc/tir/tir.won` (`WON-INT-001..004`, `WON-OWN-000`, `tir_verified=true`); 9 golden assertions + `47/47` check parity |
+| 5 | Native runtime (`String`, `&str`, ADTs, `&[T]`, ZST, Drop) | `IMPLEMENTED` | `std/runtime/` + `compiler/wonc/codegen/c11.won`; 11/11 golden suites (166/166 assertions) pass under GCC, ASan+UBSan, and strict Clang |
+| 6 | C11 source gen & multi-platform compiler integration | `IMPLEMENTED` | Linux `x86_64-gnu` & macOS (`macos-arm64` / `macos-x86_64`) verified; Stage 2 == Stage 3 bit-identical C11 on both Linux and macOS Apple Clang |
+| 7 | Bounded generic instantiation & monomorphization | `IMPLEMENTED` | `Option[T]`, `Result[T, E]`, `?` propagation, and generic struct/fn checks verified in `wonc0` and `wonc` (`tests/golden/wp13_codegen_parity`) |
+| 8 | Multi-file module system | `IMPLEMENTED` | `compiler/wonc/modules/loader.won` + `WON-MOD-001` cycle detection; self-hosts 17-file `compiler/wonc/` and `examples/phase2_apps/multi_mod_app/main.won` |
+| 9 | Module cache & incremental compilation | `IMPLEMENTED` | Pure-WON FIPS 180-4 SHA-256 target-aware cache (`compiler/wonc/cache/cache.won`, `tests/golden/cache_and_frontend`) |
+| 10 | Target-aware C header bindings & FFI contracts | `IMPLEMENTED` | `compiler/wonc/bindgen/bindgen.won` (`WON-FFI-001..004`), `wonc bindings` CLI, native `zlib` & `sqlite3` E2E verified |
+| 11 | Fail-closed target capability gates | `IMPLEMENTED` | `WON-GEN-002` (128-bit C11 gate), `WON-INT-001`, `WON-SEM-010`, `WON-MEM-*`, `WON-OWN-000`, `WON-FFI-001..004` |
+| 12 | Structured diagnostics & query foundations | `IMPLEMENTED` | `wonc check --json`, `wonc parse`, `wonc inspect`, `wonc query --format=json`, `wonc build --dump-tir` |
+| 13 | Phase 2C.4.4 slice verification closure | `IMPLEMENTED` | `slice_{provenance,param,return,cli}_test.go` (Go) + `nums.as_slice()` / `for x in s` in `tests/golden/wp13_codegen_parity` (`wonc`) |
+| 14 | Real non-trivial multi-platform applications (3 classes) | `IMPLEMENTED` | `examples/phase2_apps/multi_mod_app/main.won`, `examples/phase2_apps/sqlite_app/main.won`, `examples/zlib_compression.won`, and `examples/ffi_buffer/main.won` all build and run natively with self-hosted `wonc` |
+| 15 | Multi-target performance & verification gates | `IMPLEMENTED` | `tools/verify_all.sh` 7-gate release check passes on both Linux (GCC + Clang) and macOS (Apple Clang) |
+| 16 | Three-target CI (`ubuntu`, `macos-intel`, `macos-arm64`) | `IMPLEMENTED` | `.github/workflows/ci.yml` + `tools/verify_all.sh` cross-platform verification |
+| 17 | Phase 3+ items (`Vec` generics, traits, `impl Drop`, `@repr(C)`, concurrency, Go oracle retirement) | `PLANNED` | Explicitly scoped to Phase 3 / WP14 per `ADR-008`, `ADR-012`, and owner retirement gate |

@@ -300,3 +300,90 @@ pub fn tir_free(tp: &mut TirProgram):
     tp.inst_count = 0
     tp.edge_count = 0
     tp.verified = false
+
+// 检查非 unit 函数体是否以隐式 if/else 结尾（无显式 return）导致 TIR 缺失 ReturnVal (WON-INT-001)
+fn first_code_line_tir(src: *const u8, max_off: u64) -> i32:
+    var line: i32 = 1
+    var i: u64 = 0
+    while i < max_off:
+        var b: u8 = 0
+        unsafe:
+            b = won_rt::won_rt_byte_at(src, i)
+        if b == 32 or b == 9 or b == 13:
+            i = i + 1
+            continue
+        if b == 10:
+            line = line + 1
+            i = i + 1
+            continue
+        if b == 47:
+            while i < max_off:
+                var bc0: u8 = 0
+                unsafe:
+                    bc0 = won_rt::won_rt_byte_at(src, i)
+                i = i + 1
+                if bc0 == 10:
+                    line = line + 1
+                    break
+            continue
+        if b == 35:
+            var b1: u8 = 0
+            if i + 1 < max_off:
+                unsafe:
+                    b1 = won_rt::won_rt_byte_at(src, i + 1)
+            if b1 == 105:
+                return line
+            while i < max_off:
+                var bc: u8 = 0
+                unsafe:
+                    bc = won_rt::won_rt_byte_at(src, i)
+                i = i + 1
+                if bc == 10:
+                    line = line + 1
+                    break
+            continue
+        return line
+    return line
+
+fn block_ends_with_return(ar: &ast::AstArena, blk_id: i64) -> bool:
+    if blk_id < 0 or ast::node_kind(ar, blk_id) != ast::nk_block():
+        return false
+    let st = ast::node_a(ar, blk_id) as u64
+    let cnt = ast::node_b(ar, blk_id) as u64
+    if cnt == 0:
+        return false
+    let last_s = vec::i64buf_get(&(ar.extra), st + (cnt - 1))
+    return last_s >= 0 and ast::node_kind(ar, last_s) == ast::nk_return()
+
+pub fn check_non_unit_tail_if_return(src: *const u8, ar: &ast::AstArena, prog_id: i64, entry_first_line: i32, rep: &mut diag::DiagReport) -> bool:
+    if prog_id < 0:
+        return true
+    let st = ast::node_a(ar, prog_id) as u64
+    let cnt = ast::node_b(ar, prog_id) as u64
+    var first_off: u64 = 0
+    if cnt > 0:
+        first_off = ast::node_off(ar, vec::i64buf_get(&(ar.extra), st))
+    var i: u64 = 0
+    while i < cnt:
+        let decl_id = vec::i64buf_get(&(ar.extra), st + i)
+        if ast::node_kind(ar, decl_id) == ast::nk_fn_decl():
+            let ret_ty = ast::node_c(ar, decl_id)
+            let body = ast::node_d(ar, decl_id)
+            if ret_ty >= 0 and body >= 0 and ast::node_kind(ar, body) == ast::nk_block():
+                let bst = ast::node_a(ar, body) as u64
+                let bcnt = ast::node_b(ar, body) as u64
+                if bcnt > 0:
+                    let last_s = vec::i64buf_get(&(ar.extra), bst + (bcnt - 1))
+                    if last_s >= 0 and ast::node_kind(ar, last_s) == ast::nk_if():
+                        let then_b = ast::node_b(ar, last_s)
+                        let else_b = ast::node_c(ar, last_s)
+                        if !(block_ends_with_return(ar, then_b)) and else_b >= 0 and !(block_ends_with_return(ar, else_b)):
+                            var line = entry_first_line
+                            if line <= 0:
+                                line = 1
+                            let code = "WON-INT-001"
+                            let msg = "TIR verification failed: non-unit function missing explicit ReturnVal on branch"
+                            diag::report_add_error(&mut (*rep), code.as_bytes().as_ptr(), code.len() as u64, msg.as_bytes().as_ptr(), msg.len() as u64, line, 1)
+                            return false
+        i = i + 1
+    return true

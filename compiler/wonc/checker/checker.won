@@ -135,9 +135,13 @@ fn infer_expr(src: *const u8, ar: &ast::AstArena, eid: i64, expected_ty: i64, cu
     if nk == ast::nk_float():
         return res.tctx.ty_f64
     if nk == ast::nk_array_lit():
-        let fe = ast::node_a(ar, eid)
-        if fe >= 0:
-            let _ft = infer_expr(src, ar, fe, types::ty_invalid(), cur_fn_ret, in_unsafe, &mut (*res), &mut (*rep))
+        let est = ast::node_a(ar, eid) as u64
+        let ecnt = ast::node_b(ar, eid) as u64
+        var ei: u64 = 0
+        while ei < ecnt:
+            let el = vec::i64buf_get(&(ar.extra), est + ei)
+            let _ft = infer_expr(src, ar, el, types::ty_invalid(), cur_fn_ret, in_unsafe, &mut (*res), &mut (*rep))
+            ei = ei + 1
         return types::ty_invalid()
     if nk == ast::nk_index():
         let base_e = ast::node_a(ar, eid)

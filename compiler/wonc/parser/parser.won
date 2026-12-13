@@ -105,13 +105,17 @@ fn parse_type_node(p: &mut Parser, rep: &mut diag::DiagReport) -> i64:
         advance(&mut (*p))
         let elem = parse_type_node(&mut (*p), &mut (*rep))
         var arr_len: i64 = -1
+        var loff: i64 = 0
+        var llen: i64 = 0
         if cur_kind(&mut (*p)) == lexer::tok_semi():
             advance(&mut (*p))
             if cur_kind(&mut (*p)) == lexer::tok_int():
                 arr_len = 1
+                loff = lexer::ts_off(&(p.ts), p.pos) as i64
+                llen = lexer::ts_len(&(p.ts), p.pos) as i64
                 advance(&mut (*p))
-        expect_tok(&mut (*p), lexer::tok_rbracket(), &mut (*rep))
-        return ast::arena_alloc(&mut (p.ar), ast::nk_type_array(), aoff, alen, arr_len, elem, 0, 0, 0)
+        let _rb = expect_tok(&mut (*p), lexer::tok_rbracket(), &mut (*rep))
+        return ast::arena_alloc(&mut (p.ar), ast::nk_type_array(), aoff, alen, arr_len, elem, loff, llen, 0)
     if k == lexer::tok_lparen():
         let toff = lexer::ts_off(&(p.ts), p.pos)
         let tlen = lexer::ts_len(&(p.ts), p.pos)
@@ -164,10 +168,13 @@ fn parse_primary(p: &mut Parser, rep: &mut diag::DiagReport) -> i64:
         return ast::arena_alloc(&mut (p.ar), ast::nk_unsafe(), off, length, 0, ublk, 0, 0, 0)
     if k == lexer::tok_lbracket():
         advance(&mut (*p))
-        var first_elem: i64 = -1
+        var elems = vec::i64buf_new()
+        var is_repeat: i64 = 0
         if cur_kind(&mut (*p)) != lexer::tok_rbracket() and cur_kind(&mut (*p)) != lexer::tok_eof():
-            first_elem = parse_expr(&mut (*p), &mut (*rep), 0)
+            let fe = parse_expr(&mut (*p), &mut (*rep), 0)
+            vec::i64buf_push(&mut elems, fe)
             if cur_kind(&mut (*p)) == lexer::tok_semi():
+                is_repeat = 1
                 advance(&mut (*p))
                 let _rep_cnt = parse_expr(&mut (*p), &mut (*rep), 0)
             else:
@@ -175,9 +182,16 @@ fn parse_primary(p: &mut Parser, rep: &mut diag::DiagReport) -> i64:
                     advance(&mut (*p))
                     if cur_kind(&mut (*p)) == lexer::tok_rbracket():
                         break
-                    let _ne = parse_expr(&mut (*p), &mut (*rep), 0)
-        expect_tok(&mut (*p), lexer::tok_rbracket(), &mut (*rep))
-        return ast::arena_alloc(&mut (p.ar), ast::nk_array_lit(), off, length, 0, first_elem, 0, 0, 0)
+                    vec::i64buf_push(&mut elems, parse_expr(&mut (*p), &mut (*rep), 0))
+        let _rb = expect_tok(&mut (*p), lexer::tok_rbracket(), &mut (*rep))
+        let est = p.ar.extra.len as i64
+        var ei: u64 = 0
+        while ei < elems.len:
+            vec::i64buf_push(&mut (p.ar.extra), vec::i64buf_get(&elems, ei))
+            ei = ei + 1
+        let ecnt = elems.len as i64
+        vec::i64buf_free(&mut elems)
+        return ast::arena_alloc(&mut (p.ar), ast::nk_array_lit(), off, length, is_repeat, est, ecnt, 0, 0)
     if k == lexer::tok_str():
         advance(&mut (*p))
         return ast::arena_alloc(&mut (p.ar), ast::nk_str(), off, length, 0, 0, 0, 0, 0)
@@ -775,7 +789,11 @@ pub fn parse_program(p: &mut Parser, rep: &mut diag::DiagReport) -> i64:
                     if cur_kind(&mut (*p)) == lexer::tok_ident():
                         let voff = lexer::ts_off(&(p.ts), p.pos)
                         let vlen = lexer::ts_len(&(p.ts), p.pos)
-                        vec::i64buf_push(&mut vars, ast::arena_alloc(&mut (p.ar), ast::nk_variant(), voff, vlen, 0, 0, 0, 0, 0))
+                        advance(&mut (*p))
+                        var vhas_p: i64 = 0
+                        if cur_kind(&mut (*p)) == lexer::tok_lparen() or cur_kind(&mut (*p)) == lexer::tok_colon():
+                            vhas_p = 1
+                        vec::i64buf_push(&mut vars, ast::arena_alloc(&mut (p.ar), ast::nk_variant(), voff, vlen, vhas_p, 0, 0, 0, 0))
                     while cur_kind(&mut (*p)) != lexer::tok_newline() and cur_kind(&mut (*p)) != lexer::tok_dedent() and cur_kind(&mut (*p)) != lexer::tok_eof():
                         advance(&mut (*p))
                     skip_newlines(&mut (*p))
@@ -802,6 +820,11 @@ pub fn parse_program(p: &mut Parser, rep: &mut diag::DiagReport) -> i64:
             let _ok = 0
         elif dk == lexer::tok_impl():
             advance(&mut (*p))
+            var impl_toff: u64 = 0
+            var impl_tlen: u64 = 0
+            if cur_kind(&mut (*p)) == lexer::tok_ident():
+                impl_toff = lexer::ts_off(&(p.ts), p.pos)
+                impl_tlen = lexer::ts_len(&(p.ts), p.pos)
             while cur_kind(&mut (*p)) != lexer::tok_colon() and cur_kind(&mut (*p)) != lexer::tok_eof():
                 advance(&mut (*p))
             if cur_kind(&mut (*p)) == lexer::tok_colon():
@@ -837,6 +860,9 @@ pub fn parse_program(p: &mut Parser, rep: &mut diag::DiagReport) -> i64:
                             if cur_kind(&mut (*p)) == lexer::tok_colon():
                                 advance(&mut (*p))
                                 mpty = parse_type_node(&mut (*p), &mut (*rep))
+                            elif impl_tlen > 0:
+                                let tnamed = ast::arena_alloc(&mut (p.ar), ast::nk_type_named(), impl_toff, impl_tlen, 0, -1, -1, 0, 0)
+                                mpty = ast::arena_alloc(&mut (p.ar), ast::nk_type_ref(), 0, 0, 0, tnamed, 0, 0, 0)
                             vec::i64buf_push(&mut mparams, ast::arena_alloc(&mut (p.ar), ast::nk_param(), mpoff, mplen, 0, mpty, 0, 0, 0))
                             if cur_kind(&mut (*p)) == lexer::tok_comma():
                                 advance(&mut (*p))

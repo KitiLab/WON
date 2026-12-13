@@ -1,0 +1,7 @@
+PASS result_try_ok
+PASS result_try_err
+PASS option_some_match
+PASS fixed_array_slice_for
+PASS payload_enum_impl_method
+PASS unsafe_expr_array_ptr
+ALL_WP13_CODEGEN_PARITY_GOLDEN_TESTS_PASSED

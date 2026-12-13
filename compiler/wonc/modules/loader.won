@@ -52,6 +52,7 @@ pub struct ModLoader:
     pub var merged: vec::ByteBuf
     pub var repo_root: vec::ByteBuf
     pub var entry_prefix_lines: i32
+    pub var entry_first_line: i32
 
 pub fn loader_new() -> ModLoader:
     var rr = vec::bytebuf_new()
@@ -71,7 +72,7 @@ pub fn loader_new() -> ModLoader:
         c_imports: vec::bytebuf_new(),
         merged: vec::bytebuf_new(),
         repo_root: rr,
-        entry_prefix_lines: 0,
+        entry_prefix_lines: 0, entry_first_line: 1,
     }
 
 pub fn loader_free(l: &mut ModLoader):
@@ -253,11 +254,25 @@ fn load_mod_recursive(l: &mut ModLoader, path: *const u8, plen: u64, mod_key: *c
             mi = mi + 1
         l.entry_prefix_lines = lc
     pos = 0
+    var cur_entry_line: i32 = 1
+    var found_first_code = false
     while pos < slen:
         var line_end = pos
         while line_end < slen and b_at(src, line_end) != 10:
             line_end = line_end + 1
         let line_len = line_end - pos
+        if is_entry and !found_first_code and line_len > 0:
+            var ns = pos
+            while ns < line_end and (b_at(src, ns) == 32 or b_at(src, ns) == 9 or b_at(src, ns) == 13):
+                ns = ns + 1
+            if ns < line_end:
+                let fc = b_at(src, ns)
+                let is_c_imp = line_len >= 8 and span_eq_str(src, ns, 8, "#import ")
+                let is_cmt = (fc == 35 and !is_c_imp) or (fc == 47 and ns + 1 < line_end and b_at(src, ns + 1) == 47)
+                if !is_cmt:
+                    l.entry_first_line = cur_entry_line
+                    found_first_code = true
+        cur_entry_line = cur_entry_line + 1
         if line_len >= 7 and span_eq_str(src, pos, 7, "import "):
             if is_entry:
                 vec::bytebuf_push(&mut (l.merged), 10 as u8)
@@ -357,6 +372,7 @@ fn load_mod_recursive(l: &mut ModLoader, path: *const u8, plen: u64, mod_key: *c
 pub struct LoadedProgram:
     pub var source: vec::ByteBuf
     pub var entry_line_offset: i32
+    pub var entry_first_line: i32
 
 pub fn load_program_ex(entry_path: *const u8, entry_len: u64, rep: &mut diag::DiagReport) -> LoadedProgram:
     var l = loader_new()
@@ -373,8 +389,9 @@ pub fn load_program_ex(entry_path: *const u8, entry_len: u64, rep: &mut diag::Di
             ci = ci + 1
     let _ok2 = vec::bytebuf_append(&mut full, l.merged.ptr as *const u8, l.merged.len)
     let off = l.entry_prefix_lines + c_lines
+    let efl = l.entry_first_line
     loader_free(&mut l)
-    return LoadedProgram { source: full, entry_line_offset: off }
+    return LoadedProgram { source: full, entry_line_offset: off, entry_first_line: efl }
 
 pub fn load_program_source(entry_path: *const u8, entry_len: u64, rep: &mut diag::DiagReport) -> vec::ByteBuf:
     let lp = load_program_ex(entry_path, entry_len, &mut (*rep))

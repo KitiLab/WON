@@ -360,6 +360,7 @@ fn main() -> i32:
     var loaded_prog = loader::load_program_ex(src_ptr, src_len, &mut rep)
     var merged_src: vec::ByteBuf = loaded_prog.source
     let entry_line_off = loaded_prog.entry_line_offset
+    let entry_first_line = loaded_prog.entry_first_line
     if merged_src.len == 0 or diag::report_has_errors(&rep):
         println("wonc error: failed to load input program")
         vec::bytebuf_free(&mut merged_src)
@@ -391,7 +392,9 @@ fn main() -> i32:
     var allow_unverified = allow_unverified_ownership
     if (is_check or is_inspect or is_parse or is_query) and !strict_ownership:
         allow_unverified = true
-    let tir_ok = tir::verify_tir(&mut tp, &mut rep, allow_unverified)
+    var tir_ok = tir::verify_tir(&mut tp, &mut rep, allow_unverified)
+    if tir_ok and !diag::report_has_errors(&rep):
+        tir_ok = tir::check_non_unit_tail_if_return(merged_src.ptr as *const u8, &(p.ar), prog_id, entry_first_line + entry_line_off, &mut rep)
 
     if diag::report_has_errors(&rep) and entry_line_off > 0 and rep.first_line > entry_line_off:
         rep.first_line = rep.first_line - entry_line_off

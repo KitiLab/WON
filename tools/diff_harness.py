@@ -141,18 +141,23 @@ def sha256_file(path: Path) -> Tuple[str, int]:
     return hashlib.sha256(data).hexdigest(), len(data)
 
 
-def run_wonc0_build(wonc0: Path, src: Path, tmp_dir: Path) -> BuildResult:
+def run_wonc0_build(wonc0: Path, src: Path, tmp_dir: Path, repo_root: Path) -> BuildResult:
     """运行 wonc0 build -emit-c -no-cache 并收集生成的 C11 文件。"""
     out_bin = tmp_dir / "out0"
     proc = run_cmd(
         [str(wonc0), "build", "-emit-c", "-no-cache", "-o", str(out_bin), str(src)],
-        cwd=tmp_dir,
+        cwd=repo_root,
         timeout=30,
     )
-    c_file = tmp_dir / f"{src.stem}.won.c"
-    if c_file.exists():
-        digest, size = sha256_file(c_file)
-        return BuildResult(proc.returncode, True, digest, size)
+    for cand in (Path(f"{out_bin}.won.c"), tmp_dir / f"{src.stem}.won.c", repo_root / f"{src.stem}.won.c"):
+        if cand.exists():
+            digest, size = sha256_file(cand)
+            if cand.parent == repo_root:
+                try:
+                    cand.unlink()
+                except OSError:
+                    pass
+            return BuildResult(proc.returncode, True, digest, size)
     return BuildResult(proc.returncode, False, "", 0)
 
 
@@ -242,7 +247,7 @@ def compare_file(
     if check_c11 and r0.exit_code == 0:
         with tempfile.TemporaryDirectory(prefix="won_diff_b_") as td:
             td_path = Path(td)
-            b0 = run_wonc0_build(wonc0, src, td_path)
+            b0 = run_wonc0_build(wonc0, src, td_path, repo_root)
             b1 = run_wonc_build(wonc, src, td_path, repo_root)
             if (b0.exit_code == 0) != (b1.exit_code == 0):
                 c11_status = "BUILD_MISMATCH"
