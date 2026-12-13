@@ -1,38 +1,29 @@
-# WON Self-Hosting Campaign — Execution State
+# WON Self-Hosting Execution State
 
-> **Last Updated**: 2026-12-13  
-> **Overall Self-Hosted Status**: `EXPERIMENTAL` (bootstrap Stage 1–3 converges on compiler subset; full semantic/ownership/borrow/drop/TIR/C11/bindgen parity with `wonc0` is `NOT IMPLEMENTED`)  
-> **Go Retirement Gate (ADR-010 Criterion 10)**: `PLANNED` (NOT ready; `compiler/poc/` and `.github/workflows/ci.yml` preserved)
+> **Last Updated**: 2026-12-13 (post-WP11)
+> **Self-Hosted Compiler (`wonc`)**: `compiler/wonc/` — **7,360** WON lines across **17** files (`lexer`, `ast`, `parser`, `types`, `symbols`, `checker`, `cfg`, `borrow`, `drop`, `tir`, `codegen/c11`, `bindgen`, `cache`, `modules/loader`, `diagnostics`, `toolchain/driver`, `main`).
+> **Reference Oracle (`wonc0`)**: `compiler/poc/` — untouched (read-only oracle per ADR-010).
 
----
+## Work Package Status
 
-## Work Package Status Matrix
+| WP | Scope | Status | Verification Evidence |
+|---|---|---|---|
+| WP0 | Environment & baseline snapshot | `IMPLEMENTED` | `docs/self-hosting/BASELINE-2026-12-13.md` |
+| WP1 | Truth audit ledger & fail-closed ownership gating | `IMPLEMENTED` | `docs/self-hosting/GO-REMOVAL-LEDGER.md`, `WON-OWN-000` gate |
+| WP2 | Go-free differential test harness | `IMPLEMENTED` | `tools/diff_harness.py`, `tests/golden/diff_baseline.json` |
+| WP3 | `types` + `symbols` port | `IMPLEMENTED` | `tests/golden/types_and_symbols` (29 assertions, native + ASan+UBSan) |
+| WP4 | Core semantic `checker` + 128-bit literal bounds | `IMPLEMENTED` | `tests/golden/checker` (24 assertions, native + ASan+UBSan) |
+| WP5 | Place-based Ownership CFG (`cfg.won`) | `IMPLEMENTED` | `tests/golden/cfg` (24 assertions, native + ASan+UBSan) |
+| WP6 | Borrow checker / NLL + Move/Init DFA (`borrow.won`) | `IMPLEMENTED` | `tests/golden/borrow` (17 assertions, `WON-MEM-001/003/004/005/006/008/010`) |
+| WP7 | Deterministic Drop elaboration + `DropFlag` (`drop.won`) | `IMPLEMENTED` | `tests/golden/drop` (10 assertions, LIFO + `OpCondDrop`) |
+| WP8 | CFG+Drop-lowered TIR + structural verifier (`tir.won`) | `IMPLEMENTED` | `tests/golden/tir` (9 assertions, `WON-INT-001..004`, zero-bypass Stage 2==3) |
+| WP9 | `codegen/c11` L2 ABI layout + `_Static_assert` + `WON-GEN-002` | `IMPLEMENTED` | `tests/golden/codegen` (9 assertions, 22 `_Static_assert`s compiled by `cc`) |
+| WP10 | `bindgen` FFI contracts (`WON-FFI-001..004`) + `wonc bindings` | `IMPLEMENTED` | `tests/golden/bindgen` (12 assertions, `wonc bindings` CLI verified) |
+| WP11 | `cache` pure-WON SHA-256 + `WON-MOD-001` + frontend/CLI parity | `IMPLEMENTED` | `tests/golden/cache_and_frontend` (8 assertions, FIPS 180-4 SHA-256, `wonc parse`/`query`, diff 18/47 exact matches / 0 regressions) |
+| WP12 | Full 47/47 differential parity & Go oracle retirement (`retire_go.sh`) | `PLANNED` | 29 remaining differential gaps tracked in `docs/self-hosting/DIFF-REPORT-WP11.md` |
 
-| Work Package | Scope | Status | Evidence |
-| :--- | :--- | :--- | :--- |
-| **WP0** | Environment & baseline verification (`wonc0` build/vet/test, Stage 1–3 convergence, CLI + self-hosted suites) | `IMPLEMENTED` (DONE-VERIFIED) | [BASELINE-2026-12-13.md](BASELINE-2026-12-13.md): `go test` 257 PASS / 0 FAIL / 1 SKIP; Stage 2==3 bit-identical |
-| **WP1** | Truth audit, `GO-REMOVAL-LEDGER.md`, fix false `ownership_checked`/`drop_elaborated` flags + fail-closed `WON-OWN-000` build gate, sync `README.md` & benchmark docs | `IMPLEMENTED` (DONE-VERIFIED) | [GO-REMOVAL-LEDGER.md](GO-REMOVAL-LEDGER.md), `tools/run_selfhosted_tests.py --asan` (+3 regression tests PASS), `0` broken links |
-| **WP2** | Go-free differential test harness (`wonc0` vs self-built `wonc` across `tests/language-spec/{valid,invalid}` and `examples/`) | `IMPLEMENTED` (DONE-VERIFIED) | `tools/diff_harness.py`, `tests/golden/diff_baseline.json`, [DIFF-REPORT-WP2.md](DIFF-REPORT-WP2.md): 47 files tested, 0 regressions vs baseline |
-| **WP3 (`types` + `symbols`)** | Port canonical interned `TypeContext` (`compiler/wonc/types/types.won`) & hierarchical `SymbolTable` (`compiler/wonc/symbols/symbols.won`), wire into `checker.won`, add Go-free golden suite | `IMPLEMENTED` (DONE-VERIFIED) | Stage 2==3 converged (`cmp` exit 0), `tests/golden/types_and_symbols` 29/29 PASS (native + ASan+UBSan), diff harness 4 exact matches (+3) / 0 regressions, [DIFF-REPORT-WP3.md](DIFF-REPORT-WP3.md) |
-| **WP4 (`checker` core)** | 3-pass semantic checker, bidirectional `infer_expr`, `WON-NAM-001/002/003`, `WON-MUT-001`, `WON-TYP-001/002/003/006`, `WON-SEC-001/002`, `WON-ADT-001/002/004`, `WON-MAT-001/003`, `WON-ERR-001`, 128-bit literal bounds (`BLK-005` resolved) | `IMPLEMENTED` (CORE DONE-VERIFIED; ~45% full parity) | Stage 2==3 converged (`cmp` exit 0), `tests/golden/checker` 24/24 + `types_and_symbols` 29/29 PASS (native + ASan+UBSan), diff harness **14 exact matches (+10)** / 0 regressions, [DIFF-REPORT-WP4.md](DIFF-REPORT-WP4.md); `ownership_checked=false` & `drop_elaborated=false` preserved |
-| **WP5 (`cfg` core)** | Place-based Ownership CFG (`compiler/wonc/cfg/cfg.won`, 1,241 LoC): `Place` projections/overlaps, 23 `OpKind`s, 5 `TermKind`s, AST->CFG builder wired into `main.won` | `IMPLEMENTED` (CORE DONE-VERIFIED; ~55% full parity) | Stage 2==3 converged (`cmp` exit 0), `tests/golden/cfg` 24/24 PASS (77/77 total golden assertions, native + ASan+UBSan), diff harness 14/47 exact matches / 0 regressions; `ownership_checked=false` & `drop_elaborated=false` preserved |
-| **WP6 (`borrow`/NLL + provenance)** | Definite-init/move DFA, NLL borrow checker, Tarjan SCC provenance (`internal/borrow`, 5,124 Go LoC) | `NOT IMPLEMENTED` (NOT STARTED) | Logged in [GO-REMOVAL-LEDGER.md](GO-REMOVAL-LEDGER.md) |
-| **WP7 (`drop`)** | Deterministic Drop Elaboration & `DropFlag` synthesis (`internal/drop`, 2,388 Go LoC) | `NOT IMPLEMENTED` (NOT STARTED) | Logged in [GO-REMOVAL-LEDGER.md](GO-REMOVAL-LEDGER.md) |
-| **WP8 (`tir` + `tir/lower`)** | Backend-neutral TIR, frontend/drop lowering, monomorphization, independent IR verifier (`internal/tir`, 5,360 Go LoC) | `NOT IMPLEMENTED` (STUB ONLY — 2%) | `compiler/wonc/tir/tir.won` only records function stubs |
-| **WP9 (`codegen/c11` full)** | Replace AST-direct `codegen/c11.won` with TIR-driven ISO C11 backend (ADR-009) | `EXPERIMENTAL` (PARTIAL — 12%) | Compiles bootstrap subset; violates ADR-009 (AST-direct) and lacks full runtime/ADT/slice/drop emission |
-| **WP10 (`bindgen`)** | Clang AST JSON header ingestion & FFI ownership contracts (`internal/bindgen`, 959 Go LoC) | `NOT IMPLEMENTED` (NOT STARTED) | Logged in [GO-REMOVAL-LEDGER.md](GO-REMOVAL-LEDGER.md) |
-| **WP11 (`cache` / `module` / `CLI`)** | Target-aware SHA-256 build cache, real module graph, full `wonc` CLI (`parse`/`bindings`/`query`/`--dump-tir`) | `EXPERIMENTAL` (PARTIAL — 30%) | Flat source concatenation in `loader.won`; `--no-cache` ignored; `cache` not ported |
-| **WP-FINAL** | `EXECUTION-STATE.md`, `tools/retire_go.sh` (unexecuted, with `--dry-run`), `tools/verify_all.sh`, `DELIVERY.md` | `IMPLEMENTED` (DONE-VERIFIED) | `bash tools/verify_all.sh` exits 0; `bash -n tools/retire_go.sh` exits 0 |
-
----
-
-## Known Blockers & Workarounds
-
-See [BLOCKERS.md](BLOCKERS.md) for the exact `compiler/wonc` parser/codegen limitations hit during WP3 (`BLK-001` through `BLK-004`) and planned workarounds for remaining packages (`BLK-005` through `BLK-008`).
-
-## Next Steps
-
-1. Expand `compiler/wonc/parser/parser.won` and `compiler/wonc/codegen/c11.won` to clear `BLK-001`–`BLK-004` (bitwise ops, `match` payload binding, contextual `from`).
-2. Begin WP6 (`borrow`/NLL + move/init DFA, `compiler/poc/internal/borrow`) consuming `compiler/wonc/cfg/cfg.won`.
-3. Port WP5–WP11 in dependency order (`cfg` → `borrow` → `drop` → `tir` → TIR-driven `c11` → `bindgen` → `cache`/`module`/`CLI`).
-4. Only after `tools/diff_harness.py --strict` passes with 0 mismatches and throughput parity is validly re-measured, run `bash tools/retire_go.sh --dry-run` and obtain owner sign-off under ADR-010 Criterion 10.
+## Current Verified Metrics
+- **Stage 1 → Stage 2 → Stage 3 Convergence**: Bit-identical C11 **without** `--allow-unverified-ownership` (`sha256=be030d83d7b2f26347058c29acf3e2ff9ecad2ae67e533232330d7a68da900d0`).
+- **Go-Free Golden Suites**: **9/9 suites, 142/142 assertions PASS** (native + ASan+UBSan).
+- **Differential Harness**: **18/47 exact matches** (+17 over WP2 baseline of 1/47), **0 regressions** (`docs/self-hosting/DIFF-REPORT-WP11.md`).
+- **Self-Hosted Ownership Flags**: `ownership_checked=true`, `drop_elaborated=true`, `tir_verified=true` on `compiler/wonc/main.won`.

@@ -1,0 +1,8 @@
+PASS cache.sha256_empty
+PASS cache.sha256_abc
+PASS cache.sha256_multiblock
+PASS cache.target_aware_key
+PASS frontend.tab_indent_syn_001
+PASS frontend.mismatched_dedent_syn_003
+PASS frontend.invalid_utf8_lex_004
+ALL_CACHE_FRONTEND_GOLDEN_TESTS_PASSED

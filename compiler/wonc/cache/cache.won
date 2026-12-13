@@ -1,0 +1,229 @@
+#import <won_rt.h>
+import std::collections::vec
+
+// WON 自举编译缓存与纯 WON 实现的 FIPS 180-4 SHA-256 哈希器 (WP11)
+// 对应参考实现: compiler/poc/internal/cache/cache.go
+
+// ==================== 1. SHA-256 位运算辅助函数 (32-bit 掩码语义) ====================
+
+fn mask32(x: u64) -> u64:
+    return x & 4294967295
+
+fn rotr32(x: u64, n: u64) -> u64:
+    let v = mask32(x)
+    return mask32((v >> n) | (v << (32 - n)))
+
+fn shr32(x: u64, n: u64) -> u64:
+    return mask32(x) >> n
+
+fn b_at(ptr: *const u8, idx: u64) -> u64:
+    var b: u8 = 0
+    unsafe:
+        b = won_rt::won_rt_byte_at(ptr, idx)
+    return b as u64
+
+fn sha256_k_table() -> vec::I64Buf:
+    var k = vec::i64buf_new()
+    vec::i64buf_push(&mut k, 1116352408)
+    vec::i64buf_push(&mut k, 1899447441)
+    vec::i64buf_push(&mut k, 3049323471)
+    vec::i64buf_push(&mut k, 3921009573)
+    vec::i64buf_push(&mut k, 961987163)
+    vec::i64buf_push(&mut k, 1508970993)
+    vec::i64buf_push(&mut k, 2453635748)
+    vec::i64buf_push(&mut k, 2870763221)
+    vec::i64buf_push(&mut k, 3624381080)
+    vec::i64buf_push(&mut k, 310598401)
+    vec::i64buf_push(&mut k, 607225278)
+    vec::i64buf_push(&mut k, 1426881987)
+    vec::i64buf_push(&mut k, 1925078388)
+    vec::i64buf_push(&mut k, 2162078206)
+    vec::i64buf_push(&mut k, 2614888103)
+    vec::i64buf_push(&mut k, 3248222580)
+    vec::i64buf_push(&mut k, 3835390401)
+    vec::i64buf_push(&mut k, 4022224774)
+    vec::i64buf_push(&mut k, 264347078)
+    vec::i64buf_push(&mut k, 604807628)
+    vec::i64buf_push(&mut k, 770255983)
+    vec::i64buf_push(&mut k, 1249150122)
+    vec::i64buf_push(&mut k, 1555081692)
+    vec::i64buf_push(&mut k, 1996064986)
+    vec::i64buf_push(&mut k, 2554220882)
+    vec::i64buf_push(&mut k, 2821834349)
+    vec::i64buf_push(&mut k, 2952996808)
+    vec::i64buf_push(&mut k, 3210313671)
+    vec::i64buf_push(&mut k, 3336571891)
+    vec::i64buf_push(&mut k, 3584528711)
+    vec::i64buf_push(&mut k, 113926993)
+    vec::i64buf_push(&mut k, 338241895)
+    vec::i64buf_push(&mut k, 666307205)
+    vec::i64buf_push(&mut k, 773529912)
+    vec::i64buf_push(&mut k, 1294757372)
+    vec::i64buf_push(&mut k, 1396182291)
+    vec::i64buf_push(&mut k, 1695183700)
+    vec::i64buf_push(&mut k, 1986661051)
+    vec::i64buf_push(&mut k, 2177026350)
+    vec::i64buf_push(&mut k, 2456956037)
+    vec::i64buf_push(&mut k, 2730485921)
+    vec::i64buf_push(&mut k, 2820302411)
+    vec::i64buf_push(&mut k, 3259730800)
+    vec::i64buf_push(&mut k, 3345764771)
+    vec::i64buf_push(&mut k, 3516065817)
+    vec::i64buf_push(&mut k, 3600352804)
+    vec::i64buf_push(&mut k, 4094571909)
+    vec::i64buf_push(&mut k, 275423344)
+    vec::i64buf_push(&mut k, 430227734)
+    vec::i64buf_push(&mut k, 506948616)
+    vec::i64buf_push(&mut k, 659060556)
+    vec::i64buf_push(&mut k, 883997877)
+    vec::i64buf_push(&mut k, 958139571)
+    vec::i64buf_push(&mut k, 1322822218)
+    vec::i64buf_push(&mut k, 1537002063)
+    vec::i64buf_push(&mut k, 1747873779)
+    vec::i64buf_push(&mut k, 1955562222)
+    vec::i64buf_push(&mut k, 2024104815)
+    vec::i64buf_push(&mut k, 2227730452)
+    vec::i64buf_push(&mut k, 2361852424)
+    vec::i64buf_push(&mut k, 2428436474)
+    vec::i64buf_push(&mut k, 2756734187)
+    vec::i64buf_push(&mut k, 3204031479)
+    vec::i64buf_push(&mut k, 3329325298)
+    return k
+
+fn emit_hex_u32(out: &mut vec::ByteBuf, v: u64):
+    let hex = "0123456789abcdef"
+    let hp = hex.as_bytes().as_ptr()
+    var shift: i64 = 28
+    while shift >= 0:
+        let nib = (v >> (shift as u64)) & 15
+        var ch: u8 = 48
+        unsafe:
+            ch = won_rt::won_rt_byte_at(hp, nib)
+        vec::bytebuf_push(&mut (*out), ch)
+        shift = shift - 4
+
+// ==================== 2. 完整 FIPS 180-4 SHA-256 摘要计算 ====================
+
+pub fn sha256_hex(ptr: *const u8, length: u64) -> vec::ByteBuf:
+    var h0: u64 = 1779033703
+    var h1: u64 = 3144134277
+    var h2: u64 = 1013904242
+    var h3: u64 = 2773480762
+    var h4: u64 = 1359893119
+    var h5: u64 = 2600822924
+    var h6: u64 = 528734635
+    var h7: u64 = 1541459225
+
+    // 构造填充后消息缓冲区 (0x80 + 0x00 填充 + 64-bit 大端位长)
+    var msg = vec::bytebuf_new()
+    if length > 0:
+        let _ok = vec::bytebuf_append(&mut msg, ptr, length)
+    vec::bytebuf_push(&mut msg, 128 as u8)
+    while (msg.len % 64) != 56:
+        vec::bytebuf_push(&mut msg, 0 as u8)
+    let bit_len: u64 = length * 8
+    var bi: i64 = 56
+    while bi >= 0:
+        vec::bytebuf_push(&mut msg, ((bit_len >> (bi as u64)) & 255) as u8)
+        bi = bi - 8
+
+    var k = sha256_k_table()
+    var w = vec::i64buf_new()
+    var wi0: i64 = 0
+    while wi0 < 64:
+        vec::i64buf_push(&mut w, 0)
+        wi0 = wi0 + 1
+
+    let mp = msg.ptr as *const u8
+    var off: u64 = 0
+    while off < msg.len:
+        var i: u64 = 0
+        while i < 16:
+            let p0 = b_at(mp, off + i * 4)
+            let p1 = b_at(mp, off + i * 4 + 1)
+            let p2 = b_at(mp, off + i * 4 + 2)
+            let p3 = b_at(mp, off + i * 4 + 3)
+            let word = (p0 << 24) | (p1 << 16) | (p2 << 8) | p3
+            vec::i64buf_set(&mut w, i, word as i64)
+            i = i + 1
+        while i < 64:
+            let w15 = vec::i64buf_get(&w, i - 15) as u64
+            let w2 = vec::i64buf_get(&w, i - 2) as u64
+            let s0 = rotr32(w15, 7) ^ rotr32(w15, 18) ^ shr32(w15, 3)
+            let s1 = rotr32(w2, 17) ^ rotr32(w2, 19) ^ shr32(w2, 10)
+            let w16 = vec::i64buf_get(&w, i - 16) as u64
+            let w7 = vec::i64buf_get(&w, i - 7) as u64
+            let nw = mask32(w16 + s0 + w7 + s1)
+            vec::i64buf_set(&mut w, i, nw as i64)
+            i = i + 1
+
+        var a = h0
+        var b = h1
+        var c = h2
+        var d = h3
+        var e = h4
+        var f = h5
+        var g = h6
+        var h = h7
+
+        var r: u64 = 0
+        while r < 64:
+            let s1e = rotr32(e, 6) ^ rotr32(e, 11) ^ rotr32(e, 25)
+            let ch = (e & f) ^ (mask32(e ^ 4294967295) & g)
+            let kr = vec::i64buf_get(&k, r) as u64
+            let wr = vec::i64buf_get(&w, r) as u64
+            let temp1 = mask32(h + s1e + ch + kr + wr)
+            let s0a = rotr32(a, 2) ^ rotr32(a, 13) ^ rotr32(a, 22)
+            let maj = (a & b) ^ (a & c) ^ (b & c)
+            let temp2 = mask32(s0a + maj)
+
+            h = g
+            g = f
+            f = e
+            e = mask32(d + temp1)
+            d = c
+            c = b
+            b = a
+            a = mask32(temp1 + temp2)
+            r = r + 1
+
+        h0 = mask32(h0 + a)
+        h1 = mask32(h1 + b)
+        h2 = mask32(h2 + c)
+        h3 = mask32(h3 + d)
+        h4 = mask32(h4 + e)
+        h5 = mask32(h5 + f)
+        h6 = mask32(h6 + g)
+        h7 = mask32(h7 + h)
+        off = off + 64
+
+    vec::i64buf_free(&mut w)
+    vec::i64buf_free(&mut k)
+    vec::bytebuf_free(&mut msg)
+
+    var out = vec::bytebuf_new()
+    emit_hex_u32(&mut out, h0)
+    emit_hex_u32(&mut out, h1)
+    emit_hex_u32(&mut out, h2)
+    emit_hex_u32(&mut out, h3)
+    emit_hex_u32(&mut out, h4)
+    emit_hex_u32(&mut out, h5)
+    emit_hex_u32(&mut out, h6)
+    emit_hex_u32(&mut out, h7)
+    return out
+
+// ==================== 3. 目标感知编译缓存键计算 ====================
+
+pub fn build_cache_key(compiler_ver: &str, target: &str, opt_tag: &str, src_ptr: *const u8, src_len: u64) -> vec::ByteBuf:
+    var payload = vec::bytebuf_new()
+    let _a = vec::bytebuf_append(&mut payload, compiler_ver.as_bytes().as_ptr(), compiler_ver.len() as u64)
+    vec::bytebuf_push(&mut payload, 10 as u8)
+    let _b = vec::bytebuf_append(&mut payload, target.as_bytes().as_ptr(), target.len() as u64)
+    vec::bytebuf_push(&mut payload, 10 as u8)
+    let _c = vec::bytebuf_append(&mut payload, opt_tag.as_bytes().as_ptr(), opt_tag.len() as u64)
+    vec::bytebuf_push(&mut payload, 10 as u8)
+    if src_len > 0:
+        let _d = vec::bytebuf_append(&mut payload, src_ptr, src_len)
+    let digest = sha256_hex(payload.ptr as *const u8, payload.len)
+    vec::bytebuf_free(&mut payload)
+    return digest

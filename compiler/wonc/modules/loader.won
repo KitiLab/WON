@@ -47,6 +47,7 @@ pub struct ModLoader:
     pub var visited_offs: vec::I64Buf
     pub var visited_lens: vec::I64Buf
     pub var visited_cnt: u64
+    pub var in_stack: vec::I64Buf
     pub var c_imports: vec::ByteBuf
     pub var merged: vec::ByteBuf
     pub var repo_root: vec::ByteBuf
@@ -65,6 +66,7 @@ pub fn loader_new() -> ModLoader:
         visited_offs: vec::i64buf_new(),
         visited_lens: vec::i64buf_new(),
         visited_cnt: 0,
+        in_stack: vec::i64buf_new(),
         c_imports: vec::bytebuf_new(),
         merged: vec::bytebuf_new(),
         repo_root: rr,
@@ -74,6 +76,7 @@ pub fn loader_free(l: &mut ModLoader):
     vec::bytebuf_free(&mut (l.visited_paths))
     vec::i64buf_free(&mut (l.visited_offs))
     vec::i64buf_free(&mut (l.visited_lens))
+    vec::i64buf_free(&mut (l.in_stack))
     vec::bytebuf_free(&mut (l.c_imports))
     vec::bytebuf_free(&mut (l.merged))
     vec::bytebuf_free(&mut (l.repo_root))
@@ -88,13 +91,25 @@ fn already_visited(l: &ModLoader, path: *const u8, plen: u64) -> bool:
         i = i + 1
     return false
 
-fn mark_visited(l: &mut ModLoader, path: *const u8, plen: u64):
+fn find_visited_idx(l: &ModLoader, path: *const u8, plen: u64) -> i64:
+    var i: u64 = 0
+    while i < l.visited_cnt:
+        let vo = vec::i64buf_get(&(l.visited_offs), i) as u64
+        let vl = vec::i64buf_get(&(l.visited_lens), i) as u64
+        if spans_eq(l.visited_paths.ptr as *const u8, vo, vl, path, 0, plen):
+            return i as i64
+        i = i + 1
+    return -1
+
+fn mark_visited(l: &mut ModLoader, path: *const u8, plen: u64) -> i64:
     let off = l.visited_paths.len
     let _ok = vec::bytebuf_append(&mut (l.visited_paths), path, plen)
     vec::i64buf_push(&mut (l.visited_offs), off as i64)
     vec::i64buf_push(&mut (l.visited_lens), plen as i64)
+    vec::i64buf_push(&mut (l.in_stack), 1)
+    let idx = l.visited_cnt as i64
     l.visited_cnt = l.visited_cnt + 1
-    return
+    return idx
 
 // 将 `import a::b::c` 转换为 `<repo_root>a/b/c.won` 并返回 mod_key (`a_b_c`) 与别名 (`c`)
 fn resolve_import_path(l: &ModLoader, imp: *const u8, imp_len: u64, out_path: &mut vec::ByteBuf, out_key: &mut vec::ByteBuf, out_alias: &mut vec::ByteBuf):
@@ -118,9 +133,14 @@ fn resolve_import_path(l: &ModLoader, imp: *const u8, imp_len: u64, out_path: &m
     return
 
 fn load_mod_recursive(l: &mut ModLoader, path: *const u8, plen: u64, mod_key: *const u8, key_len: u64, is_entry: bool, rep: &mut diag::DiagReport):
-    if already_visited(&(*l), path, plen):
+    let existing = find_visited_idx(&(*l), path, plen)
+    if existing >= 0:
+        if vec::i64buf_get(&(l.in_stack), existing as u64) != 0:
+            let ccode = "WON-MOD-001"
+            let cmsg = "circular module import detected"
+            diag::report_add_error(&mut (*rep), ccode.as_bytes().as_ptr(), ccode.len() as u64, cmsg.as_bytes().as_ptr(), cmsg.len() as u64, 1, 1)
         return
-    mark_visited(&mut (*l), path, plen)
+    let my_vidx = mark_visited(&mut (*l), path, plen)
 
     let fd = files::read_file_bytes(path, plen)
     if fd.err != 0:
@@ -291,6 +311,7 @@ fn load_mod_recursive(l: &mut ModLoader, path: *const u8, plen: u64, mod_key: *c
     vec::bytebuf_free(&mut fn_buf)
     vec::i64buf_free(&mut fn_offs)
     vec::i64buf_free(&mut fn_lens)
+    vec::i64buf_set(&mut (l.in_stack), my_vidx as u64, 0)
     files::free_file_data(fd)
     return
 

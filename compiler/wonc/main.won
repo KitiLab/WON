@@ -14,6 +14,7 @@ import compiler::wonc::tir::tir
 import compiler::wonc::codegen::c11
 import compiler::wonc::modules::loader
 import compiler::wonc::bindgen::bindgen
+import compiler::wonc::cache::cache
 import compiler::wonc::toolchain::driver
 
 fn arg_eq(idx: i32, s: &str) -> bool:
@@ -294,7 +295,9 @@ fn main() -> i32:
     let is_check = arg_eq(1, "check")
     let is_build = arg_eq(1, "build")
     let is_inspect = arg_eq(1, "inspect")
-    if !is_check and !is_build and !is_inspect:
+    let is_parse = arg_eq(1, "parse")
+    let is_query = arg_eq(1, "query")
+    if !is_check and !is_build and !is_inspect and !is_parse and !is_query:
         println("wonc error: unknown subcommand")
         return 1
 
@@ -384,7 +387,7 @@ fn main() -> i32:
     cfg::program_cfg_free(&mut pcfg)
     // build 默认启用所有权/析构强门禁（Fail-Closed）；check/inspect 诚实报告 false，除非传入 --strict-ownership
     var allow_unverified = allow_unverified_ownership
-    if (is_check or is_inspect) and !strict_ownership:
+    if (is_check or is_inspect or is_parse or is_query) and !strict_ownership:
         allow_unverified = true
     let tir_ok = tir::verify_tir(&mut tp, &mut rep, allow_unverified)
 
@@ -420,6 +423,79 @@ fn main() -> i32:
         diag::report_free(&mut rep)
         vec::bytebuf_free(&mut merged_src)
         return 1
+
+    if is_parse:
+        var pb = vec::bytebuf_new()
+        jb_str(&mut pb, "wonc parse: OK (nodes=")
+        jb_u64(&mut pb, p.ar.node_count as u64)
+        jb_str(&mut pb, ")\n")
+        write_stdout_buf(&pb)
+        vec::bytebuf_free(&mut pb)
+        tir::tir_free(&mut tp)
+        checker::semantic_free(&mut sem)
+        ast::arena_free(&mut (p.ar))
+        lexer::ts_free(&mut (p.ts))
+        diag::report_free(&mut rep)
+        vec::bytebuf_free(&mut merged_src)
+        return 0
+
+    if is_query:
+        var ckey = cache::build_cache_key("0.3.0-selfhosted", tname, "query", merged_src.ptr as *const u8, merged_src.len)
+        var qb = vec::bytebuf_new()
+        vec::bytebuf_push(&mut qb, 123 as u8)
+        jb_qstr(&mut qb, "schema_version")
+        jb_str(&mut qb, ":")
+        jb_qstr(&mut qb, "1.0")
+        jb_str(&mut qb, ",")
+        jb_qstr(&mut qb, "command")
+        jb_str(&mut qb, ":")
+        jb_qstr(&mut qb, "query")
+        jb_str(&mut qb, ",")
+        jb_qstr(&mut qb, "status")
+        jb_str(&mut qb, ":")
+        jb_qstr(&mut qb, "ok")
+        jb_str(&mut qb, ",")
+        jb_qstr(&mut qb, "target")
+        jb_str(&mut qb, ":")
+        jb_qstr(&mut qb, tname)
+        jb_str(&mut qb, ",")
+        jb_qstr(&mut qb, "cache_key")
+        jb_str(&mut qb, ":")
+        jb_qspan(&mut qb, ckey.ptr as *const u8, 0, ckey.len)
+        jb_str(&mut qb, ",")
+        jb_qstr(&mut qb, "fn_count")
+        jb_str(&mut qb, ":")
+        jb_u64(&mut qb, sem.fn_count)
+        jb_str(&mut qb, ",")
+        jb_qstr(&mut qb, "struct_count")
+        jb_str(&mut qb, ":")
+        jb_u64(&mut qb, sem.struct_count)
+        jb_str(&mut qb, ",")
+        jb_qstr(&mut qb, "ownership_checked")
+        jb_str(&mut qb, ":")
+        if sem.ownership_checked:
+            jb_str(&mut qb, "true")
+        else:
+            jb_str(&mut qb, "false")
+        jb_str(&mut qb, ",")
+        jb_qstr(&mut qb, "tir_verified")
+        jb_str(&mut qb, ":")
+        if tp.verified:
+            jb_str(&mut qb, "true")
+        else:
+            jb_str(&mut qb, "false")
+        vec::bytebuf_push(&mut qb, 125 as u8)
+        jb_str(&mut qb, "\n")
+        write_stdout_buf(&qb)
+        vec::bytebuf_free(&mut qb)
+        vec::bytebuf_free(&mut ckey)
+        tir::tir_free(&mut tp)
+        checker::semantic_free(&mut sem)
+        ast::arena_free(&mut (p.ar))
+        lexer::ts_free(&mut (p.ts))
+        diag::report_free(&mut rep)
+        vec::bytebuf_free(&mut merged_src)
+        return 0
 
     if is_inspect:
         emit_json_result("inspect", "ok", tname, merged_src.ptr as *const u8, &(p.ar), prog_id, &sem, &tp, &rep, true)

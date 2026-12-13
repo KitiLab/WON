@@ -251,10 +251,33 @@ fn classify_ident(src: *const u8, off: u64, length: u64) -> i64:
 pub fn tokenize(src: *const u8, src_len: u64, rep: &mut diag::DiagReport) -> TokenStream:
     var ts = TokenStream { data: vec::i64buf_new(), count: 0 }
     if !utf8::is_valid_utf8(src, src_len):
-        let code = "WON-LEX-001"
-        let msg = "source file is not valid UTF-8"
-        diag::report_add_error(&mut (*rep), code.as_bytes().as_ptr(), code.len() as u64, msg.as_bytes().as_ptr(), msg.len() as u64, 1, 1)
-        ts_push(&mut ts, tok_eof(), src_len, 0, 1, 1)
+        var ui: u64 = 0
+        var uline: i32 = 1
+        var ucol: i32 = 1
+        while ui < src_len:
+            let b0 = byte_at(src, ui)
+            if b0 < 128:
+                if b0 == 10:
+                    uline = uline + 1
+                    ucol = 1
+                else:
+                    ucol = ucol + 1
+                ui = ui + 1
+            elif (b0 & 224) == 192 and ui + 1 < src_len and b0 >= 194 and (byte_at(src, ui + 1) & 192) == 128:
+                ui = ui + 2
+                ucol = ucol + 1
+            elif (b0 & 240) == 224 and ui + 2 < src_len and (byte_at(src, ui + 1) & 192) == 128 and (byte_at(src, ui + 2) & 192) == 128:
+                ui = ui + 3
+                ucol = ucol + 1
+            elif (b0 & 248) == 240 and ui + 3 < src_len and b0 <= 244 and (byte_at(src, ui + 1) & 192) == 128 and (byte_at(src, ui + 2) & 192) == 128 and (byte_at(src, ui + 3) & 192) == 128:
+                ui = ui + 4
+                ucol = ucol + 1
+            else:
+                break
+        let code = "WON-LEX-004"
+        let msg = "invalid UTF-8 byte sequence in source file"
+        diag::report_add_error(&mut (*rep), code.as_bytes().as_ptr(), code.len() as u64, msg.as_bytes().as_ptr(), msg.len() as u64, uline, ucol)
+        ts_push(&mut ts, tok_eof(), src_len, 0, uline, ucol)
         return ts
 
     var indent_stack = vec::i64buf_new()
@@ -276,6 +299,13 @@ pub fn tokenize(src: *const u8, src_len: u64, rep: &mut diag::DiagReport) -> Tok
             if pos >= src_len:
                 break
             let b = byte_at(src, pos)
+            if b == 9:
+                let tcode = "WON-SYN-001"
+                let tmsg = "tab character is forbidden in leading indentation"
+                diag::report_add_error(&mut (*rep), tcode.as_bytes().as_ptr(), tcode.len() as u64, tmsg.as_bytes().as_ptr(), tmsg.len() as u64, line, 1)
+                pos = pos + 1
+                col = col + 1
+                continue
             if b == 10:
                 pos = pos + 1
                 line = line + 1
@@ -299,9 +329,9 @@ pub fn tokenize(src: *const u8, src_len: u64, rep: &mut diag::DiagReport) -> Tok
                     indent_stack.raw.len = indent_stack.raw.len - 8
                     ts_push(&mut ts, tok_dedent(), pos, 0, line, col)
                 if vec::i64buf_get(&indent_stack, indent_stack.len - 1) != spaces:
-                    let code = "WON-LEX-002"
-                    let msg = "inconsistent indentation level"
-                    diag::report_add_error(&mut (*rep), code.as_bytes().as_ptr(), code.len() as u64, msg.as_bytes().as_ptr(), msg.len() as u64, line, col)
+                    let code = "WON-SYN-003"
+                    let msg = "mismatched dedent level"
+                    diag::report_add_error(&mut (*rep), code.as_bytes().as_ptr(), code.len() as u64, msg.as_bytes().as_ptr(), msg.len() as u64, line, 1)
             continue
 
         let b = byte_at(src, pos)

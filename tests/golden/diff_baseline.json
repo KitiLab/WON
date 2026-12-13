@@ -46,10 +46,6 @@
       "code(WON-SYN-005!=WON-LEX-003)",
       "loc(7:18!=8:13)"
     ],
-    "tests/language-spec/invalid/syntax/inconsistent_dedentation.won": [
-      "code(WON-SYN-003!=WON-LEX-002)",
-      "loc(10:1!=10:7)"
-    ],
     "tests/language-spec/invalid/syntax/invalid_assignment_target.won": [
       "exit(1!=0)",
       "code(WON-SYN-009!=none)",
@@ -78,11 +74,6 @@
     "tests/language-spec/invalid/syntax/missing_closing_delimiter.won": [
       "code(WON-SYN-007!=WON-SYN-005)"
     ],
-    "tests/language-spec/invalid/syntax/tab_indentation.won": [
-      "exit(1!=0)",
-      "code(WON-SYN-001!=none)",
-      "loc(9:1!=none)"
-    ],
     "tests/language-spec/invalid/syntax/unexpected_indentation.won": [
       "code(WON-SYN-002!=WON-SYN-006)",
       "loc(9:1!=9:9)"
@@ -90,10 +81,6 @@
     "tests/language-spec/invalid/types/implicit_coercion.won": [
       "code(WON-TYP-001!=WON-SYN-006)",
       "loc(10:29!=10:45)"
-    ],
-    "tests/language-spec/invalid/utf8/invalid_utf8.won": [
-      "code(WON-LEX-004!=WON-LEX-001)",
-      "loc(7:14!=1:1)"
     ],
     "tests/language-spec/valid/basics/hello.won": [
       "c11(BUILD_MISMATCH)"
@@ -126,9 +113,6 @@
       "loc(none!=18:21)",
       "c11(DIFF)"
     ],
-    "tests/language-spec/valid/types/full_width_integers.won": [
-      "c11(DIFF)"
-    ],
     "tests/language-spec/valid/types/struct_and_enum.won": [
       "exit(0!=1)",
       "code(none!=WON-SYN-005)",
@@ -136,8 +120,8 @@
       "c11(BUILD_MISMATCH)"
     ]
   },
-  "matches": 14,
-  "mismatches": 33,
+  "matches": 18,
+  "mismatches": 29,
   "schema": "won.diff-baseline/v1",
   "total_files": 47
 }
