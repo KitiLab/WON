@@ -1,12 +1,12 @@
 {
-  "header_path": "/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/include/zlib.h",
-  "header_sha256": "a7197315eeae532c2da79db59f97717a3e01df7d7c3f33fdee67191db55f50e0",
+  "header_path": "/usr/include/zlib.h",
+  "header_sha256": "fc1245c63582ba6f7ada7eb307ec14ba04045a0f1edb85a85887462a91d419d5",
   "dependency_files": [
-    "/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/include/zconf.h",
-    "/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk/usr/include/zlib.h"
+    "/usr/include/zconf.h",
+    "/usr/include/zlib.h"
   ],
-  "target_triple": "x86_64-apple-darwin25.6.0",
-  "clang_version": "Apple clang version 21.0.0 (clang-2100.1.1.101)",
+  "target_triple": "x86_64-pc-linux-gnu",
+  "clang_version": "Debian clang version 14.0.6",
   "clang_flags": "-Xclang -ast-dump=json -fsyntax-only",
   "typedefs": {
     "Byte": {

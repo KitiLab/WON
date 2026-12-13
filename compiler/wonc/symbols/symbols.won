@@ -1,0 +1,255 @@
+#import <won_rt.h>
+import std::collections::vec
+import std::strings::utf8
+import compiler::wonc::types::types
+
+// WON 层次化词法作用域与符号表 (移植自 compiler/poc/internal/symbols)
+// 采用紧凑 Arena 存储，确保零 GC、确定性内存释放并兼容自举编译器子集。
+
+// 作用域分类常量
+pub fn scope_module() -> i64:
+    return 0
+pub fn scope_function() -> i64:
+    return 1
+pub fn scope_block() -> i64:
+    return 2
+pub fn scope_match_arm() -> i64:
+    return 3
+pub fn scope_impl() -> i64:
+    return 4
+
+// 符号语义分类常量 (与 Go 版 symbols.SymbolKind 一一对应)
+pub fn sym_unknown() -> i64:
+    return 0
+pub fn sym_func() -> i64:
+    return 1
+pub fn sym_method() -> i64:
+    return 2
+pub fn sym_struct() -> i64:
+    return 3
+pub fn sym_enum() -> i64:
+    return 4
+pub fn sym_enum_variant() -> i64:
+    return 5
+pub fn sym_trait() -> i64:
+    return 6
+pub fn sym_type_alias() -> i64:
+    return 7
+pub fn sym_type_param() -> i64:
+    return 8
+pub fn sym_var() -> i64:
+    return 9
+pub fn sym_param() -> i64:
+    return 10
+pub fn sym_module() -> i64:
+    return 11
+pub fn sym_builtin() -> i64:
+    return 12
+
+// 符号标志位掩码
+pub fn flag_mut() -> i64:
+    return 1
+pub fn flag_pub() -> i64:
+    return 2
+pub fn flag_defined() -> i64:
+    return 4
+
+// SymbolTable 管理所有符号与作用域链。
+// syms: 每个符号占 8 个 i64 槽位 [0:kind, 1:name_hash, 2:type_id, 3:flags, 4:decl_node, 5:owner_sym, 6:scope_id, 7:ret_type]
+// scopes: 每个作用域占 4 个 i64 槽位 [0:kind, 1:parent_scope, 2:owner_fn, 3:head_entry]
+// entries: 作用域内符号链表节点，每项占 2 个 i64 槽位 [0:sym_id, 1:next_entry] (-1 表示链表尾)
+pub struct SymbolTable:
+    pub var syms: vec::I64Buf
+    pub var scopes: vec::I64Buf
+    pub var entries: vec::I64Buf
+    pub var sym_count: i64
+    pub var scope_count: i64
+    pub var entry_count: i64
+    pub var cur_scope: i64
+    pub var module_scope: i64
+
+pub fn hash_bytes(ptr: *const u8, length: u64) -> i64:
+    return utf8::fnv1a_64(ptr, length) as i64
+
+pub fn hash_str(s: &str) -> i64:
+    return utf8::fnv1a_64(s.as_bytes().as_ptr(), s.len() as u64) as i64
+
+pub fn hash_span(src: *const u8, off: u64, length: u64) -> i64:
+    unsafe:
+        let p = won_rt::won_rt_ptr_add(src as *mut unit, off) as *const u8
+        return utf8::fnv1a_64(p, length) as i64
+
+fn alloc_scope(st: &mut SymbolTable, kind: i64, parent: i64, owner_fn: i64) -> i64:
+    let id = st.scope_count
+    vec::i64buf_push(&mut (st.scopes), kind)
+    vec::i64buf_push(&mut (st.scopes), parent)
+    vec::i64buf_push(&mut (st.scopes), owner_fn)
+    vec::i64buf_push(&mut (st.scopes), -1)
+    st.scope_count = st.scope_count + 1
+    return id
+
+pub fn symtab_new() -> SymbolTable:
+    var st = SymbolTable {
+        syms: vec::i64buf_new(),
+        scopes: vec::i64buf_new(),
+        entries: vec::i64buf_new(),
+        sym_count: 0,
+        scope_count: 0,
+        entry_count: 0,
+        cur_scope: 0,
+        module_scope: 0,
+    }
+    // 槽位 0 保留为无效符号 ID
+    var k: i64 = 0
+    while k < 8:
+        vec::i64buf_push(&mut (st.syms), 0)
+        k = k + 1
+    st.sym_count = 1
+    let root = alloc_scope(&mut st, scope_module(), -1, 0)
+    st.module_scope = root
+    st.cur_scope = root
+    return st
+
+pub fn symtab_free(st: &mut SymbolTable):
+    vec::i64buf_free(&mut (st.syms))
+    vec::i64buf_free(&mut (st.scopes))
+    vec::i64buf_free(&mut (st.entries))
+    st.sym_count = 0
+    st.scope_count = 0
+    st.entry_count = 0
+    st.cur_scope = -1
+    st.module_scope = -1
+
+// 注册内置全局符号 (Option, Result, Vec, println, Some, None, Ok, Err 等)
+pub fn symtab_register_builtins(st: &mut SymbolTable, tctx: &mut types::TypeContext):
+    let msc = st.module_scope
+    let unit_ty = tctx.ty_unit
+    let opt_id = scope_insert_raw(&mut (*st), msc, sym_enum(), hash_str("Option"), types::ty_invalid(), flag_pub() + flag_defined(), -1, 0, 0)
+    if opt_id > 0:
+        let opt_ty = types::type_enum(&mut (*tctx), opt_id)
+        sym_set_type(&mut (*st), opt_id, opt_ty)
+    let res_id = scope_insert_raw(&mut (*st), msc, sym_enum(), hash_str("Result"), types::ty_invalid(), flag_pub() + flag_defined(), -1, 0, 0)
+    if res_id > 0:
+        let res_ty = types::type_enum(&mut (*tctx), res_id)
+        sym_set_type(&mut (*st), res_id, res_ty)
+    let _v = scope_insert_raw(&mut (*st), msc, sym_struct(), hash_str("Vec"), types::ty_invalid(), flag_pub() + flag_defined(), -1, 0, 0)
+    let _l = scope_insert_raw(&mut (*st), msc, sym_struct(), hash_str("List"), types::ty_invalid(), flag_pub() + flag_defined(), -1, 0, 0)
+    let _p1 = scope_insert_raw(&mut (*st), msc, sym_builtin(), hash_str("println"), unit_ty, flag_pub() + flag_defined(), -1, 0, unit_ty)
+    let _p2 = scope_insert_raw(&mut (*st), msc, sym_builtin(), hash_str("print"), unit_ty, flag_pub() + flag_defined(), -1, 0, unit_ty)
+    let _s1 = scope_insert_raw(&mut (*st), msc, sym_builtin(), hash_str("Some"), types::ty_invalid(), flag_pub() + flag_defined(), -1, 0, 0)
+    let _s2 = scope_insert_raw(&mut (*st), msc, sym_builtin(), hash_str("None"), types::ty_invalid(), flag_pub() + flag_defined(), -1, 0, 0)
+    let _s3 = scope_insert_raw(&mut (*st), msc, sym_builtin(), hash_str("Ok"), types::ty_invalid(), flag_pub() + flag_defined(), -1, 0, 0)
+    let _s4 = scope_insert_raw(&mut (*st), msc, sym_builtin(), hash_str("Err"), types::ty_invalid(), flag_pub() + flag_defined(), -1, 0, 0)
+
+pub fn scope_parent(st: &SymbolTable, scope_id: i64) -> i64:
+    if scope_id < 0 or scope_id >= st.scope_count:
+        return -1
+    return vec::i64buf_get(&(st.scopes), (scope_id * 4 + 1) as u64)
+
+pub fn scope_owner_fn(st: &SymbolTable, scope_id: i64) -> i64:
+    if scope_id < 0 or scope_id >= st.scope_count:
+        return 0
+    return vec::i64buf_get(&(st.scopes), (scope_id * 4 + 2) as u64)
+
+pub fn scope_push(st: &mut SymbolTable, kind: i64, owner_fn: i64) -> i64:
+    var fn_id = owner_fn
+    if fn_id == 0 and st.cur_scope >= 0:
+        fn_id = scope_owner_fn(&(*st), st.cur_scope)
+    let cur = st.cur_scope
+    let next = alloc_scope(&mut (*st), kind, cur, fn_id)
+    st.cur_scope = next
+    return next
+
+pub fn scope_pop(st: &mut SymbolTable):
+    if st.cur_scope >= 0:
+        let par = scope_parent(&(*st), st.cur_scope)
+        if par >= 0:
+            st.cur_scope = par
+
+// 仅在指定词法作用域内按名称哈希查找；未找到返回 0
+pub fn scope_lookup_local(st: &SymbolTable, scope_id: i64, name_hash: i64) -> i64:
+    if scope_id < 0 or scope_id >= st.scope_count:
+        return 0
+    var cur = vec::i64buf_get(&(st.scopes), (scope_id * 4 + 3) as u64)
+    while cur >= 0:
+        let sid = vec::i64buf_get(&(st.entries), (cur * 2) as u64)
+        let sh = vec::i64buf_get(&(st.syms), (sid * 8 + 1) as u64)
+        if sh == name_hash:
+            return sid
+        cur = vec::i64buf_get(&(st.entries), (cur * 2 + 1) as u64)
+    return 0
+
+// 沿当前作用域链向上查找可见符号；未找到返回 0
+pub fn scope_lookup(st: &SymbolTable, name_hash: i64) -> i64:
+    var sc = st.cur_scope
+    while sc >= 0:
+        let found = scope_lookup_local(st, sc, name_hash)
+        if found > 0:
+            return found
+        sc = scope_parent(st, sc)
+    return 0
+
+// 在指定作用域插入符号；若同层已存在同名符号则返回 0（拒绝重复定义），否则返回新 SymbolID (>0)
+pub fn scope_insert_raw(st: &mut SymbolTable, scope_id: i64, kind: i64, name_hash: i64, type_id: i64, flags: i64, decl_node: i64, owner_sym: i64, ret_type: i64) -> i64:
+    if scope_lookup_local(&(*st), scope_id, name_hash) > 0:
+        return 0
+    let sid = st.sym_count
+    vec::i64buf_push(&mut (st.syms), kind)
+    vec::i64buf_push(&mut (st.syms), name_hash)
+    vec::i64buf_push(&mut (st.syms), type_id)
+    vec::i64buf_push(&mut (st.syms), flags)
+    vec::i64buf_push(&mut (st.syms), decl_node)
+    vec::i64buf_push(&mut (st.syms), owner_sym)
+    vec::i64buf_push(&mut (st.syms), scope_id)
+    vec::i64buf_push(&mut (st.syms), ret_type)
+    st.sym_count = st.sym_count + 1
+
+    let old_head = vec::i64buf_get(&(st.scopes), (scope_id * 4 + 3) as u64)
+    let eid = st.entry_count
+    vec::i64buf_push(&mut (st.entries), sid)
+    vec::i64buf_push(&mut (st.entries), old_head)
+    st.entry_count = st.entry_count + 1
+    vec::i64buf_set(&mut (st.scopes), (scope_id * 4 + 3) as u64, eid)
+    return sid
+
+// 在当前作用域插入符号
+pub fn scope_insert(st: &mut SymbolTable, kind: i64, name_hash: i64, type_id: i64, flags: i64, decl_node: i64) -> i64:
+    let cur = st.cur_scope
+    return scope_insert_raw(&mut (*st), cur, kind, name_hash, type_id, flags, decl_node, 0, 0)
+
+// 符号属性访问器
+pub fn sym_kind(st: &SymbolTable, sid: i64) -> i64:
+    if sid <= 0 or sid >= st.sym_count:
+        return sym_unknown()
+    return vec::i64buf_get(&(st.syms), (sid * 8) as u64)
+
+pub fn sym_type(st: &SymbolTable, sid: i64) -> i64:
+    if sid <= 0 or sid >= st.sym_count:
+        return types::ty_invalid()
+    return vec::i64buf_get(&(st.syms), (sid * 8 + 2) as u64)
+
+pub fn sym_flags(st: &SymbolTable, sid: i64) -> i64:
+    if sid <= 0 or sid >= st.sym_count:
+        return 0
+    return vec::i64buf_get(&(st.syms), (sid * 8 + 3) as u64)
+
+pub fn sym_is_mut(st: &SymbolTable, sid: i64) -> bool:
+    return (sym_flags(st, sid) % 2) != 0
+
+pub fn sym_decl(st: &SymbolTable, sid: i64) -> i64:
+    if sid <= 0 or sid >= st.sym_count:
+        return -1
+    return vec::i64buf_get(&(st.syms), (sid * 8 + 4) as u64)
+
+pub fn sym_ret_type(st: &SymbolTable, sid: i64) -> i64:
+    if sid <= 0 or sid >= st.sym_count:
+        return types::ty_invalid()
+    return vec::i64buf_get(&(st.syms), (sid * 8 + 7) as u64)
+
+pub fn sym_set_type(st: &mut SymbolTable, sid: i64, type_id: i64):
+    if sid > 0 and sid < st.sym_count:
+        vec::i64buf_set(&mut (st.syms), (sid * 8 + 2) as u64, type_id)
+
+pub fn sym_set_ret_type(st: &mut SymbolTable, sid: i64, ret_type: i64):
+    if sid > 0 and sid < st.sym_count:
+        vec::i64buf_set(&mut (st.syms), (sid * 8 + 7) as u64, ret_type)

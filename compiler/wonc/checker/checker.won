@@ -1,10 +1,10 @@
 #import <won_rt.h>
 import std::collections::vec
-import std::collections::hashmap
 import std::strings::utf8
 import compiler::wonc::diagnostics::diag
 import compiler::wonc::ast::ast
-import compiler::wonc::lexer::lexer
+import compiler::wonc::types::types
+import compiler::wonc::symbols::symbols
 
 pub struct SemanticResult:
     pub var ownership_checked: bool
@@ -12,12 +12,36 @@ pub struct SemanticResult:
     pub var fn_count: u64
     pub var struct_count: u64
     pub var enum_count: u64
-    pub var sym_map: hashmap::HashMapI64
+    pub var tctx: types::TypeContext
+    pub var symtab: symbols::SymbolTable
 
-fn span_hash(src: *const u8, off: u64, length: u64) -> i64:
-    unsafe:
-        let p = won_rt::won_rt_ptr_add(src as *mut unit, off) as *const u8
-        return utf8::fnv1a_64(p, length) as i64
+// 根据源码字节偏移计算 1-based 行号
+fn offset_line(src: *const u8, off: u64) -> u64:
+    var line: u64 = 1
+    var i: u64 = 0
+    while i < off:
+        var b: u8 = 0
+        unsafe:
+            b = won_rt::won_rt_byte_at(src, i)
+        if b == 10:
+            line = line + 1
+        i = i + 1
+    return line
+
+// 根据源码字节偏移计算 1-based 列号
+fn offset_col(src: *const u8, off: u64) -> u64:
+    var col: u64 = 1
+    var i: u64 = 0
+    while i < off:
+        var b: u8 = 0
+        unsafe:
+            b = won_rt::won_rt_byte_at(src, i)
+        if b == 10:
+            col = 1
+        else:
+            col = col + 1
+        i = i + 1
+    return col
 
 fn kw_eq(src: *const u8, off: u64, length: u64, s: &str) -> bool:
     let slen = s.len() as u64
@@ -27,29 +51,104 @@ fn kw_eq(src: *const u8, off: u64, length: u64, s: &str) -> bool:
         let p = won_rt::won_rt_ptr_add(src as *mut unit, off) as *const u8
         return utf8::bytes_equal(p, length, s.as_bytes().as_ptr(), slen)
 
-fn check_stmt_safety(src: *const u8, ar: &ast::AstArena, sid: i64, in_unsafe: bool, rep: &mut diag::DiagReport):
+fn emit_err(rep: &mut diag::DiagReport, src: *const u8, off: u64, code: &str, msg: &str):
+    let line = offset_line(src, off)
+    let col = offset_col(src, off)
+    diag::report_add_error(&mut (*rep), code.as_bytes().as_ptr(), code.len() as u64, msg.as_bytes().as_ptr(), msg.len() as u64, line as i32, col as i32)
+
+// 解析 AST 类型节点为规范 TypeID；若遇到未知类型名则报告 WON-NAM-003
+fn resolve_type_node(src: *const u8, ar: &ast::AstArena, tid: i64, res: &mut SemanticResult, rep: &mut diag::DiagReport) -> i64:
+    if tid < 0:
+        return types::ty_invalid()
+    let nk = ast::node_kind(ar, tid)
+    if nk == ast::nk_type_ref():
+        let is_mut = ast::node_flags(ar, tid) != 0
+        let inner = resolve_type_node(src, ar, ast::node_a(ar, tid), &mut (*res), &mut (*rep))
+        return types::type_ref(&mut (res.tctx), is_mut, inner)
+    if nk == ast::nk_type_ptr():
+        let is_mut = ast::node_flags(ar, tid) != 0
+        let inner = resolve_type_node(src, ar, ast::node_a(ar, tid), &mut (*res), &mut (*rep))
+        return types::type_raw_ptr(&mut (res.tctx), is_mut, inner)
+    if nk == ast::nk_type_named():
+        let off = ast::node_off(ar, tid)
+        let length = ast::node_len(ar, tid)
+        // 先检查泛型实参子节点
+        let ga = ast::node_a(ar, tid)
+        let gb = ast::node_b(ar, tid)
+        if ga >= 0:
+            let _ta = resolve_type_node(src, ar, ga, &mut (*res), &mut (*rep))
+            let _ig1 = 0
+        if gb >= 0:
+            let _tb = resolve_type_node(src, ar, gb, &mut (*res), &mut (*rep))
+            let _ig2 = 0
+        let builtin_ty = types::resolve_builtin_type_name(&(res.tctx), src, off, length)
+        if builtin_ty != types::ty_invalid():
+            return builtin_ty
+        let kh = symbols::hash_span(src, off, length)
+        let sid = symbols::scope_lookup(&(res.symtab), kh)
+        if sid > 0:
+            let sk = symbols::sym_kind(&(res.symtab), sid)
+            if sk == symbols::sym_struct() or sk == symbols::sym_enum() or sk == symbols::sym_type_alias() or sk == symbols::sym_type_param():
+                return symbols::sym_type(&(res.symtab), sid)
+        // 放行单字符泛型形参 (T, E, K, V) 以及 Self 占位符
+        if kw_eq(src, off, length, "Self") or kw_eq(src, off, length, "T") or kw_eq(src, off, length, "E"):
+            return types::ty_invalid()
+        emit_err(&mut (*rep), src, off, "WON-NAM-003", "unknown type annotation")
+        return types::ty_invalid()
+    return types::ty_invalid()
+
+// 检查按值使用的类型是否为定长 (Sized)，禁止裸 str 等 DST 按值绑定
+fn check_sized_value_type(src: *const u8, ar: &ast::AstArena, tid: i64, resolved: i64, res: &SemanticResult, rep: &mut diag::DiagReport):
+    if tid < 0 or resolved == types::ty_invalid():
+        return
+    if !types::type_is_sized(&(res.tctx), resolved):
+        let off = ast::node_off(ar, tid)
+        emit_err(&mut (*rep), src, off, "WON-TYP-006", "unsized type cannot be used by value; use a reference")
+
+fn check_stmt(src: *const u8, ar: &ast::AstArena, sid: i64, in_unsafe: bool, push_block_scope: bool, res: &mut SemanticResult, rep: &mut diag::DiagReport):
     if sid < 0:
         return
     let nk = ast::node_kind(ar, sid)
     if nk == ast::nk_block():
+        if push_block_scope:
+            let _sc = symbols::scope_push(&mut (res.symtab), symbols::scope_block(), 0)
+            let _ig = 0
         let st = ast::node_a(ar, sid) as u64
         let cnt = ast::node_b(ar, sid) as u64
         var i: u64 = 0
         while i < cnt:
             let child = vec::i64buf_get(&(ar.extra), st + i)
-            check_stmt_safety(src, ar, child, in_unsafe, &mut (*rep))
+            check_stmt(src, ar, child, in_unsafe, true, &mut (*res), &mut (*rep))
             i = i + 1
+        if push_block_scope:
+            symbols::scope_pop(&mut (res.symtab))
     elif nk == ast::nk_unsafe():
-        check_stmt_safety(src, ar, ast::node_a(ar, sid), true, &mut (*rep))
+        check_stmt(src, ar, ast::node_a(ar, sid), true, true, &mut (*res), &mut (*rep))
     elif nk == ast::nk_if():
         check_expr_safety(src, ar, ast::node_a(ar, sid), in_unsafe, &mut (*rep))
-        check_stmt_safety(src, ar, ast::node_b(ar, sid), in_unsafe, &mut (*rep))
-        check_stmt_safety(src, ar, ast::node_c(ar, sid), in_unsafe, &mut (*rep))
+        check_stmt(src, ar, ast::node_b(ar, sid), in_unsafe, true, &mut (*res), &mut (*rep))
+        check_stmt(src, ar, ast::node_c(ar, sid), in_unsafe, true, &mut (*res), &mut (*rep))
     elif nk == ast::nk_while():
         check_expr_safety(src, ar, ast::node_a(ar, sid), in_unsafe, &mut (*rep))
-        check_stmt_safety(src, ar, ast::node_b(ar, sid), in_unsafe, &mut (*rep))
+        check_stmt(src, ar, ast::node_b(ar, sid), in_unsafe, true, &mut (*res), &mut (*rep))
     elif nk == ast::nk_let() or nk == ast::nk_var():
+        let ty_node = ast::node_a(ar, sid)
+        var resolved_ty = types::ty_invalid()
+        if ty_node >= 0:
+            resolved_ty = resolve_type_node(src, ar, ty_node, &mut (*res), &mut (*rep))
+            check_sized_value_type(src, ar, ty_node, resolved_ty, &(*res), &mut (*rep))
         check_expr_safety(src, ar, ast::node_b(ar, sid), in_unsafe, &mut (*rep))
+        let off = ast::node_off(ar, sid)
+        let length = ast::node_len(ar, sid)
+        // 通配丢弃绑定 '_' 不参与重名冲突检测
+        if !kw_eq(src, off, length, "_"):
+            let kh = symbols::hash_span(src, off, length)
+            var flags = symbols::flag_defined()
+            if nk == ast::nk_var():
+                flags = flags + symbols::flag_mut()
+            let inserted = symbols::scope_insert(&mut (res.symtab), symbols::sym_var(), kh, resolved_ty, flags, sid)
+            if inserted == 0:
+                emit_err(&mut (*rep), src, off, "WON-NAM-002", "duplicate declaration in the same lexical scope")
     elif nk == ast::nk_assign():
         check_expr_safety(src, ar, ast::node_a(ar, sid), in_unsafe, &mut (*rep))
         check_expr_safety(src, ar, ast::node_b(ar, sid), in_unsafe, &mut (*rep))
@@ -67,9 +166,7 @@ fn check_expr_safety(src: *const u8, ar: &ast::AstArena, eid: i64, in_unsafe: bo
             let length = ast::node_len(ar, ns_node)
             if kw_eq(src, off, length, "won_rt") or kw_eq(src, off, length, "zlib") or kw_eq(src, off, length, "sqlite3"):
                 if !in_unsafe:
-                    let code = "WON-SEC-001"
-                    let msg = "FFI call requires explicit unsafe block"
-                    diag::report_add_error(&mut (*rep), code.as_bytes().as_ptr(), code.len() as u64, msg.as_bytes().as_ptr(), msg.len() as u64, 1, 1)
+                    emit_err(&mut (*rep), src, off, "WON-SEC-001", "FFI call requires explicit unsafe block")
         let st = ast::node_b(ar, eid) as u64
         let cnt = ast::node_c(ar, eid) as u64
         var i: u64 = 0
@@ -96,13 +193,17 @@ pub fn check_program(src: *const u8, ar: &ast::AstArena, prog_id: i64, rep: &mut
         fn_count: 0,
         struct_count: 0,
         enum_count: 0,
-        sym_map: hashmap::hashmap_i64_new(),
+        tctx: types::context_new(),
+        symtab: symbols::symtab_new(),
     }
+    symbols::symtab_register_builtins(&mut (res.symtab), &mut (res.tctx))
     if prog_id < 0:
         return res
 
     let st = ast::node_a(ar, prog_id) as u64
     let cnt = ast::node_b(ar, prog_id) as u64
+
+    // 第一遍：收集全部顶层声明并建立模块级符号表与结构体/枚举 TypeID
     var i: u64 = 0
     while i < cnt:
         let decl_id = vec::i64buf_get(&(ar.extra), st + i)
@@ -110,33 +211,78 @@ pub fn check_program(src: *const u8, ar: &ast::AstArena, prog_id: i64, rep: &mut
         if dk == ast::nk_fn_decl() or dk == ast::nk_struct_decl() or dk == ast::nk_enum_decl():
             let off = ast::node_off(ar, decl_id)
             let length = ast::node_len(ar, decl_id)
-            let kh = span_hash(src, off, length)
-            let dup = match hashmap::hashmap_i64_get(&(res.sym_map), kh):
-                Some(_) => true
-                None => false
-            if dup:
-                let code = "WON-NAM-002"
-                let msg = "duplicate top-level declaration"
-                diag::report_add_error(&mut (*rep), code.as_bytes().as_ptr(), code.len() as u64, msg.as_bytes().as_ptr(), msg.len() as u64, 1, 1)
+            let kh = symbols::hash_span(src, off, length)
+            var sk = symbols::sym_func()
+            if dk == ast::nk_struct_decl():
+                sk = symbols::sym_struct()
+            elif dk == ast::nk_enum_decl():
+                sk = symbols::sym_enum()
+            let sid = symbols::scope_insert(&mut (res.symtab), sk, kh, types::ty_invalid(), symbols::flag_defined(), decl_id)
+            if sid == 0:
+                emit_err(&mut (*rep), src, off, "WON-NAM-002", "duplicate top-level declaration")
             else:
-                hashmap::hashmap_i64_insert(&mut (res.sym_map), kh, decl_id)
-                let _ignored = 0
+                if dk == ast::nk_struct_decl():
+                    let sty = types::type_struct(&mut (res.tctx), sid)
+                    symbols::sym_set_type(&mut (res.symtab), sid, sty)
+                elif dk == ast::nk_enum_decl():
+                    let ety = types::type_enum(&mut (res.tctx), sid)
+                    symbols::sym_set_type(&mut (res.symtab), sid, ety)
             if dk == ast::nk_fn_decl():
                 res.fn_count = res.fn_count + 1
-                if kw_eq(src, off, length, "main") and ast::node_b(ar, decl_id) != 0:
-                    let code = "WON-GEN-002"
-                    let msg = "main function cannot take parameters"
-                    diag::report_add_error(&mut (*rep), code.as_bytes().as_ptr(), code.len() as u64, msg.as_bytes().as_ptr(), msg.len() as u64, 1, 1)
-                check_stmt_safety(src, ar, ast::node_d(ar, decl_id), false, &mut (*rep))
             elif dk == ast::nk_struct_decl():
                 res.struct_count = res.struct_count + 1
             elif dk == ast::nk_enum_decl():
                 res.enum_count = res.enum_count + 1
         i = i + 1
 
+    // 第二遍：解析类型标注、检查 main 参数约束以及函数体词法作用域与安全规则
+    var j: u64 = 0
+    while j < cnt:
+        let decl_id = vec::i64buf_get(&(ar.extra), st + j)
+        let dk = ast::node_kind(ar, decl_id)
+        if dk == ast::nk_struct_decl():
+            let fst = ast::node_a(ar, decl_id) as u64
+            let fcnt = ast::node_b(ar, decl_id) as u64
+            var fi: u64 = 0
+            while fi < fcnt:
+                let fld = vec::i64buf_get(&(ar.extra), fst + fi)
+                let fty_node = ast::node_a(ar, fld)
+                let fty = resolve_type_node(src, ar, fty_node, &mut res, &mut (*rep))
+                check_sized_value_type(src, ar, fty_node, fty, &res, &mut (*rep))
+                fi = fi + 1
+        elif dk == ast::nk_fn_decl():
+            let off = ast::node_off(ar, decl_id)
+            let length = ast::node_len(ar, decl_id)
+            let pst = ast::node_a(ar, decl_id) as u64
+            let pcnt = ast::node_b(ar, decl_id) as u64
+            let ret_node = ast::node_c(ar, decl_id)
+            if kw_eq(src, off, length, "main") and pcnt != 0:
+                emit_err(&mut (*rep), src, off, "WON-GEN-002", "main function cannot take parameters")
+            let _fsc = symbols::scope_push(&mut (res.symtab), symbols::scope_function(), 0)
+            var pi: u64 = 0
+            while pi < pcnt:
+                let pn = vec::i64buf_get(&(ar.extra), pst + pi)
+                let pty_node = ast::node_a(ar, pn)
+                let pty = resolve_type_node(src, ar, pty_node, &mut res, &mut (*rep))
+                check_sized_value_type(src, ar, pty_node, pty, &res, &mut (*rep))
+                let poff = ast::node_off(ar, pn)
+                let plen = ast::node_len(ar, pn)
+                let pkh = symbols::hash_span(src, poff, plen)
+                let psid = symbols::scope_insert(&mut (res.symtab), symbols::sym_param(), pkh, pty, symbols::flag_defined(), pn)
+                if psid == 0:
+                    emit_err(&mut (*rep), src, poff, "WON-NAM-002", "duplicate parameter declaration")
+                pi = pi + 1
+            if ret_node >= 0:
+                let rty = resolve_type_node(src, ar, ret_node, &mut res, &mut (*rep))
+                check_sized_value_type(src, ar, ret_node, rty, &res, &mut (*rep))
+            check_stmt(src, ar, ast::node_d(ar, decl_id), false, false, &mut res, &mut (*rep))
+            symbols::scope_pop(&mut (res.symtab))
+        j = j + 1
+
     // 诚实报告：当前自举编译器尚未实现所有权 CFG、借用/NLL 检查与析构展开，
     // 因此 ownership_checked 与 drop_elaborated 必须保持为 false（禁止虚假放行）。
     return res
 
 pub fn semantic_free(res: &mut SemanticResult):
-    hashmap::hashmap_i64_free(&mut (res.sym_map))
+    types::context_free(&mut (res.tctx))
+    symbols::symtab_free(&mut (res.symtab))

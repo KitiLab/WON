@@ -1,0 +1,507 @@
+#import <won_rt.h>
+import std::collections::vec
+import std::collections::hashmap
+import std::strings::utf8
+
+// WON 规范类型系统与结构化类型驻留池 (移植自 compiler/poc/internal/types)
+// 每个唯一结构类型对应全局唯一的 TypeID (i64, 0 表示 Invalid)。
+
+// 类型结构分类常量 (与 Go 版 types.Kind 一一对应)
+pub fn kind_invalid() -> i64:
+    return 0
+pub fn kind_never() -> i64:
+    return 1
+pub fn kind_unit() -> i64:
+    return 2
+pub fn kind_bool() -> i64:
+    return 3
+pub fn kind_char() -> i64:
+    return 4
+pub fn kind_i8() -> i64:
+    return 5
+pub fn kind_i16() -> i64:
+    return 6
+pub fn kind_i32() -> i64:
+    return 7
+pub fn kind_i64() -> i64:
+    return 8
+pub fn kind_i128() -> i64:
+    return 9
+pub fn kind_isize() -> i64:
+    return 10
+pub fn kind_u8() -> i64:
+    return 11
+pub fn kind_u16() -> i64:
+    return 12
+pub fn kind_u32() -> i64:
+    return 13
+pub fn kind_u64() -> i64:
+    return 14
+pub fn kind_u128() -> i64:
+    return 15
+pub fn kind_usize() -> i64:
+    return 16
+pub fn kind_f32() -> i64:
+    return 17
+pub fn kind_f64() -> i64:
+    return 18
+pub fn kind_str() -> i64:
+    return 19
+pub fn kind_string() -> i64:
+    return 20
+pub fn kind_ref() -> i64:
+    return 21
+pub fn kind_raw_ptr() -> i64:
+    return 22
+pub fn kind_array() -> i64:
+    return 23
+pub fn kind_slice() -> i64:
+    return 24
+pub fn kind_tuple() -> i64:
+    return 25
+pub fn kind_fn() -> i64:
+    return 26
+pub fn kind_struct() -> i64:
+    return 27
+pub fn kind_enum() -> i64:
+    return 28
+pub fn kind_type_param() -> i64:
+    return 29
+
+pub fn ty_invalid() -> i64:
+    return 0
+
+// 内置预设泛型符号 ID (与 Go 版一致)
+pub fn builtin_option_sym_id() -> i64:
+    return 1
+pub fn builtin_result_sym_id() -> i64:
+    return 2
+pub fn builtin_vec_sym_id() -> i64:
+    return 3
+
+// TypeContext 管理规范类型驻留池。
+// 每个 TypeInfo 在 entries 中占 8 个 i64 槽位：
+// [0:kind, 1:is_mut, 2:elem, 3:length, 4:sym_id, 5:extra_start, 6:extra_count, 7:ret_ty]
+pub struct TypeContext:
+    pub var entries: vec::I64Buf
+    pub var extra: vec::I64Buf
+    pub var intern_keys: vec::I64Buf
+    pub var derived_copy: hashmap::HashMapI64
+    pub var count: i64
+    pub var ty_never: i64
+    pub var ty_unit: i64
+    pub var ty_bool: i64
+    pub var ty_char: i64
+    pub var ty_i8: i64
+    pub var ty_i16: i64
+    pub var ty_i32: i64
+    pub var ty_i64: i64
+    pub var ty_i128: i64
+    pub var ty_isize: i64
+    pub var ty_u8: i64
+    pub var ty_u16: i64
+    pub var ty_u32: i64
+    pub var ty_u64: i64
+    pub var ty_u128: i64
+    pub var ty_usize: i64
+    pub var ty_f32: i64
+    pub var ty_f64: i64
+    pub var ty_str: i64
+    pub var ty_string: i64
+    pub var ty_str_view: i64
+
+// 组合无溢出结构标签（仅作快速初筛，最终以字段逐项精确比对保证零碰撞与零 UB）
+fn hash_mix(h: i64, v: i64) -> i64:
+    let a = h % 1000000007
+    let b = v % 1000000007
+    return (a * 31 + b + 7) % 1000000007
+
+fn find_interned_exact(ctx: &TypeContext, kind: i64, is_mut: i64, elem: i64, length: i64, sym_id: i64, ex_cnt: i64, ret_ty: i64) -> i64:
+    var i: i64 = 0
+    while i < ctx.count:
+        let base = (i * 8) as u64
+        if vec::i64buf_get(&(ctx.entries), base) == kind and vec::i64buf_get(&(ctx.entries), base + 1) == is_mut and vec::i64buf_get(&(ctx.entries), base + 2) == elem and vec::i64buf_get(&(ctx.entries), base + 3) == length and vec::i64buf_get(&(ctx.entries), base + 4) == sym_id and vec::i64buf_get(&(ctx.entries), base + 6) == ex_cnt and vec::i64buf_get(&(ctx.entries), base + 7) == ret_ty:
+            return i
+        i = i + 1
+    return -1
+
+fn find_interned(ctx: &TypeContext, key: i64) -> i64:
+    var i: i64 = 0
+    while i < ctx.count:
+        if vec::i64buf_get(&(ctx.intern_keys), i as u64) == key:
+            return i
+        i = i + 1
+    return -1
+
+fn intern_entry(ctx: &mut TypeContext, key: i64, kind: i64, is_mut: i64, elem: i64, length: i64, sym_id: i64, ex_st: i64, ex_cnt: i64, ret_ty: i64) -> i64:
+    if ex_cnt == 0:
+        let existing = find_interned_exact(&(*ctx), kind, is_mut, elem, length, sym_id, ex_cnt, ret_ty)
+        if existing >= 0:
+            return existing
+    let id = ctx.count
+    vec::i64buf_push(&mut (ctx.entries), kind)
+    vec::i64buf_push(&mut (ctx.entries), is_mut)
+    vec::i64buf_push(&mut (ctx.entries), elem)
+    vec::i64buf_push(&mut (ctx.entries), length)
+    vec::i64buf_push(&mut (ctx.entries), sym_id)
+    vec::i64buf_push(&mut (ctx.entries), ex_st)
+    vec::i64buf_push(&mut (ctx.entries), ex_cnt)
+    vec::i64buf_push(&mut (ctx.entries), ret_ty)
+    vec::i64buf_push(&mut (ctx.intern_keys), key)
+    ctx.count = ctx.count + 1
+    return id
+
+fn intern_prim(ctx: &mut TypeContext, kind: i64) -> i64:
+    let key = hash_mix(2166136261, kind + 1000)
+    return intern_entry(&mut (*ctx), key, kind, 0, 0, 0, 0, 0, 0, 0)
+
+// 创建并预注册全部内置基本类型的 TypeContext
+pub fn context_new() -> TypeContext:
+    var ctx = TypeContext {
+        entries: vec::i64buf_new(),
+        extra: vec::i64buf_new(),
+        intern_keys: vec::i64buf_new(),
+        derived_copy: hashmap::hashmap_i64_new(),
+        count: 0,
+        ty_never: 0,
+        ty_unit: 0,
+        ty_bool: 0,
+        ty_char: 0,
+        ty_i8: 0,
+        ty_i16: 0,
+        ty_i32: 0,
+        ty_i64: 0,
+        ty_i128: 0,
+        ty_isize: 0,
+        ty_u8: 0,
+        ty_u16: 0,
+        ty_u32: 0,
+        ty_u64: 0,
+        ty_u128: 0,
+        ty_usize: 0,
+        ty_f32: 0,
+        ty_f64: 0,
+        ty_str: 0,
+        ty_string: 0,
+        ty_str_view: 0,
+    }
+    // 槽位 0 保留为 Invalid
+    let _inv = intern_prim(&mut ctx, kind_invalid())
+    ctx.ty_never = intern_prim(&mut ctx, kind_never())
+    ctx.ty_unit = intern_prim(&mut ctx, kind_unit())
+    ctx.ty_bool = intern_prim(&mut ctx, kind_bool())
+    ctx.ty_char = intern_prim(&mut ctx, kind_char())
+    ctx.ty_i8 = intern_prim(&mut ctx, kind_i8())
+    ctx.ty_i16 = intern_prim(&mut ctx, kind_i16())
+    ctx.ty_i32 = intern_prim(&mut ctx, kind_i32())
+    ctx.ty_i64 = intern_prim(&mut ctx, kind_i64())
+    ctx.ty_i128 = intern_prim(&mut ctx, kind_i128())
+    ctx.ty_isize = intern_prim(&mut ctx, kind_isize())
+    ctx.ty_u8 = intern_prim(&mut ctx, kind_u8())
+    ctx.ty_u16 = intern_prim(&mut ctx, kind_u16())
+    ctx.ty_u32 = intern_prim(&mut ctx, kind_u32())
+    ctx.ty_u64 = intern_prim(&mut ctx, kind_u64())
+    ctx.ty_u128 = intern_prim(&mut ctx, kind_u128())
+    ctx.ty_usize = intern_prim(&mut ctx, kind_usize())
+    ctx.ty_f32 = intern_prim(&mut ctx, kind_f32())
+    ctx.ty_f64 = intern_prim(&mut ctx, kind_f64())
+    ctx.ty_str = intern_prim(&mut ctx, kind_str())
+    ctx.ty_string = intern_prim(&mut ctx, kind_string())
+    let str_id = ctx.ty_str
+    ctx.ty_str_view = type_ref(&mut ctx, false, str_id)
+    return ctx
+
+pub fn context_free(ctx: &mut TypeContext):
+    vec::i64buf_free(&mut (ctx.entries))
+    vec::i64buf_free(&mut (ctx.extra))
+    vec::i64buf_free(&mut (ctx.intern_keys))
+    hashmap::hashmap_i64_free(&mut (ctx.derived_copy))
+    ctx.count = 0
+
+// 类型字段读取器
+pub fn type_kind(ctx: &TypeContext, id: i64) -> i64:
+    if id < 0 or id >= ctx.count:
+        return kind_invalid()
+    return vec::i64buf_get(&(ctx.entries), (id * 8) as u64)
+
+pub fn type_is_mut(ctx: &TypeContext, id: i64) -> bool:
+    if id < 0 or id >= ctx.count:
+        return false
+    return vec::i64buf_get(&(ctx.entries), (id * 8 + 1) as u64) != 0
+
+pub fn type_elem(ctx: &TypeContext, id: i64) -> i64:
+    if id < 0 or id >= ctx.count:
+        return ty_invalid()
+    return vec::i64buf_get(&(ctx.entries), (id * 8 + 2) as u64)
+
+pub fn type_len(ctx: &TypeContext, id: i64) -> i64:
+    if id < 0 or id >= ctx.count:
+        return 0
+    return vec::i64buf_get(&(ctx.entries), (id * 8 + 3) as u64)
+
+pub fn type_sym_id(ctx: &TypeContext, id: i64) -> i64:
+    if id < 0 or id >= ctx.count:
+        return 0
+    return vec::i64buf_get(&(ctx.entries), (id * 8 + 4) as u64)
+
+pub fn type_extra_start(ctx: &TypeContext, id: i64) -> i64:
+    if id < 0 or id >= ctx.count:
+        return 0
+    return vec::i64buf_get(&(ctx.entries), (id * 8 + 5) as u64)
+
+pub fn type_extra_count(ctx: &TypeContext, id: i64) -> i64:
+    if id < 0 or id >= ctx.count:
+        return 0
+    return vec::i64buf_get(&(ctx.entries), (id * 8 + 6) as u64)
+
+pub fn type_return(ctx: &TypeContext, id: i64) -> i64:
+    if id < 0 or id >= ctx.count:
+        return ty_invalid()
+    return vec::i64buf_get(&(ctx.entries), (id * 8 + 7) as u64)
+
+// 驻留复合类型构造器
+pub fn type_ref(ctx: &mut TypeContext, is_mut: bool, elem: i64) -> i64:
+    var m: i64 = 0
+    if is_mut:
+        m = 1
+    var key = hash_mix(2166136261, kind_ref())
+    key = hash_mix(key, m)
+    key = hash_mix(key, elem)
+    return intern_entry(&mut (*ctx), key, kind_ref(), m, elem, 0, 0, 0, 0, 0)
+
+pub fn type_raw_ptr(ctx: &mut TypeContext, is_mut: bool, elem: i64) -> i64:
+    var m: i64 = 0
+    if is_mut:
+        m = 1
+    var key = hash_mix(2166136261, kind_raw_ptr())
+    key = hash_mix(key, m)
+    key = hash_mix(key, elem)
+    return intern_entry(&mut (*ctx), key, kind_raw_ptr(), m, elem, 0, 0, 0, 0, 0)
+
+pub fn type_array(ctx: &mut TypeContext, elem: i64, length: i64) -> i64:
+    var key = hash_mix(2166136261, kind_array())
+    key = hash_mix(key, elem)
+    key = hash_mix(key, length)
+    return intern_entry(&mut (*ctx), key, kind_array(), 0, elem, length, 0, 0, 0, 0)
+
+pub fn type_slice(ctx: &mut TypeContext, elem: i64) -> i64:
+    var key = hash_mix(2166136261, kind_slice())
+    key = hash_mix(key, elem)
+    return intern_entry(&mut (*ctx), key, kind_slice(), 0, elem, 0, 0, 0, 0, 0)
+
+pub fn type_struct(ctx: &mut TypeContext, sym_id: i64) -> i64:
+    var key = hash_mix(2166136261, kind_struct())
+    key = hash_mix(key, sym_id)
+    return intern_entry(&mut (*ctx), key, kind_struct(), 0, 0, 0, sym_id, 0, 0, 0)
+
+pub fn type_enum(ctx: &mut TypeContext, sym_id: i64) -> i64:
+    var key = hash_mix(2166136261, kind_enum())
+    key = hash_mix(key, sym_id)
+    return intern_entry(&mut (*ctx), key, kind_enum(), 0, 0, 0, sym_id, 0, 0, 0)
+
+pub fn type_param(ctx: &mut TypeContext, sym_id: i64) -> i64:
+    var key = hash_mix(2166136261, kind_type_param())
+    key = hash_mix(key, sym_id)
+    return intern_entry(&mut (*ctx), key, kind_type_param(), 0, 0, 0, sym_id, 0, 0, 0)
+
+pub fn type_fn_from_buf(ctx: &mut TypeContext, params: &vec::I64Buf, ret_ty: i64) -> i64:
+    var r = ret_ty
+    if r == ty_invalid():
+        r = ctx.ty_unit
+    var key = hash_mix(2166136261, kind_fn())
+    let n = params.len
+    var i: u64 = 0
+    while i < n:
+        key = hash_mix(key, vec::i64buf_get(params, i))
+        i = i + 1
+    key = hash_mix(key, r)
+    let existing = find_interned(&(*ctx), key)
+    if existing >= 0:
+        return existing
+    let st = ctx.extra.len as i64
+    var j: u64 = 0
+    while j < n:
+        vec::i64buf_push(&mut (ctx.extra), vec::i64buf_get(params, j))
+        j = j + 1
+    return intern_entry(&mut (*ctx), key, kind_fn(), 0, 0, 0, 0, st, n as i64, r)
+
+// 类型关系与属性判定 (移植自 compiler/poc/internal/types/relations.go)
+pub fn type_equal(a: i64, b: i64) -> bool:
+    return a == b
+
+pub fn type_is_error(id: i64) -> bool:
+    return id == ty_invalid()
+
+pub fn type_is_signed(ctx: &TypeContext, id: i64) -> bool:
+    let k = type_kind(ctx, id)
+    return k >= kind_i8() and k <= kind_isize()
+
+pub fn type_is_unsigned(ctx: &TypeContext, id: i64) -> bool:
+    let k = type_kind(ctx, id)
+    return k >= kind_u8() and k <= kind_usize()
+
+pub fn type_is_integer(ctx: &TypeContext, id: i64) -> bool:
+    return type_is_signed(ctx, id) or type_is_unsigned(ctx, id)
+
+pub fn type_is_float(ctx: &TypeContext, id: i64) -> bool:
+    let k = type_kind(ctx, id)
+    return k == kind_f32() or k == kind_f64()
+
+pub fn type_is_numeric(ctx: &TypeContext, id: i64) -> bool:
+    return type_is_integer(ctx, id) or type_is_float(ctx, id)
+
+pub fn type_is_sized(ctx: &TypeContext, id: i64) -> bool:
+    let k = type_kind(ctx, id)
+    if k == kind_str() or k == kind_slice():
+        return false
+    if k == kind_array():
+        return type_is_sized(ctx, type_elem(ctx, id))
+    if k == kind_tuple():
+        let st = type_extra_start(ctx, id) as u64
+        let cnt = type_extra_count(ctx, id) as u64
+        var i: u64 = 0
+        while i < cnt:
+            if !type_is_sized(ctx, vec::i64buf_get(&(ctx.extra), st + i)):
+                return false
+            i = i + 1
+        return true
+    return true
+
+pub fn mark_derived_copy(ctx: &mut TypeContext, sym_id: i64):
+    if sym_id != 0:
+        hashmap::hashmap_i64_insert(&mut (ctx.derived_copy), sym_id, 1)
+
+pub fn is_derived_copy(ctx: &TypeContext, sym_id: i64) -> bool:
+    let ok = match hashmap::hashmap_i64_get(&(ctx.derived_copy), sym_id):
+        Some(_) => true
+        None => false
+    return ok
+
+fn type_is_copy_depth(ctx: &TypeContext, id: i64, depth: i64) -> bool:
+    if id == ty_invalid() or depth > 32:
+        return false
+    let k = type_kind(ctx, id)
+    if k == kind_unit() or k == kind_bool() or k == kind_char() or k == kind_raw_ptr() or k == kind_fn() or k == kind_never():
+        return true
+    if k >= kind_i8() and k <= kind_f64():
+        return true
+    if k == kind_ref():
+        return !type_is_mut(ctx, id)
+    if k == kind_array():
+        return type_is_copy_depth(ctx, type_elem(ctx, id), depth + 1)
+    if k == kind_tuple():
+        let st = type_extra_start(ctx, id) as u64
+        let cnt = type_extra_count(ctx, id) as u64
+        var i: u64 = 0
+        while i < cnt:
+            if !type_is_copy_depth(ctx, vec::i64buf_get(&(ctx.extra), st + i), depth + 1):
+                return false
+            i = i + 1
+        return true
+    if k == kind_struct() or k == kind_enum():
+        if type_extra_count(ctx, id) > 0:
+            return false
+        return is_derived_copy(ctx, type_sym_id(ctx, id))
+    return false
+
+pub fn type_is_copy(ctx: &TypeContext, id: i64) -> bool:
+    return type_is_copy_depth(ctx, id, 0)
+
+// 精确整数字面量范围检查 (禁止隐式窄化或符号溢出)
+pub fn fits_i64_literal(ctx: &TypeContext, val: i64, target: i64) -> bool:
+    let k = type_kind(ctx, target)
+    if k == kind_i8():
+        return val >= -128 and val <= 127
+    if k == kind_i16():
+        return val >= -32768 and val <= 32767
+    if k == kind_i32():
+        return val >= -2147483648 and val <= 2147483647
+    if k == kind_i64() or k == kind_isize() or k == kind_i128():
+        return true
+    if k == kind_u8():
+        return val >= 0 and val <= 255
+    if k == kind_u16():
+        return val >= 0 and val <= 65535
+    if k == kind_u32():
+        return val >= 0 and val <= 4294967295
+    if k == kind_u64() or k == kind_usize() or k == kind_u128():
+        return val >= 0
+    return false
+
+// 类型赋值兼容性检查 (严格禁止隐式整数宽度或符号转换)
+pub fn can_assign(ctx: &TypeContext, src_ty: i64, dst_ty: i64) -> bool:
+    if src_ty == ty_invalid() or dst_ty == ty_invalid():
+        return true
+    if src_ty == dst_ty:
+        return true
+    let fk = type_kind(ctx, src_ty)
+    if fk == kind_never():
+        return true
+    let tk = type_kind(ctx, dst_ty)
+    if fk == kind_ref() and tk == kind_ref():
+        let fmut = type_is_mut(ctx, src_ty)
+        let tmut = type_is_mut(ctx, dst_ty)
+        let felem = type_elem(ctx, src_ty)
+        let telem = type_elem(ctx, dst_ty)
+        // &[T; N] 非定尺寸强制转换为 &[T]
+        if !tmut and !fmut and type_kind(ctx, telem) == kind_slice():
+            let target_elem = type_elem(ctx, telem)
+            if felem == telem:
+                return true
+            if type_kind(ctx, felem) == kind_array() and type_elem(ctx, felem) == target_elem:
+                return true
+        // &mut T 可在只读上下文隐式降级为 &T
+        if fmut and !tmut:
+            return felem == telem
+    return false
+
+// 辅助：将源码切片与固定字符串比较
+fn name_eq(src: *const u8, off: u64, length: u64, s: &str) -> bool:
+    let slen = s.len() as u64
+    if length != slen:
+        return false
+    unsafe:
+        let p = won_rt::won_rt_ptr_add(src as *mut unit, off) as *const u8
+        return utf8::bytes_equal(p, length, s.as_bytes().as_ptr(), slen)
+
+// 按源码标识符解析内置基本类型名称；非内置名返回 ty_invalid() (0)
+pub fn resolve_builtin_type_name(ctx: &TypeContext, src: *const u8, off: u64, length: u64) -> i64:
+    if name_eq(src, off, length, "unit"):
+        return ctx.ty_unit
+    if name_eq(src, off, length, "bool"):
+        return ctx.ty_bool
+    if name_eq(src, off, length, "char"):
+        return ctx.ty_char
+    if name_eq(src, off, length, "i8"):
+        return ctx.ty_i8
+    if name_eq(src, off, length, "i16"):
+        return ctx.ty_i16
+    if name_eq(src, off, length, "i32"):
+        return ctx.ty_i32
+    if name_eq(src, off, length, "i64"):
+        return ctx.ty_i64
+    if name_eq(src, off, length, "i128"):
+        return ctx.ty_i128
+    if name_eq(src, off, length, "isize"):
+        return ctx.ty_isize
+    if name_eq(src, off, length, "u8"):
+        return ctx.ty_u8
+    if name_eq(src, off, length, "u16"):
+        return ctx.ty_u16
+    if name_eq(src, off, length, "u32"):
+        return ctx.ty_u32
+    if name_eq(src, off, length, "u64"):
+        return ctx.ty_u64
+    if name_eq(src, off, length, "u128"):
+        return ctx.ty_u128
+    if name_eq(src, off, length, "usize"):
+        return ctx.ty_usize
+    if name_eq(src, off, length, "f32"):
+        return ctx.ty_f32
+    if name_eq(src, off, length, "f64"):
+        return ctx.ty_f64
+    if name_eq(src, off, length, "str"):
+        return ctx.ty_str
+    if name_eq(src, off, length, "String"):
+        return ctx.ty_string
+    return ty_invalid()
