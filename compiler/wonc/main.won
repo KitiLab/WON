@@ -13,6 +13,7 @@ import compiler::wonc::drop::drop
 import compiler::wonc::tir::tir
 import compiler::wonc::codegen::c11
 import compiler::wonc::modules::loader
+import compiler::wonc::bindgen::bindgen
 import compiler::wonc::toolchain::driver
 
 fn arg_eq(idx: i32, s: &str) -> bool:
@@ -256,6 +257,38 @@ fn main() -> i32:
 
     if arg_eq(1, "version") or arg_eq(1, "--version"):
         print_version(json_mode)
+        return 0
+
+    if arg_eq(1, "bindings"):
+        if argc < 3:
+            println("usage: wonc bindings <contract.json>")
+            return 1
+        var bp: *const u8
+        var blen: u64 = 0
+        unsafe:
+            bp = won_rt::won_rt_argv_ptr(2)
+            blen = won_rt::won_rt_argv_len(2)
+        var fd = files::read_file_bytes(bp, blen)
+        if fd.err != 0:
+            println("wonc bindings: failed to read contract file")
+            return 1
+        var brep = diag::report_new()
+        let checked = bindgen::validate_contract_json(fd.ptr as *const u8, fd.len, &mut brep)
+        let fp = bindgen::header_fingerprint(fd.ptr as *const u8, fd.len)
+        files::free_file_data(fd)
+        if checked < 0 or diag::report_has_errors(&brep):
+            println("[ERROR] WON-FFI-001: invalid FFI ownership contract")
+            diag::report_free(&mut brep)
+            return 1
+        var ob = vec::bytebuf_new()
+        jb_str(&mut ob, "wonc bindings: OK (contracts=")
+        jb_u64(&mut ob, checked as u64)
+        jb_str(&mut ob, ", fnv1a=")
+        jb_u64(&mut ob, fp)
+        jb_str(&mut ob, ")\n")
+        write_stdout_buf(&ob)
+        vec::bytebuf_free(&mut ob)
+        diag::report_free(&mut brep)
         return 0
 
     let is_check = arg_eq(1, "check")

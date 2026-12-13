@@ -1,0 +1,12 @@
+PASS bindgen.header_fingerprint_deterministic
+PASS bindgen.valid_contracts_accepted
+PASS bindgen.lookup_declared_handle
+PASS bindgen.lookup_undeclared_fail_closed
+PASS bindgen.reject_invalid_kind_001
+PASS bindgen.reject_missing_release_002
+PASS bindgen.reject_dup_param_idx_003
+PASS bindgen.reject_neg_param_idx_003
+PASS bindgen.reject_borrow_without_param_004
+PASS bindgen.json_valid_contracts
+PASS bindgen.json_reject_invalid_001
+ALL_BINDGEN_GOLDEN_TESTS_PASSED

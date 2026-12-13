@@ -1,0 +1,201 @@
+#import <won_rt.h>
+import std::collections::vec
+import std::strings::utf8
+import compiler::wonc::diagnostics::diag
+
+// WON 自举 FFI 绑定契约目录与验证器 (WP10)
+// 对应参考实现: compiler/poc/internal/bindgen/contracts.go
+// 严格遵循 Fail-Closed 原则：未在旁路契约中显式声明的 C 函数一律保持 FFIUnknown。
+
+// ==================== 1. FFI 所有权契约类别常量 ====================
+
+pub fn ffi_unknown() -> i64:
+    return 0
+
+pub fn ffi_owned_transfer() -> i64:
+    return 1
+
+pub fn ffi_borrow() -> i64:
+    return 2
+
+pub fn ffi_borrow_mut() -> i64:
+    return 3
+
+pub fn ffi_owned_return() -> i64:
+    return 4
+
+pub fn ffi_opaque_handle() -> i64:
+    return 5
+
+pub fn ffi_raw_unmanaged() -> i64:
+    return 6
+
+pub fn parse_ownership_kind(ptr: *const u8, length: u64) -> i64:
+    let s1 = "owned_transfer"
+    if utf8::bytes_equal(ptr, length, s1.as_bytes().as_ptr(), s1.len() as u64):
+        return ffi_owned_transfer()
+    let s2 = "borrow"
+    if utf8::bytes_equal(ptr, length, s2.as_bytes().as_ptr(), s2.len() as u64):
+        return ffi_borrow()
+    let s3 = "borrow_mut"
+    if utf8::bytes_equal(ptr, length, s3.as_bytes().as_ptr(), s3.len() as u64):
+        return ffi_borrow_mut()
+    let s4 = "owned_return"
+    if utf8::bytes_equal(ptr, length, s4.as_bytes().as_ptr(), s4.len() as u64):
+        return ffi_owned_return()
+    let s5 = "opaque_handle"
+    if utf8::bytes_equal(ptr, length, s5.as_bytes().as_ptr(), s5.len() as u64):
+        return ffi_opaque_handle()
+    let s6 = "raw_unmanaged"
+    if utf8::bytes_equal(ptr, length, s6.as_bytes().as_ptr(), s6.len() as u64):
+        return ffi_raw_unmanaged()
+    let s0 = "unknown"
+    if utf8::bytes_equal(ptr, length, s0.as_bytes().as_ptr(), s0.len() as u64):
+        return ffi_unknown()
+    return -1
+
+// ==================== 2. 头文件内容指纹与契约目录 ====================
+
+pub fn header_fingerprint(ptr: *const u8, length: u64) -> u64:
+    return utf8::fnv1a_64(ptr, length)
+
+// FFIContractCatalog:
+// funcs: 每条 6 个 i64 [fn_name_hash, ret_ownership, has_release_fn, borrows_param, param_start, param_count]
+// params: 每条 3 个 i64 [param_index, ownership_kind, has_release_fn]
+pub struct FFIContractCatalog:
+    pub var funcs: vec::I64Buf
+    pub var fn_count: i64
+    pub var params: vec::I64Buf
+    pub var param_count: i64
+    pub var header_hash: u64
+    pub var verified: bool
+
+pub fn catalog_new(header_hash: u64) -> FFIContractCatalog:
+    return FFIContractCatalog {
+        funcs: vec::i64buf_new(),
+        fn_count: 0,
+        params: vec::i64buf_new(),
+        param_count: 0,
+        header_hash: header_hash,
+        verified: false,
+    }
+
+pub fn catalog_free(cat: &mut FFIContractCatalog):
+    vec::i64buf_free(&mut (cat.funcs))
+    vec::i64buf_free(&mut (cat.params))
+    cat.fn_count = 0
+    cat.param_count = 0
+    cat.verified = false
+
+fn emit_ffi_err(rep: &mut diag::DiagReport, code: &str, msg: &str):
+    diag::report_add_error(&mut (*rep), code.as_bytes().as_ptr(), code.len() as u64, msg.as_bytes().as_ptr(), msg.len() as u64, 1, 1)
+
+// 注册一条带返回值契约的 C 函数声明并执行 Fail-Closed 校验
+pub fn catalog_add_fn(cat: &mut FFIContractCatalog, fn_name: &str, ret_ownership: i64, release_fn: &str, borrows_param: i64, rep: &mut diag::DiagReport) -> i64:
+    if ret_ownership < 0 or ret_ownership > ffi_raw_unmanaged():
+        emit_ffi_err(&mut (*rep), "WON-FFI-001", "invalid FFI ownership kind in contract")
+        return -1
+    let has_rel = (release_fn.len() as u64) > 0
+    if (ret_ownership == ffi_owned_return() or ret_ownership == ffi_opaque_handle()) and !has_rel:
+        emit_ffi_err(&mut (*rep), "WON-FFI-002", "FFI owned_return/opaque_handle requires explicit non-empty release_fn")
+        return -1
+    if (ret_ownership == ffi_borrow() or ret_ownership == ffi_borrow_mut()) and borrows_param < 0:
+        emit_ffi_err(&mut (*rep), "WON-FFI-004", "FFI borrowed return requires valid borrows_param >= 0")
+        return -1
+    let h = utf8::fnv1a_64(fn_name.as_bytes().as_ptr(), fn_name.len() as u64) as i64
+    let fidx = cat.fn_count
+    vec::i64buf_push(&mut (cat.funcs), h)
+    vec::i64buf_push(&mut (cat.funcs), ret_ownership)
+    var rel_flag: i64 = 0
+    if has_rel:
+        rel_flag = 1
+    vec::i64buf_push(&mut (cat.funcs), rel_flag)
+    vec::i64buf_push(&mut (cat.funcs), borrows_param)
+    vec::i64buf_push(&mut (cat.funcs), cat.param_count)
+    vec::i64buf_push(&mut (cat.funcs), 0)
+    cat.fn_count = cat.fn_count + 1
+    return fidx
+
+// 为已注册的 C 函数追加参数契约 (拒绝负数或重复 param_index)
+pub fn catalog_add_param(cat: &mut FFIContractCatalog, fidx: i64, param_index: i64, ownership: i64, release_fn: &str, rep: &mut diag::DiagReport) -> bool:
+    if fidx < 0 or fidx >= cat.fn_count:
+        return false
+    if ownership < 0 or ownership > ffi_raw_unmanaged():
+        emit_ffi_err(&mut (*rep), "WON-FFI-001", "invalid FFI param ownership kind")
+        return false
+    if param_index < 0:
+        emit_ffi_err(&mut (*rep), "WON-FFI-003", "FFI param_index must be >= 0")
+        return false
+    let pst = vec::i64buf_get(&(cat.funcs), (fidx * 6 + 4) as u64)
+    let pcnt = vec::i64buf_get(&(cat.funcs), (fidx * 6 + 5) as u64)
+    var pi: i64 = 0
+    while pi < pcnt:
+        if vec::i64buf_get(&(cat.params), ((pst + pi) * 3) as u64) == param_index:
+            emit_ffi_err(&mut (*rep), "WON-FFI-003", "duplicate FFI param_index in contract")
+            return false
+        pi = pi + 1
+    var rel_flag: i64 = 0
+    if (release_fn.len() as u64) > 0:
+        rel_flag = 1
+    vec::i64buf_push(&mut (cat.params), param_index)
+    vec::i64buf_push(&mut (cat.params), ownership)
+    vec::i64buf_push(&mut (cat.params), rel_flag)
+    cat.param_count = cat.param_count + 1
+    vec::i64buf_set(&mut (cat.funcs), (fidx * 6 + 5) as u64, pcnt + 1)
+    return true
+
+// 查询 C 函数返回值所有权类别；未声明一律返回 ffi_unknown() (Fail-Closed)
+pub fn catalog_lookup_return_ownership(cat: &FFIContractCatalog, fn_name: &str) -> i64:
+    let h = utf8::fnv1a_64(fn_name.as_bytes().as_ptr(), fn_name.len() as u64) as i64
+    var i: i64 = 0
+    while i < cat.fn_count:
+        if vec::i64buf_get(&(cat.funcs), (i * 6) as u64) == h:
+            return vec::i64buf_get(&(cat.funcs), (i * 6 + 1) as u64)
+        i = i + 1
+    return ffi_unknown()
+
+// ==================== 3. JSON 旁路契约扫描校验 (支持 wonc bindings <file.json>) ====================
+
+fn byte_at(src: *const u8, idx: u64) -> u8:
+    var b: u8 = 0
+    unsafe:
+        b = won_rt::won_rt_byte_at(src, idx)
+    return b
+
+fn match_at(src: *const u8, slen: u64, pos: u64, pat: &str) -> bool:
+    let plen = pat.len() as u64
+    if pos + plen > slen:
+        return false
+    var p: *const u8 = src
+    unsafe:
+        p = won_rt::won_rt_ptr_add(src as *mut unit, pos) as *const u8
+    return utf8::bytes_equal(p, plen, pat.as_bytes().as_ptr(), plen)
+
+// 校验绑定 JSON 文件中的 "ownership": "..." 字段全部属于合法契约枚举值
+pub fn validate_contract_json(src: *const u8, slen: u64, rep: &mut diag::DiagReport) -> i64:
+    var checked_count: i64 = 0
+    var pos: u64 = 0
+    let key = "\"ownership\""
+    let klen = key.len() as u64
+    while pos + klen < slen:
+        if match_at(src, slen, pos, key):
+            pos = pos + klen
+            // 跳过空白与冒号，找到值字符串引号
+            while pos < slen and (byte_at(src, pos) == 32 or byte_at(src, pos) == 9 or byte_at(src, pos) == 10 or byte_at(src, pos) == 13 or byte_at(src, pos) == 58):
+                pos = pos + 1
+            if pos < slen and byte_at(src, pos) == 34:
+                pos = pos + 1
+                let vst = pos
+                while pos < slen and byte_at(src, pos) != 34:
+                    pos = pos + 1
+                let vlen = pos - vst
+                var vp: *const u8 = src
+                unsafe:
+                    vp = won_rt::won_rt_ptr_add(src as *mut unit, vst) as *const u8
+                let okind = parse_ownership_kind(vp, vlen)
+                if okind < 0:
+                    emit_ffi_err(&mut (*rep), "WON-FFI-001", "unknown ownership value in binding JSON contract")
+                    return -1
+                checked_count = checked_count + 1
+        pos = pos + 1
+    return checked_count

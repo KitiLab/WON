@@ -1,0 +1,104 @@
+#import <won_rt.h>
+import std::strings::utf8
+import compiler::wonc::diagnostics::diag
+import compiler::wonc::bindgen::bindgen
+
+// Go-Free 黄金测试集 (WP10): 验证 FFI 契约目录、Fail-Closed 规则、WON-FFI-001..004 与 JSON 扫描器
+
+fn print_ok(name: &str, ok: bool) -> i32:
+    if ok:
+        unsafe:
+            let pfx = "PASS "
+            won_rt::won_rt_write_stdout(pfx.as_bytes().as_ptr(), pfx.len() as u64)
+            won_rt::won_rt_write_stdout(name.as_bytes().as_ptr(), name.len() as u64)
+            let nl = "\n"
+            won_rt::won_rt_write_stdout(nl.as_bytes().as_ptr(), 1)
+        return 0
+    unsafe:
+        let pfx = "FAIL "
+        won_rt::won_rt_write_stdout(pfx.as_bytes().as_ptr(), pfx.len() as u64)
+        won_rt::won_rt_write_stdout(name.as_bytes().as_ptr(), name.len() as u64)
+        let nl = "\n"
+        won_rt::won_rt_write_stdout(nl.as_bytes().as_ptr(), 1)
+    return 1
+
+fn code_matches(rep: &diag::DiagReport, expected: &str) -> bool:
+    if rep.first_code_len != (expected.len() as u64):
+        return false
+    var cp: *const u8 = expected.as_bytes().as_ptr()
+    unsafe:
+        cp = won_rt::won_rt_ptr_add(rep.pool.ptr as *mut unit, rep.first_code_off) as *const u8
+    return utf8::bytes_equal(cp, rep.first_code_len, expected.as_bytes().as_ptr(), expected.len() as u64)
+
+fn main() -> i32:
+    var failures: i32 = 0
+
+    // 1. 头文件内容确定性指纹
+    let hdr1 = "int compress2(unsigned char *dest, unsigned long *destLen);"
+    let hdr2 = "int compress2(unsigned char *dest, unsigned long *destLen, int level);"
+    let h1 = bindgen::header_fingerprint(hdr1.as_bytes().as_ptr(), hdr1.len() as u64)
+    let h1b = bindgen::header_fingerprint(hdr1.as_bytes().as_ptr(), hdr1.len() as u64)
+    let h2 = bindgen::header_fingerprint(hdr2.as_bytes().as_ptr(), hdr2.len() as u64)
+    failures = failures + print_ok("bindgen.header_fingerprint_deterministic", h1 == h1b and h1 != h2)
+
+    // 2. 合法契约注册 + 未声明函数 Fail-Closed 返回 ffi_unknown()
+    var rep = diag::report_new()
+    var cat = bindgen::catalog_new(h1)
+    let f1 = bindgen::catalog_add_fn(&mut cat, "sqlite3_open", bindgen::ffi_opaque_handle(), "sqlite3_close", -1, &mut rep)
+    let p_ok1 = bindgen::catalog_add_param(&mut cat, f1, 0, bindgen::ffi_borrow(), "", &mut rep)
+    let p_ok2 = bindgen::catalog_add_param(&mut cat, f1, 1, bindgen::ffi_borrow_mut(), "", &mut rep)
+    let f2 = bindgen::catalog_add_fn(&mut cat, "buf_slice", bindgen::ffi_borrow(), "", 0, &mut rep)
+    failures = failures + print_ok("bindgen.valid_contracts_accepted", f1 == 0 and f2 == 1 and p_ok1 and p_ok2 and !diag::report_has_errors(&rep))
+    failures = failures + print_ok("bindgen.lookup_declared_handle", bindgen::catalog_lookup_return_ownership(&cat, "sqlite3_open") == bindgen::ffi_opaque_handle())
+    failures = failures + print_ok("bindgen.lookup_undeclared_fail_closed", bindgen::catalog_lookup_return_ownership(&cat, "mystery_c_fn") == bindgen::ffi_unknown())
+
+    // 3. 负向测试: WON-FFI-001 非法所有权类别
+    var r1 = diag::report_new()
+    let bad1 = bindgen::catalog_add_fn(&mut cat, "bad_kind", 99, "", -1, &mut r1)
+    failures = failures + print_ok("bindgen.reject_invalid_kind_001", bad1 < 0 and code_matches(&r1, "WON-FFI-001"))
+    diag::report_free(&mut r1)
+
+    // 4. 负向测试: WON-FFI-002 owned_return / opaque_handle 缺少 release_fn
+    var r2 = diag::report_new()
+    let bad2 = bindgen::catalog_add_fn(&mut cat, "leak_alloc", bindgen::ffi_owned_return(), "", -1, &mut r2)
+    failures = failures + print_ok("bindgen.reject_missing_release_002", bad2 < 0 and code_matches(&r2, "WON-FFI-002"))
+    diag::report_free(&mut r2)
+
+    // 5. 负向测试: WON-FFI-003 重复 param_index 与负数 param_index
+    var r3 = diag::report_new()
+    let bad3 = bindgen::catalog_add_param(&mut cat, f1, 0, bindgen::ffi_borrow(), "", &mut r3)
+    failures = failures + print_ok("bindgen.reject_dup_param_idx_003", !bad3 and code_matches(&r3, "WON-FFI-003"))
+    diag::report_free(&mut r3)
+
+    var r3b = diag::report_new()
+    let bad3b = bindgen::catalog_add_param(&mut cat, f1, -1, bindgen::ffi_borrow(), "", &mut r3b)
+    failures = failures + print_ok("bindgen.reject_neg_param_idx_003", !bad3b and code_matches(&r3b, "WON-FFI-003"))
+    diag::report_free(&mut r3b)
+
+    // 6. 负向测试: WON-FFI-004 借用返回值缺少 borrows_param >= 0
+    var r4 = diag::report_new()
+    let bad4 = bindgen::catalog_add_fn(&mut cat, "dangling_ret", bindgen::ffi_borrow(), "", -1, &mut r4)
+    failures = failures + print_ok("bindgen.reject_borrow_without_param_004", bad4 < 0 and code_matches(&r4, "WON-FFI-004"))
+    diag::report_free(&mut r4)
+
+    // 7. JSON 旁路契约扫描校验 (正向 + 负向)
+    let valid_json = "{\"functions\":[{\"ownership\":\"owned_return\",\"release_fn\":\"free\"},{\"ownership\":\"borrow\"}]}"
+    var rj1 = diag::report_new()
+    let cnt1 = bindgen::validate_contract_json(valid_json.as_bytes().as_ptr(), valid_json.len() as u64, &mut rj1)
+    failures = failures + print_ok("bindgen.json_valid_contracts", cnt1 == 2 and !diag::report_has_errors(&rj1))
+    diag::report_free(&mut rj1)
+
+    let bad_json = "{\"functions\":[{\"ownership\":\"guessed_magic\"}]}"
+    var rj2 = diag::report_new()
+    let cnt2 = bindgen::validate_contract_json(bad_json.as_bytes().as_ptr(), bad_json.len() as u64, &mut rj2)
+    failures = failures + print_ok("bindgen.json_reject_invalid_001", cnt2 < 0 and code_matches(&rj2, "WON-FFI-001"))
+    diag::report_free(&mut rj2)
+
+    bindgen::catalog_free(&mut cat)
+    diag::report_free(&mut rep)
+
+    if failures == 0:
+        println("ALL_BINDGEN_GOLDEN_TESTS_PASSED")
+        return 0
+    println("BINDGEN_GOLDEN_FAILURES:", failures)
+    return 1
