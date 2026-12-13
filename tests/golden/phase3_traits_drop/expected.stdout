@@ -1,0 +1,5 @@
+PASS trait_static_dispatch
+PASS impl_drop_lifo_order
+PASS trait_coherence_won_trt_001
+PASS trait_completeness_won_trt_002
+ALL_PHASE3_TRAITS_DROP_GOLDEN_TESTS_PASSED

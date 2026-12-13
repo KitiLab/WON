@@ -1,0 +1,64 @@
+#import <won_rt.h>
+import std::sync::sync
+
+// Phase 3 黄金测试：Zero-GIL 结构化并发（OS 线程池 Scope、AtomicI64、MutexI64、ChannelI64）
+
+fn square_worker(x: i64) -> i64:
+    return x * x
+
+fn main() -> i32:
+    var passed: i32 = 0
+
+    // 1. AtomicI64 原子操作
+    var a = sync::atomic_new(10)
+    let prev = sync::atomic_fetch_add(&a, 32)
+    if prev == 10 and sync::atomic_load(&a) == 42:
+        println("PASS atomic_i64")
+        passed = passed + 1
+    sync::atomic_free(&mut a)
+
+    // 2. MutexI64 互斥锁保护共享状态
+    var m = sync::mutex_new(100)
+    let v1 = sync::mutex_add(&m, 23)
+    let v2 = sync::mutex_get(&m)
+    if v1 == 123 and v2 == 123:
+        println("PASS mutex_i64")
+        passed = passed + 1
+    sync::mutex_free(&mut m)
+
+    // 3. ChannelI64 有界线程安全通道 FIFO + 关闭语义
+    var ch = sync::chan_new(4)
+    let _s1 = sync::chan_send(&ch, 11)
+    let _s2 = sync::chan_send(&ch, 22)
+    let _s3 = sync::chan_send(&ch, 33)
+    sync::chan_close(&ch)
+    var r1: i64 = 0
+    var r2: i64 = 0
+    var r3: i64 = 0
+    var r4: i64 = 0
+    let ok1 = sync::chan_recv(&ch, &mut r1)
+    let ok2 = sync::chan_recv(&ch, &mut r2)
+    let ok3 = sync::chan_recv(&ch, &mut r3)
+    let ok4 = sync::chan_recv(&ch, &mut r4)
+    if ok1 and ok2 and ok3 and !ok4 and r1 == 11 and r2 == 22 and r3 == 33:
+        println("PASS channel_i64_fifo_close")
+        passed = passed + 1
+    sync::chan_free(&mut ch)
+
+    // 4. Zero-GIL 结构化作用域：并发启动 4 个 OS 工作线程并在退出前确定性 Join
+    var sc = sync::scope_new()
+    unsafe:
+        let _t1 = won_rt::won_rt_scope_spawn(sc.handle, square_worker, 2)
+        let _t2 = won_rt::won_rt_scope_spawn(sc.handle, square_worker, 3)
+        let _t3 = won_rt::won_rt_scope_spawn(sc.handle, square_worker, 4)
+        let _t4 = won_rt::won_rt_scope_spawn(sc.handle, square_worker, 5)
+    // 2^2 + 3^2 + 4^2 + 5^2 = 4 + 9 + 16 + 25 = 54
+    let sum = sync::scope_join_all(&mut sc)
+    if sum == 54:
+        println("PASS structured_scope_os_threads")
+        passed = passed + 1
+
+    if passed == 4:
+        println("ALL_PHASE3_CONCURRENCY_GOLDEN_TESTS_PASSED")
+        return 0
+    return 1

@@ -1,0 +1,5 @@
+PASS atomic_i64
+PASS mutex_i64
+PASS channel_i64_fifo_close
+PASS structured_scope_os_threads
+ALL_PHASE3_CONCURRENCY_GOLDEN_TESTS_PASSED

@@ -1,0 +1,110 @@
+#import <won_rt.h>
+
+// Phase 3 标准并发库（Zero-GIL OS 线程、原子量、互斥锁、有界通道与结构化作用域）
+
+pub struct AtomicI64:
+    pub var handle: *mut unit
+
+pub fn atomic_new(init: i64) -> AtomicI64:
+    var h: *mut unit = 0 as *mut unit
+    unsafe:
+        h = won_rt::won_rt_atomic_new(init)
+    return AtomicI64 { handle: h }
+
+pub fn atomic_load(a: &AtomicI64) -> i64:
+    var v: i64 = 0
+    unsafe:
+        v = won_rt::won_rt_atomic_load(a.handle)
+    return v
+
+pub fn atomic_store(a: &mut AtomicI64, v: i64):
+    unsafe:
+        won_rt::won_rt_atomic_store(a.handle, v)
+    return
+
+pub fn atomic_fetch_add(a: &AtomicI64, delta: i64) -> i64:
+    var prev: i64 = 0
+    unsafe:
+        prev = won_rt::won_rt_atomic_fetch_add(a.handle, delta)
+    return prev
+
+pub fn atomic_free(a: &mut AtomicI64):
+    unsafe:
+        won_rt::won_rt_atomic_free(a.handle)
+    a.handle = 0 as *mut unit
+    return
+
+pub struct MutexI64:
+    pub var handle: *mut unit
+
+pub fn mutex_new(init: i64) -> MutexI64:
+    var h: *mut unit = 0 as *mut unit
+    unsafe:
+        h = won_rt::won_rt_mutex_new(init)
+    return MutexI64 { handle: h }
+
+pub fn mutex_get(m: &MutexI64) -> i64:
+    var v: i64 = 0
+    unsafe:
+        v = won_rt::won_rt_mutex_get(m.handle)
+    return v
+
+pub fn mutex_add(m: &MutexI64, delta: i64) -> i64:
+    var v: i64 = 0
+    unsafe:
+        v = won_rt::won_rt_mutex_add(m.handle, delta)
+    return v
+
+pub fn mutex_free(m: &mut MutexI64):
+    unsafe:
+        won_rt::won_rt_mutex_free(m.handle)
+    m.handle = 0 as *mut unit
+    return
+
+pub struct ChannelI64:
+    pub var handle: *mut unit
+
+pub fn chan_new(cap: u64) -> ChannelI64:
+    var h: *mut unit = 0 as *mut unit
+    unsafe:
+        h = won_rt::won_rt_chan_new(cap)
+    return ChannelI64 { handle: h }
+
+pub fn chan_send(c: &ChannelI64, v: i64) -> bool:
+    var ok = false
+    unsafe:
+        ok = won_rt::won_rt_chan_send(c.handle, v)
+    return ok
+
+pub fn chan_recv(c: &ChannelI64, out: &mut i64) -> bool:
+    var ok = false
+    unsafe:
+        ok = won_rt::won_rt_chan_recv(c.handle, out)
+    return ok
+
+pub fn chan_close(c: &ChannelI64):
+    unsafe:
+        won_rt::won_rt_chan_close(c.handle)
+    return
+
+pub fn chan_free(c: &mut ChannelI64):
+    unsafe:
+        won_rt::won_rt_chan_free(c.handle)
+    c.handle = 0 as *mut unit
+    return
+
+pub struct Scope:
+    pub var handle: *mut unit
+
+pub fn scope_new() -> Scope:
+    var h: *mut unit = 0 as *mut unit
+    unsafe:
+        h = won_rt::won_rt_scope_new()
+    return Scope { handle: h }
+
+pub fn scope_join_all(s: &mut Scope) -> i64:
+    var total: i64 = 0
+    unsafe:
+        total = won_rt::won_rt_scope_join_all(s.handle)
+    s.handle = 0 as *mut unit
+    return total

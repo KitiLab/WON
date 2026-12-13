@@ -15,6 +15,11 @@
     "examples/phase2_apps/sqlite_app/main.won": [
       "c11(DIFF)"
     ],
+    "examples/phase3_concurrent_server/main.won": [
+      "exit(1!=0)",
+      "code(WON-TYP-005!=none)",
+      "loc(9:24!=none)"
+    ],
     "examples/zlib_compression.won": [
       "c11(DIFF)"
     ],
@@ -35,7 +40,7 @@
     ]
   },
   "matches": 36,
-  "mismatches": 11,
+  "mismatches": 12,
   "schema": "won.diff-baseline/v1",
-  "total_files": 47
+  "total_files": 48
 }

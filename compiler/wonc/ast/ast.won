@@ -45,6 +45,10 @@ pub fn nk_expr_stmt() -> i64:
     return 19
 pub fn nk_unsafe() -> i64:
     return 20
+pub fn nk_trait_decl() -> i64:
+    return 21
+pub fn nk_impl_trait() -> i64:
+    return 22
 
 // 表达式 30..59
 pub fn nk_int() -> i64:

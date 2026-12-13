@@ -1,0 +1,5 @@
+PASS std_path
+PASS std_env
+PASS std_test_assert
+PASS std_net_tcp_roundtrip
+ALL_PHASE3_STDLIB_GOLDEN_TESTS_PASSED

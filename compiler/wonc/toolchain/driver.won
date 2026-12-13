@@ -58,6 +58,8 @@ pub fn compile_c_native(t: TargetID, c_path: *const u8, c_len: u64, out_path: *c
     append_arg(&mut args, f_out.as_bytes().as_ptr(), 2)
     append_arg(&mut args, out_path, out_len)
     append_arg(&mut args, c_path, c_len)
+    let f_pth = "-pthread"
+    append_arg(&mut args, f_pth.as_bytes().as_ptr(), 8)
     if link_zlib:
         let lz = "-lz"
         append_arg(&mut args, lz.as_bytes().as_ptr(), 3)

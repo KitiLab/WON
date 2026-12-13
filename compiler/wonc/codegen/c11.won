@@ -204,10 +204,10 @@ fn emit_inferred_type(out: &mut vec::ByteBuf, src: *const u8, ar: &ast::AstArena
     if nk == ast::nk_ns_call():
         let moff = ast::node_off(ar, eid)
         let mlen = ast::node_len(ar, eid)
-        if span_eq(src, moff, mlen, "won_rt_alloc") or span_eq(src, moff, mlen, "won_rt_realloc") or span_eq(src, moff, mlen, "won_rt_ptr_add"):
+        if span_eq(src, moff, mlen, "won_rt_alloc") or span_eq(src, moff, mlen, "won_rt_realloc") or span_eq(src, moff, mlen, "won_rt_ptr_add") or span_eq(src, moff, mlen, "won_rt_atomic_new") or span_eq(src, moff, mlen, "won_rt_mutex_new") or span_eq(src, moff, mlen, "won_rt_chan_new") or span_eq(src, moff, mlen, "won_rt_scope_new") or span_eq(src, moff, mlen, "won_rt_spawn"):
             emit_str(&mut (*out), "void*")
             return
-        if span_eq(src, moff, mlen, "won_rt_file_read") or span_eq(src, moff, mlen, "won_rt_exec"):
+        if span_eq(src, moff, mlen, "won_rt_file_read") or span_eq(src, moff, mlen, "won_rt_exec") or span_eq(src, moff, mlen, "won_rt_getenv") or span_eq(src, moff, mlen, "won_rt_getcwd"):
             emit_str(&mut (*out), "uint8_t*")
             return
         if span_eq(src, moff, mlen, "won_rt_argv_ptr"):
@@ -1015,6 +1015,66 @@ pub fn check_c11_lowerable(src: *const u8, ar: &ast::AstArena, prog_id: i64, rep
     return true
 
 // 仅当 TIR 已通过完整验证，或调用方显式传入 allow_unverified_ownership 自举标志时才生成 C11 代码
+
+fn type_has_user_drop(src: *const u8, ar: &ast::AstArena, prog_id: i64, toff: u64, tlen: u64) -> bool:
+    if tlen == 0:
+        return false
+    let st = ast::node_a(ar, prog_id) as u64
+    let cnt = ast::node_b(ar, prog_id) as u64
+    var i: u64 = 0
+    while i < cnt:
+        let d = vec::i64buf_get(&(ar.extra), st + i)
+        if ast::node_kind(ar, d) == ast::nk_impl_trait():
+            if span_eq(src, ast::node_off(ar, d), ast::node_len(ar, d), "Drop") and spans_equal(src, ast::node_a(ar, d) as u64, ast::node_b(ar, d) as u64, toff, tlen):
+                return true
+        i = i + 1
+    return false
+
+fn emit_user_drops_lifo(out: &mut vec::ByteBuf, src: *const u8, drops: &vec::I64Buf, skip_off: u64, skip_len: u64):
+    let n = drops.len / 4
+    var i = n
+    while i > 0:
+        i = i - 1
+        let vo = vec::i64buf_get(drops, i * 4) as u64
+        let vl = vec::i64buf_get(drops, i * 4 + 1) as u64
+        let to = vec::i64buf_get(drops, i * 4 + 2) as u64
+        let tl = vec::i64buf_get(drops, i * 4 + 3) as u64
+        if skip_len > 0 and spans_equal(src, vo, vl, skip_off, skip_len):
+            continue
+        emit_span(&mut (*out), src, to, tl)
+        emit_str(&mut (*out), "__Drop__drop(&(")
+        emit_span(&mut (*out), src, vo, vl)
+        emit_str(&mut (*out), "));\n")
+    return
+
+fn collect_block_user_drops(src: *const u8, ar: &ast::AstArena, prog_id: i64, body_id: i64, drops: &mut vec::I64Buf):
+    if body_id < 0 or ast::node_kind(ar, body_id) != ast::nk_block():
+        return
+    let st = ast::node_a(ar, body_id) as u64
+    let cnt = ast::node_b(ar, body_id) as u64
+    var i: u64 = 0
+    while i < cnt:
+        let sid = vec::i64buf_get(&(ar.extra), st + i)
+        let sk = ast::node_kind(ar, sid)
+        if sk == ast::nk_let() or sk == ast::nk_var():
+            let ty = ast::node_a(ar, sid)
+            let init = ast::node_b(ar, sid)
+            var toff: u64 = 0
+            var tlen: u64 = 0
+            if ty >= 0 and ast::node_kind(ar, ty) == ast::nk_type_named():
+                toff = ast::node_off(ar, ty)
+                tlen = ast::node_len(ar, ty)
+            elif init >= 0 and ast::node_kind(ar, init) == ast::nk_struct_lit():
+                toff = ast::node_off(ar, init)
+                tlen = ast::node_len(ar, init)
+            if tlen > 0 and type_has_user_drop(src, ar, prog_id, toff, tlen):
+                vec::i64buf_push(&mut (*drops), ast::node_off(ar, sid) as i64)
+                vec::i64buf_push(&mut (*drops), ast::node_len(ar, sid) as i64)
+                vec::i64buf_push(&mut (*drops), toff as i64)
+                vec::i64buf_push(&mut (*drops), tlen as i64)
+        i = i + 1
+    return
+
 pub fn emit_c11(tgt: driver::TargetID, src: *const u8, ar: &ast::AstArena, prog_id: i64, tp: &tir::TirProgram, allow_unverified_ownership: bool) -> vec::ByteBuf:
     var out = vec::bytebuf_new()
     if !tp.verified and !allow_unverified_ownership:
@@ -1159,6 +1219,16 @@ pub fn emit_c11(tgt: driver::TargetID, src: *const u8, ar: &ast::AstArena, prog_
         emit_fn_sig(&mut out, src, ar, fn_id)
         emit_str(&mut out, ";\n")
         fi = fi + 1
+    i = 0
+    while i < cnt:
+        let decl_id = vec::i64buf_get(&(ar.extra), st + i)
+        if ast::node_kind(ar, decl_id) == ast::nk_impl_trait() and span_eq(src, ast::node_off(ar, decl_id), ast::node_len(ar, decl_id), "Drop"):
+            emit_str(&mut out, "void ")
+            emit_span(&mut out, src, ast::node_a(ar, decl_id) as u64, ast::node_b(ar, decl_id) as u64)
+            emit_str(&mut out, "__Drop__drop(")
+            emit_span(&mut out, src, ast::node_a(ar, decl_id) as u64, ast::node_b(ar, decl_id) as u64)
+            emit_str(&mut out, "* self);\n")
+        i = i + 1
     emit_str(&mut out, "\n")
 
     // Emit function bodies
@@ -1205,8 +1275,36 @@ pub fn emit_c11(tgt: driver::TargetID, src: *const u8, ar: &ast::AstArena, prog_
                 emit_stmt(&mut out, src, ar, prog_id, tp, body_id, ret_ty, &mut ptr_vars)
         else:
             emit_stmt(&mut out, src, ar, prog_id, tp, body_id, ret_ty, &mut ptr_vars)
+        var fn_drops = vec::i64buf_new()
+        collect_block_user_drops(src, ar, prog_id, body_id, &mut fn_drops)
+        if fn_drops.len > 0 and ret_ty < 0:
+            emit_user_drops_lifo(&mut out, src, &fn_drops, 0, 0)
+        vec::i64buf_free(&mut fn_drops)
         hashmap::hashmap_i64_free(&mut ptr_vars)
         vec::bytebuf_push(&mut out, 125 as u8)
         emit_str(&mut out, "\n\n")
         fi = fi + 1
+    i = 0
+    while i < cnt:
+        let decl_id = vec::i64buf_get(&(ar.extra), st + i)
+        if ast::node_kind(ar, decl_id) == ast::nk_impl_trait() and span_eq(src, ast::node_off(ar, decl_id), ast::node_len(ar, decl_id), "Drop"):
+            let imst = ast::node_c(ar, decl_id) as u64
+            let imcnt = ast::node_d(ar, decl_id) as u64
+            if imcnt > 0:
+                let drop_fn_id = vec::i64buf_get(&(ar.extra), imst)
+                emit_str(&mut out, "void ")
+                emit_span(&mut out, src, ast::node_a(ar, decl_id) as u64, ast::node_b(ar, decl_id) as u64)
+                emit_str(&mut out, "__Drop__drop(")
+                emit_span(&mut out, src, ast::node_a(ar, decl_id) as u64, ast::node_b(ar, decl_id) as u64)
+                emit_str(&mut out, "* self) ")
+                vec::bytebuf_push(&mut out, 123 as u8)
+                emit_str(&mut out, "\n")
+                var dpv = hashmap::hashmap_i64_new()
+                let self_s = "self"
+                let _okdp = hashmap::hashmap_i64_insert(&mut dpv, hash_span(self_s.as_bytes().as_ptr(), 0, 4), 1)
+                emit_stmt(&mut out, src, ar, prog_id, tp, ast::node_d(ar, drop_fn_id), -1, &mut dpv)
+                hashmap::hashmap_i64_free(&mut dpv)
+                vec::bytebuf_push(&mut out, 125 as u8)
+                emit_str(&mut out, "\n\n")
+        i = i + 1
     return out

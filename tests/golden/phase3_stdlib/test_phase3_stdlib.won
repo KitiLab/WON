@@ -1,0 +1,86 @@
+#import <won_rt.h>
+import std::collections::vec
+import std::path::path
+import std::env::env
+import std::test::assert
+import std::net::tcp
+import std::sync::sync
+
+// Phase 3 黄金测试：std::path、std::env、std::test 与 std::net TCP 回环客户端/服务端往返
+
+fn tcp_echo_server_worker(listen_fd: i64) -> i64:
+    var cfd: i32 = -1
+    unsafe:
+        cfd = won_rt::won_rt_tcp_accept(listen_fd as i32)
+    if cfd < 0:
+        return -1
+    var buf: [u8; 32] = [0u8; 32]
+    var n: i64 = 0
+    unsafe:
+        n = won_rt::won_rt_tcp_recv(cfd, buf.as_mut_ptr(), 32)
+    if n > 0:
+        let pong = "PONG"
+        unsafe:
+            let _w = won_rt::won_rt_tcp_send(cfd, pong.as_bytes().as_ptr(), 4)
+    tcp::tcp_close(cfd)
+    return n
+
+fn main() -> i32:
+    var passed: i32 = 0
+
+    // 1. std::path 路径拼接、basename 与扩展名检查
+    let dir = "/tmp/won"
+    let file = "main.won"
+    var joined = path::path_join(dir.as_bytes().as_ptr(), 8, file.as_bytes().as_ptr(), 8)
+    let expected = "/tmp/won/main.won"
+    let ext = ".won"
+    let base_off = path::path_basename_offset(joined.ptr as *const u8, joined.len)
+    let has_won = path::path_has_ext(joined.ptr as *const u8, joined.len, ext.as_bytes().as_ptr(), 4)
+    if assert::assert_bytes_eq(joined.ptr as *const u8, joined.len, expected.as_bytes().as_ptr(), 17, "path_join") == 1 and base_off == 9 and has_won:
+        println("PASS std_path")
+        passed = passed + 1
+    vec::bytebuf_free(&mut joined)
+
+    // 2. std::env 当前工作目录与环境变量读取
+    var cwd = env::env_cwd()
+    let path_k = "PATH"
+    var pv = env::env_get(path_k.as_bytes().as_ptr(), 4)
+    let ac = env::env_argc()
+    if cwd.found and cwd.len > 0 and pv.found and pv.len > 0 and ac >= 1:
+        println("PASS std_env")
+        passed = passed + 1
+    env::env_free(&mut cwd)
+    env::env_free(&mut pv)
+
+    // 3. std::test 断言库
+    if assert::assert_true(true, "t1") == 1 and assert::assert_eq_i64(42, 42, "t2") == 1:
+        println("PASS std_test_assert")
+        passed = passed + 1
+
+    // 4. std::net + std::sync 真实多线程 TCP 回环通信（OS 临时端口）
+    let listener = tcp::tcp_listen(0)
+    if listener.fd >= 0 and listener.port > 0:
+        var sc = sync::scope_new()
+        unsafe:
+            let _sp = won_rt::won_rt_scope_spawn(sc.handle, tcp_echo_server_worker, listener.fd as i64)
+        let cfd = tcp::tcp_connect(listener.port)
+        var ok_net = false
+        if cfd >= 0:
+            let ping = "PING"
+            let _sent = tcp::tcp_send(cfd, ping.as_bytes().as_ptr(), 4)
+            var rbuf: [u8; 32] = [0u8; 32]
+            let rlen = tcp::tcp_recv(cfd, rbuf.as_mut_ptr(), 32)
+            let want = "PONG"
+            if rlen == 4 and assert::assert_bytes_eq(rbuf.as_ptr(), 4, want.as_bytes().as_ptr(), 4, "tcp_pong") == 1:
+                ok_net = true
+            tcp::tcp_close(cfd)
+        let srv_bytes = sync::scope_join_all(&mut sc)
+        tcp::tcp_close(listener.fd)
+        if ok_net and srv_bytes == 4:
+            println("PASS std_net_tcp_roundtrip")
+            passed = passed + 1
+
+    if passed == 4:
+        println("ALL_PHASE3_STDLIB_GOLDEN_TESTS_PASSED")
+        return 0
+    return 1

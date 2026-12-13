@@ -1,0 +1,43 @@
+#import <won_rt.h>
+
+// Phase 3 标准网络库（POSIX TCP 套接字基础）
+
+pub struct TcpListener:
+    pub var fd: i32
+    pub var port: i32
+
+pub fn tcp_listen(port: i32) -> TcpListener:
+    var actual_port: i32 = port
+    var fd: i32 = -1
+    unsafe:
+        fd = won_rt::won_rt_tcp_listen(port, &mut actual_port)
+    return TcpListener { fd: fd, port: actual_port }
+
+pub fn tcp_accept(l: &TcpListener) -> i32:
+    var cfd: i32 = -1
+    unsafe:
+        cfd = won_rt::won_rt_tcp_accept(l.fd)
+    return cfd
+
+pub fn tcp_connect(port: i32) -> i32:
+    var fd: i32 = -1
+    unsafe:
+        fd = won_rt::won_rt_tcp_connect(port)
+    return fd
+
+pub fn tcp_send(fd: i32, buf: *const u8, len: u64) -> i64:
+    var n: i64 = -1
+    unsafe:
+        n = won_rt::won_rt_tcp_send(fd, buf, len)
+    return n
+
+pub fn tcp_recv(fd: i32, buf: *mut u8, cap: u64) -> i64:
+    var n: i64 = -1
+    unsafe:
+        n = won_rt::won_rt_tcp_recv(fd, buf, cap)
+    return n
+
+pub fn tcp_close(fd: i32):
+    unsafe:
+        won_rt::won_rt_tcp_close(fd)
+    return

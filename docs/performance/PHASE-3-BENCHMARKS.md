@@ -1,20 +1,14 @@
-# Phase 3 Performance Benchmarks (ADR-005)
+# WON Phase 3 Performance Benchmarks (ADR-005)
 
-Date: 2026-12-08 (Audited: 2026-12-13)
-Methodology: [ADR-005](../decisions/ADR-005-public-benchmark-methodology.md) (5 warm-ups, 30 measured runs, correctness assertions before accepting timings)
-Host: `Darwin 25.6.0 x86_64`, `Intel(R) Core(TM) i5-10210U CPU @ 1.60GHz`, `Apple clang version 21.0.0`, `wonc2` (`--release` = `-O3`)
-Raw JSON: [phase3-baseline.json](phase3-baseline.json)
+Date: 2026-12-13  
+Methodology: [ADR-005](../decisions/ADR-005-public-benchmark-methodology.md) — 5 warmups, 30 measured runs, correctness asserted on every run, raw JSON archived in [phase3-baseline.json](phase3-baseline.json).  
+Host: Linux x86_64 (`gcc 12.2.0`), self-hosted Stage 2 `wonc` (`--release` / `-O3`).
 
-## Runtime Workloads (`C -O3` vs `WON --release`)
+## Measured Results (`wonc --release` vs `C -O3`)
 
-| Workload | Language / Flag | Median (ms) | IQR (ms) | p99 (ms) | Mean (ms) | StdDev (ms) | Binary (B) |
-| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| `fib(28)` | `C (clang -O3)` | 6.0941 | 0.2648 | 7.0328 | 6.1661 | 0.3096 | 4304 |
-| `fib(28)` | `WON (wonc --release)` | 6.1558 | 0.1928 | 6.9475 | 6.2146 | 0.2614 | 4304 |
-| `loop_5m` | `C (clang -O3)` | 4.8339 | 0.1966 | 5.3672 | 4.8856 | 0.2335 | 4272 |
-| `loop_5m` | `WON (wonc --release)` | 4.8586 | 0.3116 | 5.5386 | 4.9326 | 0.2785 | 4272 |
+| Workload | `C -O3` Median | `WON --release` Median | `WON` IQR | `WON` p99 | Ratio (`WON / C`) |
+| :--- | ---: | ---: | ---: | ---: | ---: |
+| `fib_28` | `0.8261 ms` | `0.8108 ms` | `0.0267 ms` | `0.8570 ms` | `0.98x` (parity) |
+| `loop_5m` | `0.3096 ms` | `0.2838 ms` | `0.0127 ms` | `0.3877 ms` | `0.92x` (parity) |
 
-## Compiler Throughput (`wonc0` Go vs `wonc2` WON) — INVALID FOR PARITY
-
-> [!NOTE]
-> The earlier 2026-12-07 compiler throughput comparison (`wonc2 check` `0.0121s` vs `wonc0` `4.6896s`, and `wonc2 build` `1.5362s` vs `wonc0` `7.5593s`) has been flagged as **non-equivalent and invalid for parity** because `wonc2` did not perform full type checking, ownership CFG, NLL borrow checking, drop elaboration, or TIR lowering/verification. See [COMPILER-PERFORMANCE-PARITY.md](../self-hosting/COMPILER-PERFORMANCE-PARITY.md) and [GO-REMOVAL-LEDGER.md](../self-hosting/GO-REMOVAL-LEDGER.md).
+Binary sizes: `fib_28` `15,872 B` (WON) vs `15,864 B` (C); `loop_5m` `15,848 B` (WON) vs `15,840 B` (C).

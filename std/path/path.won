@@ -1,0 +1,44 @@
+#import <won_rt.h>
+import std::collections::vec
+
+// Phase 3 标准路径处理库（路径拼接、文件名提取与扩展名检查）
+
+pub fn path_join(a: *const u8, a_len: u64, b: *const u8, b_len: u64) -> vec::ByteBuf:
+    var out = vec::bytebuf_new()
+    if a_len > 0:
+        let _ok1 = vec::bytebuf_append(&mut out, a, a_len)
+        var last_b: u8 = 0
+        unsafe:
+            last_b = won_rt::won_rt_byte_at(a, a_len - 1)
+        if last_b != 47 and b_len > 0:
+            vec::bytebuf_push(&mut out, 47 as u8)
+    if b_len > 0:
+        let _ok2 = vec::bytebuf_append(&mut out, b, b_len)
+    return out
+
+pub fn path_basename_offset(p: *const u8, n: u64) -> u64:
+    var i: u64 = n
+    while i > 0:
+        i = i - 1
+        var b: u8 = 0
+        unsafe:
+            b = won_rt::won_rt_byte_at(p, i)
+        if b == 47:
+            return i + 1
+    return 0
+
+pub fn path_has_ext(p: *const u8, n: u64, ext: *const u8, ext_len: u64) -> bool:
+    if ext_len == 0 or n < ext_len:
+        return false
+    let start = n - ext_len
+    var i: u64 = 0
+    while i < ext_len:
+        var b1: u8 = 0
+        var b2: u8 = 0
+        unsafe:
+            b1 = won_rt::won_rt_byte_at(p, start + i)
+            b2 = won_rt::won_rt_byte_at(ext, i)
+        if b1 != b2:
+            return false
+        i = i + 1
+    return true

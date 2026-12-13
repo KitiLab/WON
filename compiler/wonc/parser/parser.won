@@ -818,18 +818,88 @@ pub fn parse_program(p: &mut Parser, rep: &mut diag::DiagReport) -> i64:
             vec::i64buf_free(&mut vars)
             vec::i64buf_push(&mut decls, ast::arena_alloc(&mut (p.ar), ast::nk_enum_decl(), noff, nlen, is_pub, vst, vcnt, 0, 0))
             let _ok = 0
-        elif dk == lexer::tok_impl():
+        elif dk == lexer::tok_ident() and tok_is_text(&(*p), "trait"):
             advance(&mut (*p))
-            var impl_toff: u64 = 0
-            var impl_tlen: u64 = 0
-            if cur_kind(&mut (*p)) == lexer::tok_ident():
-                impl_toff = lexer::ts_off(&(p.ts), p.pos)
-                impl_tlen = lexer::ts_len(&(p.ts), p.pos)
+            let tr_off = lexer::ts_off(&(p.ts), p.pos)
+            let tr_len = lexer::ts_len(&(p.ts), p.pos)
+            let _trn = expect_tok(&mut (*p), lexer::tok_ident(), &mut (*rep))
             while cur_kind(&mut (*p)) != lexer::tok_colon() and cur_kind(&mut (*p)) != lexer::tok_eof():
                 advance(&mut (*p))
             if cur_kind(&mut (*p)) == lexer::tok_colon():
                 advance(&mut (*p))
             skip_newlines(&mut (*p))
+            var tmeths = vec::i64buf_new()
+            if cur_kind(&mut (*p)) == lexer::tok_indent():
+                advance(&mut (*p))
+                skip_newlines(&mut (*p))
+                while cur_kind(&mut (*p)) != lexer::tok_dedent() and cur_kind(&mut (*p)) != lexer::tok_eof():
+                    if cur_kind(&mut (*p)) == lexer::tok_fn():
+                        advance(&mut (*p))
+                        let tm_off = lexer::ts_off(&(p.ts), p.pos)
+                        let tm_len = lexer::ts_len(&(p.ts), p.pos)
+                        if cur_kind(&mut (*p)) == lexer::tok_from():
+                            advance(&mut (*p))
+                            let _tmok = 0
+                        else:
+                            let _tm = expect_tok(&mut (*p), lexer::tok_ident(), &mut (*rep))
+                            let _tmok = 0
+                        while cur_kind(&mut (*p)) != lexer::tok_newline() and cur_kind(&mut (*p)) != lexer::tok_dedent() and cur_kind(&mut (*p)) != lexer::tok_eof():
+                            advance(&mut (*p))
+                        vec::i64buf_push(&mut tmeths, ast::arena_alloc(&mut (p.ar), ast::nk_fn_decl(), tm_off, tm_len, 0, 0, 0, -1, -1))
+                        let _tmok2 = 0
+                    else:
+                        advance(&mut (*p))
+                        let _tmok2 = 0
+                    skip_newlines(&mut (*p))
+                if cur_kind(&mut (*p)) == lexer::tok_dedent():
+                    advance(&mut (*p))
+            let tmst = p.ar.extra.len as i64
+            var tmi: u64 = 0
+            while tmi < tmeths.len:
+                vec::i64buf_push(&mut (p.ar.extra), vec::i64buf_get(&tmeths, tmi))
+                tmi = tmi + 1
+            let tmcnt = tmeths.len as i64
+            vec::i64buf_free(&mut tmeths)
+            vec::i64buf_push(&mut decls, ast::arena_alloc(&mut (p.ar), ast::nk_trait_decl(), tr_off, tr_len, is_pub, tmst, tmcnt, 0, 0))
+            let _trok = 0
+        elif dk == lexer::tok_impl():
+            advance(&mut (*p))
+            var first_off: u64 = 0
+            var first_len: u64 = 0
+            var impl_toff: u64 = 0
+            var impl_tlen: u64 = 0
+            var trait_off: u64 = 0
+            var trait_len: u64 = 0
+            var is_trait_impl = false
+            var is_drop_impl = false
+            if cur_kind(&mut (*p)) == lexer::tok_ident():
+                first_off = lexer::ts_off(&(p.ts), p.pos)
+                first_len = lexer::ts_len(&(p.ts), p.pos)
+                let maybe_drop = tok_is_text(&(*p), "Drop")
+                impl_toff = first_off
+                impl_tlen = first_len
+                advance(&mut (*p))
+                if cur_kind(&mut (*p)) == lexer::tok_lbracket():
+                    while cur_kind(&mut (*p)) != lexer::tok_rbracket() and cur_kind(&mut (*p)) != lexer::tok_eof():
+                        advance(&mut (*p))
+                    if cur_kind(&mut (*p)) == lexer::tok_rbracket():
+                        advance(&mut (*p))
+                if cur_kind(&mut (*p)) == lexer::tok_for():
+                    is_trait_impl = true
+                    is_drop_impl = maybe_drop
+                    trait_off = first_off
+                    trait_len = first_len
+                    advance(&mut (*p))
+                    if cur_kind(&mut (*p)) == lexer::tok_ident():
+                        impl_toff = lexer::ts_off(&(p.ts), p.pos)
+                        impl_tlen = lexer::ts_len(&(p.ts), p.pos)
+                        advance(&mut (*p))
+            while cur_kind(&mut (*p)) != lexer::tok_colon() and cur_kind(&mut (*p)) != lexer::tok_eof():
+                advance(&mut (*p))
+            if cur_kind(&mut (*p)) == lexer::tok_colon():
+                advance(&mut (*p))
+            skip_newlines(&mut (*p))
+            var impl_meths = vec::i64buf_new()
             if cur_kind(&mut (*p)) == lexer::tok_indent():
                 advance(&mut (*p))
                 skip_newlines(&mut (*p))
@@ -849,9 +919,11 @@ pub fn parse_program(p: &mut Parser, rep: &mut diag::DiagReport) -> i64:
                         expect_tok(&mut (*p), lexer::tok_lparen(), &mut (*rep))
                         var mparams = vec::i64buf_new()
                         while cur_kind(&mut (*p)) != lexer::tok_rparen() and cur_kind(&mut (*p)) != lexer::tok_eof():
+                            var is_mut_self: i64 = 0
                             if cur_kind(&mut (*p)) == lexer::tok_amp():
                                 advance(&mut (*p))
                                 if cur_kind(&mut (*p)) == lexer::tok_mut():
+                                    is_mut_self = 1
                                     advance(&mut (*p))
                             let mpoff = lexer::ts_off(&(p.ts), p.pos)
                             let mplen = lexer::ts_len(&(p.ts), p.pos)
@@ -862,7 +934,7 @@ pub fn parse_program(p: &mut Parser, rep: &mut diag::DiagReport) -> i64:
                                 mpty = parse_type_node(&mut (*p), &mut (*rep))
                             elif impl_tlen > 0:
                                 let tnamed = ast::arena_alloc(&mut (p.ar), ast::nk_type_named(), impl_toff, impl_tlen, 0, -1, -1, 0, 0)
-                                mpty = ast::arena_alloc(&mut (p.ar), ast::nk_type_ref(), 0, 0, 0, tnamed, 0, 0, 0)
+                                mpty = ast::arena_alloc(&mut (p.ar), ast::nk_type_ref(), 0, 0, is_mut_self, tnamed, 0, 0, 0)
                             vec::i64buf_push(&mut mparams, ast::arena_alloc(&mut (p.ar), ast::nk_param(), mpoff, mplen, 0, mpty, 0, 0, 0))
                             if cur_kind(&mut (*p)) == lexer::tok_comma():
                                 advance(&mut (*p))
@@ -881,7 +953,13 @@ pub fn parse_program(p: &mut Parser, rep: &mut diag::DiagReport) -> i64:
                             mpi = mpi + 1
                         let mpcnt = mparams.len as i64
                         vec::i64buf_free(&mut mparams)
-                        vec::i64buf_push(&mut decls, ast::arena_alloc(&mut (p.ar), ast::nk_fn_decl(), mnoff, mnlen, m_pub, mpst, mpcnt, mret, mbody))
+                        var mflags = m_pub
+                        if is_drop_impl:
+                            mflags = 2
+                        let mfn_id = ast::arena_alloc(&mut (p.ar), ast::nk_fn_decl(), mnoff, mnlen, mflags, mpst, mpcnt, mret, mbody)
+                        vec::i64buf_push(&mut impl_meths, mfn_id)
+                        if !is_drop_impl:
+                            vec::i64buf_push(&mut decls, mfn_id)
                         let _mok = 0
                     else:
                         advance(&mut (*p))
@@ -889,6 +967,15 @@ pub fn parse_program(p: &mut Parser, rep: &mut diag::DiagReport) -> i64:
                     skip_newlines(&mut (*p))
                 if cur_kind(&mut (*p)) == lexer::tok_dedent():
                     advance(&mut (*p))
+            if is_trait_impl:
+                let imst = p.ar.extra.len as i64
+                var imi: u64 = 0
+                while imi < impl_meths.len:
+                    vec::i64buf_push(&mut (p.ar.extra), vec::i64buf_get(&impl_meths, imi))
+                    imi = imi + 1
+                let imcnt = impl_meths.len as i64
+                vec::i64buf_push(&mut decls, ast::arena_alloc(&mut (p.ar), ast::nk_impl_trait(), trait_off, trait_len, 0, impl_toff as i64, impl_tlen as i64, imst, imcnt))
+            vec::i64buf_free(&mut impl_meths)
         else:
             advance(&mut (*p))
         skip_newlines(&mut (*p))

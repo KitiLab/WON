@@ -576,6 +576,7 @@ pub fn check_program(src: *const u8, ar: &ast::AstArena, prog_id: i64, rep: &mut
 
     let st = ast::node_a(ar, prog_id) as u64
     let cnt = ast::node_b(ar, prog_id) as u64
+    check_traits_and_coherence(src, ar, prog_id, &mut (*rep))
 
     // 第一遍：收集全部顶层声明、枚举变体并建立模块级符号表与 TypeID
     var i: u64 = 0
@@ -690,6 +691,68 @@ pub fn check_program(src: *const u8, ar: &ast::AstArena, prog_id: i64, rep: &mut
     // 诚实报告：当前自举编译器尚未实现所有权 CFG、借用/NLL 检查与析构展开，
     // 因此 ownership_checked 与 drop_elaborated 必须保持为 false（禁止虚假放行）。
     return res
+
+
+fn spans_eq_chk(src: *const u8, o1: u64, l1: u64, o2: u64, l2: u64) -> bool:
+    if l1 != l2:
+        return false
+    var i: u64 = 0
+    while i < l1:
+        var a: u8 = 0
+        var b: u8 = 0
+        unsafe:
+            a = won_rt::won_rt_byte_at(src, o1 + i)
+            b = won_rt::won_rt_byte_at(src, o2 + i)
+        if a != b:
+            return false
+        i = i + 1
+    return true
+
+fn check_traits_and_coherence(src: *const u8, ar: &ast::AstArena, prog_id: i64, rep: &mut diag::DiagReport):
+    let st = ast::node_a(ar, prog_id) as u64
+    let cnt = ast::node_b(ar, prog_id) as u64
+    // 1. 一致性检查（WON-TRT-001）：禁止对同一 (Trait, Type) 重复实现
+    var i: u64 = 0
+    while i < cnt:
+        let d1 = vec::i64buf_get(&(ar.extra), st + i)
+        if ast::node_kind(ar, d1) == ast::nk_impl_trait():
+            let tr1_o = ast::node_off(ar, d1)
+            let tr1_l = ast::node_len(ar, d1)
+            let ty1_o = ast::node_a(ar, d1) as u64
+            let ty1_l = ast::node_b(ar, d1) as u64
+            var k: u64 = i + 1
+            while k < cnt:
+                let d2 = vec::i64buf_get(&(ar.extra), st + k)
+                if ast::node_kind(ar, d2) == ast::nk_impl_trait():
+                    if spans_eq_chk(src, tr1_o, tr1_l, ast::node_off(ar, d2), ast::node_len(ar, d2)) and spans_eq_chk(src, ty1_o, ty1_l, ast::node_a(ar, d2) as u64, ast::node_b(ar, d2) as u64):
+                        emit_err(&mut (*rep), src, ast::node_off(ar, d2), "WON-TRT-001", "duplicate trait implementation for target type")
+                k = k + 1
+            // 2. 完整性检查（WON-TRT-002）：确认 impl 实现了 trait 声明的全部方法
+            var t: u64 = 0
+            while t < cnt:
+                let td = vec::i64buf_get(&(ar.extra), st + t)
+                if ast::node_kind(ar, td) == ast::nk_trait_decl() and spans_eq_chk(src, tr1_o, tr1_l, ast::node_off(ar, td), ast::node_len(ar, td)):
+                    let tmst = ast::node_a(ar, td) as u64
+                    let tmcnt = ast::node_b(ar, td) as u64
+                    let imst = ast::node_c(ar, d1) as u64
+                    let imcnt = ast::node_d(ar, d1) as u64
+                    var ti: u64 = 0
+                    while ti < tmcnt:
+                        let req_m = vec::i64buf_get(&(ar.extra), tmst + ti)
+                        var found_m = false
+                        var ii: u64 = 0
+                        while ii < imcnt:
+                            let got_m = vec::i64buf_get(&(ar.extra), imst + ii)
+                            if spans_eq_chk(src, ast::node_off(ar, req_m), ast::node_len(ar, req_m), ast::node_off(ar, got_m), ast::node_len(ar, got_m)):
+                                found_m = true
+                                break
+                            ii = ii + 1
+                        if !found_m:
+                            emit_err(&mut (*rep), src, tr1_o, "WON-TRT-002", "missing required trait method in impl")
+                        ti = ti + 1
+                t = t + 1
+        i = i + 1
+    return
 
 pub fn semantic_free(res: &mut SemanticResult):
     types::context_free(&mut (res.tctx))

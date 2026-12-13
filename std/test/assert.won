@@ -1,0 +1,27 @@
+#import <won_rt.h>
+
+// Phase 3 标准测试断言库
+
+pub fn assert_true(cond: bool, label: &str) -> i32:
+    if cond:
+        return 1
+    println("FAIL", label)
+    return 0
+
+pub fn assert_eq_i64(actual: i64, expected: i64, label: &str) -> i32:
+    if actual == expected:
+        return 1
+    println("FAIL", label)
+    return 0
+
+pub fn assert_bytes_eq(a: *const u8, a_len: u64, b: *const u8, b_len: u64, label: &str) -> i32:
+    if a_len != b_len:
+        println("FAIL", label)
+        return 0
+    var cmp: i32 = 0
+    unsafe:
+        cmp = won_rt::won_rt_memcmp(a as *const unit, b as *const unit, a_len)
+    if cmp == 0:
+        return 1
+    println("FAIL", label)
+    return 0

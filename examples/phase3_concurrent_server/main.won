@@ -1,0 +1,52 @@
+#import <won_rt.h>
+import std::sync::sync
+import std::net::tcp
+import std::test::assert
+
+// Phase 3 示例应用：多线程并发 TCP Echo 工作服务端与客户端验证
+
+fn handle_client_worker(listen_fd: i64) -> i64:
+    var cfd: i32 = -1
+    unsafe:
+        cfd = won_rt::won_rt_tcp_accept(listen_fd as i32)
+    if cfd < 0:
+        return 0
+    var buf: [u8; 64] = [0u8; 64]
+    let n = tcp::tcp_recv(cfd, buf.as_mut_ptr(), 64)
+    if n > 0:
+        let _w = tcp::tcp_send(cfd, buf.as_ptr(), n as u64)
+    tcp::tcp_close(cfd)
+    return n
+
+fn main() -> i32:
+    let listener = tcp::tcp_listen(0)
+    if listener.fd < 0:
+        println("ERROR: tcp_listen failed")
+        return 1
+
+    var sc = sync::scope_new()
+    unsafe:
+        let _w1 = won_rt::won_rt_scope_spawn(sc.handle, handle_client_worker, listener.fd as i64)
+        let _w2 = won_rt::won_rt_scope_spawn(sc.handle, handle_client_worker, listener.fd as i64)
+
+    var ok: i32 = 0
+    var i: i32 = 0
+    while i < 2:
+        let cfd = tcp::tcp_connect(listener.port)
+        if cfd >= 0:
+            let msg = "HELLO_WON_PHASE3"
+            let _s = tcp::tcp_send(cfd, msg.as_bytes().as_ptr(), 16)
+            var rbuf: [u8; 64] = [0u8; 64]
+            let rlen = tcp::tcp_recv(cfd, rbuf.as_mut_ptr(), 64)
+            if rlen == 16 and assert::assert_bytes_eq(rbuf.as_ptr(), 16, msg.as_bytes().as_ptr(), 16, "echo") == 1:
+                ok = ok + 1
+            tcp::tcp_close(cfd)
+        i = i + 1
+
+    let total_bytes = sync::scope_join_all(&mut sc)
+    tcp::tcp_close(listener.fd)
+
+    if ok == 2 and total_bytes == 32:
+        println("PHASE3_CONCURRENT_TCP_SERVER: OK")
+        return 0
+    return 1

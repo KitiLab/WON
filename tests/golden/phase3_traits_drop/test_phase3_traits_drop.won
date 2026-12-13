@@ -1,0 +1,95 @@
+#import <won_rt.h>
+import std::sync::sync
+import compiler::wonc::diagnostics::diag
+import compiler::wonc::lexer::lexer
+import compiler::wonc::parser::parser
+import compiler::wonc::checker::checker
+import compiler::wonc::ast::ast
+
+// Phase 3 黄金测试：Trait 声明/实现/静态分发、一致性(WON-TRT-001/002)与用户自定义 impl Drop LIFO 析构
+
+trait Summarizable:
+    fn score(&self) -> i64
+
+struct Metric:
+    var weight: i64
+    var value: i64
+
+impl Summarizable for Metric:
+    fn score(&self) -> i64:
+        return self.weight * self.value
+
+struct DropGuard:
+    var id: i64
+    var log_handle: *mut unit
+
+impl Drop for DropGuard:
+    fn drop(&mut self):
+        // 按顺序把 id 编码进原子日志：prev * 10 + id
+        var cur: i64 = 0
+        unsafe:
+            cur = won_rt::won_rt_atomic_load(self.log_handle)
+            won_rt::won_rt_atomic_store(self.log_handle, cur * 10 + self.id)
+        return
+
+fn run_drop_scope(log_h: *mut unit):
+    let g1 = DropGuard { id: 1, log_handle: log_h }
+    let g2 = DropGuard { id: 2, log_handle: log_h }
+    let g3 = DropGuard { id: 3, log_handle: log_h }
+    // 函数退出时必须按严格逆序 LIFO 析构：g3 (3) -> g2 (2) -> g1 (1) => 日志值 321
+    let _sum = g1.id + g2.id + g3.id
+
+fn check_snippet_code(src_s: &str, want_code: &str) -> bool:
+    let sp = src_s.as_bytes().as_ptr()
+    let sl = src_s.len() as u64
+    var rep = diag::report_new()
+    var ts = lexer::tokenize(sp, sl, &mut rep)
+    var p = parser::parser_new(sp, sl, ts)
+    let prog_id = parser::parse_program(&mut p, &mut rep)
+    var sem = checker::check_program(sp, &(p.ar), prog_id, &mut rep)
+    var matched = false
+    if diag::report_has_errors(&rep) and rep.first_code_len == (want_code.len() as u64):
+        var cmp: i32 = 1
+        unsafe:
+            let cp = won_rt::won_rt_ptr_add(rep.pool.ptr as *mut unit, rep.first_code_off) as *const u8
+            cmp = won_rt::won_rt_memcmp(cp as *const unit, want_code.as_bytes().as_ptr() as *const unit, rep.first_code_len)
+        matched = cmp == 0
+    checker::semantic_free(&mut sem)
+    ast::arena_free(&mut (p.ar))
+    lexer::ts_free(&mut (p.ts))
+    diag::report_free(&mut rep)
+    return matched
+
+fn main() -> i32:
+    var passed: i32 = 0
+
+    // 1. Trait 静态单态分发
+    let m = Metric { weight: 6, value: 7 }
+    if m.score() == 42:
+        println("PASS trait_static_dispatch")
+        passed = passed + 1
+
+    // 2. 用户自定义 impl Drop 严格 LIFO 析构（3 -> 2 -> 1 => 321）
+    var log = sync::atomic_new(0)
+    run_drop_scope(log.handle)
+    if sync::atomic_load(&log) == 321:
+        println("PASS impl_drop_lifo_order")
+        passed = passed + 1
+    sync::atomic_free(&mut log)
+
+    // 3. Trait 一致性检查：重复 impl Trait for Type -> WON-TRT-001
+    let dup_src = "trait Show:\n    fn show(&self) -> i64\nstruct S:\n    var x: i64\nimpl Show for S:\n    fn show(&self) -> i64:\n        return self.x\nimpl Show for S:\n    fn show(&self) -> i64:\n        return self.x\n"
+    if check_snippet_code(dup_src, "WON-TRT-001"):
+        println("PASS trait_coherence_won_trt_001")
+        passed = passed + 1
+
+    // 4. Trait 完整性检查：缺失必需方法 -> WON-TRT-002
+    let miss_src = "trait PairOps:\n    fn first(&self) -> i64\n    fn second(&self) -> i64\nstruct P:\n    var a: i64\nimpl PairOps for P:\n    fn first(&self) -> i64:\n        return self.a\n"
+    if check_snippet_code(miss_src, "WON-TRT-002"):
+        println("PASS trait_completeness_won_trt_002")
+        passed = passed + 1
+
+    if passed == 4:
+        println("ALL_PHASE3_TRAITS_DROP_GOLDEN_TESTS_PASSED")
+        return 0
+    return 1
