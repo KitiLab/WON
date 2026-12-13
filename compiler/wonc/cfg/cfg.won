@@ -1,0 +1,1241 @@
+#import <won_rt.h>
+import std::collections::vec
+import std::strings::utf8
+import compiler::wonc::ast::ast
+import compiler::wonc::lexer::lexer
+import compiler::wonc::types::types
+import compiler::wonc::symbols::symbols
+
+// WON 自举所有权控制流图 (Ownership CFG) 与存储位置投影抽象
+// 严格对齐 compiler/poc/internal/cfg/place.go、cfg.go、builder.go，采用平坦竞技场内存布局，
+// 为后续 WP6 (borrow/NLL) 与 WP7 (drop 析构展开) 提供持久化的结构化基石。
+
+// ==================== 1. 位置投影类别 (ProjectionKind) ====================
+
+pub fn proj_field() -> i64:
+    return 0
+pub fn proj_tuple_field() -> i64:
+    return 1
+pub fn proj_const_idx() -> i64:
+    return 2
+pub fn proj_index() -> i64:
+    return 3
+pub fn proj_deref() -> i64:
+    return 4
+pub fn proj_downcast() -> i64:
+    return 5
+
+// ==================== 2. 借用类别 (BorrowKind) ====================
+
+pub fn borrow_shared() -> i64:
+    return 0
+pub fn borrow_mut() -> i64:
+    return 1
+pub fn borrow_reborrow_shared() -> i64:
+    return 2
+pub fn borrow_reborrow_mut() -> i64:
+    return 3
+
+// ==================== 3. CFG 语句操作码 (OpKind) ====================
+
+pub fn op_storage_decl() -> i64:
+    return 0
+pub fn op_uninit_decl() -> i64:
+    return 1
+pub fn op_init_assign() -> i64:
+    return 2
+pub fn op_read() -> i64:
+    return 3
+pub fn op_copy() -> i64:
+    return 4
+pub fn op_move() -> i64:
+    return 5
+pub fn op_assign() -> i64:
+    return 6
+pub fn op_reinit() -> i64:
+    return 7
+pub fn op_return() -> i64:
+    return 8
+pub fn op_scope_enter() -> i64:
+    return 9
+pub fn op_scope_exit() -> i64:
+    return 10
+pub fn op_storage_dead() -> i64:
+    return 11
+pub fn op_nop() -> i64:
+    return 12
+pub fn op_borrow_shared() -> i64:
+    return 13
+pub fn op_borrow_mut() -> i64:
+    return 14
+pub fn op_reborrow() -> i64:
+    return 15
+pub fn op_static_ref() -> i64:
+    return 16
+pub fn op_call() -> i64:
+    return 17
+pub fn op_aggregate() -> i64:
+    return 18
+pub fn op_temp_assign() -> i64:
+    return 19
+pub fn op_drop() -> i64:
+    return 20
+pub fn op_cond_drop() -> i64:
+    return 21
+pub fn op_ffi_transfer() -> i64:
+    return 22
+
+// ==================== 4. 基本块终结指令类别 (TermKind) ====================
+
+pub fn term_none() -> i64:
+    return 0
+pub fn term_goto() -> i64:
+    return 1
+pub fn term_switch_int() -> i64:
+    return 2
+pub fn term_return() -> i64:
+    return 3
+pub fn term_unreachable() -> i64:
+    return 4
+
+// ==================== 5. 基本块标签类别 (BlockLabel) ====================
+
+pub fn lbl_entry() -> i64:
+    return 0
+pub fn lbl_exit() -> i64:
+    return 1
+pub fn lbl_if_then() -> i64:
+    return 2
+pub fn lbl_if_else() -> i64:
+    return 3
+pub fn lbl_if_merge() -> i64:
+    return 4
+pub fn lbl_while_cond() -> i64:
+    return 5
+pub fn lbl_while_body() -> i64:
+    return 6
+pub fn lbl_while_exit() -> i64:
+    return 7
+pub fn lbl_match_arm() -> i64:
+    return 8
+pub fn lbl_match_merge() -> i64:
+    return 9
+pub fn lbl_short_rhs() -> i64:
+    return 10
+pub fn lbl_short_merge() -> i64:
+    return 11
+pub fn lbl_try_ok() -> i64:
+    return 12
+pub fn lbl_try_err() -> i64:
+    return 13
+pub fn lbl_unreachable() -> i64:
+    return 14
+
+pub fn invalid_block() -> i64:
+    return -1
+pub fn invalid_place() -> i64:
+    return -1
+pub fn invalid_value() -> i64:
+    return 0
+pub fn invalid_loan() -> i64:
+    return 0
+
+// ==================== 6. 平坦竞技场数据结构 ====================
+
+// ProgramCFG 汇聚编译单元内所有顶层函数的所有权控制流图。
+// 槽位布局：
+//   funcs  (10 * i64): [fn_ast_id, fn_sym_id, ret_type, entry_bb, exit_bb, blk_start, blk_count, local_start, local_count, next_loan]
+//   blocks ( 8 * i64): [fn_idx, label_kind, term_kind, stmt_head, stmt_tail, stmt_count, term_span_off, flags]
+//   stmts  (12 * i64): [kind, place_id, ty_id, scope_id, span_off, loan_id, borrow_kind, parent_place_id, val_temp, src_temp, next_stmt, extra_idx]
+//   edges  ( 2 * i64): [from_bb, to_bb]
+//   places ( 8 * i64): [root_sym_id, root_type, elem_type, root_mut, is_param, proj_start, proj_count, span_off]
+//   projs  ( 4 * i64): [proj_kind, field_hash_or_idx, variant_or_const_idx, elem_type]
+//   locals ( 6 * i64): [sym_id, ty_id, is_param, is_mut, scope_id, span_off]
+pub struct ProgramCFG:
+    pub var funcs: vec::I64Buf
+    pub var func_count: i64
+    pub var blocks: vec::I64Buf
+    pub var block_count: i64
+    pub var stmts: vec::I64Buf
+    pub var stmt_count: i64
+    pub var edges: vec::I64Buf
+    pub var edge_count: i64
+    pub var places: vec::I64Buf
+    pub var place_count: i64
+    pub var projs: vec::I64Buf
+    pub var proj_count: i64
+    pub var locals: vec::I64Buf
+    pub var local_count: i64
+
+pub fn program_cfg_new() -> ProgramCFG:
+    return ProgramCFG {
+        funcs: vec::i64buf_new(),
+        func_count: 0,
+        blocks: vec::i64buf_new(),
+        block_count: 0,
+        stmts: vec::i64buf_new(),
+        stmt_count: 0,
+        edges: vec::i64buf_new(),
+        edge_count: 0,
+        places: vec::i64buf_new(),
+        place_count: 0,
+        projs: vec::i64buf_new(),
+        proj_count: 0,
+        locals: vec::i64buf_new(),
+        local_count: 0,
+    }
+
+pub fn program_cfg_free(pc: &mut ProgramCFG):
+    vec::i64buf_free(&mut (pc.funcs))
+    vec::i64buf_free(&mut (pc.blocks))
+    vec::i64buf_free(&mut (pc.stmts))
+    vec::i64buf_free(&mut (pc.edges))
+    vec::i64buf_free(&mut (pc.places))
+    vec::i64buf_free(&mut (pc.projs))
+    vec::i64buf_free(&mut (pc.locals))
+    pc.func_count = 0
+    pc.block_count = 0
+    pc.stmt_count = 0
+    pc.edge_count = 0
+    pc.place_count = 0
+    pc.proj_count = 0
+    pc.local_count = 0
+
+// ==================== 7. Place 构造与重叠判定 (对齐 place.go) ====================
+
+pub fn place_new_root(pc: &mut ProgramCFG, root_sym: i64, root_ty: i64, root_mut: bool, is_param: bool, span_off: u64) -> i64:
+    let pid = pc.place_count
+    var mut_v: i64 = 0
+    if root_mut:
+        mut_v = 1
+    var param_v: i64 = 0
+    if is_param:
+        param_v = 1
+    vec::i64buf_push(&mut (pc.places), root_sym)
+    vec::i64buf_push(&mut (pc.places), root_ty)
+    vec::i64buf_push(&mut (pc.places), root_ty)
+    vec::i64buf_push(&mut (pc.places), mut_v)
+    vec::i64buf_push(&mut (pc.places), param_v)
+    vec::i64buf_push(&mut (pc.places), 0)
+    vec::i64buf_push(&mut (pc.places), 0)
+    vec::i64buf_push(&mut (pc.places), span_off as i64)
+    pc.place_count = pc.place_count + 1
+    return pid
+
+pub fn place_root_sym(pc: &ProgramCFG, pid: i64) -> i64:
+    if pid < 0 or pid >= pc.place_count:
+        return 0
+    return vec::i64buf_get(&(pc.places), (pid * 8) as u64)
+
+pub fn place_root_type(pc: &ProgramCFG, pid: i64) -> i64:
+    if pid < 0 or pid >= pc.place_count:
+        return 0
+    return vec::i64buf_get(&(pc.places), (pid * 8 + 1) as u64)
+
+pub fn place_elem_type(pc: &ProgramCFG, pid: i64) -> i64:
+    if pid < 0 or pid >= pc.place_count:
+        return 0
+    return vec::i64buf_get(&(pc.places), (pid * 8 + 2) as u64)
+
+pub fn place_root_mut(pc: &ProgramCFG, pid: i64) -> bool:
+    if pid < 0 or pid >= pc.place_count:
+        return false
+    return vec::i64buf_get(&(pc.places), (pid * 8 + 3) as u64) != 0
+
+pub fn place_proj_start(pc: &ProgramCFG, pid: i64) -> i64:
+    if pid < 0 or pid >= pc.place_count:
+        return 0
+    return vec::i64buf_get(&(pc.places), (pid * 8 + 5) as u64)
+
+pub fn place_proj_count(pc: &ProgramCFG, pid: i64) -> i64:
+    if pid < 0 or pid >= pc.place_count:
+        return 0
+    return vec::i64buf_get(&(pc.places), (pid * 8 + 6) as u64)
+
+pub fn place_span_off(pc: &ProgramCFG, pid: i64) -> u64:
+    if pid < 0 or pid >= pc.place_count:
+        return 0
+    return vec::i64buf_get(&(pc.places), (pid * 8 + 7) as u64) as u64
+
+pub fn proj_get_kind(pc: &ProgramCFG, idx: i64) -> i64:
+    return vec::i64buf_get(&(pc.projs), (idx * 4) as u64)
+
+pub fn proj_get_key(pc: &ProgramCFG, idx: i64) -> i64:
+    return vec::i64buf_get(&(pc.projs), (idx * 4 + 1) as u64)
+
+pub fn proj_get_val(pc: &ProgramCFG, idx: i64) -> i64:
+    return vec::i64buf_get(&(pc.projs), (idx * 4 + 2) as u64)
+
+pub fn proj_get_elem_ty(pc: &ProgramCFG, idx: i64) -> i64:
+    return vec::i64buf_get(&(pc.projs), (idx * 4 + 3) as u64)
+
+// 在已有 Place 末尾追加一级投影，返回新分配的 Place ID
+pub fn place_append_proj(pc: &mut ProgramCFG, base_pid: i64, pkind: i64, pkey: i64, pval: i64, elem_ty: i64, span_off: u64) -> i64:
+    let root_sym = place_root_sym(&(*pc), base_pid)
+    let root_ty = place_root_type(&(*pc), base_pid)
+    let mut_v = vec::i64buf_get(&(pc.places), (base_pid * 8 + 3) as u64)
+    let param_v = vec::i64buf_get(&(pc.places), (base_pid * 8 + 4) as u64)
+    let old_st = place_proj_start(&(*pc), base_pid)
+    let old_cnt = place_proj_count(&(*pc), base_pid)
+    let new_st = pc.proj_count
+    var i: i64 = 0
+    while i < old_cnt:
+        let idx = old_st + i
+        let k = proj_get_kind(&(*pc), idx)
+        let f = proj_get_key(&(*pc), idx)
+        let v = proj_get_val(&(*pc), idx)
+        let t = proj_get_elem_ty(&(*pc), idx)
+        vec::i64buf_push(&mut (pc.projs), k)
+        vec::i64buf_push(&mut (pc.projs), f)
+        vec::i64buf_push(&mut (pc.projs), v)
+        vec::i64buf_push(&mut (pc.projs), t)
+        pc.proj_count = pc.proj_count + 1
+        i = i + 1
+    vec::i64buf_push(&mut (pc.projs), pkind)
+    vec::i64buf_push(&mut (pc.projs), pkey)
+    vec::i64buf_push(&mut (pc.projs), pval)
+    vec::i64buf_push(&mut (pc.projs), elem_ty)
+    pc.proj_count = pc.proj_count + 1
+
+    let pid = pc.place_count
+    vec::i64buf_push(&mut (pc.places), root_sym)
+    vec::i64buf_push(&mut (pc.places), root_ty)
+    vec::i64buf_push(&mut (pc.places), elem_ty)
+    vec::i64buf_push(&mut (pc.places), mut_v)
+    vec::i64buf_push(&mut (pc.places), param_v)
+    vec::i64buf_push(&mut (pc.places), new_st)
+    vec::i64buf_push(&mut (pc.places), old_cnt + 1)
+    vec::i64buf_push(&mut (pc.places), span_off as i64)
+    pc.place_count = pc.place_count + 1
+    return pid
+
+pub fn place_append_field(pc: &mut ProgramCFG, base_pid: i64, field_hash: i64, elem_ty: i64, span_off: u64) -> i64:
+    return place_append_proj(&mut (*pc), base_pid, proj_field(), field_hash, 0, elem_ty, span_off)
+
+pub fn place_has_deref(pc: &ProgramCFG, pid: i64) -> bool:
+    let st = place_proj_start(pc, pid)
+    let cnt = place_proj_count(pc, pid)
+    var i: i64 = 0
+    while i < cnt:
+        if proj_get_kind(pc, st + i) == proj_deref():
+            return true
+        i = i + 1
+    return false
+
+pub fn place_has_index(pc: &ProgramCFG, pid: i64) -> bool:
+    let st = place_proj_start(pc, pid)
+    let cnt = place_proj_count(pc, pid)
+    var i: i64 = 0
+    while i < cnt:
+        let k = proj_get_kind(pc, st + i)
+        if k == proj_index() or k == proj_const_idx():
+            return true
+        i = i + 1
+    return false
+
+// 返回最后一个解引用投影 (* / Deref) 之前的引用持有者 Place；若无解引用则返回 invalid_place() (-1)
+pub fn place_prefix_before_last_deref(pc: &mut ProgramCFG, pid: i64) -> i64:
+    let st = place_proj_start(&(*pc), pid)
+    let cnt = place_proj_count(&(*pc), pid)
+    var last_deref: i64 = -1
+    var i: i64 = 0
+    while i < cnt:
+        if proj_get_kind(&(*pc), st + i) == proj_deref():
+            last_deref = i
+        i = i + 1
+    if last_deref < 0:
+        return invalid_place()
+    let root_sym = place_root_sym(&(*pc), pid)
+    let root_ty = place_root_type(&(*pc), pid)
+    let mut_v = vec::i64buf_get(&(pc.places), (pid * 8 + 3) as u64)
+    let param_v = vec::i64buf_get(&(pc.places), (pid * 8 + 4) as u64)
+    let span_off = place_span_off(&(*pc), pid)
+    var elem_ty = root_ty
+    var new_st: i64 = 0
+    if last_deref > 0:
+        new_st = pc.proj_count
+        var j: i64 = 0
+        while j < last_deref:
+            let idx = st + j
+            let k = proj_get_kind(&(*pc), idx)
+            let f = proj_get_key(&(*pc), idx)
+            let v = proj_get_val(&(*pc), idx)
+            let t = proj_get_elem_ty(&(*pc), idx)
+            vec::i64buf_push(&mut (pc.projs), k)
+            vec::i64buf_push(&mut (pc.projs), f)
+            vec::i64buf_push(&mut (pc.projs), v)
+            vec::i64buf_push(&mut (pc.projs), t)
+            pc.proj_count = pc.proj_count + 1
+            elem_ty = t
+            j = j + 1
+    let npid = pc.place_count
+    vec::i64buf_push(&mut (pc.places), root_sym)
+    vec::i64buf_push(&mut (pc.places), root_ty)
+    vec::i64buf_push(&mut (pc.places), elem_ty)
+    vec::i64buf_push(&mut (pc.places), mut_v)
+    vec::i64buf_push(&mut (pc.places), param_v)
+    vec::i64buf_push(&mut (pc.places), new_st)
+    vec::i64buf_push(&mut (pc.places), last_deref)
+    vec::i64buf_push(&mut (pc.places), span_off as i64)
+    pc.place_count = pc.place_count + 1
+    return npid
+
+// 静态路径前缀重叠判定（严格对齐 place.go Place.Overlaps）
+pub fn place_overlaps(pc: &ProgramCFG, a_pid: i64, b_pid: i64) -> bool:
+    let ra = place_root_sym(pc, a_pid)
+    let rb = place_root_sym(pc, b_pid)
+    if ra == 0 or rb == 0 or ra != rb:
+        return false
+    let acnt = place_proj_count(pc, a_pid)
+    let bcnt = place_proj_count(pc, b_pid)
+    var min_len = acnt
+    if bcnt < min_len:
+        min_len = bcnt
+    let ast = place_proj_start(pc, a_pid)
+    let bst = place_proj_start(pc, b_pid)
+    var i: i64 = 0
+    while i < min_len:
+        let ak = proj_get_kind(pc, ast + i)
+        let bk = proj_get_kind(pc, bst + i)
+        if ak != bk:
+            return true
+        if ak == proj_field():
+            if proj_get_key(pc, ast + i) != proj_get_key(pc, bst + i):
+                return false
+        elif ak == proj_tuple_field():
+            if proj_get_key(pc, ast + i) != proj_get_key(pc, bst + i):
+                return false
+        elif ak == proj_downcast():
+            if proj_get_val(pc, ast + i) != proj_get_val(pc, bst + i):
+                return false
+        elif ak == proj_index():
+            return true
+        elif ak == proj_const_idx():
+            if proj_get_val(pc, ast + i) != proj_get_val(pc, bst + i):
+                return false
+        i = i + 1
+    return true
+
+// ==================== 8. 基本块、语句与边访问器 ====================
+
+pub fn func_entry(pc: &ProgramCFG, fidx: i64) -> i64:
+    return vec::i64buf_get(&(pc.funcs), (fidx * 10 + 3) as u64)
+
+pub fn func_exit(pc: &ProgramCFG, fidx: i64) -> i64:
+    return vec::i64buf_get(&(pc.funcs), (fidx * 10 + 4) as u64)
+
+pub fn func_block_start(pc: &ProgramCFG, fidx: i64) -> i64:
+    return vec::i64buf_get(&(pc.funcs), (fidx * 10 + 5) as u64)
+
+pub fn func_block_count(pc: &ProgramCFG, fidx: i64) -> i64:
+    return vec::i64buf_get(&(pc.funcs), (fidx * 10 + 6) as u64)
+
+pub fn func_local_start(pc: &ProgramCFG, fidx: i64) -> i64:
+    return vec::i64buf_get(&(pc.funcs), (fidx * 10 + 7) as u64)
+
+pub fn func_local_count(pc: &ProgramCFG, fidx: i64) -> i64:
+    return vec::i64buf_get(&(pc.funcs), (fidx * 10 + 8) as u64)
+
+pub fn block_label(pc: &ProgramCFG, bb: i64) -> i64:
+    return vec::i64buf_get(&(pc.blocks), (bb * 8 + 1) as u64)
+
+pub fn block_term_kind(pc: &ProgramCFG, bb: i64) -> i64:
+    return vec::i64buf_get(&(pc.blocks), (bb * 8 + 2) as u64)
+
+pub fn block_stmt_head(pc: &ProgramCFG, bb: i64) -> i64:
+    return vec::i64buf_get(&(pc.blocks), (bb * 8 + 3) as u64)
+
+pub fn block_stmt_count(pc: &ProgramCFG, bb: i64) -> i64:
+    return vec::i64buf_get(&(pc.blocks), (bb * 8 + 5) as u64)
+
+pub fn stmt_kind(pc: &ProgramCFG, sid: i64) -> i64:
+    return vec::i64buf_get(&(pc.stmts), (sid * 12) as u64)
+
+pub fn stmt_place(pc: &ProgramCFG, sid: i64) -> i64:
+    return vec::i64buf_get(&(pc.stmts), (sid * 12 + 1) as u64)
+
+pub fn stmt_type(pc: &ProgramCFG, sid: i64) -> i64:
+    return vec::i64buf_get(&(pc.stmts), (sid * 12 + 2) as u64)
+
+pub fn stmt_scope(pc: &ProgramCFG, sid: i64) -> i64:
+    return vec::i64buf_get(&(pc.stmts), (sid * 12 + 3) as u64)
+
+pub fn stmt_span_off(pc: &ProgramCFG, sid: i64) -> u64:
+    return vec::i64buf_get(&(pc.stmts), (sid * 12 + 4) as u64) as u64
+
+pub fn stmt_loan_id(pc: &ProgramCFG, sid: i64) -> i64:
+    return vec::i64buf_get(&(pc.stmts), (sid * 12 + 5) as u64)
+
+pub fn stmt_borrow_kind(pc: &ProgramCFG, sid: i64) -> i64:
+    return vec::i64buf_get(&(pc.stmts), (sid * 12 + 6) as u64)
+
+pub fn stmt_parent_place(pc: &ProgramCFG, sid: i64) -> i64:
+    return vec::i64buf_get(&(pc.stmts), (sid * 12 + 7) as u64)
+
+pub fn stmt_val_temp(pc: &ProgramCFG, sid: i64) -> i64:
+    return vec::i64buf_get(&(pc.stmts), (sid * 12 + 8) as u64)
+
+pub fn stmt_next(pc: &ProgramCFG, sid: i64) -> i64:
+    return vec::i64buf_get(&(pc.stmts), (sid * 12 + 10) as u64)
+
+pub fn block_pred_count(pc: &ProgramCFG, bb: i64) -> i64:
+    var cnt: i64 = 0
+    var i: i64 = 0
+    while i < pc.edge_count:
+        if vec::i64buf_get(&(pc.edges), (i * 2 + 1) as u64) == bb:
+            cnt = cnt + 1
+        i = i + 1
+    return cnt
+
+pub fn block_succ_count(pc: &ProgramCFG, bb: i64) -> i64:
+    var cnt: i64 = 0
+    var i: i64 = 0
+    while i < pc.edge_count:
+        if vec::i64buf_get(&(pc.edges), (i * 2) as u64) == bb:
+            cnt = cnt + 1
+        i = i + 1
+    return cnt
+
+pub fn func_count_op(pc: &ProgramCFG, fidx: i64, target_op: i64) -> i64:
+    let bst = func_block_start(pc, fidx)
+    let bcnt = func_block_count(pc, fidx)
+    var total: i64 = 0
+    var bi: i64 = 0
+    while bi < bcnt:
+        var cur = block_stmt_head(pc, bst + bi)
+        while cur >= 0:
+            if stmt_kind(pc, cur) == target_op:
+                total = total + 1
+            cur = stmt_next(pc, cur)
+        bi = bi + 1
+    return total
+
+pub fn func_has_label(pc: &ProgramCFG, fidx: i64, target_lbl: i64) -> bool:
+    let bst = func_block_start(pc, fidx)
+    let bcnt = func_block_count(pc, fidx)
+    var bi: i64 = 0
+    while bi < bcnt:
+        if block_label(pc, bst + bi) == target_lbl:
+            return true
+        bi = bi + 1
+    return false
+
+pub fn func_max_preds_for_label(pc: &ProgramCFG, fidx: i64, target_lbl: i64) -> i64:
+    let bst = func_block_start(pc, fidx)
+    let bcnt = func_block_count(pc, fidx)
+    var best: i64 = 0
+    var bi: i64 = 0
+    while bi < bcnt:
+        let bb = bst + bi
+        if block_label(pc, bb) == target_lbl:
+            let p = block_pred_count(pc, bb)
+            if p > best:
+                best = p
+        bi = bi + 1
+    return best
+
+// ==================== 9. 内部构建器辅助 ====================
+
+fn add_block(pc: &mut ProgramCFG, fn_idx: i64, label_kind: i64) -> i64:
+    let bb = pc.block_count
+    vec::i64buf_push(&mut (pc.blocks), fn_idx)
+    vec::i64buf_push(&mut (pc.blocks), label_kind)
+    vec::i64buf_push(&mut (pc.blocks), term_none())
+    vec::i64buf_push(&mut (pc.blocks), -1)
+    vec::i64buf_push(&mut (pc.blocks), -1)
+    vec::i64buf_push(&mut (pc.blocks), 0)
+    vec::i64buf_push(&mut (pc.blocks), 0)
+    vec::i64buf_push(&mut (pc.blocks), 0)
+    pc.block_count = pc.block_count + 1
+    return bb
+
+fn emit_stmt(pc: &mut ProgramCFG, bb: i64, kind: i64, pid: i64, ty_id: i64, scope_id: i64, span_off: u64, loan_id: i64, bkind: i64, parent_pid: i64, val_temp: i64, src_temp: i64):
+    if bb < 0:
+        return
+    let sid = pc.stmt_count
+    vec::i64buf_push(&mut (pc.stmts), kind)
+    vec::i64buf_push(&mut (pc.stmts), pid)
+    vec::i64buf_push(&mut (pc.stmts), ty_id)
+    vec::i64buf_push(&mut (pc.stmts), scope_id)
+    vec::i64buf_push(&mut (pc.stmts), span_off as i64)
+    vec::i64buf_push(&mut (pc.stmts), loan_id)
+    vec::i64buf_push(&mut (pc.stmts), bkind)
+    vec::i64buf_push(&mut (pc.stmts), parent_pid)
+    vec::i64buf_push(&mut (pc.stmts), val_temp)
+    vec::i64buf_push(&mut (pc.stmts), src_temp)
+    vec::i64buf_push(&mut (pc.stmts), -1)
+    vec::i64buf_push(&mut (pc.stmts), 0)
+    pc.stmt_count = pc.stmt_count + 1
+
+    let head = vec::i64buf_get(&(pc.blocks), (bb * 8 + 3) as u64)
+    let tail = vec::i64buf_get(&(pc.blocks), (bb * 8 + 4) as u64)
+    let cnt = vec::i64buf_get(&(pc.blocks), (bb * 8 + 5) as u64)
+    if head < 0:
+        vec::i64buf_set(&mut (pc.blocks), (bb * 8 + 3) as u64, sid)
+    else:
+        vec::i64buf_set(&mut (pc.stmts), (tail * 12 + 10) as u64, sid)
+    vec::i64buf_set(&mut (pc.blocks), (bb * 8 + 4) as u64, sid)
+    vec::i64buf_set(&mut (pc.blocks), (bb * 8 + 5) as u64, cnt + 1)
+
+fn add_edge(pc: &mut ProgramCFG, src_bb: i64, dst_bb: i64):
+    if src_bb < 0 or dst_bb < 0:
+        return
+    vec::i64buf_push(&mut (pc.edges), src_bb)
+    vec::i64buf_push(&mut (pc.edges), dst_bb)
+    pc.edge_count = pc.edge_count + 1
+
+fn set_term_goto(pc: &mut ProgramCFG, bb: i64, target: i64, span_off: u64):
+    if bb < 0 or block_term_kind(&(*pc), bb) != term_none():
+        return
+    vec::i64buf_set(&mut (pc.blocks), (bb * 8 + 2) as u64, term_goto())
+    vec::i64buf_set(&mut (pc.blocks), (bb * 8 + 6) as u64, span_off as i64)
+    add_edge(&mut (*pc), bb, target)
+
+fn set_term_switch2(pc: &mut ProgramCFG, bb: i64, t1: i64, t2: i64, span_off: u64):
+    if bb < 0 or block_term_kind(&(*pc), bb) != term_none():
+        return
+    vec::i64buf_set(&mut (pc.blocks), (bb * 8 + 2) as u64, term_switch_int())
+    vec::i64buf_set(&mut (pc.blocks), (bb * 8 + 6) as u64, span_off as i64)
+    add_edge(&mut (*pc), bb, t1)
+    add_edge(&mut (*pc), bb, t2)
+
+fn set_term_return(pc: &mut ProgramCFG, bb: i64, span_off: u64):
+    if bb < 0 or block_term_kind(&(*pc), bb) != term_none():
+        return
+    vec::i64buf_set(&mut (pc.blocks), (bb * 8 + 2) as u64, term_return())
+    vec::i64buf_set(&mut (pc.blocks), (bb * 8 + 6) as u64, span_off as i64)
+
+fn set_term_unreachable(pc: &mut ProgramCFG, bb: i64, span_off: u64):
+    if bb < 0 or block_term_kind(&(*pc), bb) != term_none():
+        return
+    vec::i64buf_set(&mut (pc.blocks), (bb * 8 + 2) as u64, term_unreachable())
+    vec::i64buf_set(&mut (pc.blocks), (bb * 8 + 6) as u64, span_off as i64)
+
+// 单个函数 CFG 构建上下文（显式状态结构体，避免闭包依赖）
+struct FnBuilder:
+    var fn_idx: i64
+    var cur_bb: i64
+    var exit_bb: i64
+    var next_scope: i64
+    var next_temp: i64
+    var next_loan: i64
+    var next_sym: i64
+    // 词法作用域栈：每层 [scope_id, binding_mark, loop_break_bb, loop_cont_bb]
+    var scope_stack: vec::I64Buf
+    var scope_depth: i64
+    // 局部绑定表：每条 [name_hash, sym_id, ty_id, is_mut, is_param, scope_id]
+    var bindings: vec::I64Buf
+    var binding_count: i64
+
+fn fb_new(fn_idx: i64, entry_bb: i64, exit_bb: i64) -> FnBuilder:
+    return FnBuilder {
+        fn_idx: fn_idx,
+        cur_bb: entry_bb,
+        exit_bb: exit_bb,
+        next_scope: 1,
+        next_temp: 1,
+        next_loan: 1,
+        next_sym: 1000 + fn_idx * 1000,
+        scope_stack: vec::i64buf_new(),
+        scope_depth: 0,
+        bindings: vec::i64buf_new(),
+        binding_count: 0,
+    }
+
+fn fb_free(fb: &mut FnBuilder):
+    vec::i64buf_free(&mut (fb.scope_stack))
+    vec::i64buf_free(&mut (fb.bindings))
+
+fn fb_alloc_temp(fb: &mut FnBuilder) -> i64:
+    let t = fb.next_temp
+    fb.next_temp = fb.next_temp + 1
+    return t
+
+fn fb_alloc_loan(fb: &mut FnBuilder) -> i64:
+    let l = fb.next_loan
+    fb.next_loan = fb.next_loan + 1
+    return l
+
+fn fb_alloc_sym(fb: &mut FnBuilder) -> i64:
+    let s = fb.next_sym
+    fb.next_sym = fb.next_sym + 1
+    return s
+
+fn fb_cur_scope(fb: &FnBuilder) -> i64:
+    if fb.scope_depth <= 0:
+        return 0
+    return vec::i64buf_get(&(fb.scope_stack), ((fb.scope_depth - 1) * 4) as u64)
+
+fn fb_push_scope(fb: &mut FnBuilder, pc: &mut ProgramCFG, loop_brk: i64, loop_cnt: i64, span_off: u64) -> i64:
+    let sid = fb.next_scope
+    fb.next_scope = fb.next_scope + 1
+    vec::i64buf_push(&mut (fb.scope_stack), sid)
+    vec::i64buf_push(&mut (fb.scope_stack), fb.binding_count)
+    vec::i64buf_push(&mut (fb.scope_stack), loop_brk)
+    vec::i64buf_push(&mut (fb.scope_stack), loop_cnt)
+    fb.scope_depth = fb.scope_depth + 1
+    emit_stmt(&mut (*pc), fb.cur_bb, op_scope_enter(), invalid_place(), 0, sid, span_off, 0, 0, invalid_place(), 0, 0)
+    return sid
+
+fn fb_pop_scope(fb: &mut FnBuilder, pc: &mut ProgramCFG, span_off: u64):
+    if fb.scope_depth <= 0:
+        return
+    let top = fb.scope_depth - 1
+    let sid = vec::i64buf_get(&(fb.scope_stack), (top * 4) as u64)
+    let mark = vec::i64buf_get(&(fb.scope_stack), (top * 4 + 1) as u64)
+    // 逆序释放当前作用域局部变量 StorageDead
+    var i = fb.binding_count - 1
+    while i >= mark:
+        let sym_id = vec::i64buf_get(&(fb.bindings), (i * 6 + 1) as u64)
+        let ty_id = vec::i64buf_get(&(fb.bindings), (i * 6 + 2) as u64)
+        let is_mut = vec::i64buf_get(&(fb.bindings), (i * 6 + 3) as u64) != 0
+        let is_param = vec::i64buf_get(&(fb.bindings), (i * 6 + 4) as u64) != 0
+        let pid = place_new_root(&mut (*pc), sym_id, ty_id, is_mut, is_param, span_off)
+        emit_stmt(&mut (*pc), fb.cur_bb, op_storage_dead(), pid, ty_id, sid, span_off, 0, 0, invalid_place(), 0, 0)
+        i = i - 1
+    emit_stmt(&mut (*pc), fb.cur_bb, op_scope_exit(), invalid_place(), 0, sid, span_off, 0, 0, invalid_place(), 0, 0)
+    fb.binding_count = mark
+    fb.bindings.len = (mark * 6) as u64
+    fb.scope_depth = top
+    fb.scope_stack.len = (top * 4) as u64
+
+// 展开当前所有活动作用域的退出事件（用于 return / ? 早退，不破坏栈帧以供后续分支继续使用）
+fn fb_emit_unwind_to(fb: &FnBuilder, pc: &mut ProgramCFG, target_depth: i64, span_off: u64):
+    var d = fb.scope_depth - 1
+    while d >= target_depth:
+        let sid = vec::i64buf_get(&(fb.scope_stack), (d * 4) as u64)
+        emit_stmt(&mut (*pc), fb.cur_bb, op_scope_exit(), invalid_place(), 0, sid, span_off, 0, 0, invalid_place(), 0, 0)
+        d = d - 1
+
+fn fb_find_loop_targets(fb: &FnBuilder, want_break: bool) -> i64:
+    var d = fb.scope_depth - 1
+    while d >= 0:
+        let brk = vec::i64buf_get(&(fb.scope_stack), (d * 4 + 2) as u64)
+        let cnt = vec::i64buf_get(&(fb.scope_stack), (d * 4 + 3) as u64)
+        if brk >= 0:
+            if want_break:
+                return brk
+            return cnt
+        d = d - 1
+    return invalid_block()
+
+fn fb_bind_local(fb: &mut FnBuilder, pc: &mut ProgramCFG, name_hash: i64, ty_id: i64, is_mut: bool, is_param: bool, span_off: u64) -> i64:
+    let sym_id = fb_alloc_sym(&mut (*fb))
+    let sid = fb_cur_scope(&(*fb))
+    var mv: i64 = 0
+    if is_mut:
+        mv = 1
+    var pv: i64 = 0
+    if is_param:
+        pv = 1
+    vec::i64buf_push(&mut (fb.bindings), name_hash)
+    vec::i64buf_push(&mut (fb.bindings), sym_id)
+    vec::i64buf_push(&mut (fb.bindings), ty_id)
+    vec::i64buf_push(&mut (fb.bindings), mv)
+    vec::i64buf_push(&mut (fb.bindings), pv)
+    vec::i64buf_push(&mut (fb.bindings), sid)
+    fb.binding_count = fb.binding_count + 1
+
+    vec::i64buf_push(&mut (pc.locals), sym_id)
+    vec::i64buf_push(&mut (pc.locals), ty_id)
+    vec::i64buf_push(&mut (pc.locals), pv)
+    vec::i64buf_push(&mut (pc.locals), mv)
+    vec::i64buf_push(&mut (pc.locals), sid)
+    vec::i64buf_push(&mut (pc.locals), span_off as i64)
+    pc.local_count = pc.local_count + 1
+    return sym_id
+
+fn fb_lookup_binding(fb: &FnBuilder, name_hash: i64) -> i64:
+    var i = fb.binding_count - 1
+    while i >= 0:
+        if vec::i64buf_get(&(fb.bindings), (i * 6) as u64) == name_hash:
+            return i
+        i = i - 1
+    return -1
+
+// 轻量级类型节点解析（基于已有 TypeContext 与 SymbolTable）
+fn resolve_cfg_type(src: *const u8, ar: &ast::AstArena, tid: i64, tctx: &mut types::TypeContext, symtab: &symbols::SymbolTable) -> i64:
+    if tid < 0:
+        return types::ty_invalid()
+    let nk = ast::node_kind(ar, tid)
+    if nk == ast::nk_type_named():
+        let off = ast::node_off(ar, tid)
+        let length = ast::node_len(ar, tid)
+        let bty = types::resolve_builtin_type_name(&(*tctx), src, off, length)
+        if bty != types::ty_invalid():
+            return bty
+        let kh = symbols::hash_span(src, off, length)
+        let sid = symbols::scope_lookup(symtab, kh)
+        if sid > 0:
+            return symbols::sym_type(symtab, sid)
+        return types::ty_invalid()
+    if nk == ast::nk_type_ref():
+        let inner = resolve_cfg_type(src, ar, ast::node_a(ar, tid), &mut (*tctx), symtab)
+        if inner == types::ty_invalid():
+            return types::ty_invalid()
+        return types::type_ref(&mut (*tctx), ast::node_flags(ar, tid) != 0, inner)
+    if nk == ast::nk_type_ptr():
+        let inner = resolve_cfg_type(src, ar, ast::node_a(ar, tid), &mut (*tctx), symtab)
+        if inner == types::ty_invalid():
+            return types::ty_invalid()
+        return types::type_raw_ptr(&mut (*tctx), ast::node_flags(ar, tid) != 0, inner)
+    return types::ty_invalid()
+
+// 尝试将左值/路径表达式解析为精确 Place；无法构成 Place 时返回 invalid_place() (-1)
+fn lower_place(src: *const u8, ar: &ast::AstArena, eid: i64, tctx: &types::TypeContext, symtab: &symbols::SymbolTable, fb: &FnBuilder, pc: &mut ProgramCFG) -> i64:
+    if eid < 0:
+        return invalid_place()
+    let nk = ast::node_kind(ar, eid)
+    if nk == ast::nk_ident():
+        let off = ast::node_off(ar, eid)
+        let length = ast::node_len(ar, eid)
+        let kh = symbols::hash_span(src, off, length)
+        let bidx = fb_lookup_binding(fb, kh)
+        if bidx < 0:
+            return invalid_place()
+        let sym_id = vec::i64buf_get(&(fb.bindings), (bidx * 6 + 1) as u64)
+        let ty_id = vec::i64buf_get(&(fb.bindings), (bidx * 6 + 2) as u64)
+        let is_mut = vec::i64buf_get(&(fb.bindings), (bidx * 6 + 3) as u64) != 0
+        let is_param = vec::i64buf_get(&(fb.bindings), (bidx * 6 + 4) as u64) != 0
+        return place_new_root(&mut (*pc), sym_id, ty_id, is_mut, is_param, off)
+
+    if nk == ast::nk_field_access():
+        let base_pid = lower_place(src, ar, ast::node_a(ar, eid), tctx, symtab, fb, &mut (*pc))
+        if base_pid < 0:
+            return invalid_place()
+        let foff = ast::node_off(ar, eid)
+        let flen = ast::node_len(ar, eid)
+        let fkh = symbols::hash_span(src, foff, flen)
+        var base_ty = place_elem_type(&(*pc), base_pid)
+        var cur_pid = base_pid
+        // 自动解引用引用类型的结构体字段访问
+        if base_ty != types::ty_invalid() and types::type_kind(tctx, base_ty) == types::kind_ref():
+            let deref_ty = types::type_elem(tctx, base_ty)
+            cur_pid = place_append_proj(&mut (*pc), cur_pid, proj_deref(), 0, 0, deref_ty, foff)
+            base_ty = deref_ty
+        var fty = types::ty_invalid()
+        if base_ty != types::ty_invalid() and types::type_kind(tctx, base_ty) == types::kind_struct():
+            let ssid = types::type_sym_id(tctx, base_ty)
+            let mid = symbols::sym_find_member(symtab, ssid, fkh)
+            if mid >= 0:
+                fty = symbols::sym_member_type(symtab, mid)
+        return place_append_field(&mut (*pc), cur_pid, fkh, fty, foff)
+
+    if nk == ast::nk_unary() and ast::node_flags(ar, eid) == lexer::tok_star():
+        let base_pid = lower_place(src, ar, ast::node_a(ar, eid), tctx, symtab, fb, &mut (*pc))
+        if base_pid < 0:
+            return invalid_place()
+        let uoff = ast::node_off(ar, eid)
+        let bty = place_elem_type(&(*pc), base_pid)
+        var ety = types::ty_invalid()
+        if bty != types::ty_invalid() and (types::type_kind(tctx, bty) == types::kind_ref() or types::type_kind(tctx, bty) == types::kind_raw_ptr()):
+            ety = types::type_elem(tctx, bty)
+        return place_append_proj(&mut (*pc), base_pid, proj_deref(), 0, 0, ety, uoff)
+
+    return invalid_place()
+
+// 降级表达式至 CFG 所有权与借用事件，返回产出的临时引用载体 ValueID（非引用为 0）
+fn lower_expr(src: *const u8, ar: &ast::AstArena, eid: i64, tctx: &mut types::TypeContext, symtab: &symbols::SymbolTable, fb: &mut FnBuilder, pc: &mut ProgramCFG) -> i64:
+    if eid < 0 or fb.cur_bb < 0:
+        return invalid_value()
+    let nk = ast::node_kind(ar, eid)
+    let eoff = ast::node_off(ar, eid)
+
+    if nk == ast::nk_int() or nk == ast::nk_bool() or nk == ast::nk_path():
+        return invalid_value()
+
+    if nk == ast::nk_str():
+        let tmp = fb_alloc_temp(&mut (*fb))
+        emit_stmt(&mut (*pc), fb.cur_bb, op_static_ref(), invalid_place(), tctx.ty_str_view, fb_cur_scope(&(*fb)), eoff, 0, 0, invalid_place(), tmp, 0)
+        return tmp
+
+    if nk == ast::nk_ident() or nk == ast::nk_field_access():
+        let pid = lower_place(src, ar, eid, &(*tctx), symtab, &(*fb), &mut (*pc))
+        if pid >= 0:
+            let ety = place_elem_type(&(*pc), pid)
+            var op = op_move()
+            if ety == types::ty_invalid() or types::type_is_copy(&(*tctx), ety):
+                op = op_copy()
+            emit_stmt(&mut (*pc), fb.cur_bb, op, pid, ety, fb_cur_scope(&(*fb)), eoff, 0, 0, invalid_place(), 0, 0)
+        elif nk == ast::nk_field_access():
+            let _bt = lower_expr(src, ar, ast::node_a(ar, eid), &mut (*tctx), symtab, &mut (*fb), &mut (*pc))
+        return invalid_value()
+
+    if nk == ast::nk_borrow():
+        let is_mut = ast::node_flags(ar, eid) != 0
+        let sub = ast::node_a(ar, eid)
+        let pid = lower_place(src, ar, sub, &(*tctx), symtab, &(*fb), &mut (*pc))
+        let tmp = fb_alloc_temp(&mut (*fb))
+        let loan = fb_alloc_loan(&mut (*fb))
+        if pid >= 0:
+            let parent_pid = place_prefix_before_last_deref(&mut (*pc), pid)
+            if parent_pid >= 0:
+                var bk = borrow_reborrow_shared()
+                if is_mut:
+                    bk = borrow_reborrow_mut()
+                let pty_rb = place_elem_type(&(*pc), pid)
+                emit_stmt(&mut (*pc), fb.cur_bb, op_reborrow(), pid, pty_rb, fb_cur_scope(&(*fb)), eoff, loan, bk, parent_pid, tmp, 0)
+            elif is_mut:
+                let pty_bm = place_elem_type(&(*pc), pid)
+                emit_stmt(&mut (*pc), fb.cur_bb, op_borrow_mut(), pid, pty_bm, fb_cur_scope(&(*fb)), eoff, loan, borrow_mut(), invalid_place(), tmp, 0)
+            else:
+                let pty_bs = place_elem_type(&(*pc), pid)
+                emit_stmt(&mut (*pc), fb.cur_bb, op_borrow_shared(), pid, pty_bs, fb_cur_scope(&(*fb)), eoff, loan, borrow_shared(), invalid_place(), tmp, 0)
+        else:
+            let _st = lower_expr(src, ar, sub, &mut (*tctx), symtab, &mut (*fb), &mut (*pc))
+        return tmp
+
+    if nk == ast::nk_unary():
+        let op = ast::node_flags(ar, eid)
+        let sub = ast::node_a(ar, eid)
+        if op == lexer::tok_star():
+            let base_pid = lower_place(src, ar, sub, &(*tctx), symtab, &(*fb), &mut (*pc))
+            if base_pid >= 0:
+                let bty_rd = place_elem_type(&(*pc), base_pid)
+                emit_stmt(&mut (*pc), fb.cur_bb, op_read(), base_pid, bty_rd, fb_cur_scope(&(*fb)), eoff, 0, 0, invalid_place(), 0, 0)
+            let pid = lower_place(src, ar, eid, &(*tctx), symtab, &(*fb), &mut (*pc))
+            if pid >= 0:
+                let ety = place_elem_type(&(*pc), pid)
+                var mop = op_move()
+                if ety == types::ty_invalid() or types::type_is_copy(&(*tctx), ety):
+                    mop = op_copy()
+                emit_stmt(&mut (*pc), fb.cur_bb, mop, pid, ety, fb_cur_scope(&(*fb)), eoff, 0, 0, invalid_place(), 0, 0)
+            return invalid_value()
+        return lower_expr(src, ar, sub, &mut (*tctx), symtab, &mut (*fb), &mut (*pc))
+
+    if nk == ast::nk_binary():
+        let op = ast::node_flags(ar, eid)
+        if op == lexer::tok_and() or op == lexer::tok_or():
+            // 短路求值控制流拆分：lhs -> Switch(rhs_bb, merge_bb) -> merge_bb
+            let _lt = lower_expr(src, ar, ast::node_a(ar, eid), &mut (*tctx), symtab, &mut (*fb), &mut (*pc))
+            let rhs_bb = add_block(&mut (*pc), fb.fn_idx, lbl_short_rhs())
+            let merge_bb = add_block(&mut (*pc), fb.fn_idx, lbl_short_merge())
+            set_term_switch2(&mut (*pc), fb.cur_bb, rhs_bb, merge_bb, eoff)
+            fb.cur_bb = rhs_bb
+            let _rt = lower_expr(src, ar, ast::node_b(ar, eid), &mut (*tctx), symtab, &mut (*fb), &mut (*pc))
+            set_term_goto(&mut (*pc), fb.cur_bb, merge_bb, eoff)
+            fb.cur_bb = merge_bb
+            return invalid_value()
+        let _lt = lower_expr(src, ar, ast::node_a(ar, eid), &mut (*tctx), symtab, &mut (*fb), &mut (*pc))
+        let _rt = lower_expr(src, ar, ast::node_b(ar, eid), &mut (*tctx), symtab, &mut (*fb), &mut (*pc))
+        return invalid_value()
+
+    if nk == ast::nk_cast():
+        return lower_expr(src, ar, ast::node_a(ar, eid), &mut (*tctx), symtab, &mut (*fb), &mut (*pc))
+
+    if nk == ast::nk_call() or nk == ast::nk_ns_call() or nk == ast::nk_method_call():
+        if nk == ast::nk_method_call():
+            let _rt = lower_expr(src, ar, ast::node_a(ar, eid), &mut (*tctx), symtab, &mut (*fb), &mut (*pc))
+        let st = ast::node_b(ar, eid) as u64
+        let cnt = ast::node_c(ar, eid) as u64
+        var i: u64 = 0
+        while i < cnt:
+            let _at = lower_expr(src, ar, vec::i64buf_get(&(ar.extra), st + i), &mut (*tctx), symtab, &mut (*fb), &mut (*pc))
+            i = i + 1
+        let tmp = fb_alloc_temp(&mut (*fb))
+        emit_stmt(&mut (*pc), fb.cur_bb, op_call(), invalid_place(), 0, fb_cur_scope(&(*fb)), eoff, 0, 0, invalid_place(), tmp, 0)
+        return tmp
+
+    if nk == ast::nk_struct_lit():
+        let st = ast::node_a(ar, eid) as u64
+        let cnt = ast::node_b(ar, eid) as u64
+        var i: u64 = 0
+        while i < cnt:
+            let fi = vec::i64buf_get(&(ar.extra), st + i)
+            let _vt = lower_expr(src, ar, ast::node_a(ar, fi), &mut (*tctx), symtab, &mut (*fb), &mut (*pc))
+            i = i + 1
+        let tmp = fb_alloc_temp(&mut (*fb))
+        emit_stmt(&mut (*pc), fb.cur_bb, op_aggregate(), invalid_place(), 0, fb_cur_scope(&(*fb)), eoff, 0, 0, invalid_place(), tmp, 0)
+        return tmp
+
+    if nk == ast::nk_match():
+        let subj = ast::node_a(ar, eid)
+        let _st = lower_expr(src, ar, subj, &mut (*tctx), symtab, &mut (*fb), &mut (*pc))
+        let ast_st = ast::node_b(ar, eid) as u64
+        let acnt = ast::node_c(ar, eid) as u64
+        let switch_bb = fb.cur_bb
+        let merge_bb = add_block(&mut (*pc), fb.fn_idx, lbl_match_merge())
+        let merge_tmp = fb_alloc_temp(&mut (*fb))
+        if acnt == 0:
+            set_term_goto(&mut (*pc), switch_bb, merge_bb, eoff)
+            fb.cur_bb = merge_bb
+            return merge_tmp
+        vec::i64buf_set(&mut (pc.blocks), (switch_bb * 8 + 2) as u64, term_switch_int())
+        vec::i64buf_set(&mut (pc.blocks), (switch_bb * 8 + 6) as u64, eoff as i64)
+        var i: u64 = 0
+        while i < acnt:
+            let arm = vec::i64buf_get(&(ar.extra), ast_st + i)
+            let pat = ast::node_a(ar, arm)
+            let body = ast::node_b(ar, arm)
+            let arm_bb = add_block(&mut (*pc), fb.fn_idx, lbl_match_arm())
+            add_edge(&mut (*pc), switch_bb, arm_bb)
+            fb.cur_bb = arm_bb
+            let _sc = fb_push_scope(&mut (*fb), &mut (*pc), invalid_block(), invalid_block(), eoff)
+            // 绑定 match 变体载荷局部变量
+            if pat >= 0 and (ast::node_kind(ar, pat) == ast::nk_call() or ast::node_kind(ar, pat) == ast::nk_ns_call()):
+                let pst = ast::node_b(ar, pat) as u64
+                let pcnt = ast::node_c(ar, pat) as u64
+                var pi: u64 = 0
+                while pi < pcnt:
+                    let arg = vec::i64buf_get(&(ar.extra), pst + pi)
+                    if arg >= 0 and ast::node_kind(ar, arg) == ast::nk_ident():
+                        let aoff = ast::node_off(ar, arg)
+                        let alen = ast::node_len(ar, arg)
+                        let akh = symbols::hash_span(src, aoff, alen)
+                        let asym = fb_bind_local(&mut (*fb), &mut (*pc), akh, types::ty_invalid(), false, false, aoff)
+                        let apid = place_new_root(&mut (*pc), asym, types::ty_invalid(), false, false, aoff)
+                        emit_stmt(&mut (*pc), fb.cur_bb, op_storage_decl(), apid, types::ty_invalid(), fb_cur_scope(&(*fb)), aoff, 0, 0, invalid_place(), 0, 0)
+                        emit_stmt(&mut (*pc), fb.cur_bb, op_init_assign(), apid, types::ty_invalid(), fb_cur_scope(&(*fb)), aoff, 0, 0, invalid_place(), 0, 0)
+                    pi = pi + 1
+            let arm_tmp = lower_expr(src, ar, body, &mut (*tctx), symtab, &mut (*fb), &mut (*pc))
+            if arm_tmp != invalid_value():
+                emit_stmt(&mut (*pc), fb.cur_bb, op_temp_assign(), invalid_place(), 0, fb_cur_scope(&(*fb)), eoff, 0, 0, invalid_place(), merge_tmp, arm_tmp)
+            fb_pop_scope(&mut (*fb), &mut (*pc), eoff)
+            set_term_goto(&mut (*pc), fb.cur_bb, merge_bb, eoff)
+            i = i + 1
+        fb.cur_bb = merge_bb
+        return merge_tmp
+
+    if nk == ast::nk_try():
+        let _it = lower_expr(src, ar, ast::node_a(ar, eid), &mut (*tctx), symtab, &mut (*fb), &mut (*pc))
+        let ok_bb = add_block(&mut (*pc), fb.fn_idx, lbl_try_ok())
+        let err_bb = add_block(&mut (*pc), fb.fn_idx, lbl_try_err())
+        set_term_switch2(&mut (*pc), fb.cur_bb, ok_bb, err_bb, eoff)
+        fb.cur_bb = err_bb
+        fb_emit_unwind_to(&(*fb), &mut (*pc), 0, eoff)
+        emit_stmt(&mut (*pc), fb.cur_bb, op_return(), invalid_place(), 0, fb_cur_scope(&(*fb)), eoff, 0, 0, invalid_place(), 0, 0)
+        set_term_goto(&mut (*pc), fb.cur_bb, fb.exit_bb, eoff)
+        fb.cur_bb = ok_bb
+        return invalid_value()
+
+    return invalid_value()
+
+// 推断 let/var 初始值类型（用于 Copy vs Move 判定）
+fn infer_init_type(src: *const u8, ar: &ast::AstArena, eid: i64, tctx: &mut types::TypeContext, symtab: &symbols::SymbolTable, fb: &FnBuilder) -> i64:
+    if eid < 0:
+        return types::ty_invalid()
+    let nk = ast::node_kind(ar, eid)
+    if nk == ast::nk_int():
+        return tctx.ty_i64
+    if nk == ast::nk_bool():
+        return tctx.ty_bool
+    if nk == ast::nk_str():
+        return tctx.ty_str_view
+    if nk == ast::nk_struct_lit():
+        let off = ast::node_off(ar, eid)
+        let length = ast::node_len(ar, eid)
+        let sid = symbols::scope_lookup(symtab, symbols::hash_span(src, off, length))
+        if sid > 0:
+            return symbols::sym_type(symtab, sid)
+    if nk == ast::nk_borrow():
+        let inner = infer_init_type(src, ar, ast::node_a(ar, eid), &mut (*tctx), symtab, fb)
+        if inner != types::ty_invalid():
+            return types::type_ref(&mut (*tctx), ast::node_flags(ar, eid) != 0, inner)
+    if nk == ast::nk_ident():
+        let bidx = fb_lookup_binding(fb, symbols::hash_span(src, ast::node_off(ar, eid), ast::node_len(ar, eid)))
+        if bidx >= 0:
+            return vec::i64buf_get(&(fb.bindings), (bidx * 6 + 2) as u64)
+    return types::ty_invalid()
+
+// 降级语句至 CFG
+fn lower_stmt(src: *const u8, ar: &ast::AstArena, sid: i64, tctx: &mut types::TypeContext, symtab: &symbols::SymbolTable, fb: &mut FnBuilder, pc: &mut ProgramCFG):
+    if sid < 0 or fb.cur_bb < 0:
+        return
+    let nk = ast::node_kind(ar, sid)
+    let soff = ast::node_off(ar, sid)
+
+    if nk == ast::nk_block():
+        let _sc = fb_push_scope(&mut (*fb), &mut (*pc), invalid_block(), invalid_block(), soff)
+        let st = ast::node_a(ar, sid) as u64
+        let cnt = ast::node_b(ar, sid) as u64
+        var i: u64 = 0
+        while i < cnt:
+            lower_stmt(src, ar, vec::i64buf_get(&(ar.extra), st + i), &mut (*tctx), symtab, &mut (*fb), &mut (*pc))
+            i = i + 1
+        fb_pop_scope(&mut (*fb), &mut (*pc), soff)
+        return
+
+    if nk == ast::nk_unsafe():
+        lower_stmt(src, ar, ast::node_a(ar, sid), &mut (*tctx), symtab, &mut (*fb), &mut (*pc))
+        return
+
+    if nk == ast::nk_let() or nk == ast::nk_var():
+        let ty_node = ast::node_a(ar, sid)
+        let init_node = ast::node_b(ar, sid)
+        var ty_id = resolve_cfg_type(src, ar, ty_node, &mut (*tctx), symtab)
+        if ty_id == types::ty_invalid():
+            ty_id = infer_init_type(src, ar, init_node, &mut (*tctx), symtab, &(*fb))
+        let src_tmp = lower_expr(src, ar, init_node, &mut (*tctx), symtab, &mut (*fb), &mut (*pc))
+        let off = ast::node_off(ar, sid)
+        let length = ast::node_len(ar, sid)
+        let kh = symbols::hash_span(src, off, length)
+        let is_mut = nk == ast::nk_var()
+        let sym_id = fb_bind_local(&mut (*fb), &mut (*pc), kh, ty_id, is_mut, false, off)
+        let pid = place_new_root(&mut (*pc), sym_id, ty_id, is_mut, false, off)
+        if init_node >= 0:
+            emit_stmt(&mut (*pc), fb.cur_bb, op_storage_decl(), pid, ty_id, fb_cur_scope(&(*fb)), off, 0, 0, invalid_place(), 0, 0)
+            emit_stmt(&mut (*pc), fb.cur_bb, op_init_assign(), pid, ty_id, fb_cur_scope(&(*fb)), off, 0, 0, invalid_place(), 0, src_tmp)
+        else:
+            emit_stmt(&mut (*pc), fb.cur_bb, op_uninit_decl(), pid, ty_id, fb_cur_scope(&(*fb)), off, 0, 0, invalid_place(), 0, 0)
+        return
+
+    if nk == ast::nk_assign():
+        let lhs = ast::node_a(ar, sid)
+        let rhs = ast::node_b(ar, sid)
+        let src_tmp = lower_expr(src, ar, rhs, &mut (*tctx), symtab, &mut (*fb), &mut (*pc))
+        let pid = lower_place(src, ar, lhs, &(*tctx), symtab, &(*fb), &mut (*pc))
+        if pid >= 0:
+            let pty_asg = place_elem_type(&(*pc), pid)
+            emit_stmt(&mut (*pc), fb.cur_bb, op_assign(), pid, pty_asg, fb_cur_scope(&(*fb)), soff, 0, 0, invalid_place(), 0, src_tmp)
+        return
+
+    if nk == ast::nk_if():
+        let _ct = lower_expr(src, ar, ast::node_a(ar, sid), &mut (*tctx), symtab, &mut (*fb), &mut (*pc))
+        let then_bb = add_block(&mut (*pc), fb.fn_idx, lbl_if_then())
+        let else_node = ast::node_c(ar, sid)
+        let merge_bb = add_block(&mut (*pc), fb.fn_idx, lbl_if_merge())
+        var else_bb = merge_bb
+        if else_node >= 0:
+            else_bb = add_block(&mut (*pc), fb.fn_idx, lbl_if_else())
+        set_term_switch2(&mut (*pc), fb.cur_bb, then_bb, else_bb, soff)
+
+        fb.cur_bb = then_bb
+        lower_stmt(src, ar, ast::node_b(ar, sid), &mut (*tctx), symtab, &mut (*fb), &mut (*pc))
+        set_term_goto(&mut (*pc), fb.cur_bb, merge_bb, soff)
+
+        if else_node >= 0:
+            fb.cur_bb = else_bb
+            lower_stmt(src, ar, else_node, &mut (*tctx), symtab, &mut (*fb), &mut (*pc))
+            set_term_goto(&mut (*pc), fb.cur_bb, merge_bb, soff)
+
+        fb.cur_bb = merge_bb
+        return
+
+    if nk == ast::nk_while():
+        let cond_bb = add_block(&mut (*pc), fb.fn_idx, lbl_while_cond())
+        let body_bb = add_block(&mut (*pc), fb.fn_idx, lbl_while_body())
+        let exit_bb = add_block(&mut (*pc), fb.fn_idx, lbl_while_exit())
+        set_term_goto(&mut (*pc), fb.cur_bb, cond_bb, soff)
+
+        fb.cur_bb = cond_bb
+        let _ct = lower_expr(src, ar, ast::node_a(ar, sid), &mut (*tctx), symtab, &mut (*fb), &mut (*pc))
+        set_term_switch2(&mut (*pc), fb.cur_bb, body_bb, exit_bb, soff)
+
+        fb.cur_bb = body_bb
+        let _lsc = fb_push_scope(&mut (*fb), &mut (*pc), exit_bb, cond_bb, soff)
+        lower_stmt(src, ar, ast::node_b(ar, sid), &mut (*tctx), symtab, &mut (*fb), &mut (*pc))
+        fb_pop_scope(&mut (*fb), &mut (*pc), soff)
+        // 循环回边：body -> while.cond
+        set_term_goto(&mut (*pc), fb.cur_bb, cond_bb, soff)
+
+        fb.cur_bb = exit_bb
+        return
+
+    if nk == ast::nk_break():
+        let target = fb_find_loop_targets(&(*fb), true)
+        if target >= 0:
+            set_term_goto(&mut (*pc), fb.cur_bb, target, soff)
+        let unreach_bb = add_block(&mut (*pc), fb.fn_idx, lbl_unreachable())
+        fb.cur_bb = unreach_bb
+        return
+
+    if nk == ast::nk_continue():
+        let target = fb_find_loop_targets(&(*fb), false)
+        if target >= 0:
+            set_term_goto(&mut (*pc), fb.cur_bb, target, soff)
+        let unreach_bb = add_block(&mut (*pc), fb.fn_idx, lbl_unreachable())
+        fb.cur_bb = unreach_bb
+        return
+
+    if nk == ast::nk_return():
+        let rv = ast::node_a(ar, sid)
+        let rtmp = lower_expr(src, ar, rv, &mut (*tctx), symtab, &mut (*fb), &mut (*pc))
+        fb_emit_unwind_to(&(*fb), &mut (*pc), 0, soff)
+        emit_stmt(&mut (*pc), fb.cur_bb, op_return(), invalid_place(), 0, fb_cur_scope(&(*fb)), soff, 0, 0, invalid_place(), 0, rtmp)
+        set_term_goto(&mut (*pc), fb.cur_bb, fb.exit_bb, soff)
+        // 后续紧跟的死代码落入显式 unreachable 块
+        let unreach_bb = add_block(&mut (*pc), fb.fn_idx, lbl_unreachable())
+        fb.cur_bb = unreach_bb
+        return
+
+    if nk == ast::nk_expr_stmt():
+        let _et = lower_expr(src, ar, ast::node_a(ar, sid), &mut (*tctx), symtab, &mut (*fb), &mut (*pc))
+        return
+
+// ==================== 10. 程序级所有权 CFG 入口 ====================
+
+pub fn build_program_cfg(src: *const u8, ar: &ast::AstArena, prog_id: i64, tctx: &mut types::TypeContext, symtab: &symbols::SymbolTable) -> ProgramCFG:
+    var pc = program_cfg_new()
+    if prog_id < 0:
+        return pc
+    let start = ast::node_a(ar, prog_id) as u64
+    let cnt = ast::node_b(ar, prog_id) as u64
+    var i: u64 = 0
+    while i < cnt:
+        let decl = vec::i64buf_get(&(ar.extra), start + i)
+        if ast::node_kind(ar, decl) == ast::nk_fn_decl():
+            let fidx = pc.func_count
+            let foff = ast::node_off(ar, decl)
+            let flen = ast::node_len(ar, decl)
+            let fsym = symbols::scope_lookup(symtab, symbols::hash_span(src, foff, flen))
+            var ret_ty = tctx.ty_unit
+            if fsym > 0:
+                ret_ty = symbols::sym_ret_type(symtab, fsym)
+
+            let blk_start = pc.block_count
+            let loc_start = pc.local_count
+            let entry_bb = add_block(&mut pc, fidx, lbl_entry())
+            let exit_bb = add_block(&mut pc, fidx, lbl_exit())
+
+            var fb = fb_new(fidx, entry_bb, exit_bb)
+            let _fsc = fb_push_scope(&mut fb, &mut pc, invalid_block(), invalid_block(), foff)
+
+            // 注册函数参数为已初始化的局部存储槽位
+            let pst = ast::node_a(ar, decl) as u64
+            let pcnt = ast::node_b(ar, decl) as u64
+            var pi: u64 = 0
+            while pi < pcnt:
+                let pnode = vec::i64buf_get(&(ar.extra), pst + pi)
+                let poff = ast::node_off(ar, pnode)
+                let plen = ast::node_len(ar, pnode)
+                let pty = resolve_cfg_type(src, ar, ast::node_a(ar, pnode), &mut (*tctx), symtab)
+                let pkh = symbols::hash_span(src, poff, plen)
+                let psym = fb_bind_local(&mut fb, &mut pc, pkh, pty, false, true, poff)
+                let ppid = place_new_root(&mut pc, psym, pty, false, true, poff)
+                emit_stmt(&mut pc, fb.cur_bb, op_storage_decl(), ppid, pty, fb_cur_scope(&fb), poff, 0, 0, invalid_place(), 0, 0)
+                emit_stmt(&mut pc, fb.cur_bb, op_init_assign(), ppid, pty, fb_cur_scope(&fb), poff, 0, 0, invalid_place(), 0, 0)
+                pi = pi + 1
+
+            // 降级函数体语句块
+            let body = ast::node_d(ar, decl)
+            if body >= 0 and ast::node_kind(ar, body) == ast::nk_block():
+                let bst = ast::node_a(ar, body) as u64
+                let bcnt = ast::node_b(ar, body) as u64
+                var bi: u64 = 0
+                while bi < bcnt:
+                    lower_stmt(src, ar, vec::i64buf_get(&(ar.extra), bst + bi), &mut (*tctx), symtab, &mut fb, &mut pc)
+                    bi = bi + 1
+
+            fb_pop_scope(&mut fb, &mut pc, foff)
+            if block_label(&pc, fb.cur_bb) == lbl_unreachable():
+                set_term_unreachable(&mut pc, fb.cur_bb, foff)
+            else:
+                set_term_goto(&mut pc, fb.cur_bb, exit_bb, foff)
+            set_term_return(&mut pc, exit_bb, foff)
+
+            let blk_cnt = pc.block_count - blk_start
+            let loc_cnt = pc.local_count - loc_start
+            vec::i64buf_push(&mut (pc.funcs), decl)
+            vec::i64buf_push(&mut (pc.funcs), fsym)
+            vec::i64buf_push(&mut (pc.funcs), ret_ty)
+            vec::i64buf_push(&mut (pc.funcs), entry_bb)
+            vec::i64buf_push(&mut (pc.funcs), exit_bb)
+            vec::i64buf_push(&mut (pc.funcs), blk_start)
+            vec::i64buf_push(&mut (pc.funcs), blk_cnt)
+            vec::i64buf_push(&mut (pc.funcs), loc_start)
+            vec::i64buf_push(&mut (pc.funcs), loc_cnt)
+            vec::i64buf_push(&mut (pc.funcs), fb.next_loan)
+            pc.func_count = pc.func_count + 1
+            fb_free(&mut fb)
+        i = i + 1
+    return pc

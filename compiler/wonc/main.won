@@ -7,6 +7,7 @@ import compiler::wonc::lexer::lexer
 import compiler::wonc::ast::ast
 import compiler::wonc::parser::parser
 import compiler::wonc::checker::checker
+import compiler::wonc::cfg::cfg
 import compiler::wonc::tir::tir
 import compiler::wonc::codegen::c11
 import compiler::wonc::modules::loader
@@ -326,6 +327,9 @@ fn main() -> i32:
     var p = parser::parser_new(merged_src.ptr as *const u8, merged_src.len, ts)
     let prog_id = parser::parse_program(&mut p, &mut rep)
     var sem = checker::check_program(merged_src.ptr as *const u8, &(p.ar), prog_id, &mut rep)
+    if !diag::report_has_errors(&rep):
+        var pcfg = cfg::build_program_cfg(merged_src.ptr as *const u8, &(p.ar), prog_id, &mut (sem.tctx), &(sem.symtab))
+        cfg::program_cfg_free(&mut pcfg)
     var tp = tir::lower_to_tir(&(p.ar), prog_id, &sem)
     // build 默认启用所有权/析构强门禁（Fail-Closed）；check/inspect 诚实报告 false，除非传入 --strict-ownership
     var allow_unverified = allow_unverified_ownership

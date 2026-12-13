@@ -1,0 +1,170 @@
+#import <won_rt.h>
+import std::collections::vec
+import std::strings::utf8
+import compiler::wonc::diagnostics::diag
+import compiler::wonc::lexer::lexer
+import compiler::wonc::parser::parser
+import compiler::wonc::ast::ast
+import compiler::wonc::types::types
+import compiler::wonc::symbols::symbols
+import compiler::wonc::checker::checker
+import compiler::wonc::cfg::cfg
+
+// Go 无关的黄金单元测试：验证 compiler/wonc/cfg 的 Place 投影重叠代数与 AST->Ownership CFG 降级不变量
+// 对应 compiler/poc/internal/cfg/place.go 与 cfg_test.go
+
+fn print_ok(name: &str, cond: bool) -> i32:
+    if cond:
+        unsafe:
+            let p1 = "PASS: "
+            won_rt::won_rt_write_stdout(p1.as_bytes().as_ptr(), p1.len() as u64)
+            won_rt::won_rt_write_stdout(name.as_bytes().as_ptr(), name.len() as u64)
+            let nl = "\n"
+            won_rt::won_rt_write_stdout(nl.as_bytes().as_ptr(), nl.len() as u64)
+        return 0
+    unsafe:
+        let p2 = "FAIL: "
+        won_rt::won_rt_write_stdout(p2.as_bytes().as_ptr(), p2.len() as u64)
+        won_rt::won_rt_write_stdout(name.as_bytes().as_ptr(), name.len() as u64)
+        let nl2 = "\n"
+        won_rt::won_rt_write_stdout(nl2.as_bytes().as_ptr(), nl2.len() as u64)
+    return 1
+
+// 辅助：查找函数中是否存在带指定投影数量的 OpMove 语句
+fn has_projected_move(pc: &cfg::ProgramCFG, fidx: i64, want_projs: i64) -> bool:
+    let bst = cfg::func_block_start(pc, fidx)
+    let bcnt = cfg::func_block_count(pc, fidx)
+    var bi: i64 = 0
+    while bi < bcnt:
+        var cur = cfg::block_stmt_head(pc, bst + bi)
+        while cur >= 0:
+            if cfg::stmt_kind(pc, cur) == cfg::op_move():
+                let pid = cfg::stmt_place(pc, cur)
+                if pid >= 0 and cfg::place_proj_count(pc, pid) == want_projs:
+                    return true
+            cur = cfg::stmt_next(pc, cur)
+        bi = bi + 1
+    return false
+
+// 辅助：查找函数中是否存在有效 parent_place 与 loan_id 的 OpReborrow 语句
+fn has_valid_reborrow(pc: &cfg::ProgramCFG, fidx: i64) -> bool:
+    let bst = cfg::func_block_start(pc, fidx)
+    let bcnt = cfg::func_block_count(pc, fidx)
+    var bi: i64 = 0
+    while bi < bcnt:
+        var cur = cfg::block_stmt_head(pc, bst + bi)
+        while cur >= 0:
+            if cfg::stmt_kind(pc, cur) == cfg::op_reborrow():
+                if cfg::stmt_loan_id(pc, cur) > 0 and cfg::stmt_parent_place(pc, cur) >= 0 and cfg::stmt_val_temp(pc, cur) > 0:
+                    return true
+            cur = cfg::stmt_next(pc, cur)
+        bi = bi + 1
+    return false
+
+pub fn main() -> i32:
+    var failures: i32 = 0
+
+    // ==================== 1. Place 与投影重叠代数测试 ====================
+    var pc0 = cfg::program_cfg_new()
+    let p_root1 = cfg::place_new_root(&mut pc0, 10, 1, true, false, 0)
+    let p_root2 = cfg::place_new_root(&mut pc0, 20, 1, false, false, 0)
+    let p_f1 = cfg::place_append_field(&mut pc0, p_root1, 101, 2, 1)
+    let p_f2 = cfg::place_append_field(&mut pc0, p_root1, 102, 2, 2)
+    let p_f1_dup = cfg::place_append_field(&mut pc0, p_root1, 101, 2, 3)
+    let p_deref = cfg::place_append_proj(&mut pc0, p_root1, cfg::proj_deref(), 0, 0, 3, 4)
+    let p_cidx0 = cfg::place_append_proj(&mut pc0, p_root1, cfg::proj_const_idx(), 0, 0, 3, 5)
+    let p_cidx1 = cfg::place_append_proj(&mut pc0, p_root1, cfg::proj_const_idx(), 0, 1, 3, 6)
+    let p_didx = cfg::place_append_proj(&mut pc0, p_root1, cfg::proj_index(), 0, 0, 3, 7)
+
+    failures = failures + print_ok("place.has_deref_true", cfg::place_has_deref(&pc0, p_deref))
+    failures = failures + print_ok("place.has_deref_false", !cfg::place_has_deref(&pc0, p_f1))
+    failures = failures + print_ok("place.has_index_true", cfg::place_has_index(&pc0, p_cidx0) and cfg::place_has_index(&pc0, p_didx))
+    failures = failures + print_ok("place.has_index_false", !cfg::place_has_index(&pc0, p_f1))
+
+    let pref = cfg::place_prefix_before_last_deref(&mut pc0, p_deref)
+    let no_pref = cfg::place_prefix_before_last_deref(&mut pc0, p_f1)
+    failures = failures + print_ok("place.prefix_before_deref_valid", pref >= 0 and cfg::place_root_sym(&pc0, pref) == 10 and cfg::place_proj_count(&pc0, pref) == 0)
+    failures = failures + print_ok("place.prefix_before_deref_none", no_pref == cfg::invalid_place())
+
+    failures = failures + print_ok("place.overlaps_same_field", cfg::place_overlaps(&pc0, p_f1, p_f1_dup))
+    failures = failures + print_ok("place.disjoint_fields", !cfg::place_overlaps(&pc0, p_f1, p_f2))
+    failures = failures + print_ok("place.disjoint_roots", !cfg::place_overlaps(&pc0, p_root1, p_root2))
+    failures = failures + print_ok("place.overlaps_root_and_field", cfg::place_overlaps(&pc0, p_root1, p_f1))
+    failures = failures + print_ok("place.disjoint_const_idx", !cfg::place_overlaps(&pc0, p_cidx0, p_cidx1))
+    failures = failures + print_ok("place.overlaps_dyn_and_const_idx", cfg::place_overlaps(&pc0, p_didx, p_cidx0))
+    cfg::program_cfg_free(&mut pc0)
+
+    // ==================== 2. 分支、循环回边、早退、不可达块与确定性 ====================
+    let src1 = "fn branch_and_loop(cond: bool, limit: i32) -> i32:\n    var acc: i32 = 0\n    if cond:\n        var inner: i32 = 1\n        acc = acc + inner\n    else:\n        return 42\n    while acc < limit:\n        acc = acc + 1\n        if acc == 3:\n            break\n    return acc\n    let dead: i32 = 99\n"
+    let s1_ptr: *const u8 = src1.as_bytes().as_ptr()
+    let s1_len = src1.len() as u64
+
+    var rep1 = diag::report_new()
+    var ts1 = lexer::tokenize(s1_ptr, s1_len, &mut rep1)
+    var p1 = parser::parser_new(s1_ptr, s1_len, ts1)
+    let pid1 = parser::parse_program(&mut p1, &mut rep1)
+    var sem1 = checker::check_program(s1_ptr, &(p1.ar), pid1, &mut rep1)
+    var cfg1a = cfg::build_program_cfg(s1_ptr, &(p1.ar), pid1, &mut (sem1.tctx), &(sem1.symtab))
+    var cfg1b = cfg::build_program_cfg(s1_ptr, &(p1.ar), pid1, &mut (sem1.tctx), &(sem1.symtab))
+
+    failures = failures + print_ok("cfg.branch_loop_no_errors_and_fail_closed", !diag::report_has_errors(&rep1) and !sem1.ownership_checked and !sem1.drop_elaborated)
+    failures = failures + print_ok("cfg.deterministic_rebuild", cfg1a.func_count == 1 and cfg1a.block_count == cfg1b.block_count and cfg1a.stmt_count == cfg1b.stmt_count and cfg1a.edge_count == cfg1b.edge_count)
+    failures = failures + print_ok("cfg.has_if_while_unreachable_blocks", cfg::func_has_label(&cfg1a, 0, cfg::lbl_if_then()) and cfg::func_has_label(&cfg1a, 0, cfg::lbl_while_cond()) and cfg::func_has_label(&cfg1a, 0, cfg::lbl_unreachable()))
+    failures = failures + print_ok("cfg.while_cond_has_back_edge", cfg::func_max_preds_for_label(&cfg1a, 0, cfg::lbl_while_cond()) >= 2)
+    failures = failures + print_ok("cfg.balanced_scopes", cfg::func_count_op(&cfg1a, 0, cfg::op_scope_enter()) >= 2 and cfg::func_count_op(&cfg1a, 0, cfg::op_return()) >= 2)
+
+    cfg::program_cfg_free(&mut cfg1a)
+    cfg::program_cfg_free(&mut cfg1b)
+    checker::semantic_free(&mut sem1)
+    ast::arena_free(&mut (p1.ar))
+    lexer::ts_free(&mut (p1.ts))
+    diag::report_free(&mut rep1)
+
+    // ==================== 3. Copy vs Move、字段投影 Move、借用与重借用 ====================
+    let src2 = "struct BoxVal:\n    v: i32\nstruct PairBox:\n    a: BoxVal\n    b: BoxVal\nfn test_copy(x: i32) -> i32:\n    let y = x\n    return y\nfn test_move_field(p: PairBox) -> BoxVal:\n    let first = p.a\n    return first\nfn test_borrows(r: &i32) -> i32:\n    var x: i32 = 10\n    let s = &x\n    let m = &mut x\n    let rb = &*r\n    return *rb\n"
+    let s2_ptr: *const u8 = src2.as_bytes().as_ptr()
+    let s2_len = src2.len() as u64
+
+    var rep2 = diag::report_new()
+    var ts2 = lexer::tokenize(s2_ptr, s2_len, &mut rep2)
+    var p2 = parser::parser_new(s2_ptr, s2_len, ts2)
+    let pid2 = parser::parse_program(&mut p2, &mut rep2)
+    var sem2 = checker::check_program(s2_ptr, &(p2.ar), pid2, &mut rep2)
+    var cfg2 = cfg::build_program_cfg(s2_ptr, &(p2.ar), pid2, &mut (sem2.tctx), &(sem2.symtab))
+
+    failures = failures + print_ok("cfg.copy_i32_no_move", !diag::report_has_errors(&rep2) and cfg2.func_count == 3 and cfg::func_count_op(&cfg2, 0, cfg::op_copy()) >= 2 and cfg::func_count_op(&cfg2, 0, cfg::op_move()) == 0)
+    failures = failures + print_ok("cfg.move_non_copy_struct_field", has_projected_move(&cfg2, 1, 1))
+    failures = failures + print_ok("cfg.borrow_shared_and_mut", cfg::func_count_op(&cfg2, 2, cfg::op_borrow_shared()) == 1 and cfg::func_count_op(&cfg2, 2, cfg::op_borrow_mut()) == 1)
+    failures = failures + print_ok("cfg.reborrow_has_parent_and_loan", has_valid_reborrow(&cfg2, 2))
+
+    cfg::program_cfg_free(&mut cfg2)
+    checker::semantic_free(&mut sem2)
+    ast::arena_free(&mut (p2.ar))
+    lexer::ts_free(&mut (p2.ts))
+    diag::report_free(&mut rep2)
+
+    // ==================== 4. 短路求值、match 多路分支与 ? 早退 ====================
+    let src3 = "fn step(x: i32) -> Result[i32, i32]:\n    return Result::Ok(x)\nfn flow(a: bool, b: bool, opt: Option[i32]) -> Result[i32, i32]:\n    if a and b:\n        let v = step(1)?\n        return Result::Ok(v)\n    let m = match opt:\n        Option::Some(n) => n\n        Option::None => 0\n    return Result::Ok(m)\n"
+    let s3_ptr: *const u8 = src3.as_bytes().as_ptr()
+    let s3_len = src3.len() as u64
+
+    var rep3 = diag::report_new()
+    var ts3 = lexer::tokenize(s3_ptr, s3_len, &mut rep3)
+    var p3 = parser::parser_new(s3_ptr, s3_len, ts3)
+    let pid3 = parser::parse_program(&mut p3, &mut rep3)
+    var sem3 = checker::check_program(s3_ptr, &(p3.ar), pid3, &mut rep3)
+    var cfg3 = cfg::build_program_cfg(s3_ptr, &(p3.ar), pid3, &mut (sem3.tctx), &(sem3.symtab))
+
+    failures = failures + print_ok("cfg.short_circuit_blocks", !diag::report_has_errors(&rep3) and cfg::func_has_label(&cfg3, 1, cfg::lbl_short_rhs()) and cfg::func_has_label(&cfg3, 1, cfg::lbl_short_merge()))
+    failures = failures + print_ok("cfg.try_ok_and_err_blocks", cfg::func_has_label(&cfg3, 1, cfg::lbl_try_ok()) and cfg::func_has_label(&cfg3, 1, cfg::lbl_try_err()))
+    failures = failures + print_ok("cfg.match_arm_and_merge_blocks", cfg::func_has_label(&cfg3, 1, cfg::lbl_match_arm()) and cfg::func_has_label(&cfg3, 1, cfg::lbl_match_merge()))
+
+    cfg::program_cfg_free(&mut cfg3)
+    checker::semantic_free(&mut sem3)
+    ast::arena_free(&mut (p3.ar))
+    lexer::ts_free(&mut (p3.ts))
+    diag::report_free(&mut rep3)
+
+    if failures == 0:
+        return 0
+    return 1
