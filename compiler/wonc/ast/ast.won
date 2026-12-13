@@ -83,6 +83,16 @@ pub fn nk_path() -> i64:
     return 46
 pub fn nk_field_init() -> i64:
     return 47
+pub fn nk_scope() -> i64:
+    return 48
+pub fn nk_for() -> i64:
+    return 49
+pub fn nk_index() -> i64:
+    return 50
+pub fn nk_array_lit() -> i64:
+    return 51
+pub fn nk_float() -> i64:
+    return 52
 
 // 类型节点 60..69
 pub fn nk_type_named() -> i64:
@@ -91,6 +101,10 @@ pub fn nk_type_ref() -> i64:
     return 61
 pub fn nk_type_ptr() -> i64:
     return 62
+pub fn nk_type_array() -> i64:
+    return 63
+pub fn nk_type_tuple() -> i64:
+    return 64
 
 // 每个 AST 节点占 8 个 i64 槽位: [kind, off, len, flags, a, b, c, d]
 pub struct AstArena:

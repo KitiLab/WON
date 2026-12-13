@@ -111,7 +111,7 @@ fn bind_match_pattern(src: *const u8, ar: &ast::AstArena, pat: i64, res: &mut Se
     if pat < 0:
         return
     let pk = ast::node_kind(ar, pat)
-    if pk == ast::nk_call() or pk == ast::nk_ns_call():
+    if pk == ast::nk_call() or pk == ast::nk_ns_call() or pk == ast::nk_path():
         let st = ast::node_b(ar, pat) as u64
         let cnt = ast::node_c(ar, pat) as u64
         var i: u64 = 0
@@ -132,6 +132,22 @@ fn infer_expr(src: *const u8, ar: &ast::AstArena, eid: i64, expected_ty: i64, cu
         return types::ty_invalid()
     let nk = ast::node_kind(ar, eid)
 
+    if nk == ast::nk_float():
+        return res.tctx.ty_f64
+    if nk == ast::nk_array_lit():
+        let fe = ast::node_a(ar, eid)
+        if fe >= 0:
+            let _ft = infer_expr(src, ar, fe, types::ty_invalid(), cur_fn_ret, in_unsafe, &mut (*res), &mut (*rep))
+        return types::ty_invalid()
+    if nk == ast::nk_index():
+        let base_e = ast::node_a(ar, eid)
+        let idx_e = ast::node_b(ar, eid)
+        let _bt = infer_expr(src, ar, base_e, types::ty_invalid(), cur_fn_ret, in_unsafe, &mut (*res), &mut (*rep))
+        let _it = infer_expr(src, ar, idx_e, types::ty_invalid(), cur_fn_ret, in_unsafe, &mut (*res), &mut (*rep))
+        return types::ty_invalid()
+    if nk == ast::nk_unsafe():
+        check_stmt(src, ar, ast::node_a(ar, eid), cur_fn_ret, true, false, &mut (*res), &mut (*rep))
+        return expected_ty
     if nk == ast::nk_int():
         if expected_ty != types::ty_invalid() and types::type_is_integer(&(res.tctx), expected_ty):
             let off = ast::node_off(ar, eid)
@@ -197,9 +213,16 @@ fn infer_expr(src: *const u8, ar: &ast::AstArena, eid: i64, expected_ty: i64, cu
 
     if nk == ast::nk_binary():
         let op = ast::node_flags(ar, eid)
-        let lt = infer_expr(src, ar, ast::node_a(ar, eid), types::ty_invalid(), cur_fn_ret, in_unsafe, &mut (*res), &mut (*rep))
-        let rt = infer_expr(src, ar, ast::node_b(ar, eid), lt, cur_fn_ret, in_unsafe, &mut (*res), &mut (*rep))
-        if op == lexer::tok_eq() or op == lexer::tok_ne() or op == lexer::tok_lt() or op == lexer::tok_le() or op == lexer::tok_gt() or op == lexer::tok_ge() or op == lexer::tok_and() or op == lexer::tok_or():
+        let is_cmp_or_logic = op == lexer::tok_eq() or op == lexer::tok_ne() or op == lexer::tok_lt() or op == lexer::tok_le() or op == lexer::tok_gt() or op == lexer::tok_ge() or op == lexer::tok_and() or op == lexer::tok_or()
+        var op_exp = types::ty_invalid()
+        if !is_cmp_or_logic and expected_ty != types::ty_invalid():
+            op_exp = expected_ty
+        let lt = infer_expr(src, ar, ast::node_a(ar, eid), op_exp, cur_fn_ret, in_unsafe, &mut (*res), &mut (*rep))
+        var r_exp = lt
+        if r_exp == types::ty_invalid():
+            r_exp = op_exp
+        let rt = infer_expr(src, ar, ast::node_b(ar, eid), r_exp, cur_fn_ret, in_unsafe, &mut (*res), &mut (*rep))
+        if is_cmp_or_logic:
             return res.tctx.ty_bool
         if lt != types::ty_invalid():
             return lt
@@ -277,6 +300,12 @@ fn infer_expr(src: *const u8, ar: &ast::AstArena, eid: i64, expected_ty: i64, cu
                 emit_err(&mut (*rep), src, foff, "WON-ADT-001", "unknown struct field")
                 return types::ty_invalid()
             return symbols::sym_member_type(&(res.symtab), midx)
+        if rty != types::ty_invalid():
+            let rk = types::type_kind(&(res.tctx), rty)
+            if rk == types::kind_enum():
+                let roff = ast::node_off(ar, recv)
+                emit_err(&mut (*rep), src, roff, "WON-ADT-001", "type does not support field access")
+                return types::ty_invalid()
         return types::ty_invalid()
 
     if nk == ast::nk_struct_lit():
@@ -350,7 +379,7 @@ fn infer_expr(src: *const u8, ar: &ast::AstArena, eid: i64, expected_ty: i64, cu
                         has_wildcard = true
                     else:
                         let _p = vec::i64buf_push(&mut covered, symbols::hash_span(src, poff, plen))
-                elif pk == ast::nk_path():
+                elif pk == ast::nk_path() or pk == ast::nk_ns_call():
                     let poff = ast::node_off(ar, pat)
                     let plen = ast::node_len(ar, pat)
                     let _p2 = vec::i64buf_push(&mut covered, symbols::hash_span(src, poff, plen))
@@ -447,13 +476,30 @@ fn check_stmt(src: *const u8, ar: &ast::AstArena, sid: i64, cur_fn_ret: i64, in_
             let coff = ast::node_off(ar, cond)
             emit_err(&mut (*rep), src, coff, "WON-TYP-002", "while condition must have type bool")
         check_stmt(src, ar, ast::node_b(ar, sid), cur_fn_ret, in_unsafe, true, &mut (*res), &mut (*rep))
+    elif nk == ast::nk_scope():
+        emit_err(&mut (*rep), src, ast::node_off(ar, sid), "WON-SEM-010", "structured concurrency scope is not yet implemented")
+    elif nk == ast::nk_for():
+        let iter_e = ast::node_a(ar, sid)
+        let _it = infer_expr(src, ar, iter_e, types::ty_invalid(), cur_fn_ret, in_unsafe, &mut (*res), &mut (*rep))
+        let _fsc = symbols::scope_push(&mut (res.symtab), symbols::scope_block(), 0)
+        let voff = ast::node_off(ar, sid)
+        let vlen = ast::node_len(ar, sid)
+        let vkh = symbols::hash_span(src, voff, vlen)
+        let _vs = symbols::scope_insert(&mut (res.symtab), symbols::sym_var(), vkh, types::ty_invalid(), symbols::flag_defined(), sid)
+        check_stmt(src, ar, ast::node_b(ar, sid), cur_fn_ret, in_unsafe, true, &mut (*res), &mut (*rep))
+        symbols::scope_pop(&mut (res.symtab))
     elif nk == ast::nk_let() or nk == ast::nk_var():
         let ty_node = ast::node_a(ar, sid)
         var resolved_ty = types::ty_invalid()
         if ty_node >= 0:
             resolved_ty = resolve_type_node(src, ar, ty_node, &mut (*res), &mut (*rep))
             check_sized_value_type(src, ar, ty_node, resolved_ty, &(*res), &mut (*rep))
-        let init_ty = infer_expr(src, ar, ast::node_b(ar, sid), resolved_ty, cur_fn_ret, in_unsafe, &mut (*res), &mut (*rep))
+        let init_e = ast::node_b(ar, sid)
+        let init_ty = infer_expr(src, ar, init_e, resolved_ty, cur_fn_ret, in_unsafe, &mut (*res), &mut (*rep))
+        if resolved_ty != types::ty_invalid() and init_ty != types::ty_invalid() and !types::can_assign(&(res.tctx), init_ty, resolved_ty):
+            if types::type_is_integer(&(res.tctx), resolved_ty) and types::type_is_integer(&(res.tctx), init_ty):
+                let eoff = ast::node_off(ar, init_e)
+                emit_err(&mut (*rep), src, eoff, "WON-TYP-001", "type mismatch: implicit integer conversion is forbidden")
         var bind_ty = resolved_ty
         if bind_ty == types::ty_invalid():
             bind_ty = init_ty
@@ -504,7 +550,7 @@ fn check_stmt(src: *const u8, ar: &ast::AstArena, sid: i64, cur_fn_ret: i64, in_
                     let fkh = symbols::hash_span(src, foff, flen)
                     let mid = symbols::sym_find_member(&(res.symtab), ssid, fkh)
                     if mid >= 0 and !symbols::sym_member_is_mut(&(res.symtab), mid):
-                        emit_err(&mut (*rep), src, foff, "WON-ADT-004", "cannot mutate immutable struct field")
+                        emit_err(&mut (*rep), src, ast::node_off(ar, sid), "WON-ADT-004", "cannot mutate immutable struct field")
     elif nk == ast::nk_return():
         let _rt = infer_expr(src, ar, ast::node_a(ar, sid), cur_fn_ret, cur_fn_ret, in_unsafe, &mut (*res), &mut (*rep))
     elif nk == ast::nk_expr_stmt():
@@ -584,7 +630,7 @@ pub fn check_program(src: *const u8, ar: &ast::AstArena, prog_id: i64, rep: &mut
                 let fld = vec::i64buf_get(&(ar.extra), fst + fi)
                 let fty_node = ast::node_a(ar, fld)
                 let fty = resolve_type_node(src, ar, fty_node, &mut res, &mut (*rep))
-                check_sized_value_type(src, ar, fty_node, fty, &res, &mut (*rep))
+                check_sized_value_type(src, ar, fld, fty, &res, &mut (*rep))
                 if s_sid > 0:
                     let fkh = symbols::hash_span(src, ast::node_off(ar, fld), ast::node_len(ar, fld))
                     let is_fvar = ast::node_flags(ar, fld)

@@ -51,6 +51,7 @@ pub struct ModLoader:
     pub var c_imports: vec::ByteBuf
     pub var merged: vec::ByteBuf
     pub var repo_root: vec::ByteBuf
+    pub var entry_prefix_lines: i32
 
 pub fn loader_new() -> ModLoader:
     var rr = vec::bytebuf_new()
@@ -70,6 +71,7 @@ pub fn loader_new() -> ModLoader:
         c_imports: vec::bytebuf_new(),
         merged: vec::bytebuf_new(),
         repo_root: rr,
+        entry_prefix_lines: 0,
     }
 
 pub fn loader_free(l: &mut ModLoader):
@@ -181,6 +183,31 @@ fn load_mod_recursive(l: &mut ModLoader, path: *const u8, plen: u64, mod_key: *c
             unsafe:
                 let imp_p = won_rt::won_rt_ptr_add(src as *mut unit, pos + 7) as *const u8
                 resolve_import_path(&(*l), imp_p, imp_end - (pos + 7), &mut dep_path, &mut dep_key, &mut dep_alias)
+            if !(files::file_exists(dep_path.ptr as *const u8, dep_path.len)):
+                var last_sl: i64 = -1
+                var si: u64 = 0
+                while si < plen:
+                    if b_at(path, si) == 47:
+                        last_sl = si as i64
+                    si = si + 1
+                if last_sl >= 0:
+                    var rel_path = vec::bytebuf_new()
+                    append_slice(&mut rel_path, path, 0, (last_sl + 1) as u64)
+                    var ri: u64 = pos + 7
+                    while ri < imp_end:
+                        let rc = b_at(src, ri)
+                        if rc == 58 and ri + 1 < imp_end and b_at(src, ri + 1) == 58:
+                            vec::bytebuf_push(&mut rel_path, 47 as u8)
+                            ri = ri + 2
+                            continue
+                        vec::bytebuf_push(&mut rel_path, rc)
+                        ri = ri + 1
+                    append_str(&mut rel_path, ".won")
+                    if files::file_exists(rel_path.ptr as *const u8, rel_path.len):
+                        vec::bytebuf_free(&mut dep_path)
+                        dep_path = rel_path
+                    else:
+                        vec::bytebuf_free(&mut rel_path)
             let ao = alias_buf.len
             let _ok1 = vec::bytebuf_append(&mut alias_buf, dep_alias.ptr as *const u8, dep_alias.len)
             let ko = alias_buf.len
@@ -217,6 +244,14 @@ fn load_mod_recursive(l: &mut ModLoader, path: *const u8, plen: u64, mod_key: *c
         pos = line_end + 1
 
     // Pass 2: 逐行重写并追加到 l.merged
+    if is_entry:
+        var lc: i32 = 0
+        var mi: u64 = 0
+        while mi < l.merged.len:
+            if b_at(l.merged.ptr as *const u8, mi) == 10:
+                lc = lc + 1
+            mi = mi + 1
+        l.entry_prefix_lines = lc
     pos = 0
     while pos < slen:
         var line_end = pos
@@ -224,9 +259,13 @@ fn load_mod_recursive(l: &mut ModLoader, path: *const u8, plen: u64, mod_key: *c
             line_end = line_end + 1
         let line_len = line_end - pos
         if line_len >= 7 and span_eq_str(src, pos, 7, "import "):
+            if is_entry:
+                vec::bytebuf_push(&mut (l.merged), 10 as u8)
             pos = line_end + 1
             continue
         if line_len >= 8 and span_eq_str(src, pos, 8, "#import "):
+            if is_entry:
+                vec::bytebuf_push(&mut (l.merged), 10 as u8)
             // 去重 C 头文件导入，仅在 merged 顶部输出一次
             if l.c_imports.len == 0:
                 append_slice(&mut (l.c_imports), src, pos, line_len)
@@ -315,13 +354,28 @@ fn load_mod_recursive(l: &mut ModLoader, path: *const u8, plen: u64, mod_key: *c
     files::free_file_data(fd)
     return
 
-pub fn load_program_source(entry_path: *const u8, entry_len: u64, rep: &mut diag::DiagReport) -> vec::ByteBuf:
+pub struct LoadedProgram:
+    pub var source: vec::ByteBuf
+    pub var entry_line_offset: i32
+
+pub fn load_program_ex(entry_path: *const u8, entry_len: u64, rep: &mut diag::DiagReport) -> LoadedProgram:
     var l = loader_new()
     let ek = "entry"
     load_mod_recursive(&mut l, entry_path, entry_len, ek.as_bytes().as_ptr(), 5, true, &mut (*rep))
     var full = vec::bytebuf_new()
+    var c_lines: i32 = 0
     if l.c_imports.len > 0:
         let _ok1 = vec::bytebuf_append(&mut full, l.c_imports.ptr as *const u8, l.c_imports.len)
+        var ci: u64 = 0
+        while ci < l.c_imports.len:
+            if b_at(l.c_imports.ptr as *const u8, ci) == 10:
+                c_lines = c_lines + 1
+            ci = ci + 1
     let _ok2 = vec::bytebuf_append(&mut full, l.merged.ptr as *const u8, l.merged.len)
+    let off = l.entry_prefix_lines + c_lines
     loader_free(&mut l)
-    return full
+    return LoadedProgram { source: full, entry_line_offset: off }
+
+pub fn load_program_source(entry_path: *const u8, entry_len: u64, rep: &mut diag::DiagReport) -> vec::ByteBuf:
+    let lp = load_program_ex(entry_path, entry_len, &mut (*rep))
+    return lp.source

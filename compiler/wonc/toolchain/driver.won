@@ -63,7 +63,7 @@ pub fn compile_c_native(t: TargetID, c_path: *const u8, c_len: u64, out_path: *c
         append_arg(&mut args, lz.as_bytes().as_ptr(), 3)
     if link_sqlite3:
         let ls = "-lsqlite3"
-        append_arg(&mut args, ls.as_bytes().as_ptr(), 8)
+        append_arg(&mut args, ls.as_bytes().as_ptr(), 9)
 
     let cc = match t:
         TargetID::LinuxX86_64GNU => "gcc"

@@ -1,0 +1,174 @@
+// WP12 差分对齐与前端/语义/模块黄金回归测试套件
+#import <won_rt.h>
+import std::strings::utf8
+import compiler::wonc::diagnostics::diag
+import compiler::wonc::lexer::lexer
+import compiler::wonc::ast::ast
+import compiler::wonc::parser::parser
+import compiler::wonc::checker::checker
+
+fn code_eq(rep: &diag::DiagReport, want: &str) -> bool:
+    let wlen = want.len() as u64
+    if rep.first_code_len != wlen:
+        return false
+    unsafe:
+        let cp = won_rt::won_rt_ptr_add(rep.pool.ptr as *mut unit, rep.first_code_off) as *const u8
+        return utf8::bytes_equal(cp, rep.first_code_len, want.as_bytes().as_ptr(), wlen)
+
+fn check_case(src: &str, expect_err: bool, want_code: &str, want_line: i32, want_col: i32) -> bool:
+    var rep = diag::report_new()
+    let sp: *const u8 = src.as_bytes().as_ptr()
+    let sl = src.len() as u64
+    var ts = lexer::tokenize(sp, sl, &mut rep)
+    var p = parser::parser_new(sp, sl, ts)
+    let prog_id = parser::parse_program(&mut p, &mut rep)
+    var sem = checker::check_program(sp, &(p.ar), prog_id, &mut rep)
+    let has_e = diag::report_has_errors(&rep)
+    var ok = false
+    if !expect_err:
+        ok = !has_e
+    else:
+        ok = has_e and code_eq(&rep, want_code) and rep.first_line == want_line and rep.first_col == want_col
+    checker::semantic_free(&mut sem)
+    ast::arena_free(&mut (p.ar))
+    lexer::ts_free(&mut (p.ts))
+    diag::report_free(&mut rep)
+    return ok
+
+fn main() -> i32:
+    var passed: i32 = 0
+    var failed: i32 = 0
+
+    // 1. 禁止花括号函数体 WON-SYN-005
+    if check_case("fn main() -> i32 {\n    return 0;\n}\n", true, "WON-SYN-005", 1, 18):
+        passed = passed + 1
+        println("PASS wp12.case_1")
+    else:
+        println("FAIL 1: brace_block_syntax")
+        failed = failed + 1
+
+    // 2. 非法赋值左值 WON-SYN-009
+    if check_case("fn main():\n    1 + 2 = 3\n", true, "WON-SYN-009", 2, 11):
+        passed = passed + 1
+        println("PASS wp12.case_2")
+    else:
+        println("FAIL 2: invalid_assignment_target")
+        failed = failed + 1
+
+    // 3. 非法整数后缀 WON-SYN-008
+    if check_case("fn 123invalid():\n    return\n", true, "WON-SYN-008", 1, 7):
+        passed = passed + 1
+        println("PASS wp12.case_3")
+    else:
+        println("FAIL 3: malformed_function_declaration")
+        failed = failed + 1
+
+    // 4. 空泛型实参列表 WON-SYN-005
+    if check_case("fn main():\n    let v = Vec[]()\n", true, "WON-SYN-005", 2, 17):
+        passed = passed + 1
+        println("PASS wp12.case_4")
+    else:
+        println("FAIL 4: malformed_generic_args")
+        failed = failed + 1
+
+    // 5. 链式范围表达式 WON-SYN-009
+    if check_case("fn main():\n    let r = 0..10..20\n", true, "WON-SYN-009", 2, 18):
+        passed = passed + 1
+        println("PASS wp12.case_5")
+    else:
+        println("FAIL 5: malformed_range_expression")
+        failed = failed + 1
+
+    // 6. 缺失缩进块体 WON-SYN-004
+    if check_case("fn missing_body():\nfn next_fn():\n    return\n", true, "WON-SYN-004", 2, 1):
+        passed = passed + 1
+        println("PASS wp12.case_6")
+    else:
+        println("FAIL 6: missing_block_body")
+        failed = failed + 1
+
+    // 7. 缺失闭合右括号 WON-SYN-007
+    if check_case("fn main():\n    let s = add(1, 2\n", true, "WON-SYN-007", 3, 1):
+        passed = passed + 1
+        println("PASS wp12.case_7")
+    else:
+        println("FAIL 7: missing_closing_delimiter")
+        failed = failed + 1
+
+    // 8. 意外缩进 WON-SYN-002
+    if check_case("fn main():\n    let x = 10\n        let y = 20\n", true, "WON-SYN-002", 3, 1):
+        passed = passed + 1
+        println("PASS wp12.case_8")
+    else:
+        println("FAIL 8: unexpected_indentation")
+        failed = failed + 1
+
+    // 9. # 单行注释与隐式整数拓宽禁止 WON-TYP-001
+    if check_case("fn main():\n    let a: i32 = 42\n    let b: i64 = a # inline comment\n", true, "WON-TYP-001", 3, 18):
+        passed = passed + 1
+        println("PASS wp12.case_9")
+    else:
+        println("FAIL 9: implicit_coercion")
+        failed = failed + 1
+
+    // 10. 结构化并发 scope 显式拒止 WON-SEM-010
+    if check_case("fn main():\n    scope s:\n        let x = 1\n", true, "WON-SEM-010", 2, 5):
+        passed = passed + 1
+        println("PASS wp12.case_10")
+    else:
+        println("FAIL 10: scope_won_sem_010")
+        failed = failed + 1
+
+    // 11. 结构体裸 str 字段按值禁止 WON-TYP-006（定位于字段名）
+    if check_case("struct Bad:\n    content: str\n", true, "WON-TYP-006", 2, 5):
+        passed = passed + 1
+        println("PASS wp12.case_11")
+    else:
+        println("FAIL 11: struct_unsized_str")
+        failed = failed + 1
+
+    // 12. 不可变结构体字段 += 写入禁止 WON-ADT-004（定位于赋值左值）
+    if check_case("struct Buf:\n    len: usize\nfn f(b: &mut Buf):\n    b.len += 1\n", true, "WON-ADT-004", 4, 5):
+        passed = passed + 1
+        println("PASS wp12.case_12")
+    else:
+        println("FAIL 12: immutable_field_plus_eq")
+        failed = failed + 1
+
+    // 13. 结构体变体与元组变体穷尽 match 合法通过
+    if check_case("enum Ev:\n    Quit\n    Key(i32)\n    Move:\n        dx: i32\n        dy: i32\nfn h(e: Ev) -> i32:\n    return match e:\n        Ev::Quit => 0\n        Ev::Key(k) => k\n        Ev::Move { dx, dy } => dx + dy\n", false, "", 0, 0):
+        passed = passed + 1
+        println("PASS wp12.case_13")
+    else:
+        println("FAIL 13: struct_variant_match")
+        failed = failed + 1
+
+    // 14. impl 方法与 &self / 浮点字面量合法通过
+    if check_case("struct Pt:\n    pub x: f64\nimpl Pt:\n    fn sq(&self) -> f64:\n        return 3.0\n", false, "", 0, 0):
+        passed = passed + 1
+        println("PASS wp12.case_14")
+    else:
+        println("FAIL 14: impl_self_float")
+        failed = failed + 1
+
+    // 15. 枚举字段访问非法 WON-ADT-001
+    if check_case("enum Opt:\n    None\n    Some(i64)\nfn f(o: Opt) -> i32:\n    let _x = o.is_some\n    return 0\n", true, "WON-ADT-001", 5, 14):
+        passed = passed + 1
+        println("PASS wp12.case_15")
+    else:
+        println("FAIL 15: enum_field_access_won_adt_001")
+        failed = failed + 1
+
+    // 16. 切片参数 &[i32] 与 for x in s 合法通过
+    if check_case("pub fn sum(s: &[i32]) -> i32:\n    var t: i32 = 0\n    for x in s:\n        t = t + x\n    return t\n", false, "", 0, 0):
+        passed = passed + 1
+        println("PASS wp12.case_16")
+    else:
+        println("FAIL 16: slice_and_for_loop")
+        failed = failed + 1
+
+    if failed == 0:
+        println("ALL_WP12_PARITY_GOLDEN_TESTS_PASSED")
+    if failed != 0:
+        return 1
+    return 0

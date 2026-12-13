@@ -6,122 +6,41 @@
     "examples/ffi_buffer/main.won": [
       "c11(BUILD_MISMATCH)"
     ],
-    "examples/json_pipeline/main.won": [
-      "exit(1!=0)",
-      "code(WON-ADT-001!=none)",
-      "loc(20:55!=none)"
-    ],
     "examples/phase2_apps/multi_mod_app/main.won": [
-      "exit(0!=1)",
       "c11(BUILD_MISMATCH)"
     ],
     "examples/phase2_apps/multi_mod_app/math_utils.won": [
-      "exit(0!=1)",
-      "code(none!=WON-SYN-005)",
-      "loc(none!=8:22)",
       "c11(DIFF)"
     ],
     "examples/phase2_apps/sqlite_app/main.won": [
-      "c11(BUILD_MISMATCH)"
+      "c11(DIFF)"
     ],
     "examples/zlib_compression.won": [
-      "exit(0!=1)",
-      "code(none!=WON-LEX-003)",
-      "loc(none!=16:28)",
       "c11(BUILD_MISMATCH)"
-    ],
-    "tests/language-spec/invalid/concurrency/race_condition_capture.won": [
-      "code(WON-SEM-010!=WON-SYN-006)",
-      "loc(11:5!=11:12)"
-    ],
-    "tests/language-spec/invalid/ffi/foreign_call_outside_unsafe.won": [
-      "code(WON-SEC-001!=WON-SYN-006)",
-      "loc(13:17!=12:5)"
-    ],
-    "tests/language-spec/invalid/ownership/use_after_move.won": [
-      "code(WON-TYP-006!=WON-SYN-006)",
-      "loc(9:5!=16:45)"
-    ],
-    "tests/language-spec/invalid/syntax/brace_block_syntax.won": [
-      "code(WON-SYN-005!=WON-LEX-003)",
-      "loc(7:18!=8:13)"
-    ],
-    "tests/language-spec/invalid/syntax/invalid_assignment_target.won": [
-      "exit(1!=0)",
-      "code(WON-SYN-009!=none)",
-      "loc(8:11!=none)"
-    ],
-    "tests/language-spec/invalid/syntax/invalid_interpolation_delimiter.won": [
-      "exit(1!=0)",
-      "code(WON-SYN-007!=none)",
-      "loc(9:21!=none)"
-    ],
-    "tests/language-spec/invalid/syntax/malformed_function_declaration.won": [
-      "code(WON-SYN-008!=WON-SYN-005)",
-      "loc(7:7!=7:4)"
-    ],
-    "tests/language-spec/invalid/syntax/malformed_generic_args.won": [
-      "code(WON-SYN-005!=WON-SYN-006)",
-      "loc(8:17!=8:16)"
-    ],
-    "tests/language-spec/invalid/syntax/malformed_range_expression.won": [
-      "code(WON-SYN-009!=WON-SYN-006)",
-      "loc(8:18!=8:14)"
-    ],
-    "tests/language-spec/invalid/syntax/missing_block_body.won": [
-      "code(WON-SYN-004!=WON-SYN-006)"
-    ],
-    "tests/language-spec/invalid/syntax/missing_closing_delimiter.won": [
-      "code(WON-SYN-007!=WON-SYN-005)"
-    ],
-    "tests/language-spec/invalid/syntax/unexpected_indentation.won": [
-      "code(WON-SYN-002!=WON-SYN-006)",
-      "loc(9:1!=9:9)"
-    ],
-    "tests/language-spec/invalid/types/implicit_coercion.won": [
-      "code(WON-TYP-001!=WON-SYN-006)",
-      "loc(10:29!=10:45)"
     ],
     "tests/language-spec/valid/basics/hello.won": [
-      "c11(BUILD_MISMATCH)"
-    ],
-    "tests/language-spec/valid/concurrency/structured_scope.won": [
-      "code(WON-SEM-010!=WON-SYN-005)",
-      "loc(11:5!=10:30)"
+      "c11(DIFF)"
     ],
     "tests/language-spec/valid/enums/option_result_try.won": [
       "c11(BUILD_MISMATCH)"
     ],
-    "tests/language-spec/valid/errors/result_propagation.won": [
-      "code(WON-TYP-006!=WON-LEX-003)",
-      "loc(8:5!=19:14)"
-    ],
     "tests/language-spec/valid/ffi/zlib_interop.won": [
-      "code(WON-INT-001!=WON-LEX-003)",
-      "loc(7:1!=19:24)"
+      "exit(1!=0)",
+      "code(WON-INT-001!=none)",
+      "loc(7:1!=none)"
     ],
     "tests/language-spec/valid/names/forward_calls_and_shadowing.won": [
-      "c11(BUILD_MISMATCH)"
-    ],
-    "tests/language-spec/valid/ownership/borrow_and_move.won": [
-      "code(WON-ADT-004!=WON-LEX-003)",
-      "loc(17:9!=8:14)"
+      "c11(DIFF)"
     ],
     "tests/language-spec/valid/patterns/match_variants_and_bool.won": [
-      "exit(0!=1)",
-      "code(none!=WON-SYN-005)",
-      "loc(none!=18:21)",
       "c11(DIFF)"
     ],
     "tests/language-spec/valid/types/struct_and_enum.won": [
-      "exit(0!=1)",
-      "code(none!=WON-SYN-005)",
-      "loc(none!=15:25)",
       "c11(BUILD_MISMATCH)"
     ]
   },
-  "matches": 18,
-  "mismatches": 29,
+  "matches": 35,
+  "mismatches": 12,
   "schema": "won.diff-baseline/v1",
   "total_files": 47
 }

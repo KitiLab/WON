@@ -357,7 +357,9 @@ fn main() -> i32:
         src_len = won_rt::won_rt_argv_len(src_idx)
 
     var rep = diag::report_new()
-    var merged_src = loader::load_program_source(src_ptr, src_len, &mut rep)
+    var loaded_prog = loader::load_program_ex(src_ptr, src_len, &mut rep)
+    var merged_src: vec::ByteBuf = loaded_prog.source
+    let entry_line_off = loaded_prog.entry_line_offset
     if merged_src.len == 0 or diag::report_has_errors(&rep):
         println("wonc error: failed to load input program")
         vec::bytebuf_free(&mut merged_src)
@@ -391,6 +393,8 @@ fn main() -> i32:
         allow_unverified = true
     let tir_ok = tir::verify_tir(&mut tp, &mut rep, allow_unverified)
 
+    if diag::report_has_errors(&rep) and entry_line_off > 0 and rep.first_line > entry_line_off:
+        rep.first_line = rep.first_line - entry_line_off
     if diag::report_has_errors(&rep) or !tir_ok:
         if json_mode:
             var cmd_s = "build"
@@ -588,7 +592,30 @@ fn main() -> i32:
     let p_chk = "std/runtime/won_rt.h"
     if !files::file_exists(p_chk.as_bytes().as_ptr(), p_chk.len() as u64):
         rt_inc = "../../std/runtime"
-    let rc = driver::compile_c_native(tgt, c_path.ptr as *const u8, c_path.len, out_ptr, out_len, rt_inc.as_bytes().as_ptr(), rt_inc.len() as u64, false, false, opt_level)
+    var need_zlib = false
+    var need_sqlite3 = false
+    let pst_l = ast::node_a(&(p.ar), prog_id) as u64
+    let pcnt_l = ast::node_b(&(p.ar), prog_id) as u64
+    var li: u64 = 0
+    while li < pcnt_l:
+        let did = vec::i64buf_get(&(p.ar.extra), pst_l + li)
+        if ast::node_kind(&(p.ar), did) == ast::nk_c_import():
+            let ioff = ast::node_off(&(p.ar), did)
+            let ilen = ast::node_len(&(p.ar), did)
+            var ci: u64 = 0
+            while ci + 6 <= ilen:
+                unsafe:
+                    let cp = won_rt::won_rt_ptr_add(merged_src.ptr as *mut unit, ioff + ci) as *const u8
+                    let zs = "zlib.h"
+                    if utf8::bytes_equal(cp, 6, zs.as_bytes().as_ptr(), 6):
+                        need_zlib = true
+                    if ci + 9 <= ilen:
+                        let ss = "sqlite3.h"
+                        if utf8::bytes_equal(cp, 9, ss.as_bytes().as_ptr(), 9):
+                            need_sqlite3 = true
+                ci = ci + 1
+        li = li + 1
+    let rc = driver::compile_c_native(tgt, c_path.ptr as *const u8, c_path.len, out_ptr, out_len, rt_inc.as_bytes().as_ptr(), rt_inc.len() as u64, need_zlib, need_sqlite3, opt_level)
 
     if rc != 0:
         if json_mode:

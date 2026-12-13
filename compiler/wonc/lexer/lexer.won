@@ -20,6 +20,10 @@ pub fn tok_str() -> i64:
     return 6
 pub fn tok_hash_import() -> i64:
     return 7
+pub fn tok_float() -> i64:
+    return 8
+pub fn tok_char() -> i64:
+    return 9
 // 关键字 10..49
 pub fn tok_fn() -> i64:
     return 10
@@ -140,6 +144,16 @@ pub fn tok_dotdot() -> i64:
     return 81
 pub fn tok_at() -> i64:
     return 82
+pub fn tok_semi() -> i64:
+    return 83
+pub fn tok_plus_eq() -> i64:
+    return 84
+pub fn tok_minus_eq() -> i64:
+    return 85
+pub fn tok_star_eq() -> i64:
+    return 86
+pub fn tok_slash_eq() -> i64:
+    return 87
 
 // 每个 Token 在 I64Buf 中占 5 个 i64 槽位: [kind, off, len, line, col]
 pub struct TokenStream:
@@ -248,6 +262,35 @@ fn classify_ident(src: *const u8, off: u64, length: u64) -> i64:
         return tok_mut()
     return tok_ident()
 
+// 判断 src[pos..] 是否以 #import 指令开头（其余 # 均为单行注释）
+fn is_hash_import_at(src: *const u8, pos: u64, src_len: u64) -> bool:
+    if pos + 7 > src_len:
+        return false
+    if byte_at(src, pos) != 35:
+        return false
+    if byte_at(src, pos + 1) != 105 or byte_at(src, pos + 2) != 109 or byte_at(src, pos + 3) != 112:
+        return false
+    if byte_at(src, pos + 4) != 111 or byte_at(src, pos + 5) != 114 or byte_at(src, pos + 6) != 116:
+        return false
+    if pos + 7 == src_len:
+        return true
+    let nb = byte_at(src, pos + 7)
+    return nb == 32 or nb == 9 or nb == 60
+
+// 校验数值字面量后缀是否合法（i8..i128/isize/u8..u128/usize/f32/f64）
+fn is_valid_num_suffix(src: *const u8, off: u64, slen: u64) -> bool:
+    if match_kw(src, off, slen, "i8") or match_kw(src, off, slen, "i16") or match_kw(src, off, slen, "i32"):
+        return true
+    if match_kw(src, off, slen, "i64") or match_kw(src, off, slen, "i128") or match_kw(src, off, slen, "isize"):
+        return true
+    if match_kw(src, off, slen, "u8") or match_kw(src, off, slen, "u16") or match_kw(src, off, slen, "u32"):
+        return true
+    if match_kw(src, off, slen, "u64") or match_kw(src, off, slen, "u128") or match_kw(src, off, slen, "usize"):
+        return true
+    if match_kw(src, off, slen, "f32") or match_kw(src, off, slen, "f64"):
+        return true
+    return false
+
 pub fn tokenize(src: *const u8, src_len: u64, rep: &mut diag::DiagReport) -> TokenStream:
     var ts = TokenStream { data: vec::i64buf_new(), count: 0 }
     if !utf8::is_valid_utf8(src, src_len):
@@ -318,11 +361,15 @@ pub fn tokenize(src: *const u8, src_len: u64, rep: &mut diag::DiagReport) -> Tok
                 while pos < src_len and byte_at(src, pos) != 10:
                     pos = pos + 1
                 continue
+            if b == 35 and !(is_hash_import_at(src, pos, src_len)):
+                while pos < src_len and byte_at(src, pos) != 10:
+                    pos = pos + 1
+                continue
             at_line_start = false
             let top = vec::i64buf_get(&indent_stack, indent_stack.len - 1)
             if spaces > top:
                 vec::i64buf_push(&mut indent_stack, spaces)
-                ts_push(&mut ts, tok_indent(), pos, 0, line, col)
+                ts_push(&mut ts, tok_indent(), pos, 0, line, 1)
             elif spaces < top:
                 while indent_stack.len > 1 and vec::i64buf_get(&indent_stack, indent_stack.len - 1) > spaces:
                     indent_stack.len = indent_stack.len - 1
@@ -354,20 +401,50 @@ pub fn tokenize(src: *const u8, src_len: u64, rep: &mut diag::DiagReport) -> Tok
 
         let tok_col = col
         if b == 35:
-            let start = pos
+            if is_hash_import_at(src, pos, src_len):
+                let start = pos
+                while pos < src_len and byte_at(src, pos) != 10:
+                    pos = pos + 1
+                    col = col + 1
+                ts_push(&mut ts, tok_hash_import(), start, pos - start, line, tok_col)
+                continue
             while pos < src_len and byte_at(src, pos) != 10:
                 pos = pos + 1
-                col = col + 1
-            ts_push(&mut ts, tok_hash_import(), start, pos - start, line, tok_col)
             continue
         if b == 34:
             pos = pos + 1
             col = col + 1
             let start = pos
+            var interp_open: bool = false
+            var interp_line: i32 = line
+            var interp_col: i32 = col
             while pos < src_len and byte_at(src, pos) != 34:
-                if byte_at(src, pos) == 92 and pos + 1 < src_len:
+                let sb = byte_at(src, pos)
+                if sb == 92 and pos + 1 < src_len:
                     pos = pos + 2
                     col = col + 2
+                elif sb == 123:
+                    if !(interp_open) and pos + 1 < src_len and byte_at(src, pos + 1) == 123:
+                        pos = pos + 2
+                        col = col + 2
+                    else:
+                        if !(interp_open):
+                            interp_open = true
+                            interp_line = line
+                            interp_col = col
+                        pos = pos + 1
+                        col = col + 1
+                elif sb == 125:
+                    if interp_open:
+                        interp_open = false
+                        pos = pos + 1
+                        col = col + 1
+                    elif pos + 1 < src_len and byte_at(src, pos + 1) == 125:
+                        pos = pos + 2
+                        col = col + 2
+                    else:
+                        pos = pos + 1
+                        col = col + 1
                 else:
                     pos = pos + 1
                     col = col + 1
@@ -375,7 +452,28 @@ pub fn tokenize(src: *const u8, src_len: u64, rep: &mut diag::DiagReport) -> Tok
             if pos < src_len and byte_at(src, pos) == 34:
                 pos = pos + 1
                 col = col + 1
+            if interp_open:
+                let icode = "WON-SYN-007"
+                let imsg = "unclosed string interpolation delimiter"
+                diag::report_add_error(&mut (*rep), icode.as_bytes().as_ptr(), icode.len() as u64, imsg.as_bytes().as_ptr(), imsg.len() as u64, interp_line, interp_col)
             ts_push(&mut ts, tok_str(), start, slen, line, tok_col)
+            continue
+        if b == 39:
+            pos = pos + 1
+            col = col + 1
+            let cstart = pos
+            while pos < src_len and byte_at(src, pos) != 39 and byte_at(src, pos) != 10:
+                if byte_at(src, pos) == 92 and pos + 1 < src_len:
+                    pos = pos + 2
+                    col = col + 2
+                else:
+                    pos = pos + 1
+                    col = col + 1
+            let clen = pos - cstart
+            if pos < src_len and byte_at(src, pos) == 39:
+                pos = pos + 1
+                col = col + 1
+            ts_push(&mut ts, tok_char(), cstart, clen, line, tok_col)
             continue
         if is_alpha(b):
             let start = pos
@@ -412,7 +510,29 @@ pub fn tokenize(src: *const u8, src_len: u64, rep: &mut diag::DiagReport) -> Tok
             while pos < src_len and (is_digit(byte_at(src, pos)) or byte_at(src, pos) == 95):
                 pos = pos + 1
                 col = col + 1
-            ts_push(&mut ts, tok_int(), start, pos - start, line, tok_col)
+            var is_flt: bool = false
+            if pos + 1 < src_len and byte_at(src, pos) == 46 and is_digit(byte_at(src, pos + 1)):
+                is_flt = true
+                pos = pos + 1
+                col = col + 1
+                while pos < src_len and (is_digit(byte_at(src, pos)) or byte_at(src, pos) == 95):
+                    pos = pos + 1
+                    col = col + 1
+            if pos < src_len and is_alpha(byte_at(src, pos)):
+                let suf_start = pos
+                let suf_col = col
+                while pos < src_len and (is_alpha(byte_at(src, pos)) or is_digit(byte_at(src, pos))):
+                    pos = pos + 1
+                    col = col + 1
+                let suf_len = pos - suf_start
+                if !(is_valid_num_suffix(src, suf_start, suf_len)):
+                    let scode = "WON-SYN-008"
+                    let smsg = "invalid integer type suffix"
+                    diag::report_add_error(&mut (*rep), scode.as_bytes().as_ptr(), scode.len() as u64, smsg.as_bytes().as_ptr(), smsg.len() as u64, line, suf_col)
+            if is_flt:
+                ts_push(&mut ts, tok_float(), start, pos - start, line, tok_col)
+            else:
+                ts_push(&mut ts, tok_int(), start, pos - start, line, tok_col)
             continue
 
         // 两字符运算符
@@ -465,6 +585,26 @@ pub fn tokenize(src: *const u8, src_len: u64, rep: &mut diag::DiagReport) -> Tok
                 continue
             if b == 46 and b2 == 46:
                 ts_push(&mut ts, tok_dotdot(), pos, 2, line, tok_col)
+                pos = pos + 2
+                col = col + 2
+                continue
+            if b == 43 and b2 == 61:
+                ts_push(&mut ts, tok_plus_eq(), pos, 2, line, tok_col)
+                pos = pos + 2
+                col = col + 2
+                continue
+            if b == 45 and b2 == 61:
+                ts_push(&mut ts, tok_minus_eq(), pos, 2, line, tok_col)
+                pos = pos + 2
+                col = col + 2
+                continue
+            if b == 42 and b2 == 61:
+                ts_push(&mut ts, tok_star_eq(), pos, 2, line, tok_col)
+                pos = pos + 2
+                col = col + 2
+                continue
+            if b == 47 and b2 == 61:
+                ts_push(&mut ts, tok_slash_eq(), pos, 2, line, tok_col)
                 pos = pos + 2
                 col = col + 2
                 continue
@@ -526,6 +666,8 @@ pub fn tokenize(src: *const u8, src_len: u64, rep: &mut diag::DiagReport) -> Tok
             sk = tok_question()
         elif b == 64:
             sk = tok_at()
+        elif b == 59:
+            sk = tok_semi()
 
         if sk == 0:
             let code = "WON-LEX-003"

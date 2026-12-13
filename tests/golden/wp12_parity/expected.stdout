@@ -1,0 +1,17 @@
+PASS wp12.case_1
+PASS wp12.case_2
+PASS wp12.case_3
+PASS wp12.case_4
+PASS wp12.case_5
+PASS wp12.case_6
+PASS wp12.case_7
+PASS wp12.case_8
+PASS wp12.case_9
+PASS wp12.case_10
+PASS wp12.case_11
+PASS wp12.case_12
+PASS wp12.case_13
+PASS wp12.case_14
+PASS wp12.case_15
+PASS wp12.case_16
+ALL_WP12_PARITY_GOLDEN_TESTS_PASSED

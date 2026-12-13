@@ -1,7 +1,7 @@
 # WON Self-Hosting Execution State
 
-> **Last Updated**: 2026-12-13 (post-WP11)
-> **Self-Hosted Compiler (`wonc`)**: `compiler/wonc/` — **7,360** WON lines across **17** files (`lexer`, `ast`, `parser`, `types`, `symbols`, `checker`, `cfg`, `borrow`, `drop`, `tir`, `codegen/c11`, `bindgen`, `cache`, `modules/loader`, `diagnostics`, `toolchain/driver`, `main`).
+> **Last Updated**: 2026-12-13 (post-WP12)
+> **Self-Hosted Compiler (`wonc`)**: `compiler/wonc/` — **7,963** WON lines across **17** files (`lexer`, `ast`, `parser`, `types`, `symbols`, `checker`, `cfg`, `borrow`, `drop`, `tir`, `codegen/c11`, `bindgen`, `cache`, `modules/loader`, `diagnostics`, `toolchain/driver`, `main`).
 > **Reference Oracle (`wonc0`)**: `compiler/poc/` — untouched (read-only oracle per ADR-010).
 
 ## Work Package Status
@@ -20,10 +20,11 @@
 | WP9 | `codegen/c11` L2 ABI layout + `_Static_assert` + `WON-GEN-002` | `IMPLEMENTED` | `tests/golden/codegen` (9 assertions, 22 `_Static_assert`s compiled by `cc`) |
 | WP10 | `bindgen` FFI contracts (`WON-FFI-001..004`) + `wonc bindings` | `IMPLEMENTED` | `tests/golden/bindgen` (12 assertions, `wonc bindings` CLI verified) |
 | WP11 | `cache` pure-WON SHA-256 + `WON-MOD-001` + frontend/CLI parity | `IMPLEMENTED` | `tests/golden/cache_and_frontend` (8 assertions, FIPS 180-4 SHA-256, `wonc parse`/`query`, diff 18/47 exact matches / 0 regressions) |
-| WP12 | Full 47/47 differential parity & Go oracle retirement (`retire_go.sh`) | `PLANNED` | 29 remaining differential gaps tracked in `docs/self-hosting/DIFF-REPORT-WP11.md` |
+| WP12 | Frontend, semantic, module & C11 differential parity closure | `IMPLEMENTED` | `tests/golden/wp12_parity` (17 assertions), diff 35/47 exact matches (+17), 30/30 invalid spec exact matches, 46/47 check parity, strict Clang 10/10 + `wonc2.won.c` exit=0 (`docs/self-hosting/DIFF-REPORT-WP12.md`) |
+| WP13 | Full C11 codegen lowering parity & Go oracle retirement (`retire_go.sh`) | `PLANNED` | 12 remaining gaps (6 C11 `DIFF`, 5 C11 `BUILD_MISMATCH`, 1 `zlib_interop` TIR check) tracked in `docs/self-hosting/DIFF-REPORT-WP12.md` |
 
 ## Current Verified Metrics
-- **Stage 1 → Stage 2 → Stage 3 Convergence**: Bit-identical C11 **without** `--allow-unverified-ownership` (`sha256=be030d83d7b2f26347058c29acf3e2ff9ecad2ae67e533232330d7a68da900d0`).
-- **Go-Free Golden Suites**: **9/9 suites, 142/142 assertions PASS** (native + ASan+UBSan).
-- **Differential Harness**: **18/47 exact matches** (+17 over WP2 baseline of 1/47), **0 regressions** (`docs/self-hosting/DIFF-REPORT-WP11.md`).
+- **Stage 1 → Stage 2 → Stage 3 Convergence**: Bit-identical C11 **without** `--allow-unverified-ownership` (`sha256=6c0da003effc6086f5e7e52a49a773dae82cf7cb4de0ba9702325e66b0a37e1e`).
+- **Go-Free Golden Suites**: **10/10 suites, 159/159 assertions PASS** (native + ASan+UBSan).
+- **Differential Harness**: **35/47 exact matches** (+17 over WP11 / +34 over WP2 baseline; **30/30 invalid spec 100% exact**, **46/47 check parity**), **0 regressions** (`docs/self-hosting/DIFF-REPORT-WP12.md`).
 - **Self-Hosted Ownership Flags**: `ownership_checked=true`, `drop_elaborated=true`, `tir_verified=true` on `compiler/wonc/main.won`.
