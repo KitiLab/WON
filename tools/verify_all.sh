@@ -87,15 +87,19 @@ from pathlib import Path
 libdir = sysconfig.get_config_var("LIBDIR") or ""
 ldlib = sysconfig.get_config_var("LDLIBRARY") or ""
 fw = sysconfig.get_config_var("PYTHONFRAMEWORKPREFIX") or ""
+multiarch = sysconfig.get_config_var("MULTIARCH") or ""
 ver = f"{sys.version_info.major}.{sys.version_info.minor}"
 cands = []
 if libdir and ldlib:
     cands.append(Path(libdir) / ldlib)
 if fw and ldlib:
     cands.append(Path(fw) / ldlib)
-if libdir:
+roots = [Path(libdir)] if libdir else []
+if libdir and multiarch:
+    roots.append(Path(libdir) / multiarch)
+for root in roots:
     for n in (f"libpython{ver}.so", f"libpython{ver}.so.1.0", f"libpython{ver}.dylib"):
-        cands.append(Path(libdir) / n)
+        cands.append(root / n)
 for c in cands:
     if c.exists():
         print(str(c))

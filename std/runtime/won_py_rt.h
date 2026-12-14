@@ -338,11 +338,16 @@ static void won_py_init_once(void) {
     }
 
 #ifdef __APPLE__
+    /* 需覆盖未来 CPython 版本：新发行版默认 Python 升级后必须仍能零参数加载 */
     static const char* const candidates[] = {
         "@rpath/Python3.framework/Python3",
         "/Library/Developer/CommandLineTools/Library/Frameworks/Python3.framework/Python3",
         "/opt/homebrew/Frameworks/Python.framework/Python",
         "/usr/local/Frameworks/Python.framework/Python",
+        "libpython3.17.dylib",
+        "libpython3.16.dylib",
+        "libpython3.15.dylib",
+        "libpython3.14.dylib",
         "libpython3.13.dylib",
         "libpython3.12.dylib",
         "libpython3.11.dylib",
@@ -352,14 +357,27 @@ static void won_py_init_once(void) {
         NULL
     };
 #else
+    /* 需覆盖未来 CPython 版本（如 Ubuntu 26.04 默认 Python 3.14）：
+     * 先尝试开发包提供的无版本号 soname，再回退到各发行版常见的带版本 soname。 */
     static const char* const candidates[] = {
+        "libpython3.so",
+        "libpython3.17.so",
+        "libpython3.16.so",
+        "libpython3.15.so",
+        "libpython3.14.so",
         "libpython3.13.so",
         "libpython3.12.so",
         "libpython3.11.so",
         "libpython3.10.so",
-        "libpython3.so",
+        "libpython3.9.so",
+        "libpython3.17.so.1.0",
+        "libpython3.16.so.1.0",
+        "libpython3.15.so.1.0",
+        "libpython3.14.so.1.0",
+        "libpython3.13.so.1.0",
         "libpython3.12.so.1.0",
         "libpython3.11.so.1.0",
+        "libpython3.10.so.1.0",
         NULL
     };
 #endif

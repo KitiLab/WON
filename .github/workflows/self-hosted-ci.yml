@@ -6,10 +6,18 @@ on:
   pull_request:
     branches: [ main ]
 
+# 同一 ref 仅保留最新一次运行，避免重复推送占用稀缺的 GitHub 托管 runner 队列
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   self-hosted-bootstrap:
     name: Go-Free Cold Bootstrap & Convergence (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
+    # macos-15 (ARM64) 为 GitHub 托管容量受限的咨询性平台：分配 runner 超时以 neutral 结束；
+    # ARM64 冷自举由 ci.yml 的 ubuntu-24.04-arm 门禁强制覆盖。
+    continue-on-error: ${{ matrix.os == 'macos-15' }}
     strategy:
       fail-fast: false
       matrix:

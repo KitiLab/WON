@@ -26,15 +26,19 @@ def detect_libpython() -> str:
     libdir = sysconfig.get_config_var("LIBDIR") or ""
     ldlib = sysconfig.get_config_var("LDLIBRARY") or ""
     framework = sysconfig.get_config_var("PYTHONFRAMEWORKPREFIX") or ""
+    multiarch = sysconfig.get_config_var("MULTIARCH") or ""
     candidates: list[Path] = []
     if libdir and ldlib:
         candidates.append(Path(libdir) / ldlib)
     if framework and ldlib:
         candidates.append(Path(framework) / ldlib)
-    if libdir:
-        ver = f"{sys.version_info.major}.{sys.version_info.minor}"
+    roots = [Path(libdir)] if libdir else []
+    if libdir and multiarch:
+        roots.append(Path(libdir) / multiarch)
+    ver = f"{sys.version_info.major}.{sys.version_info.minor}"
+    for root in roots:
         for name in (f"libpython{ver}.so", f"libpython{ver}.so.1.0", f"libpython{ver}.dylib"):
-            candidates.append(Path(libdir) / name)
+            candidates.append(root / name)
     for c in candidates:
         if c.exists():
             return str(c)

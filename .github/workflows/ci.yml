@@ -6,6 +6,11 @@ on:
   pull_request:
     branches: [ main ]
 
+# 同一 ref 仅保留最新一次运行，避免重复推送占用稀缺的 GitHub 托管 runner 队列
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   validate-documentation:
     name: Documentation Integrity & Governance
@@ -35,6 +40,9 @@ jobs:
   verify-all:
     name: Full Go-Free Verification (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
+    # macos-15 (ARM64) 为 GitHub 托管容量受限的咨询性平台：队列 15 分钟仍无法分配 runner 时
+    # 以 neutral 结束而不阻塞主干门禁；ARM64 代码路径由 ubuntu-24.04-arm 强制覆盖。
+    continue-on-error: ${{ matrix.os == 'macos-15' }}
     strategy:
       fail-fast: false
       matrix:

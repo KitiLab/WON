@@ -17,18 +17,25 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def detect_libpython() -> str | None:
+    configured = os.environ.get("WON_LIBPYTHON", "").strip()
+    if configured and Path(configured).exists():
+        return configured
     libdir = sysconfig.get_config_var("LIBDIR") or ""
     ldlib = sysconfig.get_config_var("LDLIBRARY") or ""
     fw = sysconfig.get_config_var("PYTHONFRAMEWORKPREFIX") or ""
+    multiarch = sysconfig.get_config_var("MULTIARCH") or ""
     ver = f"{sys.version_info.major}.{sys.version_info.minor}"
     cands: list[Path] = []
     if libdir and ldlib:
         cands.append(Path(libdir) / ldlib)
     if fw and ldlib:
         cands.append(Path(fw) / ldlib)
-    if libdir:
+    roots = [Path(libdir)] if libdir else []
+    if libdir and multiarch:
+        roots.append(Path(libdir) / multiarch)
+    for root in roots:
         for n in (f"libpython{ver}.so", f"libpython{ver}.so.1.0", f"libpython{ver}.dylib"):
-            cands.append(Path(libdir) / n)
+            cands.append(root / n)
     for c in cands:
         if c.exists():
             return str(c)
@@ -92,7 +99,7 @@ def main() -> int:
         env3 = os.environ.copy()
         libpy = detect_libpython()
         if libpy:
-            env3["WON_PYTHON_LIB"] = libpy
+            env3["WON_LIBPYTHON"] = libpy
         r3r = subprocess.run([str(s3_bin)], cwd=str(ROOT), env=env3, capture_output=True, text=True)
         assert r3r.returncode == 0 and "SHOWCASE_3_WON_PYTHON_ZEROCOPY_OK" in r3r.stdout, r3r.stdout + r3r.stderr
 
