@@ -2,6 +2,7 @@
 import std::collections::vec
 import std::strings::utf8
 import std::io::files
+import std::env::env
 import compiler::wonc::diagnostics::diag
 
 fn b_at(p: *const u8, i: u64) -> u8:
@@ -65,15 +66,48 @@ pub struct ModLoader:
     pub var entry_prefix_lines: i32
     pub var entry_first_line: i32
 
-pub fn loader_new() -> ModLoader:
+pub fn detect_repo_root() -> vec::ByteBuf:
     var rr = vec::bytebuf_new()
-    // 探测仓库根路径（当前目录或 ../..）
+    // 探测标准库根路径：当前目录 -> ../.. -> $WON_HOME -> $HOME/.won
     let p0 = "std/runtime/won_rt.h"
     let p1 = "../../std/runtime/won_rt.h"
     if files::file_exists(p0.as_bytes().as_ptr(), p0.len() as u64):
-        append_str(&mut rr, "")
-    elif files::file_exists(p1.as_bytes().as_ptr(), p1.len() as u64):
+        return rr
+    if files::file_exists(p1.as_bytes().as_ptr(), p1.len() as u64):
         append_str(&mut rr, "../../")
+        return rr
+    let wh_key = "WON_HOME"
+    var wh = env::env_get(wh_key.as_bytes().as_ptr(), wh_key.len() as u64)
+    if wh.found and wh.len > 0:
+        var cand = vec::bytebuf_new()
+        let _ok1 = vec::bytebuf_append(&mut cand, wh.ptr as *const u8, wh.len)
+        append_str(&mut cand, "/std/runtime/won_rt.h")
+        let exists = files::file_exists(cand.ptr as *const u8, cand.len)
+        vec::bytebuf_free(&mut cand)
+        if exists:
+            let _ok2 = vec::bytebuf_append(&mut rr, wh.ptr as *const u8, wh.len)
+            append_str(&mut rr, "/")
+            env::env_free(&mut wh)
+            return rr
+    env::env_free(&mut wh)
+    let hm_key = "HOME"
+    var hm = env::env_get(hm_key.as_bytes().as_ptr(), hm_key.len() as u64)
+    if hm.found and hm.len > 0:
+        var cand2 = vec::bytebuf_new()
+        let _ok3 = vec::bytebuf_append(&mut cand2, hm.ptr as *const u8, hm.len)
+        append_str(&mut cand2, "/.won/std/runtime/won_rt.h")
+        let exists2 = files::file_exists(cand2.ptr as *const u8, cand2.len)
+        vec::bytebuf_free(&mut cand2)
+        if exists2:
+            let _ok4 = vec::bytebuf_append(&mut rr, hm.ptr as *const u8, hm.len)
+            append_str(&mut rr, "/.won/")
+            env::env_free(&mut hm)
+            return rr
+    env::env_free(&mut hm)
+    return rr
+
+pub fn loader_new() -> ModLoader:
+    var rr = detect_repo_root()
     return ModLoader {
         visited_paths: vec::bytebuf_new(),
         visited_offs: vec::i64buf_new(),

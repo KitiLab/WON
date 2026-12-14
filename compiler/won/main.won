@@ -144,7 +144,27 @@ fn cmd_doctor(argc: i32) -> i64:
     push_arg(&mut cc_args, "--version")
     let r_cc = exec_cmd("cc", &cc_args)
 
-    let rt_ok = fs::is_file("std/runtime/won_rt.h")
+    var rt_ok = fs::is_file("std/runtime/won_rt.h")
+    if !rt_ok:
+        var wh_d = env::env_get("WON_HOME".as_bytes().as_ptr(), 8 as u64)
+        if wh_d.found and wh_d.len > 0:
+            var cb = string::string_new()
+            string::string_push_bytes(&mut cb, wh_d.ptr as *const u8, wh_d.len)
+            string::string_push_str(&mut cb, "/std/runtime/won_rt.h")
+            unsafe:
+                rt_ok = won_rt::won_rt_file_exists(cb.ptr as *const u8, cb.len)
+            string::string_free(&mut cb)
+        env::env_free(&mut wh_d)
+    if !rt_ok:
+        var hm_d = env::env_get("HOME".as_bytes().as_ptr(), 4 as u64)
+        if hm_d.found and hm_d.len > 0:
+            var cb2 = string::string_new()
+            string::string_push_bytes(&mut cb2, hm_d.ptr as *const u8, hm_d.len)
+            string::string_push_str(&mut cb2, "/.won/std/runtime/won_rt.h")
+            unsafe:
+                rt_ok = won_rt::won_rt_file_exists(cb2.ptr as *const u8, cb2.len)
+            string::string_free(&mut cb2)
+        env::env_free(&mut hm_d)
     let ok_all = r_wonc.exit_code == 0 and r_cc.exit_code == 0
 
     if has_flag(argc, "--format=json"):

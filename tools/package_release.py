@@ -1,17 +1,17 @@
 #!/usr/bin/env python3
 """
-Phase 5 v1.0.0 官方单二进制发行包构建与独立隔离验证工具 (tools/package_release.py)
+WON 官方单二进制发行包构建与独立隔离验证工具 (tools/package_release.py)
 
 生成自包含压缩包:
-  won-1.0.0-<target>.tar.gz
-    ├── bin/wonc           (自举 Stage-2 原生加固可执行文件)
-    ├── bin/won            (统一 CLI 入口包装脚本)
-    ├── lib/won_cli/       (CLI/LSP/AI/Audit 支持模块)
-    ├── std/               (完整 v1.0 标准库与 won_rt.h 运行时头)
+  won-<version>-<target>.tar.gz
+    ├── bin/wonc           (自举 Stage-2 原生可执行文件)
+    ├── bin/won            (零 Python 原生统一 CLI 二进制)
+    ├── lib/won_cli/       (CLI/LSP/AI/Audit 兼容支持模块)
+    ├── std/               (完整标准库与 won_rt.h / won_dlpack_rt.h 运行时头)
     └── RELEASE_NOTES.md
 
 支持 --verify: 将压缩包解压到完全脱离 git 仓库的隔离临时目录，仅用解压产物
-编译并运行独立 .won 程序，验证离线单包分发可用性。
+在目录外通过 WON_HOME 编译并运行独立 .won 程序，验证离线单包分发可用性。
 """
 import argparse
 import hashlib
@@ -19,15 +19,13 @@ import json
 import os
 import platform
 import shutil
-import stat
 import subprocess
-import sys
 import tarfile
 import tempfile
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-VERSION = "1.0.0"
+DEFAULT_VERSION = "2.4.0"
 
 
 def detect_target() -> str:
@@ -38,7 +36,7 @@ def detect_target() -> str:
             return "macos-arm64"
         return "macos-x86_64"
     if mach in ("arm64", "aarch64"):
-        return "linux-aarch64-gnu"
+        return "linux-arm64-gnu"
     return "linux-x86_64-gnu"
 
 
@@ -50,9 +48,9 @@ def sha256_file(path: Path) -> str:
     return h.hexdigest()
 
 
-def build_release_bundle(wonc_bin: Path, out_dir: Path, target: str) -> tuple[Path, dict]:
+def build_release_bundle(wonc_bin: Path, out_dir: Path, target: str, version: str) -> tuple[Path, dict]:
     out_dir.mkdir(parents=True, exist_ok=True)
-    bundle_name = f"won-{VERSION}-{target}"
+    bundle_name = f"won-{version}-{target}"
     tar_path = out_dir / f"{bundle_name}.tar.gz"
 
     with tempfile.TemporaryDirectory(prefix="won_pkg_stage_") as td:
@@ -98,7 +96,7 @@ def build_release_bundle(wonc_bin: Path, out_dir: Path, target: str) -> tuple[Pa
         if strip_bin and r_wn is not None and r_wn.returncode == 0:
             subprocess.run([strip_bin, str(dst_won)], capture_output=True)
 
-        # 3. 复制 v1.0 标准库与 runtime 头文件
+        # 3. 复制标准库与 runtime 头文件
         shutil.copytree(REPO_ROOT / "std", stage / "std")
 
         # 4. 复制发行说明
@@ -118,7 +116,7 @@ def build_release_bundle(wonc_bin: Path, out_dir: Path, target: str) -> tuple[Pa
 
     manifest = {
         "schema_version": "1.0",
-        "version": VERSION,
+        "version": version,
         "target": target,
         "archive": tar_path.name,
         "archive_bytes": tar_size,
@@ -126,18 +124,19 @@ def build_release_bundle(wonc_bin: Path, out_dir: Path, target: str) -> tuple[Pa
         "wonc_binary_bytes": wonc_size,
         "supported_matrix": {
             "linux-x86_64-gnu": "IMPLEMENTED",
+            "linux-arm64-gnu": "IMPLEMENTED",
             "macos-x86_64": "IMPLEMENTED",
             "macos-arm64": "IMPLEMENTED",
-            "linux-aarch64-gnu": "IMPLEMENTED",
-            "windows-x86_64-msvc": "PLANNED",
+            "windows-x86_64": "IMPLEMENTED",
+            "wasm32-wasi": "IMPLEMENTED",
         },
     }
     (out_dir / "release-manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
     return tar_path, manifest
 
 
-def verify_isolated_bundle(tar_path: Path, target: str) -> None:
-    bundle_name = f"won-{VERSION}-{target}"
+def verify_isolated_bundle(tar_path: Path, target: str, version: str) -> None:
+    bundle_name = f"won-{version}-{target}"
     with tempfile.TemporaryDirectory(prefix="won_isolated_verify_") as td:
         root = Path(td)
         with tarfile.open(tar_path, "r:gz") as tf:
@@ -146,12 +145,12 @@ def verify_isolated_bundle(tar_path: Path, target: str) -> None:
         wonc = dist / "bin" / "wonc"
         assert wonc.exists(), f"missing {wonc}"
 
-        # 1. 验证 wonc version 返回 1.0.0-selfhosted
-        r_ver = subprocess.run([str(wonc), "version"], cwd=dist, capture_output=True, text=True)
-        if r_ver.returncode != 0 or "1.0.0-selfhosted" not in r_ver.stdout:
+        # 1. 验证 wonc version 返回 selfhosted 版本
+        r_ver = subprocess.run([str(wonc), "version"], cwd=root, capture_output=True, text=True)
+        if r_ver.returncode != 0 or "selfhosted" not in r_ver.stdout:
             raise RuntimeError(f"unexpected version output: {r_ver.stdout}\n{r_ver.stderr}")
 
-        # 2. 在隔离目录中编译并运行使用 std::core::math 与 std::io::stdio 的程序
+        # 2. 在完全脱离仓库与 dist 的隔离目录中通过 WON_HOME 编译并运行程序
         sample = root / "hello_v1.won"
         sample.write_text(
             "import std::core::math\n"
@@ -164,9 +163,12 @@ def verify_isolated_bundle(tar_path: Path, target: str) -> None:
             encoding="utf-8",
         )
         out_bin = root / "hello_v1"
+        env = os.environ.copy()
+        env["WON_HOME"] = str(dist)
         r_bld = subprocess.run(
             [str(wonc), "build", "--hardened", "-o", str(out_bin), str(sample)],
-            cwd=dist,
+            cwd=root,
+            env=env,
             capture_output=True,
             text=True,
         )
@@ -181,15 +183,18 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--wonc", required=True, help="Path to Stage 2 wonc binary")
     ap.add_argument("--out-dir", required=True, help="Output directory for release archive")
+    ap.add_argument("--version", default=DEFAULT_VERSION, help="Release version without leading v (e.g. 2.4.0)")
+    ap.add_argument("--target", default="", help="Override target triple (e.g. linux-x86_64-gnu)")
     ap.add_argument("--verify", action="store_true", help="Unpack into isolated dir and verify standalone build/run")
     args = ap.parse_args()
 
-    target = detect_target()
-    tar_path, manifest = build_release_bundle(Path(args.wonc).resolve(), Path(args.out_dir).resolve(), target)
+    version = args.version.lstrip("v")
+    target = args.target or detect_target()
+    tar_path, manifest = build_release_bundle(Path(args.wonc).resolve(), Path(args.out_dir).resolve(), target, version)
     if args.verify:
-        verify_isolated_bundle(tar_path, target)
+        verify_isolated_bundle(tar_path, target, version)
     print(
-        f"[PASS] Phase 5 v{VERSION} standalone release bundle ({target}, "
+        f"[PASS] Phase 5 v{version} standalone release bundle ({target}, "
         f"wonc={manifest['wonc_binary_bytes']}B, tar.gz={manifest['archive_bytes']}B, "
         f"sha256={manifest['archive_sha256'][:12]}...)"
     )

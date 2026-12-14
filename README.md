@@ -55,22 +55,27 @@ WON is a **self-hosted, natively compiled systems programming language** designe
 
 ## Quickstart
 
-WON requires **only a standard C11 compiler (`clang` or `gcc`)** — zero Go toolchain, zero Python runtime dependency for `won`, zero LLVM download, and zero checked-in binaries. Install in ~15 seconds with `sh install.sh --verify`.
+WON requires **only a standard C11 compiler (`clang` or `gcc`)** — zero Go toolchain, zero Python runtime dependency for `won`, zero LLVM download, and zero checked-in binaries.
 
-### 1. Cold Bootstrap & Install (`wonc` & `won`)
+### 1. One-Line Install (Prebuilt Binaries + SHA-256 Verification)
 
 ```bash
-# Clone the repository
-git clone https://github.com/KitiLab/WON.git && cd WON
-
-# Bootstrap wonc from the plain-text C11 seed (macOS: omit -ldl)
-cc -std=c11 -O2 -Istd/runtime bootstrap/seed/wonc.won.c -o /tmp/wonc_seed -lm -pthread -ldl
-/tmp/wonc_seed build --release -o /tmp/wonc compiler/wonc/main.won
-
-# Package a standalone distribution under ./dist/bin/
-python3 tools/package_release.py --wonc /tmp/wonc --out-dir ./dist --verify
-export PATH="$PWD/dist/bin:$PATH"
+curl -fsSL https://raw.githubusercontent.com/KitiLab/WON/main/install.sh | sh
+export PATH="$HOME/.won/bin:$PATH"
 ```
+
+Downloads the verified prebuilt `wonc` + `won` + `std/` bundle for your OS/architecture (`linux-x86_64-gnu`, `linux-arm64-gnu`, `macos-x86_64`, `macos-arm64`) with `SHA256SUMS.txt` verification — and automatically falls back to cold C11 seed bootstrapping if no prebuilt binary exists for your platform.
+
+<details>
+<summary>Alternative: Cold Bootstrap from Source (~15 seconds)</summary>
+
+```bash
+git clone https://github.com/KitiLab/WON.git && cd WON
+sh install.sh --verify
+export PATH="$HOME/.won/bin:$PATH"
+```
+
+</details>
 
 ### 2. Write & Compile Your First Program
 

@@ -1,12 +1,17 @@
 #!/bin/sh
-# WON v1.5 一键安装脚本 (< 30s 从零到原生二进制: wonc + won)
+# WON 一键安装脚本：支持预编译二进制秒级下载（带 SHA-256 校验）与无二进制时自动 C11 种子源码自举
 # 用法:
-#   sh install.sh [--prefix "$HOME/.won"] [--from-source .] [--verify]
+#   curl -fsSL https://raw.githubusercontent.com/KitiLab/WON/main/install.sh | sh
+#   curl -fsSL https://raw.githubusercontent.com/KitiLab/WON/main/install.sh | sh -s -- --version v2.4.0 --verify
+#   sh install.sh [--prefix "$HOME/.won"] [--version latest|v2.4.0] [--from-source .] [--verify]
 set -eu
 
-PREFIX="${HOME}/.won"
+REPO="${WON_REPO:-KitiLab/WON}"
+PREFIX="${WON_HOME:-${HOME}/.won}"
+VERSION="${WON_VERSION:-}"
 SRC_DIR=""
 DO_VERIFY=0
+FORCE_SOURCE=0
 
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -14,8 +19,13 @@ while [ $# -gt 0 ]; do
             PREFIX="$2"
             shift 2
             ;;
+        --version)
+            VERSION="$2"
+            shift 2
+            ;;
         --from-source)
             SRC_DIR="$2"
+            FORCE_SOURCE=1
             shift 2
             ;;
         --verify)
@@ -23,7 +33,7 @@ while [ $# -gt 0 ]; do
             shift 1
             ;;
         -h|--help)
-            echo "Usage: sh install.sh [--prefix DIR] [--from-source REPO_DIR] [--verify]"
+            echo "Usage: sh install.sh [--prefix DIR] [--version latest|vX.Y.Z] [--from-source REPO_DIR] [--verify]"
             exit 0
             ;;
         *)
@@ -33,55 +43,200 @@ while [ $# -gt 0 ]; do
     esac
 done
 
-if [ -z "${SRC_DIR}" ]; then
-    SCRIPT_DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
-    if [ -f "${SCRIPT_DIR}/bootstrap/seed/wonc.won.c" ]; then
-        SRC_DIR="${SCRIPT_DIR}"
-    else
-        echo "install.sh error: run inside a WON checkout or pass --from-source <path>" >&2
-        exit 1
-    fi
-fi
+detect_target() {
+    os="$(uname -s)"
+    arch="$(uname -m)"
+    case "${os}" in
+        Darwin)
+            case "${arch}" in
+                arm64|aarch64) echo "macos-arm64" ;;
+                x86_64|amd64)  echo "macos-x86_64" ;;
+                *)             echo "unsupported" ;;
+            esac
+            ;;
+        Linux)
+            case "${arch}" in
+                x86_64|amd64)  echo "linux-x86_64-gnu" ;;
+                arm64|aarch64) echo "linux-arm64-gnu" ;;
+                *)             echo "unsupported" ;;
+            esac
+            ;;
+        *)
+            echo "unsupported"
+            ;;
+    esac
+}
 
-CC_BIN="${CC:-}"
-if [ -z "${CC_BIN}" ]; then
-    if command -v clang >/dev/null 2>&1; then
-        CC_BIN="clang"
-    elif command -v gcc >/dev/null 2>&1; then
-        CC_BIN="gcc"
-    elif command -v cc >/dev/null 2>&1; then
-        CC_BIN="cc"
+download_file() {
+    url="$1"
+    dest="$2"
+    if command -v curl >/dev/null 2>&1; then
+        curl -fsSL "${url}" -o "${dest}"
+    elif command -v wget >/dev/null 2>&1; then
+        wget -qO "${dest}" "${url}"
     else
-        echo "install.sh error: no C11 compiler (cc/clang/gcc) found in PATH" >&2
+        return 1
+    fi
+}
+
+sha256_file() {
+    f="$1"
+    if command -v sha256sum >/dev/null 2>&1; then
+        sha256sum "${f}" | awk '{print $1}'
+    elif command -v shasum >/dev/null 2>&1; then
+        shasum -a 256 "${f}" | awk '{print $1}'
+    else
+        echo ""
+    fi
+}
+
+install_from_source() {
+    repo_dir="$1"
+    CC_BIN="${CC:-}"
+    if [ -z "${CC_BIN}" ]; then
+        if command -v clang >/dev/null 2>&1; then
+            CC_BIN="clang"
+        elif command -v gcc >/dev/null 2>&1; then
+            CC_BIN="gcc"
+        elif command -v cc >/dev/null 2>&1; then
+            CC_BIN="cc"
+        else
+            echo "install.sh error: no C11 compiler (cc/clang/gcc) found in PATH" >&2
+            exit 1
+        fi
+    fi
+
+    LDFLAGS="-lm -lpthread"
+    if [ "$(uname -s)" = "Linux" ]; then
+        LDFLAGS="${LDFLAGS} -ldl"
+    fi
+
+    echo "==> [1/3] Bootstrapping Stage-1 wonc from C11 seed (${CC_BIN})..."
+    "${CC_BIN}" -std=c11 -O2 -w -I"${repo_dir}/std/runtime" "${repo_dir}/bootstrap/seed/wonc.won.c" -o "${TMP_DIR}/wonc_seed" ${LDFLAGS}
+
+    mkdir -p "${PREFIX}/bin" "${PREFIX}/std"
+    echo "==> [2/3] Building Stage-2 native wonc & zero-Python won CLI into ${PREFIX}/bin..."
+    (cd "${repo_dir}" && "${TMP_DIR}/wonc_seed" build -o "${PREFIX}/bin/wonc" compiler/wonc/main.won)
+    (cd "${repo_dir}" && "${PREFIX}/bin/wonc" build --release -o "${PREFIX}/bin/won" compiler/won/main.won)
+    cp -R "${repo_dir}/std/." "${PREFIX}/std/"
+}
+
+try_install_prebuilt() {
+    target="$(detect_target)"
+    if [ "${target}" = "unsupported" ]; then
+        return 1
+    fi
+
+    if [ -n "${WON_RELEASE_BASE_URL:-}" ]; then
+        base_url="${WON_RELEASE_BASE_URL%/}"
+    elif [ -z "${VERSION}" ] || [ "${VERSION}" = "latest" ]; then
+        base_url="https://github.com/${REPO}/releases/latest/download"
+    else
+        tag="${VERSION}"
+        case "${tag}" in
+            v*) ;;
+            *)  tag="v${tag}" ;;
+        esac
+        base_url="https://github.com/${REPO}/releases/download/${tag}"
+    fi
+
+    sums_file="${TMP_DIR}/SHA256SUMS.txt"
+    echo "==> [1/3] Checking prebuilt WON release for ${target}..."
+    if ! download_file "${base_url}/SHA256SUMS.txt" "${sums_file}" 2>/dev/null; then
+        return 1
+    fi
+
+    archive_name="$(awk -v tgt="-${target}.tar.gz" '$2 ~ tgt "$" { print $2; exit }' "${sums_file}")"
+    expected_sha="$(awk -v tgt="-${target}.tar.gz" '$2 ~ tgt "$" { print $1; exit }' "${sums_file}")"
+    if [ -z "${archive_name}" ] || [ -z "${expected_sha}" ]; then
+        return 1
+    fi
+
+    archive_path="${TMP_DIR}/${archive_name}"
+    echo "==> [2/3] Downloading ${archive_name}..."
+    if ! download_file "${base_url}/${archive_name}" "${archive_path}"; then
+        return 1
+    fi
+
+    actual_sha="$(sha256_file "${archive_path}")"
+    if [ -n "${actual_sha}" ] && [ "${actual_sha}" != "${expected_sha}" ]; then
+        echo "install.sh error: SHA-256 mismatch for ${archive_name}" >&2
+        echo "  expected: ${expected_sha}" >&2
+        echo "  actual  : ${actual_sha}" >&2
         exit 1
     fi
-fi
+
+    tar -xzf "${archive_path}" -C "${TMP_DIR}"
+    extracted_dir="${TMP_DIR}/${archive_name%.tar.gz}"
+    if [ ! -x "${extracted_dir}/bin/wonc" ] || [ ! -d "${extracted_dir}/std" ]; then
+        echo "install.sh error: malformed release archive ${archive_name}" >&2
+        exit 1
+    fi
+
+    mkdir -p "${PREFIX}/bin" "${PREFIX}/std"
+    cp "${extracted_dir}/bin/wonc" "${PREFIX}/bin/wonc"
+    chmod 755 "${PREFIX}/bin/wonc"
+    if [ -f "${extracted_dir}/bin/won" ]; then
+        cp "${extracted_dir}/bin/won" "${PREFIX}/bin/won"
+        chmod 755 "${PREFIX}/bin/won"
+    fi
+    cp -R "${extracted_dir}/std/." "${PREFIX}/std/"
+    return 0
+}
 
 TMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/won_install_XXXXXX")"
 trap 'rm -rf "${TMP_DIR}"' EXIT
 
-LDFLAGS="-lm -lpthread"
-if [ "$(uname -s)" = "Linux" ]; then
-    LDFLAGS="${LDFLAGS} -ldl"
+# 如果显式指定 --from-source，或在本地源码仓库直接运行 sh install.sh（且未指定 --version / WON_RELEASE_BASE_URL），直接源码自举
+if [ "${FORCE_SOURCE}" -eq 1 ]; then
+    install_from_source "${SRC_DIR}"
+elif [ -z "${VERSION}" ] && [ -z "${WON_RELEASE_BASE_URL:-}" ] && [ -f "$0" ]; then
+    SCRIPT_DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
+    if [ -f "${SCRIPT_DIR}/bootstrap/seed/wonc.won.c" ]; then
+        install_from_source "${SCRIPT_DIR}"
+    elif ! try_install_prebuilt; then
+        echo "==> No prebuilt binary available for $(detect_target); falling back to cold C11 seed bootstrap..."
+        if ! command -v git >/dev/null 2>&1; then
+            echo "install.sh error: git is required for source fallback" >&2
+            exit 1
+        fi
+        git clone --depth 1 "https://github.com/${REPO}.git" "${TMP_DIR}/src"
+        install_from_source "${TMP_DIR}/src"
+    fi
+else
+    if ! try_install_prebuilt; then
+        echo "==> No prebuilt binary found for $(detect_target); falling back to cold C11 seed bootstrap..."
+        if ! command -v git >/dev/null 2>&1; then
+            echo "install.sh error: git is required for source fallback" >&2
+            exit 1
+        fi
+        if [ -n "${VERSION}" ] && [ "${VERSION}" != "latest" ]; then
+            git clone --depth 1 --branch "${VERSION}" "https://github.com/${REPO}.git" "${TMP_DIR}/src" || \
+            git clone --depth 1 "https://github.com/${REPO}.git" "${TMP_DIR}/src"
+        else
+            git clone --depth 1 "https://github.com/${REPO}.git" "${TMP_DIR}/src"
+        fi
+        install_from_source "${TMP_DIR}/src"
+    fi
 fi
 
-echo "==> [1/3] Bootstrapping Stage-1 wonc from C11 seed (${CC_BIN})..."
-"${CC_BIN}" -std=c11 -O2 -w -I"${SRC_DIR}/std/runtime" "${SRC_DIR}/bootstrap/seed/wonc.won.c" -o "${TMP_DIR}/wonc_seed" ${LDFLAGS}
-
-mkdir -p "${PREFIX}/bin" "${PREFIX}/std"
-echo "==> [2/3] Building Stage-2 native wonc & zero-Python won CLI into ${PREFIX}/bin..."
-(cd "${SRC_DIR}" && "${TMP_DIR}/wonc_seed" build -o "${PREFIX}/bin/wonc" compiler/wonc/main.won)
-(cd "${SRC_DIR}" && "${PREFIX}/bin/wonc" build --release -o "${PREFIX}/bin/won" compiler/won/main.won)
-cp -R "${SRC_DIR}/std/." "${PREFIX}/std/"
-
-echo "==> [3/3] Installed WON toolchain to ${PREFIX}/bin"
+echo "==> [3/3] Installed WON toolchain to ${PREFIX}"
 echo "    wonc: ${PREFIX}/bin/wonc"
 echo "    won : ${PREFIX}/bin/won"
+echo "    std : ${PREFIX}/std"
 
 if [ "${DO_VERIFY}" -eq 1 ]; then
-    WONC_BIN="${PREFIX}/bin/wonc" "${PREFIX}/bin/won" version --format=json
-    WONC_BIN="${PREFIX}/bin/wonc" "${PREFIX}/bin/won" doctor --format=json
+    WON_HOME="${PREFIX}" WONC_BIN="${PREFIX}/bin/wonc" "${PREFIX}/bin/won" version --format=json
+    WON_HOME="${PREFIX}" WONC_BIN="${PREFIX}/bin/wonc" "${PREFIX}/bin/won" doctor --format=json
 fi
 
-echo "Add to your shell profile:"
+SHELL_RC="~/.profile"
+case "${SHELL:-}" in
+    */zsh)  SHELL_RC="~/.zshrc" ;;
+    */bash) SHELL_RC="~/.bashrc" ;;
+esac
+
+echo ""
+echo "Add WON to your PATH (${SHELL_RC}):"
+echo "    export WON_HOME=\"${PREFIX}\""
 echo "    export PATH=\"${PREFIX}/bin:\$PATH\""

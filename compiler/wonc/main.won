@@ -1126,10 +1126,9 @@ fn main() -> i32:
         vec::bytebuf_free(&mut merged_src)
         return 1
 
-    var rt_inc = "std/runtime"
-    let p_chk = "std/runtime/won_rt.h"
-    if !files::file_exists(p_chk.as_bytes().as_ptr(), p_chk.len() as u64):
-        rt_inc = "../../std/runtime"
+    var rt_inc_buf = loader::detect_repo_root()
+    let rt_sub = "std/runtime"
+    let _rt_ok = vec::bytebuf_append(&mut rt_inc_buf, rt_sub.as_bytes().as_ptr(), rt_sub.len() as u64)
     var need_zlib = false
     var need_sqlite3 = false
     let pst_l = ast::node_a(&(p.ar), prog_id) as u64
@@ -1153,7 +1152,8 @@ fn main() -> i32:
                             need_sqlite3 = true
                 ci = ci + 1
         li = li + 1
-    let rc = driver::compile_c_native(tgt, c_path.ptr as *const u8, c_path.len, out_ptr, out_len, rt_inc.as_bytes().as_ptr(), rt_inc.len() as u64, need_zlib, need_sqlite3, opt_level)
+    let rc = driver::compile_c_native(tgt, c_path.ptr as *const u8, c_path.len, out_ptr, out_len, rt_inc_buf.ptr as *const u8, rt_inc_buf.len, need_zlib, need_sqlite3, opt_level)
+    vec::bytebuf_free(&mut rt_inc_buf)
 
     if rc != 0:
         if json_mode:

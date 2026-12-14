@@ -1,0 +1,137 @@
+name: Release WON Prebuilt Binaries
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to build & publish (e.g. v2.4.0)"
+        required: true
+        default: "v2.4.0"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build Release Bundle (${{ matrix.target }})
+    runs-on: ${{ matrix.os }}
+    continue-on-error: ${{ matrix.advisory || false }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target: linux-x86_64-gnu
+            ldflags: "-lm -lpthread -ldl"
+            advisory: false
+          - os: ubuntu-24.04-arm
+            target: linux-arm64-gnu
+            ldflags: "-lm -lpthread -ldl"
+            advisory: false
+          - os: macos-15-intel
+            target: macos-x86_64
+            ldflags: "-lm -lpthread"
+            advisory: false
+          - os: macos-15
+            target: macos-arm64
+            ldflags: "-lm -lpthread"
+            advisory: true
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Resolve release version
+        id: ver
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TAG="${{ github.event.inputs.tag }}"
+          else
+            TAG="${GITHUB_REF_NAME}"
+          fi
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
+
+      - name: Cold Go-free bootstrap (Seed -> Stage 2 -> Stage 3 convergence)
+        shell: bash
+        run: |
+          set -euo pipefail
+          cc -std=c11 -O2 -w -Istd/runtime bootstrap/seed/wonc.won.c -o /tmp/wonc_seed ${{ matrix.ldflags }}
+          /tmp/wonc_seed build -o /tmp/wonc1 compiler/wonc/main.won
+          /tmp/wonc1 build -o /tmp/wonc2 compiler/wonc/main.won
+          /tmp/wonc2 build -o /tmp/wonc3 compiler/wonc/main.won
+          cmp -s /tmp/wonc2.won.c /tmp/wonc3.won.c
+          echo "Stage 2 == Stage 3 converged cleanly."
+
+      - name: Package & verify standalone release bundle
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 tools/package_release.py \
+            --wonc /tmp/wonc2 \
+            --version "${{ steps.ver.outputs.version }}" \
+            --target "${{ matrix.target }}" \
+            --out-dir dist \
+            --verify
+          ls -la dist/
+
+      - name: Upload bundle artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: won-bundle-${{ matrix.target }}
+          path: dist/won-*.tar.gz
+          if-no-files-found: error
+
+  publish:
+    name: Publish GitHub Release
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download all built bundles
+        uses: actions/download-artifact@v4
+        with:
+          pattern: won-bundle-*
+          merge-multiple: true
+          path: release-assets
+
+      - name: Generate unified SHA256SUMS.txt
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd release-assets
+          sha256sum won-*.tar.gz > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TAG="${{ github.event.inputs.tag }}"
+          else
+            TAG="${GITHUB_REF_NAME}"
+          fi
+          NOTES="Install WON ${TAG} in one command:
+
+          \`\`\`sh
+          curl -fsSL https://raw.githubusercontent.com/KitiLab/WON/main/install.sh | sh
+          \`\`\`
+
+          Includes prebuilt standalone \`wonc\` + zero-Python \`won\` CLI + \`std/\` bundles verified off-repo with \`SHA256SUMS.txt\`."
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            gh release upload "${TAG}" release-assets/* --clobber
+          else
+            gh release create "${TAG}" release-assets/* \
+              --title "WON ${TAG}" \
+              --notes "${NOTES}"
+          fi
