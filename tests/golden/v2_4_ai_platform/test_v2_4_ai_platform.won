@@ -1,0 +1,98 @@
+import std::sync::sync
+import std::math::tensor
+import std::python::dlpack
+import std::net::poller
+
+// v2.4 黄金测试：闭包内嵌套控制流、泛型 Option[Struct]、bf16/f16 与点积/余弦相似度、
+// DLPack v1.0 零拷贝张量句柄、POSIX 非阻塞 Poll 事件循环多路复用器
+
+struct SensorFrame:
+    id: i64
+    score: i64
+
+fn lookup_frame(id: i64) -> Option[SensorFrame]:
+    if id > 0:
+        return Option::Some(SensorFrame { id: id, score: id * 10 })
+    return Option::None
+
+fn extract_score(opt: Option[SensorFrame], fallback: i64) -> i64:
+    match opt:
+        Option::Some(f) => f.score
+        Option::None => fallback
+
+fn main() -> i32:
+    // 1. 闭包内嵌套 if / for 控制流（Mutex.with_lock）
+    let mtx = Mutex[i64]::new(0)
+    mtx.with_lock(|acc: &mut i64|:
+        for i in 1..6:
+            if i % 2 == 1:
+                *acc = *acc + i
+    )
+    let odd_sum = mtx.with_lock(|acc: &mut i64| *acc)
+    if odd_sum == 9:
+        println("PASS: v2_4_closure_nested_control_flow")
+    else:
+        return 1
+
+    // 2. 泛型 Option[MyStruct] 端到端构造与 match 解构
+    let hit = lookup_frame(7)
+    let miss = lookup_frame(0)
+    let hit_score = extract_score(hit, -2)
+    let miss_flag = extract_score(miss, 99)
+    if hit_score == 70 and miss_flag == 99:
+        println("PASS: v2_4_generic_option_struct")
+    else:
+        return 2
+
+    // 3. AI 数值原语：bf16 / f16 往返转换 + f64 点积与余弦相似度
+    let bf = tensor::f32_to_bf16(3.5 as f32)
+    let bf_back = tensor::bf16_to_f32(bf)
+    let hf = tensor::f32_to_f16(1.25 as f32)
+    let hf_back = tensor::f16_to_f32(hf)
+    let va: [f64; 3] = [1.0, 2.0, 3.0]
+    let vb: [f64; 3] = [2.0, 4.0, 6.0]
+    var dot: f64 = 0.0
+    var cos: f64 = 0.0
+    unsafe:
+        dot = tensor::dot_f64((&va[0]) as *const f64, (&vb[0]) as *const f64, 3 as u64)
+        cos = tensor::cosine_sim_f64((&va[0]) as *const f64, (&vb[0]) as *const f64, 3 as u64)
+    if bf_back > (3.49 as f32) and bf_back < (3.51 as f32) and hf_back > (1.24 as f32) and hf_back < (1.26 as f32) and dot > 27.99 and dot < 28.01 and cos > 0.9999 and cos < 1.0001:
+        println("PASS: v2_4_ai_numeric_primitives")
+    else:
+        return 3
+
+    // 4. DLPack v1.0 零拷贝张量句柄（bf16 code=4, bits=16, shape0=4）
+    let tbuf: [u16; 4] = [bf, bf, bf, bf]
+    var h = dlpack::export_bf16_1d((&tbuf[0]) as *const u16, 4 as u64)
+    let s0 = dlpack::shape0(&h)
+    let dcode = dlpack::dtype_code(&h)
+    let dbits = dlpack::dtype_bits(&h)
+    dlpack::release(&mut h)
+    if s0 == 4 and dcode == 4 and dbits == 16:
+        println("PASS: v2_4_dlpack_zero_copy")
+    else:
+        return 4
+
+    // 5. POSIX 非阻塞 Poll 事件循环多路复用器 + 非阻塞管道
+    var rfd: i32 = -1
+    var wfd: i32 = -1
+    if !poller::pipe_pair(&mut rfd, &mut wfd):
+        return 5
+    var pl = poller::poller_new(8 as u64)
+    let added = poller::poller_add(&pl, rfd, 1)
+    let wrote = poller::fd_write_u8(wfd, 42 as u8)
+    let nready = poller::poller_wait(&pl, 100)
+    let ready_fd = poller::poller_ready_fd(&pl, 0 as u64)
+    let ready_ev = poller::poller_ready_events(&pl, 0 as u64)
+    let byte_read = poller::fd_read_u8(rfd)
+    let _removed = poller::poller_remove(&pl, rfd)
+    poller::poller_free(&mut pl)
+    poller::fd_close(rfd)
+    poller::fd_close(wfd)
+    if added and wrote == 1 and nready == 1 and ready_fd == rfd and (ready_ev & 1) == 1 and byte_read == 42:
+        println("PASS: v2_4_nonblocking_poller")
+    else:
+        return 6
+
+    println("ALL_V2_4_AI_PLATFORM_TESTS_PASSED")
+    return 0

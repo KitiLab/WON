@@ -1,0 +1,72 @@
+#import <won_rt.h>
+
+// WON v2.4 可移植非阻塞 POSIX Poll 事件循环多路复用器 (std::net::poller)
+// 事件掩码：1 = 可读 (POLLIN)，2 = 可写 (POLLOUT)，4 = 错误/挂断 (POLLERR|POLLHUP)
+
+pub struct Poller:
+    var handle: *mut unit
+
+pub fn poller_new(init_cap: u64) -> Poller:
+    var h: *mut unit = 0 as *mut unit
+    unsafe:
+        h = won_rt::won_rt_poller_new(init_cap)
+    return Poller { handle: h }
+
+pub fn poller_add(p: &Poller, fd: i32, events: i32) -> bool:
+    var ok: bool = false
+    unsafe:
+        ok = won_rt::won_rt_poller_add(p.handle, fd, events)
+    return ok
+
+pub fn poller_remove(p: &Poller, fd: i32) -> bool:
+    var ok: bool = false
+    unsafe:
+        ok = won_rt::won_rt_poller_remove(p.handle, fd)
+    return ok
+
+pub fn poller_wait(p: &Poller, timeout_ms: i32) -> i64:
+    var n: i64 = 0
+    unsafe:
+        n = won_rt::won_rt_poller_wait(p.handle, timeout_ms)
+    return n
+
+pub fn poller_ready_fd(p: &Poller, idx: u64) -> i32:
+    var fd: i32 = -1
+    unsafe:
+        fd = won_rt::won_rt_poller_ready_fd(p.handle, idx)
+    return fd
+
+pub fn poller_ready_events(p: &Poller, idx: u64) -> i32:
+    var ev: i32 = 0
+    unsafe:
+        ev = won_rt::won_rt_poller_ready_events(p.handle, idx)
+    return ev
+
+pub fn poller_free(p: &mut Poller):
+    unsafe:
+        won_rt::won_rt_poller_free(p.handle)
+    p.handle = 0 as *mut unit
+    return
+
+pub fn pipe_pair(rfd: &mut i32, wfd: &mut i32) -> bool:
+    var ok: bool = false
+    unsafe:
+        ok = won_rt::won_rt_pipe_pair(rfd as *mut i32, wfd as *mut i32)
+    return ok
+
+pub fn fd_write_u8(fd: i32, b: u8) -> i64:
+    var n: i64 = 0
+    unsafe:
+        n = won_rt::won_rt_fd_write_u8(fd, b)
+    return n
+
+pub fn fd_read_u8(fd: i32) -> i32:
+    var v: i32 = -1
+    unsafe:
+        v = won_rt::won_rt_fd_read_u8(fd)
+    return v
+
+pub fn fd_close(fd: i32):
+    unsafe:
+        won_rt::won_rt_fd_close(fd)
+    return

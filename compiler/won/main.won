@@ -961,7 +961,31 @@ fn cmd_audit_caps(argc: i32) -> i64:
     let hf2 = string::string_contains(&lock_s, ",fs_write")
     let hf3 = string::string_contains(&lock_s, ", fs_write")
     let dep_needs_fsw = hf1 or hf2 or hf3
-    let compliant = ((not dep_needs_net) or allow_net) and ((not dep_needs_exec) or allow_exec) and ((not dep_needs_fsw) or allow_fsw)
+    // v2.4: 校验 won.lock 中声明的 integrity_sha256 字段是否为合法 64 位小写十六进制摘要
+    var integrity_ok = true
+    if lock_ok and lock_s.len > 20:
+        var li: u64 = 0
+        while li + 20 <= lock_s.len:
+            let mprobe = string::string_from_bytes(unsafe_ptr_add(lock_s.ptr as *const u8, li), 20)
+            if string::string_eq_str(&mprobe, "integrity_sha256 = \""):
+                let hstart = li + 20
+                var hlen: u64 = 0
+                while hstart + hlen < lock_s.len:
+                    var hb: u8 = 0
+                    unsafe:
+                        hb = won_rt::won_rt_byte_at(lock_s.ptr as *const u8, hstart + hlen)
+                    if hb == 34:
+                        break
+                    let is_hex = (hb >= 48 and hb <= 57) or (hb >= 97 and hb <= 102)
+                    if not is_hex:
+                        integrity_ok = false
+                    hlen = hlen + 1
+                if hlen != 64:
+                    integrity_ok = false
+                li = hstart + hlen
+            else:
+                li = li + 1
+    let compliant = integrity_ok and ((not dep_needs_net) or allow_net) and ((not dep_needs_exec) or allow_exec) and ((not dep_needs_fsw) or allow_fsw)
     if has_flag(argc, "--format=json"):
         var out = string::string_new()
         string::string_push_byte(&mut out, 123 as u8)
@@ -972,12 +996,14 @@ fn cmd_audit_caps(argc: i32) -> i64:
             string::string_push_str(&mut out, "violation")
         string::string_push_str(&mut out, "\",\"lockfile_present\":")
         string::string_push_bool(&mut out, lock_ok)
+        string::string_push_str(&mut out, ",\"integrity_ok\":")
+        string::string_push_bool(&mut out, integrity_ok)
         string::string_push_str(&mut out, ",\"compliant\":")
         string::string_push_bool(&mut out, compliant)
         string::string_push_byte(&mut out, 125 as u8)
         println(out.as_str())
     else:
-        println(f"won audit-caps: lockfile={lock_ok} compliant={compliant}")
+        println(f"won audit-caps: lockfile={lock_ok} integrity={integrity_ok} compliant={compliant}")
     if compliant:
         return 0
     return 1

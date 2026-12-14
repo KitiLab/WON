@@ -1,0 +1,129 @@
+#ifndef WON_DLPACK_RT_H
+#define WON_DLPACK_RT_H
+
+#include <stdint.h>
+#include <stddef.h>
+#include <stdbool.h>
+#include <stdlib.h>
+#include <string.h>
+
+/*
+ * WON v2.4 DLPack v1.0 Zero-Copy Tensor ABI Runtime (std/runtime/won_dlpack_rt.h)
+ * 兼容 PyTorch / JAX / CuPy / NumPy __dlpack__ 零拷贝张量交换协议。
+ * 使用拥有式缓冲区副本或引用计数释放回调，杜绝 Use-After-Free。
+ */
+
+typedef struct {
+    int32_t device_type; /* 1 = kDLCPU */
+    int32_t device_id;
+} won_dl_device_t;
+
+typedef struct {
+    uint8_t code;  /* 0 = kDLInt, 1 = kDLUInt, 2 = kDLFloat, 4 = kDLBfloat */
+    uint8_t bits;
+    uint16_t lanes;
+} won_dl_dtype_t;
+
+typedef struct {
+    void *data;
+    won_dl_device_t device;
+    int32_t ndim;
+    won_dl_dtype_t dtype;
+    int64_t *shape;
+    int64_t *strides;
+    uint64_t byte_offset;
+} won_dl_tensor_t;
+
+typedef struct won_dl_managed_tensor_s {
+    won_dl_tensor_t dl_tensor;
+    void *manager_ctx;
+    void (*deleter)(struct won_dl_managed_tensor_s *self);
+} won_dl_managed_tensor_t;
+
+typedef struct {
+    void *owned_buf;
+    int64_t shape[2];
+    int64_t strides[2];
+} won_dl_ctx_t;
+
+static inline void won_dl_default_deleter(won_dl_managed_tensor_t *self) {
+    if (!self) return;
+    won_dl_ctx_t *ctx = (won_dl_ctx_t *)self->manager_ctx;
+    if (ctx) {
+        free(ctx->owned_buf);
+        free(ctx);
+    }
+    free(self);
+}
+
+static inline void *won_dlpack_export_1d(const void *src_data, uint64_t len, uint8_t dtype_code, uint8_t bits) {
+    if (bits == 0 || (bits % 8) != 0) return NULL;
+    uint64_t elem_bytes = (uint64_t)(bits / 8);
+    if (len > 0 && len > (UINT64_MAX / elem_bytes)) return NULL;
+    uint64_t total_bytes = len * elem_bytes;
+    won_dl_managed_tensor_t *mt = (won_dl_managed_tensor_t *)calloc(1, sizeof(won_dl_managed_tensor_t));
+    won_dl_ctx_t *ctx = (won_dl_ctx_t *)calloc(1, sizeof(won_dl_ctx_t));
+    if (!mt || !ctx) {
+        free(mt);
+        free(ctx);
+        return NULL;
+    }
+    if (total_bytes > 0) {
+        ctx->owned_buf = malloc((size_t)total_bytes);
+        if (!ctx->owned_buf) {
+            free(ctx);
+            free(mt);
+            return NULL;
+        }
+        if (src_data) {
+            memcpy(ctx->owned_buf, src_data, (size_t)total_bytes);
+        } else {
+            memset(ctx->owned_buf, 0, (size_t)total_bytes);
+        }
+    }
+    ctx->shape[0] = (int64_t)len;
+    ctx->strides[0] = 1;
+    mt->dl_tensor.data = ctx->owned_buf;
+    mt->dl_tensor.device.device_type = 1; /* kDLCPU */
+    mt->dl_tensor.device.device_id = 0;
+    mt->dl_tensor.ndim = 1;
+    mt->dl_tensor.dtype.code = dtype_code;
+    mt->dl_tensor.dtype.bits = bits;
+    mt->dl_tensor.dtype.lanes = 1;
+    mt->dl_tensor.shape = ctx->shape;
+    mt->dl_tensor.strides = ctx->strides;
+    mt->dl_tensor.byte_offset = 0;
+    mt->manager_ctx = ctx;
+    mt->deleter = won_dl_default_deleter;
+    return (void *)mt;
+}
+
+static inline int64_t won_dlpack_shape0(void *mt_ptr) {
+    if (!mt_ptr) return 0;
+    won_dl_managed_tensor_t *mt = (won_dl_managed_tensor_t *)mt_ptr;
+    if (!mt->dl_tensor.shape || mt->dl_tensor.ndim < 1) return 0;
+    return mt->dl_tensor.shape[0];
+}
+
+static inline int32_t won_dlpack_dtype_code(void *mt_ptr) {
+    if (!mt_ptr) return -1;
+    return (int32_t)((won_dl_managed_tensor_t *)mt_ptr)->dl_tensor.dtype.code;
+}
+
+static inline int32_t won_dlpack_dtype_bits(void *mt_ptr) {
+    if (!mt_ptr) return 0;
+    return (int32_t)((won_dl_managed_tensor_t *)mt_ptr)->dl_tensor.dtype.bits;
+}
+
+static inline void *won_dlpack_data_ptr(void *mt_ptr) {
+    if (!mt_ptr) return NULL;
+    return ((won_dl_managed_tensor_t *)mt_ptr)->dl_tensor.data;
+}
+
+static inline void won_dlpack_release(void *mt_ptr) {
+    if (!mt_ptr) return;
+    won_dl_managed_tensor_t *mt = (won_dl_managed_tensor_t *)mt_ptr;
+    if (mt->deleter) mt->deleter(mt);
+}
+
+#endif

@@ -632,12 +632,20 @@ fn main() -> i32:
             src_idx = i
         i = i + 1
 
-    let tgt = driver::host_target()
-    let tname = driver::target_name(tgt)
+    var tgt = driver::host_target()
+    var tname = driver::target_name(tgt)
     if target_idx >= 0:
-        if !arg_eq_ptr(target_idx, tname.as_bytes().as_ptr(), tname.len() as u64):
+        var req_ptr: *const u8
+        var req_len: u64 = 0
+        unsafe:
+            req_ptr = won_rt::won_rt_argv_ptr(target_idx)
+            req_len = won_rt::won_rt_argv_len(target_idx)
+        let tcode = driver::parse_target_code(req_ptr, req_len)
+        if tcode == 0:
             println("wonc error: unsupported cross-target build requested")
             return 1
+        tgt = driver::target_from_code(tcode)
+        tname = driver::target_name(tgt)
 
     if src_idx < 0:
         println("wonc error: missing input .won file")

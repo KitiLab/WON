@@ -13,6 +13,7 @@
 
 #include <errno.h>
 #include <fcntl.h>
+#include <poll.h>
 #include <spawn.h>
 #include <stdbool.h>
 #include <stdatomic.h>
@@ -1745,6 +1746,228 @@ static inline void won_rt_spsc_free(void *q_ptr) {
     won_rt_spsc_t *q = (won_rt_spsc_t *)q_ptr;
     free(q->buf);
     free(q);
+}
+
+
+/* ==================== v2.4: AI Numeric Primitives (bf16 / f16 / Vector Math) ==================== */
+
+static inline uint16_t won_rt_f32_to_bf16(float f) {
+    uint32_t u = 0;
+    memcpy(&u, &f, sizeof(u));
+    /* Round-to-nearest-even for bfloat16 */
+    if ((u & 0x7FFFFFFFu) > 0x7F800000u) return (uint16_t)((u >> 16) | 0x0040u);
+    uint32_t lsb = (u >> 16) & 1u;
+    uint32_t rounding_bias = 0x7FFFu + lsb;
+    return (uint16_t)((u + rounding_bias) >> 16);
+}
+
+static inline float won_rt_bf16_to_f32(uint16_t h) {
+    uint32_t u = ((uint32_t)h) << 16;
+    float f = 0.0f;
+    memcpy(&f, &u, sizeof(f));
+    return f;
+}
+
+static inline uint16_t won_rt_f32_to_f16(float f) {
+    uint32_t u = 0;
+    memcpy(&u, &f, sizeof(u));
+    uint32_t sign = (u >> 16) & 0x8000u;
+    int32_t exp = (int32_t)((u >> 23) & 0xFFu) - 127 + 15;
+    uint32_t mant = u & 0x007FFFFFu;
+    if (exp <= 0) {
+        if (exp < -10) return (uint16_t)sign;
+        mant |= 0x00800000u;
+        uint32_t shift = (uint32_t)(14 - exp);
+        return (uint16_t)(sign | (mant >> shift));
+    }
+    if (exp >= 31) return (uint16_t)(sign | 0x7C00u);
+    return (uint16_t)(sign | ((uint32_t)exp << 10) | (mant >> 13));
+}
+
+static inline float won_rt_f16_to_f32(uint16_t h) {
+    uint32_t sign = ((uint32_t)(h & 0x8000u)) << 16;
+    uint32_t exp = (h >> 10) & 0x1Fu;
+    uint32_t mant = h & 0x03FFu;
+    uint32_t u = 0;
+    if (exp == 0) {
+        if (mant == 0) {
+            u = sign;
+        } else {
+            exp = 127 - 14;
+            while ((mant & 0x0400u) == 0) { mant <<= 1; exp--; }
+            mant &= 0x03FFu;
+            u = sign | (exp << 23) | (mant << 13);
+        }
+    } else if (exp == 31) {
+        u = sign | 0x7F800000u | (mant << 13);
+    } else {
+        u = sign | ((exp + (127 - 15)) << 23) | (mant << 13);
+    }
+    float f = 0.0f;
+    memcpy(&f, &u, sizeof(f));
+    return f;
+}
+
+static inline double won_rt_f64_dot(const double *a, const double *b, uint64_t n) {
+    if (!a || !b || n == 0) return 0.0;
+    double acc = 0.0;
+    for (uint64_t i = 0; i < n; i++) acc += a[i] * b[i];
+    return acc;
+}
+
+static inline double won_rt_sqrt_f64(double x) {
+    if (!(x > 0.0)) return 0.0;
+    uint64_t bits = 0;
+    memcpy(&bits, &x, sizeof(bits));
+    bits = (bits >> 1) + 0x1ff8000000000000ULL;
+    double g = 0.0;
+    memcpy(&g, &bits, sizeof(g));
+    for (int i = 0; i < 6; i++) {
+        g = 0.5 * (g + x / g);
+    }
+    return g;
+}
+
+static inline double won_rt_f64_cosine_sim(const double *a, const double *b, uint64_t n) {
+    if (!a || !b || n == 0) return 0.0;
+    double dot = 0.0, na = 0.0, nb = 0.0;
+    for (uint64_t i = 0; i < n; i++) {
+        dot += a[i] * b[i];
+        na += a[i] * a[i];
+        nb += b[i] * b[i];
+    }
+    double denom = won_rt_sqrt_f64(na) * won_rt_sqrt_f64(nb);
+    if (denom <= 0.0) return 0.0;
+    return dot / denom;
+}
+
+/* ==================== v2.4: Portable Non-Blocking POSIX Poll Event Loop ==================== */
+
+typedef struct won_rt_poller_s {
+    struct pollfd *fds;
+    uint64_t len;
+    uint64_t cap;
+    int32_t *ready_fds;
+    int32_t *ready_ev;
+    uint64_t ready_len;
+} won_rt_poller_t;
+
+static inline void *won_rt_poller_new(uint64_t init_cap) {
+    if (init_cap < 16) init_cap = 16;
+    if (init_cap > 65536) init_cap = 65536;
+    won_rt_poller_t *pl = (won_rt_poller_t *)calloc(1, sizeof(won_rt_poller_t));
+    if (!pl) return NULL;
+    pl->fds = (struct pollfd *)calloc((size_t)init_cap, sizeof(struct pollfd));
+    pl->ready_fds = (int32_t *)calloc((size_t)init_cap, sizeof(int32_t));
+    pl->ready_ev = (int32_t *)calloc((size_t)init_cap, sizeof(int32_t));
+    if (!pl->fds || !pl->ready_fds || !pl->ready_ev) {
+        free(pl->fds); free(pl->ready_fds); free(pl->ready_ev); free(pl);
+        return NULL;
+    }
+    pl->cap = init_cap;
+    return (void *)pl;
+}
+
+static inline bool won_rt_poller_add(void *ptr, int32_t fd, int32_t events) {
+    if (!ptr || fd < 0) return false;
+    won_rt_poller_t *pl = (won_rt_poller_t *)ptr;
+    short pev = 0;
+    if (events & 1) pev |= POLLIN;
+    if (events & 2) pev |= POLLOUT;
+    for (uint64_t i = 0; i < pl->len; i++) {
+        if (pl->fds[i].fd == fd) {
+            pl->fds[i].events = pev;
+            return true;
+        }
+    }
+    if (pl->len >= pl->cap) return false;
+    pl->fds[pl->len].fd = fd;
+    pl->fds[pl->len].events = pev;
+    pl->fds[pl->len].revents = 0;
+    pl->len++;
+    return true;
+}
+
+static inline bool won_rt_poller_remove(void *ptr, int32_t fd) {
+    if (!ptr) return false;
+    won_rt_poller_t *pl = (won_rt_poller_t *)ptr;
+    for (uint64_t i = 0; i < pl->len; i++) {
+        if (pl->fds[i].fd == fd) {
+            pl->fds[i] = pl->fds[pl->len - 1];
+            pl->len--;
+            return true;
+        }
+    }
+    return false;
+}
+
+static inline int64_t won_rt_poller_wait(void *ptr, int32_t timeout_ms) {
+    if (!ptr) return -1;
+    won_rt_poller_t *pl = (won_rt_poller_t *)ptr;
+    pl->ready_len = 0;
+    if (pl->len == 0) return 0;
+    int rc = poll(pl->fds, (nfds_t)pl->len, timeout_ms);
+    if (rc <= 0) return (int64_t)rc;
+    for (uint64_t i = 0; i < pl->len; i++) {
+        if (pl->fds[i].revents != 0) {
+            int32_t ev = 0;
+            if (pl->fds[i].revents & POLLIN) ev |= 1;
+            if (pl->fds[i].revents & POLLOUT) ev |= 2;
+            if (pl->fds[i].revents & (POLLERR | POLLHUP)) ev |= 4;
+            pl->ready_fds[pl->ready_len] = pl->fds[i].fd;
+            pl->ready_ev[pl->ready_len] = ev;
+            pl->ready_len++;
+        }
+    }
+    return (int64_t)pl->ready_len;
+}
+
+static inline int32_t won_rt_poller_ready_fd(void *ptr, uint64_t idx) {
+    if (!ptr) return -1;
+    won_rt_poller_t *pl = (won_rt_poller_t *)ptr;
+    if (idx >= pl->ready_len) return -1;
+    return pl->ready_fds[idx];
+}
+
+static inline int32_t won_rt_poller_ready_events(void *ptr, uint64_t idx) {
+    if (!ptr) return 0;
+    won_rt_poller_t *pl = (won_rt_poller_t *)ptr;
+    if (idx >= pl->ready_len) return 0;
+    return pl->ready_ev[idx];
+}
+
+static inline void won_rt_poller_free(void *ptr) {
+    if (!ptr) return;
+    won_rt_poller_t *pl = (won_rt_poller_t *)ptr;
+    free(pl->fds);
+    free(pl->ready_fds);
+    free(pl->ready_ev);
+    free(pl);
+}
+
+static inline bool won_rt_pipe_pair(int32_t *rfd, int32_t *wfd) {
+    if (!rfd || !wfd) return false;
+    int pfd[2];
+    if (pipe(pfd) != 0) return false;
+    (void)fcntl(pfd[0], F_SETFL, O_NONBLOCK);
+    (void)fcntl(pfd[1], F_SETFL, O_NONBLOCK);
+    *rfd = pfd[0];
+    *wfd = pfd[1];
+    return true;
+}
+
+static inline int64_t won_rt_fd_write_u8(int32_t fd, uint8_t b) {
+    return (int64_t)write(fd, &b, 1);
+}
+
+static inline int32_t won_rt_fd_read_u8(int32_t fd) {
+    uint8_t b = 0;
+    ssize_t n = read(fd, &b, 1);
+    return (n == 1) ? (int32_t)b : -1;
+}
+
+static inline void won_rt_fd_close(int32_t fd) {
+    if (fd >= 0) (void)close(fd);
 }
 
 #endif

@@ -11,6 +11,7 @@ pub struct Parser:
     pub var pos: u64
     pub var ts: lexer::TokenStream
     pub var ar: ast::AstArena
+    pub var in_paren_closure: i32
 
 pub fn parser_new(src: *const u8, src_len: u64, ts: lexer::TokenStream) -> Parser:
     return Parser {
@@ -19,6 +20,7 @@ pub fn parser_new(src: *const u8, src_len: u64, ts: lexer::TokenStream) -> Parse
         pos: 0,
         ts: ts,
         ar: ast::arena_new(),
+        in_paren_closure: 0,
     }
 
 fn cur_kind(p: &Parser) -> i64:
@@ -370,11 +372,17 @@ fn parse_primary(p: &mut Parser, rep: &mut diag::DiagReport) -> i64:
                 p.pos = colon_pos
                 cbody = parse_block(&mut (*p), &mut (*rep))
             else:
+                // v2.4: 括号内闭包块（词法器抑制了 INDENT/DEDENT），启用基于列号的嵌套控制流块解析
+                p.in_paren_closure = p.in_paren_closure + 1
                 var cstmts = vec::i64buf_new()
                 while cur_kind(&mut (*p)) != lexer::tok_rparen() and cur_kind(&mut (*p)) != lexer::tok_comma() and cur_kind(&mut (*p)) != lexer::tok_eof():
+                    let prev_cp = p.pos
                     let cs = parse_stmt(&mut (*p), &mut (*rep))
                     vec::i64buf_push(&mut cstmts, cs)
                     skip_newlines(&mut (*p))
+                    if p.pos == prev_cp:
+                        break
+                p.in_paren_closure = p.in_paren_closure - 1
                 let cst = p.ar.extra.len as i64
                 var csi: u64 = 0
                 while csi < cstmts.len:
@@ -675,6 +683,20 @@ fn parse_block(p: &mut Parser, rep: &mut diag::DiagReport) -> i64:
             skip_newlines(&mut (*p))
         if cur_kind(&mut (*p)) == lexer::tok_dedent():
             advance(&mut (*p))
+    elif p.in_paren_closure > 0 and cur_kind(&mut (*p)) != lexer::tok_rparen() and cur_kind(&mut (*p)) != lexer::tok_comma() and cur_kind(&mut (*p)) != lexer::tok_eof():
+        // v2.4: 括号内闭包的嵌套 if/for/while 块，按首条语句列号界定块边界
+        let blk_col = lexer::ts_col(&(p.ts), p.pos)
+        while cur_kind(&mut (*p)) != lexer::tok_rparen() and cur_kind(&mut (*p)) != lexer::tok_comma() and cur_kind(&mut (*p)) != lexer::tok_eof():
+            let cur_col = lexer::ts_col(&(p.ts), p.pos)
+            if cur_col < blk_col:
+                break
+            let prev_bp = p.pos
+            let st = parse_stmt(&mut (*p), &mut (*rep))
+            if st >= 0:
+                vec::i64buf_push(&mut stmts, st)
+            skip_newlines(&mut (*p))
+            if p.pos == prev_bp:
+                break
     else:
         let bline = lexer::ts_line(&(p.ts), p.pos)
         let bcol = lexer::ts_col(&(p.ts), p.pos)

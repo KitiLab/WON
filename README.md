@@ -8,13 +8,13 @@
 
 **Pythonic clarity. C-class native speed. Zero garbage collector. Zero GIL. Zero-IPC embedded Python.**
 
-[![Version](https://img.shields.io/badge/version-v2.3.0--selfhosted-0ea5e9?style=for-the-badge)](docs/phase-5/v1.0-release-notes.md)
+[![Version](https://img.shields.io/badge/version-v2.4.0--selfhosted-0ea5e9?style=for-the-badge)](docs/phase-5/v1.0-release-notes.md)
 [![Edition](https://img.shields.io/badge/edition-2026-6366f1?style=for-the-badge)](docs/phase-5/v1.0-stability-guarantee.md)
 [![Bootstrap](https://img.shields.io/badge/bootstrap-100%25%20Go--Free%20C11%20Seed-10b981?style=for-the-badge)](docs/self-hosting/GO-RETIREMENT-RECORD.md)
 [![Safety](https://img.shields.io/badge/safety-ASan%2BUBSan%20%7C%20TSan%200%20Races-f59e0b?style=for-the-badge)](docs/phase-4/acceptance-report.md)
 [![License](https://img.shields.io/badge/license-Apache--2.0%20%2F%20MIT-64748b?style=for-the-badge)](LICENSE)
 
-[Quickstart](#quickstart) • [What's New in v2.3](#whats-new-in-v23) • [Architecture](#architecture) • [Benchmarks](#verified-benchmarks) • [Embedded Python](#zero-ipc-embedded-python) • [Documentation](#documentation)
+[Quickstart](#quickstart) • [What's New in v2.4](#whats-new-in-v24) • [Architecture](#architecture) • [Benchmarks](#verified-benchmarks) • [Embedded Python](#zero-ipc-embedded-python) • [Documentation](#documentation)
 
 </div>
 
@@ -24,29 +24,28 @@
 
 WON is a **self-hosted, natively compiled systems programming language** designed for developers and AI coding agents that want Python-level readability without paying interpreter, GC, or GIL overhead.
 
-- **C-Class Native Performance**: Compiles through a verified Typed IR (TIR) to portable LP64 C11 (`GCC` / `Apple Clang -O3` / `--lto`), producing tiny standalone binaries (~14.5 KB stripped) with zero GC pauses.
-- **Nanosecond Runtime Primitives**: Built-in O(1) bump `Arena` allocator (`std::mem::arena`) and lock-free cache-line-aligned C11 atomic `SpscI64` ring buffer (`std::sync::spsc`) for hot-path systems and AI workloads.
-- **Compile-Time Ownership & Security Hardening**: Affine moves, borrow escape checks (`WON-MEM-003`), deterministic `Drop` elaboration (including `break`/`continue` loop unwinding), `WON-MOD-002` import path-traversal guards, `WON-SEC-001` capability auditing, and `--hardened` builds.
-- **True Zero-GIL Concurrency**: Structured `pthread` scoped parallelism (`std::sync::Scope`), `AtomicI64`, `MutexI64`, bounded `ChanI64`, and lock-free `SpscI64` verified with ThreadSanitizer (0 data races).
-- **Zero-IPC Embedded CPython & Arrow**: Embed CPython directly inside native WON binaries (`std::python::cpython`) with `pthread_once` + GIL synchronization, and share `vec::I64Buf` / `f64` buffers with Python, NumPy, and PyTorch via `PyMemoryView_FromMemory` and Apache Arrow C Data Interface (`std::python::arrow`).
+- **C-Class Native Performance**: Compiles through a verified Typed IR (TIR) to portable LP64 C11 (`GCC` / `Apple Clang -O3` / `--lto`), producing tiny standalone binaries (~14.5 KB stripped) with zero GC pauses and cross-target driver support (`linux-x86_64-gnu`, `linux-arm64-gnu`, `macos-arm64`, `macos-x86_64`, `windows-x86_64`, `wasm32-wasi`).
+- **Nanosecond Runtime & AI Primitives**: Built-in O(1) bump `Arena` allocator (`std::mem::arena`), lock-free cache-line-aligned C11 atomic `SpscI64` ring buffer (`std::sync::spsc`), IEEE-754 `bf16`/`f16` + `dot_f64`/`cosine_sim_f64` (`std::math::tensor`), and non-blocking POSIX `poll(2)` event loop (`std::net::poller`).
+- **Compile-Time Ownership & Security Hardening**: Affine moves, cross-block NLL borrow checking (`WON-MEM-003` / `WON-MEM-006`), deterministic `Drop` elaboration (including `break`/`continue` loop unwinding), `WON-MOD-002` import path-traversal guards, `WON-SEC-001` capability + `won.lock` SHA-256 integrity auditing, and `--hardened` builds.
+- **True Zero-GIL Concurrency**: Structured `pthread` scoped parallelism (`std::sync::Scope`), `AtomicI64`, `Mutex[T].with_lock` (with nested `if`/`for`/`while` control flow), bounded `ChanI64`, and lock-free `SpscI64` verified with ThreadSanitizer (0 data races).
+- **Zero-IPC Embedded CPython, Arrow & DLPack v1.0**: Embed CPython directly inside native WON binaries (`std::python::cpython`) with `pthread_once` + GIL synchronization, and share tensors/buffers with Python, NumPy, PyTorch, and JAX via `PyMemoryView_FromMemory`, Apache Arrow C Data Interface (`std::python::arrow`), and DLPack v1.0 (`std::python::dlpack`).
 - **100% Self-Hosted (Go Retired)**: Bootstraps cold from a single plain-text C11 seed ([`bootstrap/seed/wonc.won.c`](bootstrap/seed/wonc.won.c)) with zero checked-in binaries and zero Go dependency; Stage 2 and Stage 3 converge bit-for-bit.
 - **AI-Native Zero-Python Toolchain**: Standalone native `won` CLI (`compiler/won/main.won`) with live `won query`, `won fix`, `won add` + SHA-256 `won.lock`, `won audit-caps`, `won test` auto-discovery, live `won lsp` (`publishDiagnostics`, `documentSymbol`, `hover`), JSON-RPC 2.0, and CI-tested [AI Guide](ai/guide/WON-AI-GUIDE-v1.4.md).
 - **Polyglot Interop (WON Bridge v1)**: Call native C++17 & Rust libraries via [WON Bridge](bridge/README.md).
 
-## What's New in v2.3
+## What's New in v2.4
 
-- **Language & Compiler (`wonc`)**:
-  - **C11 Tagged-Union Enums**: Arbitrary struct payloads and multi-field variants (`Variant(BigStruct, &str, i64)` and `Variant { w: f64, h: f64 }`) compiled to native C11 tagged unions.
-  - **`&str` Slicing & Indexing**: Bounds-checked `s[a..b]`, `s[a..=b]`, and `s[i]` directly in expressions.
-  - **First-Class `f"..."` Strings**: Use `let s = f"..."` or `return f"..."` anywhere an expression is expected, backed by a thread-local ring buffer with zero heap leaks.
-  - **Full `--debug` `#line` Mapping & `--lto`**: Multi-function `#line` directives in `--debug` builds plus `-O3 -flto` support via `--lto`.
-- **Runtime, Security & Stdlib (`v2.2`–`v2.3`)**:
-  - **Nanosecond Primitives**: `std::mem::arena` (`Arena`) and `std::sync::spsc` (`SpscI64`).
-  - **Pure-WON Cryptography**: `std::crypto::sha256` (FIPS 180-4 SHA-256) wired into `won.lock` (`integrity_sha256`).
-  - **Security Hardening**: Checked integer overflow guards in `vec.won` & `std/runtime/*.h`, `pthread_once` + full GIL wrapping in `won_py_rt.h`, `0700` private temp directories, and `WON-MOD-002` path traversal rejection.
-- **IDE & CLI (`won`)**:
-  - **Live `won lsp`**: Real `textDocument/publishDiagnostics` (via `wonc check --format=json`), `textDocument/documentSymbol`, and `textDocument/hover`.
-  - **Auto-Discovery `won test`**: Automatically discovers and runs `fn test_*()` functions with `[PASS]` summaries.
+- **AI-Era & Platform Expansion**:
+  - **DLPack v1.0 Zero-Copy Tensor Interop (`std::python::dlpack`, `std/runtime/won_dlpack_rt.h`)**: Export 1D `i64` / `bf16` tensors as standard DLPack v1.0 `DLManagedTensor` handles for PyTorch, JAX, and NumPy with zero serialization.
+  - **AI Numeric Primitives (`std::math::tensor`)**: Portable IEEE-754 `bf16` and `f16` conversions (`f32_to_bf16`, `bf16_to_f32`, `f32_to_f16`, `f16_to_f32`) plus `dot_f64` and `cosine_sim_f64`.
+  - **Non-Blocking Event-Loop Poller (`std::net::poller`)**: Portable POSIX `poll(2)` multiplexer (`Poller`, `poller_add`, `poller_wait`) with non-blocking pipe helpers.
+  - **Expanded Cross-Targets**: Added `linux-arm64-gnu`, `windows-x86_64`, and `wasm32-wasi` to `wonc --target`.
+- **Language, Borrow Checker & Supply-Chain Polish**:
+  - **Nested Control Flow Inside Parenthesized Closures**: `if` / `for` / `while` blocks inside `Mutex.with_lock(|v|: ...)` now parse cleanly without `WON-SYN-004`.
+  - **Cross-Block NLL Loan Propagation**: Borrow checker tracks carrier references across CFG blocks so mutating a borrowed place before a later-block read is reliably rejected (`WON-MEM-006`).
+  - **Generic `Option[Struct]` Parity**: Qualified `Option::Some(struct_val)` and `Option::None` now lower directly to monomorphized `Option__<Struct>` C11 types.
+  - **Lockfile Integrity Enforcement**: `won audit-caps` verifies 64-character lowercase hex `integrity_sha256` digests in `won.lock`.
+- **End-to-End Showcase**: Run [`examples/v2_4_ai_pipeline/main.won`](examples/v2_4_ai_pipeline/main.won) for an end-to-end cosine retrieval, `bf16` quantization, DLPack export, `Mutex.with_lock`, non-blocking `Poller`, `Arena`, and SHA-256 pipeline.
 
 ## Architecture
 
@@ -65,7 +64,7 @@ WON requires **only a standard C11 compiler (`clang` or `gcc`)** — zero Go too
 git clone https://github.com/KitiLab/WON.git && cd WON
 
 # Bootstrap wonc from the plain-text C11 seed (macOS: omit -ldl)
-cc -std=c11 -O2 -Istd/runtime bootstrap/seed/wonc.won.c -o /tmp/wonc_seed -pthread -ldl
+cc -std=c11 -O2 -Istd/runtime bootstrap/seed/wonc.won.c -o /tmp/wonc_seed -lm -pthread -ldl
 /tmp/wonc_seed build --release -o /tmp/wonc compiler/wonc/main.won
 
 # Package a standalone distribution under ./dist/bin/
@@ -86,7 +85,7 @@ fn fib(n: i32) -> i32:
 
 fn main() -> i32:
     let clamped = math::clamp_i64(fib(10) as i64, 0 as i64, 100 as i64)
-    let msg = f"Hello from WON v2.3! fib(10)={clamped}"
+    let msg = f"Hello from WON v2.4! fib(10)={clamped}"
     println(msg)
     return 0
 ```
@@ -103,7 +102,7 @@ bash tools/verify_all.sh
 
 Verifies in one command:
 1. Cold C11 seed bootstrap → Stage 2 == Stage 3 bit-identical C11 convergence
-2. **24/24** golden test suites in both native and ASan+UBSan modes
+2. **25/25** golden test suites in both native and ASan+UBSan modes
 3. Self-hosted compiler regression suite under ASan+UBSan
 4. Unified `won` CLI, JSON diagnostics, AI interfaces, `won test`, and `won lsp` tests
 5. Relative Markdown link integrity (0 broken links)
@@ -161,13 +160,14 @@ All numbers below follow [ADR-005](docs/decisions/ADR-005-public-benchmark-metho
 | Module | Capabilities |
 |---|---|
 | `std::core` | `memory` (allocator primitives), `math` (`min`, `max`, `clamp`, `abs`, `gcd`, `pow`, `popcount`) |
+| `std::math` | `tensor` (IEEE-754 `bf16`/`f16` conversions, `dot_f64`, `cosine_sim_f64`) |
 | `std::mem` | `arena` (O(1) nanosecond bump allocator `Arena`, `arena_alloc`, `arena_reset`) |
 | `std::crypto` | `sha256` (pure-WON FIPS 180-4 SHA-256 `sha256_hex`, `sha256_str`) |
 | `std::io`, `std::fs` | `files`, `stdio`, `fs` (file/dir ops, secure temp paths) |
 | `std::collections` | `vec` (`ByteBuf`, `I64Buf` with overflow guards), `hashmap` (`HashMapI64`) |
-| `std::sync` | Zero-GIL `pthread` `Scope`, `AtomicI64`, `MutexI64`, `ChanI64`, lock-free `SpscI64` |
-| `std::net` | `tcp` (loopback POSIX TCP listener & client) |
-| `std::python` | `cpython` (GIL-safe embedded CPython & `PyMemoryView`), `arrow` (Apache Arrow C Data Interface) |
+| `std::sync` | Zero-GIL `pthread` `Scope`, `AtomicI64`, `Mutex[T]`, `ChanI64`, lock-free `SpscI64` |
+| `std::net` | `tcp` (loopback POSIX TCP listener & client), `poller` (non-blocking POSIX `poll(2)` event loop) |
+| `std::python` | `cpython` (GIL-safe embedded CPython & `PyMemoryView`), `arrow` (Apache Arrow C Data Interface), `dlpack` (DLPack v1.0 zero-copy tensors) |
 | `std::security` | `sandbox` (OS process hardening `PR_SET_NO_NEW_PRIVS` / `rlimit` / `umask`) |
 | `std::strings`, `std::json`, `std::path`, `std::env`, `std::time`, `std::process`, `std::test` | `String`, UTF-8, FNV-1a, JSON helpers, paths, env, monotonic clock, `posix_spawnp`, assertions |
 
@@ -181,8 +181,8 @@ All numbers below follow [ADR-005](docs/decisions/ADR-005-public-benchmark-metho
 | Phase 4 | Capability Audit (`WON-SEC-001`), `--hardened`, Fuzzing & TSan | `IMPLEMENTED` | [`docs/phase-4/acceptance-report.md`](docs/phase-4/acceptance-report.md) |
 | Phase 5 | **WON v1.0.0 Public Release** (Edition `2026`, Packager, Benchmarks) | `IMPLEMENTED` | [`docs/phase-5/v1.0-release-notes.md`](docs/phase-5/v1.0-release-notes.md) |
 | Phase 6 | **Embedded Python Integration** (Zero-IPC C-API & `PyMemoryView`) | `IMPLEMENTED` | [`docs/phase-6/acceptance-report.md`](docs/phase-6/acceptance-report.md) |
-| v2.0–v2.3 | **Security Hardening, Tagged Unions, Arena/SPSC, SHA-256 & Live LSP** | `IMPLEMENTED` | [`std/README.md`](std/README.md) |
-| Phase 7 | Direct LLVM/QBE Backend, Online Registry & `wasm32` / `win64` | `PLANNED` | [`docs/roadmap.md`](docs/roadmap.md) |
+| v2.0–v2.4 | **Security Hardening, Tagged Unions, Arena/SPSC, DLPack v1.0, `bf16`/`f16`, Poller & Cross-Block NLL** | `IMPLEMENTED` | [`std/README.md`](std/README.md) |
+| Phase 7 | Direct LLVM/QBE Backend & Online Package Registry | `PLANNED` | [`docs/roadmap.md`](docs/roadmap.md) |
 
 ## Documentation
 

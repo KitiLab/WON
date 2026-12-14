@@ -1,0 +1,40 @@
+#import <won_rt.h>
+
+// WON v2.4 AI 数值原语与向量计算 (std::math::tensor)
+// 提供 IEEE-754 bfloat16 (bf16)、float16 (f16) 精确转换与 f64 点积/余弦相似度
+
+pub fn f32_to_bf16(v: f32) -> u16:
+    var h: u16 = 0 as u16
+    unsafe:
+        h = won_rt::won_rt_f32_to_bf16(v)
+    return h
+
+pub fn bf16_to_f32(h: u16) -> f32:
+    var v: f32 = 0.0 as f32
+    unsafe:
+        v = won_rt::won_rt_bf16_to_f32(h)
+    return v
+
+pub fn f32_to_f16(v: f32) -> u16:
+    var h: u16 = 0 as u16
+    unsafe:
+        h = won_rt::won_rt_f32_to_f16(v)
+    return h
+
+pub fn f16_to_f32(h: u16) -> f32:
+    var v: f32 = 0.0 as f32
+    unsafe:
+        v = won_rt::won_rt_f16_to_f32(h)
+    return v
+
+pub fn dot_f64(a: *const f64, b: *const f64, n: u64) -> f64:
+    var r: f64 = 0.0
+    unsafe:
+        r = won_rt::won_rt_f64_dot(a, b, n)
+    return r
+
+pub fn cosine_sim_f64(a: *const f64, b: *const f64, n: u64) -> f64:
+    var r: f64 = 0.0
+    unsafe:
+        r = won_rt::won_rt_f64_cosine_sim(a, b, n)
+    return r

@@ -1,0 +1,49 @@
+#import <won_dlpack_rt.h>
+
+// WON v2.4 DLPack 零拷贝张量交换接口 (std::python::dlpack)
+// 支持 i64 (code=0, bits=64)、f64 (code=2, bits=64)、f16 (code=2, bits=16)、bf16 (code=4, bits=16)
+
+pub struct DlTensorHandle:
+    var ptr: *mut unit
+
+pub fn export_i64_1d(data: *const i64, len: u64) -> DlTensorHandle:
+    var p: *mut unit = 0 as *mut unit
+    unsafe:
+        p = won_dlpack_rt::won_dlpack_export_1d(data as *const unit, len, 0 as u8, 64 as u8)
+    return DlTensorHandle { ptr: p }
+
+pub fn export_bf16_1d(data: *const u16, len: u64) -> DlTensorHandle:
+    var p: *mut unit = 0 as *mut unit
+    unsafe:
+        p = won_dlpack_rt::won_dlpack_export_1d(data as *const unit, len, 4 as u8, 16 as u8)
+    return DlTensorHandle { ptr: p }
+
+pub fn shape0(h: &DlTensorHandle) -> i64:
+    var n: i64 = 0
+    unsafe:
+        n = won_dlpack_rt::won_dlpack_shape0(h.ptr)
+    return n
+
+pub fn dtype_code(h: &DlTensorHandle) -> i32:
+    var c: i32 = -1
+    unsafe:
+        c = won_dlpack_rt::won_dlpack_dtype_code(h.ptr)
+    return c
+
+pub fn dtype_bits(h: &DlTensorHandle) -> i32:
+    var b: i32 = 0
+    unsafe:
+        b = won_dlpack_rt::won_dlpack_dtype_bits(h.ptr)
+    return b
+
+pub fn data_ptr(h: &DlTensorHandle) -> *mut unit:
+    var d: *mut unit = 0 as *mut unit
+    unsafe:
+        d = won_dlpack_rt::won_dlpack_data_ptr(h.ptr)
+    return d
+
+pub fn release(h: &mut DlTensorHandle):
+    unsafe:
+        won_dlpack_rt::won_dlpack_release(h.ptr)
+    h.ptr = 0 as *mut unit
+    return

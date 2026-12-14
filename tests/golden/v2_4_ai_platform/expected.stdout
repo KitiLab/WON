@@ -1,0 +1,6 @@
+PASS: v2_4_closure_nested_control_flow
+PASS: v2_4_generic_option_struct
+PASS: v2_4_ai_numeric_primitives
+PASS: v2_4_dlpack_zero_copy
+PASS: v2_4_nonblocking_poller
+ALL_V2_4_AI_PLATFORM_TESTS_PASSED

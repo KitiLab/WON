@@ -7,6 +7,9 @@ pub enum TargetID:
     LinuxX86_64GNU
     MacOSX86_64
     MacOSARM64
+    LinuxARM64GNU
+    WindowsX86_64
+    Wasm32WASI
 
 pub fn host_target() -> TargetID:
     var code: i32 = 1
@@ -23,12 +26,63 @@ pub fn target_name(t: TargetID) -> &str:
         TargetID::LinuxX86_64GNU => "linux-x86_64-gnu"
         TargetID::MacOSX86_64 => "macos-x86_64"
         TargetID::MacOSARM64 => "macos-arm64"
+        TargetID::LinuxARM64GNU => "linux-arm64-gnu"
+        TargetID::WindowsX86_64 => "windows-x86_64"
+        TargetID::Wasm32WASI => "wasm32-wasi"
 
 pub fn target_obj_format(t: TargetID) -> &str:
     return match t:
         TargetID::LinuxX86_64GNU => "ELF64"
         TargetID::MacOSX86_64 => "Mach-O"
         TargetID::MacOSARM64 => "Mach-O"
+        TargetID::LinuxARM64GNU => "ELF64"
+        TargetID::WindowsX86_64 => "PE/COFF"
+        TargetID::Wasm32WASI => "WASM32"
+
+fn bytes_eq_lit(ptr: *const u8, len: u64, lit: &str) -> bool:
+    let llen = lit.len() as u64
+    if len != llen:
+        return false
+    var i: u64 = 0
+    while i < len:
+        var a: u8 = 0
+        var b: u8 = 0
+        unsafe:
+            a = won_rt::won_rt_byte_at(ptr, i)
+            b = won_rt::won_rt_byte_at(lit.as_bytes().as_ptr(), i)
+        if a != b:
+            return false
+        i = i + 1
+    return true
+
+// v2.4: 解析 --target 目标三元组（返回 1..6，未知返回 0）
+pub fn parse_target_code(ptr: *const u8, len: u64) -> i32:
+    if bytes_eq_lit(ptr, len, "linux-x86_64-gnu"):
+        return 1
+    if bytes_eq_lit(ptr, len, "macos-x86_64"):
+        return 2
+    if bytes_eq_lit(ptr, len, "macos-arm64"):
+        return 3
+    if bytes_eq_lit(ptr, len, "linux-arm64-gnu"):
+        return 4
+    if bytes_eq_lit(ptr, len, "windows-x86_64"):
+        return 5
+    if bytes_eq_lit(ptr, len, "wasm32-wasi"):
+        return 6
+    return 0
+
+pub fn target_from_code(code: i32) -> TargetID:
+    if code == 2:
+        return TargetID::MacOSX86_64
+    if code == 3:
+        return TargetID::MacOSARM64
+    if code == 4:
+        return TargetID::LinuxARM64GNU
+    if code == 5:
+        return TargetID::WindowsX86_64
+    if code == 6:
+        return TargetID::Wasm32WASI
+    return TargetID::LinuxX86_64GNU
 
 fn append_arg(buf: &mut vec::ByteBuf, s: *const u8, n: u64):
     vec::bytebuf_append(&mut (*buf), s, n)
@@ -142,7 +196,9 @@ pub fn compile_c_native(t: TargetID, c_path: *const u8, c_len: u64, out_path: *c
         host_c = won_rt::won_rt_host_target_code()
     if host_c == 1:
         let f_dl = "-ldl"
+        let f_m = "-lm"
         append_arg(&mut args, f_dl.as_bytes().as_ptr(), 4)
+        append_arg(&mut args, f_m.as_bytes().as_ptr(), 3)
     if link_zlib:
         let lz = "-lz"
         append_arg(&mut args, lz.as_bytes().as_ptr(), 3)
@@ -154,6 +210,9 @@ pub fn compile_c_native(t: TargetID, c_path: *const u8, c_len: u64, out_path: *c
         TargetID::LinuxX86_64GNU => "gcc"
         TargetID::MacOSX86_64 => "clang"
         TargetID::MacOSARM64 => "clang"
+        TargetID::LinuxARM64GNU => "aarch64-linux-gnu-gcc"
+        TargetID::WindowsX86_64 => "x86_64-w64-mingw32-gcc"
+        TargetID::Wasm32WASI => "clang"
     if c_len > 0:
         var c0: u8 = 0
         unsafe:

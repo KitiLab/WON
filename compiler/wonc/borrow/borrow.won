@@ -285,10 +285,31 @@ fn check_func_borrow(src: *const u8, pc: &cfg::ProgramCFG, fidx: i64, summary: &
                 ord_scan = ord_scan + 1
                 scan_sid = cfg::stmt_next(pc, scan_sid)
 
+            // v2.4 跨块 NLL 活跃性表：若载体变量在后续可达基本块中仍有使用，则不得在本块提前释放其借用
+            var used_in_later_block = vec::i64buf_new()
+            var ul_i: i64 = 0
+            while ul_i < lcnt:
+                vec::i64buf_push(&mut used_in_later_block, 0)
+                ul_i = ul_i + 1
+            var bi_after: i64 = bi2 + 1
+            while bi_after < bcnt:
+                if vec::i64buf_get(&visited, bi_after as u64) != 0:
+                    var a_sid = cfg::block_stmt_head(pc, bst + bi_after)
+                    while a_sid >= 0:
+                        let ak = cfg::stmt_kind(pc, a_sid)
+                        let apid = cfg::stmt_place(pc, a_sid)
+                        if apid >= 0 and (ak == cfg::op_copy() or ak == cfg::op_move() or ak == cfg::op_read() or ak == cfg::op_borrow_shared() or ak == cfg::op_borrow_mut() or ak == cfg::op_reborrow() or ak == cfg::op_return()):
+                            let ars = cfg::place_root_sym(pc, apid)
+                            let alx = find_local_idx(pc, lst, lcnt, ars)
+                            if alx >= 0:
+                                vec::i64buf_set(&mut used_in_later_block, alx as u64, 1)
+                        a_sid = cfg::stmt_next(pc, a_sid)
+                bi_after = bi_after + 1
+
             var ord: i64 = 0
             var sid = cfg::block_stmt_head(pc, bb)
             while sid >= 0:
-                // NLL 释放：载体变量在本块内已过最后使用点的借用立即失效
+                // NLL 释放：仅当载体变量在后续块不再使用且在本块内已过最后使用点时才释放借用
                 var li_nll: i64 = 0
                 while li_nll < loan_cnt:
                     if vec::i64buf_get(&loans, (li_nll * 6 + 5) as u64) != 0:
@@ -297,7 +318,8 @@ fn check_func_borrow(src: *const u8, pc: &cfg::ProgramCFG, fidx: i64, summary: &
                             let clx = find_local_idx(pc, lst, lcnt, csym)
                             if clx >= 0:
                                 let lu = vec::i64buf_get(&last_use, clx as u64)
-                                if lu >= 0 and ord > lu:
+                                let later_used = vec::i64buf_get(&used_in_later_block, clx as u64)
+                                if later_used == 0 and lu >= 0 and ord > lu:
                                     vec::i64buf_set(&mut loans, (li_nll * 6 + 5) as u64, 0)
                     li_nll = li_nll + 1
 
@@ -500,6 +522,7 @@ fn check_func_borrow(src: *const u8, pc: &cfg::ProgramCFG, fidx: i64, summary: &
                 if vec::i64buf_get(&loans, (lbe * 6 + 5) as u64) != 0 and vec::i64buf_get(&loans, (lbe * 6 + 3) as u64) == 0:
                     vec::i64buf_set(&mut loans, (lbe * 6 + 5) as u64, 0)
                 lbe = lbe + 1
+            vec::i64buf_free(&mut used_in_later_block)
             vec::i64buf_free(&mut last_use)
             vec::i64buf_free(&mut cur)
         bi2 = bi2 + 1

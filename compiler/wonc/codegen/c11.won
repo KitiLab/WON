@@ -1706,13 +1706,25 @@ fn emit_expr(out: &mut vec::ByteBuf, src: *const u8, ar: &ast::AstArena, prog_id
                 emit_str(&mut (*out), ")")
                 return
             if span_eq(src, boff, blen, "Option") and span_eq(src, moff, mlen, "Some") and acnt >= 1:
-                emit_str(&mut (*out), "((_won_opt_i64_t)")
-                vec::bytebuf_push(&mut (*out), 123 as u8)
-                emit_str(&mut (*out), " .is_some = true, .val = (int64_t)(")
-                emit_expr(&mut (*out), src, ar, prog_id, vec::i64buf_get(&(ar.extra), ast_st), ret_ty, ptr_vars, &mut (*ctx))
-                emit_str(&mut (*out), ") ")
-                vec::bytebuf_push(&mut (*out), 125 as u8)
-                emit_str(&mut (*out), ")")
+                let pool = ctx.mt.pool.ptr as *const u8
+                if ctx.ret_canon_len > 8 and mono::span_starts_with(pool, ctx.ret_canon_off, ctx.ret_canon_len, "Option__") and !mono::is_int_like_canon(pool, ctx.ret_canon_off + 8, ctx.ret_canon_len - 8):
+                    emit_str(&mut (*out), "((")
+                    emit_span(&mut (*out), pool, ctx.ret_canon_off, ctx.ret_canon_len)
+                    emit_str(&mut (*out), ")")
+                    vec::bytebuf_push(&mut (*out), 123 as u8)
+                    emit_str(&mut (*out), " .is_some = true, .val = ")
+                    emit_expr(&mut (*out), src, ar, prog_id, vec::i64buf_get(&(ar.extra), ast_st), ret_ty, ptr_vars, &mut (*ctx))
+                    emit_str(&mut (*out), " ")
+                    vec::bytebuf_push(&mut (*out), 125 as u8)
+                    emit_str(&mut (*out), ")")
+                else:
+                    emit_str(&mut (*out), "((_won_opt_i64_t)")
+                    vec::bytebuf_push(&mut (*out), 123 as u8)
+                    emit_str(&mut (*out), " .is_some = true, .val = (int64_t)(")
+                    emit_expr(&mut (*out), src, ar, prog_id, vec::i64buf_get(&(ar.extra), ast_st), ret_ty, ptr_vars, &mut (*ctx))
+                    emit_str(&mut (*out), ") ")
+                    vec::bytebuf_push(&mut (*out), 125 as u8)
+                    emit_str(&mut (*out), ")")
                 return
             if span_eq(src, boff, blen, "Result") and span_eq(src, moff, mlen, "Ok") and acnt >= 1:
                 emit_str(&mut (*out), "((_won_res_i64_str_t)")
@@ -1780,7 +1792,7 @@ fn emit_expr(out: &mut vec::ByteBuf, src: *const u8, ar: &ast::AstArena, prog_id
                     ai = ai + 1
                 emit_str(&mut (*out), ")")
                 return
-            if span_eq(src, boff, blen, "won_py_rt") or span_eq(src, boff, blen, "won_sec_rt") or span_eq(src, boff, blen, "won_sqlite_rt") or span_eq(src, boff, blen, "won_curl_rt"):
+            if span_eq(src, boff, blen, "won_py_rt") or span_eq(src, boff, blen, "won_sec_rt") or span_eq(src, boff, blen, "won_sqlite_rt") or span_eq(src, boff, blen, "won_curl_rt") or span_eq(src, boff, blen, "won_dlpack_rt"):
                 emit_span(&mut (*out), src, moff, mlen)
                 emit_str(&mut (*out), "(")
                 var ai: u64 = 0
@@ -1806,11 +1818,21 @@ fn emit_expr(out: &mut vec::ByteBuf, src: *const u8, ar: &ast::AstArena, prog_id
     if nk == ast::nk_path():
         let base_e = ast::node_a(ar, eid)
         if base_e >= 0 and ast::node_kind(ar, base_e) == ast::nk_ident() and span_eq(src, ast::node_off(ar, base_e), ast::node_len(ar, base_e), "Option") and span_eq(src, ast::node_off(ar, eid), ast::node_len(ar, eid), "None"):
-            emit_str(&mut (*out), "((_won_opt_i64_t)")
-            vec::bytebuf_push(&mut (*out), 123 as u8)
-            emit_str(&mut (*out), " .is_some = false, .val = 0 ")
-            vec::bytebuf_push(&mut (*out), 125 as u8)
-            emit_str(&mut (*out), ")")
+            let pool = ctx.mt.pool.ptr as *const u8
+            if ctx.ret_canon_len > 8 and mono::span_starts_with(pool, ctx.ret_canon_off, ctx.ret_canon_len, "Option__") and !mono::is_int_like_canon(pool, ctx.ret_canon_off + 8, ctx.ret_canon_len - 8):
+                emit_str(&mut (*out), "((")
+                emit_span(&mut (*out), pool, ctx.ret_canon_off, ctx.ret_canon_len)
+                emit_str(&mut (*out), ")")
+                vec::bytebuf_push(&mut (*out), 123 as u8)
+                emit_str(&mut (*out), " .is_some = false ")
+                vec::bytebuf_push(&mut (*out), 125 as u8)
+                emit_str(&mut (*out), ")")
+            else:
+                emit_str(&mut (*out), "((_won_opt_i64_t)")
+                vec::bytebuf_push(&mut (*out), 123 as u8)
+                emit_str(&mut (*out), " .is_some = false, .val = 0 ")
+                vec::bytebuf_push(&mut (*out), 125 as u8)
+                emit_str(&mut (*out), ")")
             return
         if ast::node_b(ar, eid) >= 0 and ast::node_c(ar, eid) > 0:
             let pbst = ast::node_b(ar, eid) as u64
