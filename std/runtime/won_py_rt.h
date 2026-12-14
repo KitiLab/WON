@@ -15,6 +15,7 @@
 #endif
 
 #include <limits.h>
+#include <pthread.h>
 #include <stdint.h>
 #include <stddef.h>
 #include <stdlib.h>
@@ -75,100 +76,130 @@ static inline int32_t won_py_run_simple(const uint8_t* code, uint64_t code_len) 
     if (!Py_IsInitialized()) return -1;
     char* cstr = won_py_dup_cstr(code, code_len);
     if (!cstr) return -1;
+    PyGILState_STATE gstate = PyGILState_Ensure();
     int rc = PyRun_SimpleString(cstr);
+    PyGILState_Release(gstate);
     free(cstr);
     return (int32_t)rc;
 }
 
 static inline void* won_py_from_i64(int64_t v) {
     if (!Py_IsInitialized()) return NULL;
-    return (void*)PyLong_FromLongLong((long long)v);
+    PyGILState_STATE gstate = PyGILState_Ensure();
+    void* out = (void*)PyLong_FromLongLong((long long)v);
+    PyGILState_Release(gstate);
+    return out;
 }
 
 static inline int64_t won_py_to_i64(void* obj, int64_t fallback) {
     if (!Py_IsInitialized() || !obj) return fallback;
+    PyGILState_STATE gstate = PyGILState_Ensure();
     long long v = PyLong_AsLongLong((PyObject*)obj);
+    int64_t out = (int64_t)v;
     if (v == -1 && PyErr_Occurred()) {
         PyErr_Clear();
-        return fallback;
+        out = fallback;
     }
-    return (int64_t)v;
+    PyGILState_Release(gstate);
+    return out;
 }
 
 static inline void* won_py_from_f64(double v) {
     if (!Py_IsInitialized()) return NULL;
-    return (void*)PyFloat_FromDouble(v);
+    PyGILState_STATE gstate = PyGILState_Ensure();
+    void* out = (void*)PyFloat_FromDouble(v);
+    PyGILState_Release(gstate);
+    return out;
 }
 
 static inline double won_py_to_f64(void* obj, double fallback) {
     if (!Py_IsInitialized() || !obj) return fallback;
+    PyGILState_STATE gstate = PyGILState_Ensure();
     double v = PyFloat_AsDouble((PyObject*)obj);
     if (v == -1.0 && PyErr_Occurred()) {
         PyErr_Clear();
-        return fallback;
+        v = fallback;
     }
+    PyGILState_Release(gstate);
     return v;
 }
 
 static inline void* won_py_from_str(const uint8_t* s, uint64_t len) {
     if (!Py_IsInitialized()) return NULL;
-    return (void*)PyUnicode_FromStringAndSize((const char*)s, (Py_ssize_t)len);
+    if (len > (uint64_t)PTRDIFF_MAX) return NULL;
+    PyGILState_STATE gstate = PyGILState_Ensure();
+    void* out = (void*)PyUnicode_FromStringAndSize((const char*)s, (Py_ssize_t)len);
+    PyGILState_Release(gstate);
+    return out;
 }
 
 static inline void won_py_decref(void* obj) {
     if (Py_IsInitialized() && obj) {
+        PyGILState_STATE gstate = PyGILState_Ensure();
         Py_DecRef((PyObject*)obj);
+        PyGILState_Release(gstate);
     }
 }
 
 static inline int32_t won_py_set_main_obj(const uint8_t* name, uint64_t name_len, void* obj) {
     if (!Py_IsInitialized() || !obj) return -1;
-    PyObject* main_mod = PyImport_AddModule("__main__");
-    if (!main_mod) return -1;
-    PyObject* globals = PyModule_GetDict(main_mod);
-    if (!globals) return -1;
     char* cname = won_py_dup_cstr(name, name_len);
     if (!cname) return -1;
-    int rc = PyDict_SetItemString(globals, cname, (PyObject*)obj);
+    PyGILState_STATE gstate = PyGILState_Ensure();
+    int rc = -1;
+    PyObject* main_mod = PyImport_AddModule("__main__");
+    if (main_mod) {
+        PyObject* globals = PyModule_GetDict(main_mod);
+        if (globals) {
+            rc = PyDict_SetItemString(globals, cname, (PyObject*)obj);
+        }
+    }
+    PyGILState_Release(gstate);
     free(cname);
     return (int32_t)rc;
 }
 
 static inline int64_t won_py_eval_i64(const uint8_t* expr, uint64_t expr_len, int64_t fallback) {
     if (!Py_IsInitialized()) return fallback;
-    PyObject* main_mod = PyImport_AddModule("__main__");
-    if (!main_mod) return fallback;
-    PyObject* globals = PyModule_GetDict(main_mod);
-    if (!globals) return fallback;
     char* cexpr = won_py_dup_cstr(expr, expr_len);
     if (!cexpr) return fallback;
-    PyObject* res = PyRun_String(cexpr, Py_eval_input, globals, globals);
-    free(cexpr);
-    if (!res) {
-        PyErr_Clear();
-        return fallback;
+    PyGILState_STATE gstate = PyGILState_Ensure();
+    int64_t out = fallback;
+    PyObject* main_mod = PyImport_AddModule("__main__");
+    PyObject* globals = main_mod ? PyModule_GetDict(main_mod) : NULL;
+    if (globals) {
+        PyObject* res = PyRun_String(cexpr, Py_eval_input, globals, globals);
+        if (!res) {
+            PyErr_Clear();
+        } else {
+            out = won_py_to_i64((void*)res, fallback);
+            Py_DecRef(res);
+        }
     }
-    int64_t out = won_py_to_i64((void*)res, fallback);
-    Py_DecRef(res);
+    PyGILState_Release(gstate);
+    free(cexpr);
     return out;
 }
 
 static inline double won_py_eval_f64(const uint8_t* expr, uint64_t expr_len, double fallback) {
     if (!Py_IsInitialized()) return fallback;
-    PyObject* main_mod = PyImport_AddModule("__main__");
-    if (!main_mod) return fallback;
-    PyObject* globals = PyModule_GetDict(main_mod);
-    if (!globals) return fallback;
     char* cexpr = won_py_dup_cstr(expr, expr_len);
     if (!cexpr) return fallback;
-    PyObject* res = PyRun_String(cexpr, Py_eval_input, globals, globals);
-    free(cexpr);
-    if (!res) {
-        PyErr_Clear();
-        return fallback;
+    PyGILState_STATE gstate = PyGILState_Ensure();
+    double out = fallback;
+    PyObject* main_mod = PyImport_AddModule("__main__");
+    PyObject* globals = main_mod ? PyModule_GetDict(main_mod) : NULL;
+    if (globals) {
+        PyObject* res = PyRun_String(cexpr, Py_eval_input, globals, globals);
+        if (!res) {
+            PyErr_Clear();
+        } else {
+            out = won_py_to_f64((void*)res, fallback);
+            Py_DecRef(res);
+        }
     }
-    double out = won_py_to_f64((void*)res, fallback);
-    Py_DecRef(res);
+    PyGILState_Release(gstate);
+    free(cexpr);
     return out;
 }
 
@@ -218,14 +249,18 @@ static inline int32_t won_py_has_module(const uint8_t* name, uint64_t name_len) 
     if (!Py_IsInitialized()) return 0;
     char* cname = won_py_dup_cstr(name, name_len);
     if (!cname) return 0;
+    PyGILState_STATE gstate = PyGILState_Ensure();
     PyObject* mod = PyImport_ImportModule(cname);
-    free(cname);
+    int32_t found = 0;
     if (!mod) {
         PyErr_Clear();
-        return 0;
+    } else {
+        Py_DecRef(mod);
+        found = 1;
     }
-    Py_DecRef(mod);
-    return 1;
+    PyGILState_Release(gstate);
+    free(cname);
+    return found;
 }
 
 #else
@@ -251,12 +286,17 @@ typedef struct {
     void* (*PyMemoryView_FromMemory)(char*, intptr_t, int);
     void* (*PyErr_Occurred)(void);
     void (*PyErr_Clear)(void);
+    int (*PyGILState_Ensure)(void);
+    void (*PyGILState_Release)(int);
 } won_py_api_t;
 
 static inline won_py_api_t* won_py_api_state(void) {
     static won_py_api_t api;
     return &api;
 }
+
+static pthread_once_t won_py_g_once = PTHREAD_ONCE_INIT;
+static int32_t won_py_g_load_rc = -1;
 
 static inline int won_py_load_sym(void* handle, const char* sym_name, void* fn_ptr_out) {
     void* sym = dlsym(handle, sym_name);
@@ -265,14 +305,30 @@ static inline int won_py_load_sym(void* handle, const char* sym_name, void* fn_p
     return 0;
 }
 
+static inline int won_py_gil_acquire(const won_py_api_t* api, int* state_out) {
+    if (api && api->PyGILState_Ensure && api->PyGILState_Release) {
+        *state_out = api->PyGILState_Ensure();
+        return 1;
+    }
+    *state_out = 0;
+    return 0;
+}
+
+static inline void won_py_gil_release(const won_py_api_t* api, int acquired, int state) {
+    if (acquired && api && api->PyGILState_Release) {
+        api->PyGILState_Release(state);
+    }
+}
+
 static inline int32_t won_py_mode_code(void) {
     return 0;
 }
 
-static inline int32_t won_py_ensure_loaded(void) {
+static void won_py_init_once(void) {
     won_py_api_t* api = won_py_api_state();
     if (api->handle != NULL) {
-        return 0;
+        won_py_g_load_rc = 0;
+        return;
     }
 
     void* h = NULL;
@@ -312,7 +368,8 @@ static inline int32_t won_py_ensure_loaded(void) {
         h = dlopen(candidates[i], RTLD_NOW | RTLD_GLOBAL);
     }
     if (!h) {
-        return -1;
+        won_py_g_load_rc = -1;
+        return;
     }
 
     if (won_py_load_sym(h, "Py_InitializeEx", &api->Py_InitializeEx) != 0 ||
@@ -335,11 +392,21 @@ static inline int32_t won_py_ensure_loaded(void) {
         won_py_load_sym(h, "PyErr_Clear", &api->PyErr_Clear) != 0) {
         dlclose(h);
         memset(api, 0, sizeof(*api));
-        return -2;
+        won_py_g_load_rc = -2;
+        return;
     }
 
+    /* 解析 GIL 状态 API（CPython 3.x 标准符号，多线程调用安全） */
+    (void)won_py_load_sym(h, "PyGILState_Ensure", &api->PyGILState_Ensure);
+    (void)won_py_load_sym(h, "PyGILState_Release", &api->PyGILState_Release);
+
     api->handle = h;
-    return 0;
+    won_py_g_load_rc = 0;
+}
+
+static inline int32_t won_py_ensure_loaded(void) {
+    pthread_once(&won_py_g_once, won_py_init_once);
+    return won_py_g_load_rc;
 }
 
 static inline int32_t won_py_init(void) {
@@ -372,7 +439,10 @@ static inline int32_t won_py_run_simple(const uint8_t* code, uint64_t code_len) 
     if (!won_py_is_initialized()) return -1;
     char* cstr = won_py_dup_cstr(code, code_len);
     if (!cstr) return -1;
+    int gstate = 0;
+    int gacq = won_py_gil_acquire(api, &gstate);
     int rc = api->PyRun_SimpleString(cstr);
+    won_py_gil_release(api, gacq, gstate);
     free(cstr);
     return (int32_t)rc;
 }
@@ -380,60 +450,89 @@ static inline int32_t won_py_run_simple(const uint8_t* code, uint64_t code_len) 
 static inline void* won_py_from_i64(int64_t v) {
     won_py_api_t* api = won_py_api_state();
     if (!won_py_is_initialized()) return NULL;
-    return api->PyLong_FromLongLong((long long)v);
+    int gstate = 0;
+    int gacq = won_py_gil_acquire(api, &gstate);
+    void* out = api->PyLong_FromLongLong((long long)v);
+    won_py_gil_release(api, gacq, gstate);
+    return out;
 }
 
 static inline int64_t won_py_to_i64(void* obj, int64_t fallback) {
     won_py_api_t* api = won_py_api_state();
     if (!won_py_is_initialized() || !obj) return fallback;
+    int gstate = 0;
+    int gacq = won_py_gil_acquire(api, &gstate);
     long long v = api->PyLong_AsLongLong(obj);
+    int64_t out = (int64_t)v;
     if (v == -1 && api->PyErr_Occurred()) {
         api->PyErr_Clear();
-        return fallback;
+        out = fallback;
     }
-    return (int64_t)v;
+    won_py_gil_release(api, gacq, gstate);
+    return out;
 }
 
 static inline void* won_py_from_f64(double v) {
     won_py_api_t* api = won_py_api_state();
     if (!won_py_is_initialized()) return NULL;
-    return api->PyFloat_FromDouble(v);
+    int gstate = 0;
+    int gacq = won_py_gil_acquire(api, &gstate);
+    void* out = api->PyFloat_FromDouble(v);
+    won_py_gil_release(api, gacq, gstate);
+    return out;
 }
 
 static inline double won_py_to_f64(void* obj, double fallback) {
     won_py_api_t* api = won_py_api_state();
     if (!won_py_is_initialized() || !obj) return fallback;
+    int gstate = 0;
+    int gacq = won_py_gil_acquire(api, &gstate);
     double v = api->PyFloat_AsDouble(obj);
     if (v == -1.0 && api->PyErr_Occurred()) {
         api->PyErr_Clear();
-        return fallback;
+        v = fallback;
     }
+    won_py_gil_release(api, gacq, gstate);
     return v;
 }
 
 static inline void* won_py_from_str(const uint8_t* s, uint64_t len) {
     won_py_api_t* api = won_py_api_state();
     if (!won_py_is_initialized()) return NULL;
-    return api->PyUnicode_FromStringAndSize((const char*)s, (intptr_t)len);
+    if (len > (uint64_t)PTRDIFF_MAX) return NULL;
+    int gstate = 0;
+    int gacq = won_py_gil_acquire(api, &gstate);
+    void* out = api->PyUnicode_FromStringAndSize((const char*)s, (intptr_t)len);
+    won_py_gil_release(api, gacq, gstate);
+    return out;
 }
 
 static inline void won_py_decref(void* obj) {
     won_py_api_t* api = won_py_api_state();
     if (won_py_is_initialized() && obj) {
+        int gstate = 0;
+        int gacq = won_py_gil_acquire(api, &gstate);
         api->Py_DecRef(obj);
+        won_py_gil_release(api, gacq, gstate);
     }
 }
 
 static inline int32_t won_py_set_main_obj(const uint8_t* name, uint64_t name_len, void* obj) {
     won_py_api_t* api = won_py_api_state();
     if (!won_py_is_initialized() || !obj) return -1;
-    void* main_mod = api->PyImport_AddModule("__main__");
-    if (!main_mod) return -1;
-    void* globals = api->PyModule_GetDict(main_mod);
-    if (!globals) return -1;
     char* cname = won_py_dup_cstr(name, name_len);
     if (!cname) return -1;
-    int rc = api->PyDict_SetItemString(globals, cname, obj);
+    int gstate = 0;
+    int gacq = won_py_gil_acquire(api, &gstate);
+    int rc = -1;
+    void* main_mod = api->PyImport_AddModule("__main__");
+    if (main_mod) {
+        void* globals = api->PyModule_GetDict(main_mod);
+        if (globals) {
+            rc = api->PyDict_SetItemString(globals, cname, obj);
+        }
+    }
+    won_py_gil_release(api, gacq, gstate);
     free(cname);
     return (int32_t)rc;
 }
@@ -441,40 +540,48 @@ static inline int32_t won_py_set_main_obj(const uint8_t* name, uint64_t name_len
 static inline int64_t won_py_eval_i64(const uint8_t* expr, uint64_t expr_len, int64_t fallback) {
     won_py_api_t* api = won_py_api_state();
     if (!won_py_is_initialized()) return fallback;
-    void* main_mod = api->PyImport_AddModule("__main__");
-    if (!main_mod) return fallback;
-    void* globals = api->PyModule_GetDict(main_mod);
-    if (!globals) return fallback;
     char* cexpr = won_py_dup_cstr(expr, expr_len);
     if (!cexpr) return fallback;
-    void* res = api->PyRun_String(cexpr, WON_PY_EVAL_INPUT, globals, globals);
-    free(cexpr);
-    if (!res) {
-        api->PyErr_Clear();
-        return fallback;
+    int gstate = 0;
+    int gacq = won_py_gil_acquire(api, &gstate);
+    int64_t out = fallback;
+    void* main_mod = api->PyImport_AddModule("__main__");
+    void* globals = main_mod ? api->PyModule_GetDict(main_mod) : NULL;
+    if (globals) {
+        void* res = api->PyRun_String(cexpr, WON_PY_EVAL_INPUT, globals, globals);
+        if (!res) {
+            api->PyErr_Clear();
+        } else {
+            out = won_py_to_i64(res, fallback);
+            api->Py_DecRef(res);
+        }
     }
-    int64_t out = won_py_to_i64(res, fallback);
-    api->Py_DecRef(res);
+    won_py_gil_release(api, gacq, gstate);
+    free(cexpr);
     return out;
 }
 
 static inline double won_py_eval_f64(const uint8_t* expr, uint64_t expr_len, double fallback) {
     won_py_api_t* api = won_py_api_state();
     if (!won_py_is_initialized()) return fallback;
-    void* main_mod = api->PyImport_AddModule("__main__");
-    if (!main_mod) return fallback;
-    void* globals = api->PyModule_GetDict(main_mod);
-    if (!globals) return fallback;
     char* cexpr = won_py_dup_cstr(expr, expr_len);
     if (!cexpr) return fallback;
-    void* res = api->PyRun_String(cexpr, WON_PY_EVAL_INPUT, globals, globals);
-    free(cexpr);
-    if (!res) {
-        api->PyErr_Clear();
-        return fallback;
+    int gstate = 0;
+    int gacq = won_py_gil_acquire(api, &gstate);
+    double out = fallback;
+    void* main_mod = api->PyImport_AddModule("__main__");
+    void* globals = main_mod ? api->PyModule_GetDict(main_mod) : NULL;
+    if (globals) {
+        void* res = api->PyRun_String(cexpr, WON_PY_EVAL_INPUT, globals, globals);
+        if (!res) {
+            api->PyErr_Clear();
+        } else {
+            out = won_py_to_f64(res, fallback);
+            api->Py_DecRef(res);
+        }
     }
-    double out = won_py_to_f64(res, fallback);
-    api->Py_DecRef(res);
+    won_py_gil_release(api, gacq, gstate);
+    free(cexpr);
     return out;
 }
 
@@ -485,15 +592,19 @@ static inline int32_t won_py_bind_i64_buffer_zerocopy(
     won_py_api_t* api = won_py_api_state();
     if (!won_py_is_initialized() || !data) return -1;
     if (elem_count > (uint64_t)(PTRDIFF_MAX / sizeof(int64_t))) return -1;
+    int gstate = 0;
+    int gacq = won_py_gil_acquire(api, &gstate);
     intptr_t nbytes = (intptr_t)(elem_count * sizeof(int64_t));
     int flags = writable ? WON_PY_BUF_WRITE : WON_PY_BUF_READ;
     void* mv = api->PyMemoryView_FromMemory((char*)data, nbytes, flags);
     if (!mv) {
         api->PyErr_Clear();
+        won_py_gil_release(api, gacq, gstate);
         return -1;
     }
     int32_t rc = won_py_set_main_obj(name, name_len, mv);
     api->Py_DecRef(mv);
+    won_py_gil_release(api, gacq, gstate);
     return rc;
 }
 
@@ -504,15 +615,19 @@ static inline int32_t won_py_bind_f64_buffer_zerocopy(
     won_py_api_t* api = won_py_api_state();
     if (!won_py_is_initialized() || !data) return -1;
     if (elem_count > (uint64_t)(PTRDIFF_MAX / sizeof(double))) return -1;
+    int gstate = 0;
+    int gacq = won_py_gil_acquire(api, &gstate);
     intptr_t nbytes = (intptr_t)(elem_count * sizeof(double));
     int flags = writable ? WON_PY_BUF_WRITE : WON_PY_BUF_READ;
     void* mv = api->PyMemoryView_FromMemory((char*)data, nbytes, flags);
     if (!mv) {
         api->PyErr_Clear();
+        won_py_gil_release(api, gacq, gstate);
         return -1;
     }
     int32_t rc = won_py_set_main_obj(name, name_len, mv);
     api->Py_DecRef(mv);
+    won_py_gil_release(api, gacq, gstate);
     return rc;
 }
 
@@ -521,14 +636,19 @@ static inline int32_t won_py_has_module(const uint8_t* name, uint64_t name_len) 
     if (!won_py_is_initialized()) return 0;
     char* cname = won_py_dup_cstr(name, name_len);
     if (!cname) return 0;
+    int gstate = 0;
+    int gacq = won_py_gil_acquire(api, &gstate);
     void* mod = api->PyImport_ImportModule(cname);
-    free(cname);
+    int32_t found = 0;
     if (!mod) {
         api->PyErr_Clear();
-        return 0;
+    } else {
+        api->Py_DecRef(mod);
+        found = 1;
     }
-    api->Py_DecRef(mod);
-    return 1;
+    won_py_gil_release(api, gacq, gstate);
+    free(cname);
+    return found;
 }
 
 #endif /* WON_EMBED_PYTHON_DIRECT */

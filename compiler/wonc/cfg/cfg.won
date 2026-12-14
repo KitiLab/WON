@@ -1158,8 +1158,11 @@ fn lower_stmt(src: *const u8, ar: &ast::AstArena, sid: i64, tctx: &mut types::Ty
     if nk == ast::nk_return():
         let rv = ast::node_a(ar, sid)
         let rtmp = lower_expr(src, ar, rv, &mut (*tctx), symtab, &mut (*fb), &mut (*pc))
+        var rpid = invalid_place()
+        if rv >= 0 and rtmp <= 0:
+            rpid = lower_place(src, ar, rv, &(*tctx), symtab, &(*fb), &mut (*pc))
         fb_emit_unwind_to(&(*fb), &mut (*pc), 0, soff)
-        emit_stmt(&mut (*pc), fb.cur_bb, op_return(), invalid_place(), 0, fb_cur_scope(&(*fb)), soff, 0, 0, invalid_place(), 0, rtmp)
+        emit_stmt(&mut (*pc), fb.cur_bb, op_return(), rpid, 0, fb_cur_scope(&(*fb)), soff, 0, 0, invalid_place(), 0, rtmp)
         set_term_goto(&mut (*pc), fb.cur_bb, fb.exit_bb, soff)
         // 后续紧跟的死代码落入显式 unreachable 块
         let unreach_bb = add_block(&mut (*pc), fb.fn_idx, lbl_unreachable())

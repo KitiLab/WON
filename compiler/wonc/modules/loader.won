@@ -237,9 +237,19 @@ fn load_mod_recursive(l: &mut ModLoader, path: *const u8, plen: u64, mod_key: *c
             var dep_path = vec::bytebuf_new()
             var dep_key = vec::bytebuf_new()
             var dep_alias = vec::bytebuf_new()
+            var imp_ok: bool = false
             unsafe:
                 let imp_p = won_rt::won_rt_ptr_add(src as *mut unit, pos + 7) as *const u8
-                resolve_import_path(&(*l), imp_p, imp_end - (pos + 7), &mut dep_path, &mut dep_key, &mut dep_alias)
+                imp_ok = resolve_import_path(&(*l), imp_p, imp_end - (pos + 7), &mut dep_path, &mut dep_key, &mut dep_alias)
+            if not imp_ok:
+                let err_code = "WON-MOD-002"
+                let err_msg = "invalid module import path (path traversal or illegal character)"
+                diag::report_add_error(&mut (*rep), err_code.as_bytes().as_ptr(), err_code.len() as u64, err_msg.as_bytes().as_ptr(), err_msg.len() as u64, 1, 1)
+                vec::bytebuf_free(&mut dep_path)
+                vec::bytebuf_free(&mut dep_key)
+                vec::bytebuf_free(&mut dep_alias)
+                pos = line_end + 1
+                continue
             if !(files::file_exists(dep_path.ptr as *const u8, dep_path.len)):
                 var last_sl: i64 = -1
                 var si: u64 = 0

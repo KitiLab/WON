@@ -653,6 +653,21 @@ fn main() -> i32:
     let entry_line_off = loaded_prog.entry_line_offset
     let entry_first_line = loaded_prog.entry_first_line
     if merged_src.len == 0 or diag::report_has_errors(&rep):
+        if diag::report_has_errors(&rep):
+            var leb = vec::bytebuf_new()
+            jb_str(&mut leb, "[ERROR] ")
+            if rep.first_code_len > 0:
+                unsafe:
+                    let lcp = won_rt::won_rt_ptr_add(rep.pool.ptr as *mut unit, rep.first_code_off) as *const u8
+                    vec::bytebuf_append(&mut leb, lcp, rep.first_code_len)
+            jb_str(&mut leb, ": ")
+            if rep.first_msg_len > 0:
+                unsafe:
+                    let lmp = won_rt::won_rt_ptr_add(rep.pool.ptr as *mut unit, rep.first_msg_off) as *const u8
+                    vec::bytebuf_append(&mut leb, lmp, rep.first_msg_len)
+            jb_str(&mut leb, "\n")
+            write_stdout_buf(&leb)
+            vec::bytebuf_free(&mut leb)
         println("wonc error: failed to load input program")
         vec::bytebuf_free(&mut merged_src)
         diag::report_free(&mut rep)

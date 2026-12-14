@@ -2767,6 +2767,8 @@ fn emit_stmt(out: &mut vec::ByteBuf, src: *const u8, ar: &ast::AstArena, prog_id
         ctx.loop_drop_depth = prev_ld
         return
     if nk == ast::nk_for():
+        let prev_ld_f = ctx.loop_drop_depth
+        ctx.loop_drop_depth = ctx.drop_stack.len / 3
         let voff = ast::node_off(ar, sid)
         let vlen = ast::node_len(ar, sid)
         let iter_e = ast::node_a(ar, sid)
@@ -2795,6 +2797,7 @@ fn emit_stmt(out: &mut vec::ByteBuf, src: *const u8, ar: &ast::AstArena, prog_id
             emit_stmt(&mut (*out), src, ar, prog_id, tp, fblk, ret_ty, &mut (*ptr_vars), &mut (*ctx))
             vec::bytebuf_push(&mut (*out), 125 as u8)
             emit_str(&mut (*out), "\n")
+            ctx.loop_drop_depth = prev_ld_f
             return
         emit_str(&mut (*out), "for (size_t _fi = 0; _fi < (")
         emit_expr(&mut (*out), src, ar, prog_id, iter_e, ret_ty, &(*ptr_vars), &mut (*ctx))
@@ -2808,6 +2811,7 @@ fn emit_stmt(out: &mut vec::ByteBuf, src: *const u8, ar: &ast::AstArena, prog_id
         emit_stmt(&mut (*out), src, ar, prog_id, tp, fblk, ret_ty, &mut (*ptr_vars), &mut (*ctx))
         vec::bytebuf_push(&mut (*out), 125 as u8)
         emit_str(&mut (*out), "\n")
+        ctx.loop_drop_depth = prev_ld_f
         return
     if nk == ast::nk_scope():
         let sv_off = ast::node_b(ar, sid) as u64

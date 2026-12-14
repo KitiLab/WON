@@ -472,7 +472,7 @@ fn check_func_borrow(src: *const u8, pc: &cfg::ProgramCFG, fidx: i64, summary: &
                     elif pid >= 0:
                         let rsym_ret = cfg::place_root_sym(pc, pid)
                         let lidx_ret = find_local_idx(pc, lst, lcnt, rsym_ret)
-                        if lidx_ret >= 0 and vec::i64buf_get(&loc_orig, lidx_ret as u64) == origin_local():
+                        if lidx_ret >= 0 and vec::i64buf_get(&loc_orig, (lidx_ret * 3) as u64) == origin_local():
                             emit_borrow_err(&mut (*rep), src, soff, "WON-MEM-003", "cannot return reference to local variable")
 
                 elif sk == cfg::op_call():
