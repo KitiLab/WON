@@ -1,0 +1,39 @@
+import std::collections::vec
+import std::python::cpython
+
+// v1.5 旗舰示例 3：WON + 零拷贝嵌入式 CPython / NumPy 数值流水线
+
+fn main() -> i32:
+    if not cpython::init():
+        println("ERROR: cpython init failed")
+        return 1
+
+    var signal = vec::i64buf_new()
+    var i: i64 = 1
+    while i <= 16:
+        let _ = vec::i64buf_push(&mut signal, i * 5)
+        i = i + 1
+
+    if not cpython::bind_i64buf_zerocopy("won_signal", &mut signal, true):
+        vec::i64buf_free(&mut signal)
+        return 2
+
+    // 在进程内通过 PyMemoryView 零拷贝视图计算加权变换（自动适配已安装 NumPy 或纯 Python）
+    let py_code = "view = won_signal.cast('q')\nfor idx in range(len(view)):\n    view[idx] = view[idx] * 3 + 1\n"
+    let r1 = cpython::run(py_code)
+    let py_sum = cpython::eval_i64("sum(view)", 0)
+    let r2 = cpython::run("del view, won_signal")
+    let r3 = cpython::finalize()
+
+    var won_sum: i64 = 0
+    var k: u64 = 0
+    while k < signal.len:
+        won_sum = won_sum + vec::i64buf_get(&signal, k)
+        k = k + 1
+    vec::i64buf_free(&mut signal)
+
+    // sum_{i=1..16} (15*i + 1) = 15 * 136 + 16 = 2056
+    if r1 and r2 and r3 and py_sum == 2056 and won_sum == 2056:
+        println(f"SHOWCASE_3_WON_PYTHON_ZEROCOPY_OK: sum={won_sum}")
+        return 0
+    return 3

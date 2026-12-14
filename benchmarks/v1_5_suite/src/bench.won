@@ -1,0 +1,49 @@
+#import <won_rt.h>
+import std::collections::vec
+import std::time::time
+
+// WON v1.5 基准测试内核：fib_30, fnv1a_5m, array_sum_2m
+
+fn fib(n: i64) -> i64:
+    if n <= 1:
+        return n
+    return fib(n - 1) + fib(n - 2)
+
+fn fnv1a_5m() -> u64:
+    var h: u64 = 14695981039346656037
+    var i: u64 = 0
+    while i < 5000000:
+        h = h ^ (i & 255)
+        h = h * 1099511628211
+        i = i + 1
+    return h
+
+fn array_sum_2m() -> i64:
+    var buf = vec::i64buf_new()
+    var i: i64 = 0
+    while i < 2000000:
+        let _ = vec::i64buf_push(&mut buf, i)
+        i = i + 1
+    var total: i64 = 0
+    var j: u64 = 0
+    while j < 2000000:
+        total = total + vec::i64buf_get(&buf, j)
+        j = j + 1
+    vec::i64buf_free(&mut buf)
+    return total
+
+fn main() -> i64:
+    let t0 = time::monotonic_ns()
+    let f = fib(30)
+    let t1 = time::monotonic_ns()
+    let h = fnv1a_5m()
+    let t2 = time::monotonic_ns()
+    let s = array_sum_2m()
+    let t3 = time::monotonic_ns()
+    if f != 832040 or s != 1999999000000:
+        return 1
+    let fib_us = (t1 - t0) / 1000
+    let fnv_us = (t2 - t1) / 1000
+    let arr_us = (t3 - t2) / 1000
+    println(f"fib_us={fib_us} fnv_us={fnv_us} arr_us={arr_us} fib={f} fnv={h} arr={s}")
+    return 0

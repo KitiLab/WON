@@ -78,6 +78,7 @@ echo "==> [6/8] Running Phase 4 security audit, hardened build, ASan+UBSan fuzzi
 
 echo "==> [7/8] Packaging and verifying Phase 5 v1.0.0 standalone release bundle..."
 (cd "${REPO_ROOT}" && python3 tools/package_release.py --wonc "${TMP_DIR}/wonc2" --out-dir "${TMP_DIR}/dist" --verify)
+(cd "${REPO_ROOT}" && python3 tools/test_v1_5_release.py --wonc "${TMP_DIR}/wonc2")
 
 echo "==> [8/8] Verifying Phase 6 embedded Python zero-copy example (dlopen + direct <Python.h>)..."
 DETECTED_LIBPY="$(python3 - << 'PYEOF'

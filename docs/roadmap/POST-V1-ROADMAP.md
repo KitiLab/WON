@@ -1,6 +1,6 @@
 # WON Post-v1.0 Desirability & Adoption Roadmap (`v1.1` → `v2.0`)
 
-> **Status**: `ACTIVE` (`v1.0.0-selfhosted` through `v1.4` `IMPLEMENTED`; `v1.5`–`v2.0` `PLANNED`)
+> **Status**: `ACTIVE` (`v1.0.0-selfhosted` through `v1.5` `IMPLEMENTED`; `v2.0` `PLANNED`)
 > **Date**: 2026-12-14
 > **Parent Blueprint**: [Roadmap Overview](../roadmap.md)
 
@@ -23,7 +23,7 @@ Every release preserves the non-negotiable Go-free self-hosted bootstrap converg
 | **v1.2** | Real Generics & Auto-Memory | Monomorphized `Vec[T]`, `HashMap[K, V]`, `Mutex[T]`, `Channel[T]`, `Shared[T]`/`Arc[T]` with automatic LIFO `Drop`, closures, and `scope s:` / `s.spawn:` | `IMPLEMENTED` |
 | **v1.3** | Batteries-Included Stdlib & C Interop | Real `std::json`, `std::net::http`, `std::time`, `std::rand`, `std::fs`, C Interop Stage 2 + official **SQLite** & **libcurl** bindings | `IMPLEMENTED` |
 | **v1.4** | Native `won` CLI, Live `won query` & AI Loop | Single native `won` binary, live TIR semantic queries for LSP/AI agents, rich caret diagnostics | `IMPLEMENTED` |
-| **v1.5** | Public Proof & Multi-Platform | Public Rust/Zig/C++/Go/Python benchmark suite, Linux `aarch64` + Windows, 3 flagship showcase apps | `PLANNED` |
+| **v1.5** | Public Proof & Multi-Platform | Public Rust/Zig/C++/Go/Python benchmark suite, Linux `aarch64` + Windows, 3 flagship showcase apps | `IMPLEMENTED` |
 | **v2.0** | Ecosystem & WON Bridge | Package manager (`won add` + lockfile), `.pyi`/Arrow Python interop, first native C++/Rust adapters | `PLANNED` |
 
 ## v1.1 — Developer Joy & Ergonomics
@@ -74,7 +74,7 @@ Every release preserves the non-negotiable Go-free self-hosted bootstrap converg
 
 **Exit Gate**: `won` runs cleanly without Python or Go installed; automated AI-repair suite verifies end-to-end diagnose → fix → verify loop.
 
-## v1.5 — Public Proof, Benchmarks & Multi-Platform Launch
+## v1.5 — Public Proof, Benchmarks & Multi-Platform Launch (`IMPLEMENTED`)
 
 **Goal**: Independently verifiable performance and cross-platform reach prior to public launch.
 

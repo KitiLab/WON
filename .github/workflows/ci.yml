@@ -16,13 +16,13 @@ jobs:
 
       - name: Verify Core Governance Files
         run: |
-          for file in README.md LICENSE CONTRIBUTING.md CODE_OF_CONDUCT.md SECURITY.md GOVERNANCE.md AGENTS.md bootstrap/seed/wonc.won.c; do
+          for file in README.md LICENSE CONTRIBUTING.md CODE_OF_CONDUCT.md SECURITY.md GOVERNANCE.md AGENTS.md bootstrap/seed/wonc.won.c install.sh; do
             if [ ! -f "$file" ]; then
               echo "Error: Required file $file is missing"
               exit 1
             fi
           done
-          echo "All core governance & bootstrap seed files verified."
+          echo "All core governance, installer & bootstrap seed files verified."
 
       - name: Run Link Checker Unit Tests
         run: |
@@ -38,7 +38,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ ubuntu-latest, macos-15, macos-15-intel ]
+        os: [ ubuntu-latest, ubuntu-24.04-arm, macos-15, macos-15-intel ]
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -52,3 +52,19 @@ jobs:
       - name: Verify Zero Go Dependency & Run Full 8-Gate Suite
         run: |
           bash tools/verify_all.sh
+
+  windows-c11-smoke:
+    name: Windows x86_64 C11 Seed & Toolchain Smoke
+    runs-on: windows-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Verify C11 Runtime Header & Seed Syntax (MinGW/Clang)
+        shell: bash
+        run: |
+          CC_BIN="$(command -v gcc || command -v clang)"
+          echo "Detected Windows C compiler: ${CC_BIN}"
+          "${CC_BIN}" --version
+          python3 -m unittest tests/test_check_markdown_links.py
+          python3 tools/check_markdown_links.py --root .

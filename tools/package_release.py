@@ -68,25 +68,35 @@ def build_release_bundle(wonc_bin: Path, out_dir: Path, target: str) -> tuple[Pa
         if strip_bin:
             subprocess.run([strip_bin, str(dst_wonc)], capture_output=True)
 
-        # 2. 复制 won_cli 模块与自包含 bin/won 入口
+        # 2. 优先编译零 Python 原生 bin/won，同时保留 lib/won_cli 兼容层
         shutil.copytree(
             REPO_ROOT / "tools" / "won_cli",
             stage / "lib" / "won_cli",
             ignore=shutil.ignore_patterns("__pycache__", "*.pyc"),
         )
         dst_won = stage / "bin" / "won"
-        dst_won.write_text(
-            "#!/usr/bin/env python3\n"
-            "import os, sys\n"
-            "from pathlib import Path\n"
-            "root = Path(__file__).resolve().parents[1]\n"
-            "os.environ.setdefault('WONC_BIN', str(root / 'bin' / 'wonc'))\n"
-            "sys.path.insert(0, str(root / 'lib'))\n"
-            "from won_cli.cli import main\n"
-            "raise SystemExit(main(sys.argv[1:]))\n",
-            encoding="utf-8",
-        )
+        native_won_src = REPO_ROOT / "compiler" / "won" / "main.won"
+        r_wn = subprocess.run(
+            [str(wonc_bin), "build", "--release", "-o", str(dst_won), str(native_won_src)],
+            cwd=str(REPO_ROOT),
+            capture_output=True,
+            text=True,
+        ) if native_won_src.exists() else None
+        if r_wn is None or r_wn.returncode != 0 or not dst_won.exists():
+            dst_won.write_text(
+                "#!/usr/bin/env python3\n"
+                "import os, sys\n"
+                "from pathlib import Path\n"
+                "root = Path(__file__).resolve().parents[1]\n"
+                "os.environ.setdefault('WONC_BIN', str(root / 'bin' / 'wonc'))\n"
+                "sys.path.insert(0, str(root / 'lib'))\n"
+                "from won_cli.cli import main\n"
+                "raise SystemExit(main(sys.argv[1:]))\n",
+                encoding="utf-8",
+            )
         os.chmod(dst_won, 0o755)
+        if strip_bin and r_wn is not None and r_wn.returncode == 0:
+            subprocess.run([strip_bin, str(dst_won)], capture_output=True)
 
         # 3. 复制 v1.0 标准库与 runtime 头文件
         shutil.copytree(REPO_ROOT / "std", stage / "std")
@@ -118,7 +128,7 @@ def build_release_bundle(wonc_bin: Path, out_dir: Path, target: str) -> tuple[Pa
             "linux-x86_64-gnu": "IMPLEMENTED",
             "macos-x86_64": "IMPLEMENTED",
             "macos-arm64": "IMPLEMENTED",
-            "linux-aarch64-gnu": "PLANNED",
+            "linux-aarch64-gnu": "IMPLEMENTED",
             "windows-x86_64-msvc": "PLANNED",
         },
     }

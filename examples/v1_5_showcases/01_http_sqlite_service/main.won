@@ -1,0 +1,71 @@
+import std::json::json
+import std::net::tcp
+import std::net::http
+import std::strings::string
+import std::sync::sync
+import bindings::sqlite::sqlite
+
+// v1.5 旗舰示例 1：并发 HTTP/1.1 + SQLite JSON 键值微服务
+
+fn kv_server_worker(listen_fd: i64) -> i64:
+    let db = sqlite::open(":memory:")
+    if not db.ok:
+        return 1
+    let _ = sqlite::exec(&db, "CREATE TABLE kv (k TEXT PRIMARY KEY, v TEXT NOT NULL);")
+    let l = tcp::TcpListener { fd: listen_fd as i32, port: 0 }
+    for step in 0..2:
+        let cfd = tcp::tcp_accept(&l)
+        if cfd < 0:
+            return 2
+        let req = http::http_read_request(cfd)
+        if req.valid and string::string_eq_str(&(req.method), "POST") and string::string_eq_str(&(req.path), "/kv"):
+            let doc = json::parse(req.body.as_str())
+            if json::doc_is_ok(&doc):
+                let k = json::as_string(&doc, json::object_get(&doc, json::doc_root(&doc), "key"))
+                let v = json::as_string(&doc, json::object_get(&doc, json::doc_root(&doc), "val"))
+                let ins = sqlite::prepare(&db, "INSERT OR REPLACE INTO kv (k, v) VALUES (?1, ?2);")
+                let _ = sqlite::bind_text(&ins, 1, k.as_str())
+                let _ = sqlite::bind_text(&ins, 2, v.as_str())
+                let _ = sqlite::step_done(&ins)
+                let _ = http::http_write_json(cfd, 201, "{\"stored\":true}")
+            else:
+                let _ = http::http_write_json(cfd, 400, "{\"error\":\"bad_json\"}")
+        elif req.valid and string::string_eq_str(&(req.method), "GET") and string::string_eq_str(&(req.path), "/kv"):
+            var out_doc = json::doc_new()
+            let arr = json::new_array(&mut out_doc)
+            let sel = sqlite::prepare(&db, "SELECT k, v FROM kv ORDER BY k ASC;")
+            while sqlite::step_row(&sel):
+                let k = sqlite::col_text(&sel, 0)
+                let v = sqlite::col_text(&sel, 1)
+                let row = json::new_object(&mut out_doc)
+                let nk = json::new_str(&mut out_doc, k.as_str())
+                let nv = json::new_str(&mut out_doc, v.as_str())
+                let _ = json::object_set(&mut out_doc, row, "key", nk)
+                let _ = json::object_set(&mut out_doc, row, "val", nv)
+                let _ = json::array_push(&mut out_doc, arr, row)
+            json::doc_set_root(&mut out_doc, arr)
+            let body = json::stringify(&out_doc)
+            let _ = http::http_write_json(cfd, 200, body.as_str())
+        tcp::tcp_close(cfd)
+    return 0
+
+fn main() -> i64:
+    let l = tcp::tcp_listen_host("127.0.0.1", 0)
+    if l.fd < 0 or l.port <= 0:
+        return 1
+    let lfd = l.fd as i64
+    let port = l.port
+    var r_post = http::HttpResponse { status: 0, body: string::string_new(), ok: false }
+    var r_get = http::HttpResponse { status: 0, body: string::string_new(), ok: false }
+    scope s:
+        s.spawn:
+            let _ = kv_server_worker(lfd)
+        r_post = http::http_post_json("127.0.0.1", port, "/kv", "{\"key\":\"lang\",\"val\":\"WON_v1.5\"}")
+        r_get = http::http_get("127.0.0.1", port, "/kv")
+    tcp::tcp_close(l.fd)
+    if r_post.status != 201 or r_get.status != 200:
+        return 2
+    if not string::string_contains(&(r_get.body), "WON_v1.5"):
+        return 3
+    println(f"SHOWCASE_1_HTTP_SQLITE_OK: post={r_post.status} get={r_get.status} body={r_get.body.as_str()}")
+    return 0

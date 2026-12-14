@@ -697,6 +697,61 @@ fn cmd_context(argc: i32) -> i64:
     println(out.as_str())
     return 0
 
+fn cmd_audit_deps(argc: i32) -> i64:
+    var bin_path = string::string_new()
+    var i: i32 = 2
+    while i < argc:
+        let a = arg_str(i)
+        if not string::string_starts_with(&a, "--"):
+            bin_path = a
+            break
+        i = i + 1
+    if bin_path.len == 0 or not fs::is_file(bin_path.as_str()):
+        println("won audit-deps error: binary path not found")
+        return 1
+
+    var tool = string::string_from("ldd")
+    var args = string::string_new()
+    push_arg_s(&mut args, &bin_path)
+    var r = exec_cmd("ldd", &args)
+    if r.exit_code != 0 and r.out.len == 0:
+        tool = string::string_from("otool")
+        var oargs = string::string_new()
+        push_arg(&mut oargs, "-L")
+        push_arg_s(&mut oargs, &bin_path)
+        r = exec_cmd("otool", &oargs)
+
+    var dep_count: i64 = 0
+    var pos: u64 = 0
+    while pos < r.out.len:
+        var b: u8 = 0
+        unsafe:
+            b = won_rt::won_rt_byte_at(r.out.ptr as *const u8, pos)
+        if b == 10:
+            dep_count = dep_count + 1
+        pos = pos + 1
+    let is_static = string::string_contains(&r.out, "not a dynamic executable") or string::string_contains(&r.out, "statically linked")
+    let bin_bytes = fs::file_size(bin_path.as_str())
+
+    if has_flag(argc, "--format=json"):
+        var out = string::string_new()
+        string::string_push_byte(&mut out, 123 as u8)
+        string::string_push_str(&mut out, "\"schema_version\":\"won.cli/v1\",\"command\":\"audit-deps\",\"status\":\"ok\",\"binary\":\"")
+        json_escape_into(&mut out, &bin_path)
+        string::string_push_str(&mut out, "\",\"binary_bytes\":")
+        string::string_push_i64(&mut out, bin_bytes)
+        string::string_push_str(&mut out, ",\"inspector\":\"")
+        json_escape_into(&mut out, &tool)
+        string::string_push_str(&mut out, "\",\"static_binary\":")
+        string::string_push_bool(&mut out, is_static)
+        string::string_push_str(&mut out, ",\"dep_lines\":")
+        string::string_push_i64(&mut out, dep_count)
+        string::string_push_byte(&mut out, 125 as u8)
+        println(out.as_str())
+    else:
+        println(f"won audit-deps: binary={bin_path.as_str()} bytes={bin_bytes} inspector={tool.as_str()} static={is_static} dep_lines={dep_count}")
+    return 0
+
 fn cmd_profile(argc: i32) -> i64:
     var target = string::string_from("src/main.won")
     var i: i32 = 2
@@ -936,6 +991,8 @@ fn main() -> i64:
         return cmd_agent_rules(argc)
     if string::string_eq_str(&cmd, "profile"):
         return cmd_profile(argc)
+    if string::string_eq_str(&cmd, "audit-deps"):
+        return cmd_audit_deps(argc)
     if string::string_eq_str(&cmd, "rpc"):
         return cmd_rpc()
     if string::string_eq_str(&cmd, "lsp"):

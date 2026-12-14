@@ -1,0 +1,47 @@
+import std::security::sandbox
+import std::json::json
+import std::strings::string
+
+// v1.5 旗舰示例 2：操作系统沙箱隔离的 AI 工具调用执行器
+
+fn run_tool_call(payload: &str) -> string::String:
+    let doc = json::parse(payload)
+    if not json::doc_is_ok(&doc):
+        return string::string_from("{\"status\":\"error\",\"reason\":\"invalid_json\"}")
+    let root = json::doc_root(&doc)
+    let tool = json::as_string(&doc, json::object_get(&doc, root, "tool"))
+    let a = json::as_i64(&doc, json::object_get(&doc, root, "a")).unwrap_or(0)
+    let b = json::as_i64(&doc, json::object_get(&doc, root, "b")).unwrap_or(0)
+    var out = json::doc_new()
+    let obj = json::new_object(&mut out)
+    let st = json::new_str(&mut out, "ok")
+    let _ = json::object_set(&mut out, obj, "status", st)
+    if string::string_eq_str(&tool, "mul_add"):
+        let val = json::new_int(&mut out, a * b + 1)
+        let _ = json::object_set(&mut out, obj, "result", val)
+    elif string::string_eq_str(&tool, "sum"):
+        let val = json::new_int(&mut out, a + b)
+        let _ = json::object_set(&mut out, obj, "result", val)
+    else:
+        let err = json::new_str(&mut out, "denied_unknown_tool")
+        let _ = json::object_set(&mut out, obj, "status", err)
+    json::doc_set_root(&mut out, obj)
+    return json::stringify(&out)
+
+fn main() -> i64:
+    // 在执行任何 AI 工具调用前启用 OS 进程沙箱加固
+    if not sandbox::restrict_no_new_privs():
+        return 1
+    if not sandbox::harden_process():
+        return 2
+    if not sandbox::is_hardened():
+        return 3
+
+    let r1 = run_tool_call("{\"tool\":\"mul_add\",\"a\":6,\"b\":7}")
+    let r2 = run_tool_call("{\"tool\":\"shell_exec\",\"a\":0,\"b\":0}")
+    if not string::string_contains(&r1, "43"):
+        return 4
+    if not string::string_contains(&r2, "denied_unknown_tool"):
+        return 5
+    println(f"SHOWCASE_2_SANDBOX_AI_RUNNER_OK: r1={r1.as_str()} r2={r2.as_str()}")
+    return 0
