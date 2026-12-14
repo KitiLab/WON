@@ -68,6 +68,7 @@ echo "==> [3/8] Running self-hosted verification suite with ASan+UBSan..."
 
 echo "==> [4/8] Running Phase 3 WON CLI/LSP/AI test suite..."
 (cd "${REPO_ROOT}" && WONC_BIN="${TMP_DIR}/wonc2" python3 tools/test_won_cli.py)
+(cd "${REPO_ROOT}" && python3 tools/test_native_won_cli.py --wonc "${TMP_DIR}/wonc2")
 
 echo "==> [5/8] Checking Markdown relative links..."
 (cd "${REPO_ROOT}" && python3 tools/check_markdown_links.py)

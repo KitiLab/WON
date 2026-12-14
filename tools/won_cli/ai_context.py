@@ -84,7 +84,6 @@ def compact_context(project_dir: Path, entry_override: Path | None = None) -> di
         "facts": facts,
         "build_commands": ["won check", "won build", "won test", "won fmt --check"],
         "unsupported": [
-            "closures (pending owner approval)",
             "dynamic trait objects (deferred)",
             "arbitrary cross-target C linking without target sysroot",
         ],
@@ -113,7 +112,7 @@ def generate_agent_rules_data() -> dict[str, Any]:
         ],
         "syntax_rules": [
             "4-space indentation; newline required after `:` blocks",
-            "Boolean operators are `and`, `or`, `!`; conditional branch is `elif`",
+            "Boolean operators are `and`, `or`, `not`, `!`; conditional branch is `elif`",
             "FFI namespace calls (`won_rt::`, `zlib::`, `sqlite3::`) require `unsafe:` blocks (`WON-SEC-001`)",
             "`&mut T` references are move-only; reborrow `&mut (*p)` when forwarding",
             "`{` inside string literals begins interpolation",

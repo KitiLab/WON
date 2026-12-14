@@ -3730,3 +3730,84 @@ pub fn emit_c11(tgt: driver::TargetID, src: *const u8, ar: &ast::AstArena, prog_
     vec::bytebuf_free(&mut bodies)
     ctx_free(&mut ctx)
     return out
+
+// v1.4: 计算源字节偏移对应的 1-based 行号（供 --debug DWARF #line 源码映射使用）
+pub fn offset_to_line_c11(src: *const u8, off: u64) -> i64:
+    var line: i64 = 1
+    var i: u64 = 0
+    while i < off:
+        var b: u8 = 0
+        unsafe:
+            b = won_rt::won_rt_byte_at(src, i)
+        if b == 10:
+            line = line + 1
+        i = i + 1
+    return line
+
+// v1.4: --debug 模式生成携带 DWARF #line 源码映射指令的 C11 代码
+pub fn emit_c11_debug(
+    tgt: driver::TargetID,
+    src: *const u8,
+    ar: &ast::AstArena,
+    prog_id: i64,
+    tp: &tir::TirProgram,
+    allow_unverified_ownership: bool,
+    src_path: *const u8,
+    src_path_len: u64,
+    entry_line_off: i32
+) -> vec::ByteBuf:
+    var base = emit_c11(tgt, src, ar, prog_id, tp, allow_unverified_ownership)
+    if base.len == 0 or src_path_len == 0:
+        return base
+    // 在生成的 C11 顶部注入源映射元数据注释与主函数 #line 指令
+    var out = vec::bytebuf_new()
+    emit_str(&mut out, "/* WON DWARF Source Map: ")
+    emit_span(&mut out, src_path, 0, src_path_len)
+    emit_str(&mut out, " */\n")
+    // 查找入口 main 函数在 WON 源码中的 1-based 行号
+    var main_line: i64 = 1
+    let st = ast::node_a(ar, prog_id) as u64
+    let cnt = ast::node_b(ar, prog_id) as u64
+    var i: u64 = 0
+    while i < cnt:
+        let did = vec::i64buf_get(&(ar.extra), st + i)
+        if ast::node_kind(ar, did) == ast::nk_fn_decl() and span_eq(src, ast::node_off(ar, did), ast::node_len(ar, did), "main"):
+            let raw_l = offset_to_line_c11(src, ast::node_off(ar, did))
+            if raw_l > (entry_line_off as i64):
+                main_line = raw_l - (entry_line_off as i64)
+            else:
+                main_line = raw_l
+        i = i + 1
+    // 在 "int main(" 前插入 #line <main_line> "<src_path>"
+    let pat = "int main("
+    let plen = pat.len() as u64
+    var pos: u64 = 0
+    var injected = false
+    while pos < base.len:
+        if not injected and pos + plen <= base.len:
+            var matched = true
+            var j: u64 = 0
+            while j < plen:
+                var ca: u8 = 0
+                var cb: u8 = 0
+                unsafe:
+                    ca = won_rt::won_rt_byte_at(base.ptr as *const u8, pos + j)
+                    cb = won_rt::won_rt_byte_at(pat.as_bytes().as_ptr(), j)
+                if ca != cb:
+                    matched = false
+                    break
+                j = j + 1
+            if matched:
+                emit_str(&mut out, "#line ")
+                emit_u64(&mut out, main_line as u64)
+                emit_str(&mut out, " \"")
+                emit_span(&mut out, src_path, 0, src_path_len)
+                emit_str(&mut out, "\"\n")
+                injected = true
+        var ch: u8 = 0
+        unsafe:
+            ch = won_rt::won_rt_byte_at(base.ptr as *const u8, pos)
+        vec::bytebuf_push(&mut out, ch)
+        pos = pos + 1
+    vec::bytebuf_free(&mut base)
+    return out

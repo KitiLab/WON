@@ -861,6 +861,19 @@ static inline uint8_t *won_rt_read_stdin_line(uint64_t *out_len) {
     return buf;
 }
 
+static inline uint8_t *won_rt_read_stdin_exact(uint64_t n, uint64_t *out_len) {
+    if (out_len) *out_len = 0;
+    uint8_t *buf = (uint8_t *)malloc((size_t)n + 1);
+    if (!buf) return NULL;
+    size_t got = 0;
+    if (n > 0) {
+        got = fread(buf, 1, (size_t)n, stdin);
+    }
+    buf[got] = 0;
+    if (out_len) *out_len = (uint64_t)got;
+    return buf;
+}
+
 static inline uint64_t won_rt_i64_to_str(int64_t v, uint8_t *buf, uint64_t cap) {
     if (!buf || cap == 0) return 0;
     int n = snprintf((char *)buf, (size_t)cap, "%lld", (long long)v);

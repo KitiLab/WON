@@ -181,6 +181,191 @@ fn print_version(json_mode: bool):
     write_stdout_buf(&out)
     vec::bytebuf_free(&mut out)
 
+// v1.4: 字节偏移转 1-based 行号（扣除合并模块前缀偏移）
+fn offset_to_user_line(src: *const u8, off: u64, entry_line_off: i32) -> i64:
+    var line: i64 = 1
+    var i: u64 = 0
+    while i < off:
+        var b: u8 = 0
+        unsafe:
+            b = won_rt::won_rt_byte_at(src, i)
+        if b == 10:
+            line = line + 1
+        i = i + 1
+    if entry_line_off > 0 and line > (entry_line_off as i64):
+        return line - (entry_line_off as i64)
+    return line
+
+fn span_eq_ptr(src: *const u8, off: u64, slen: u64, pat: *const u8, plen: u64) -> bool:
+    if slen != plen:
+        return false
+    var i: u64 = 0
+    while i < slen:
+        var a: u8 = 0
+        var b: u8 = 0
+        unsafe:
+            a = won_rt::won_rt_byte_at(src, off + i)
+            b = won_rt::won_rt_byte_at(pat, i)
+        if a != b:
+            return false
+        i = i + 1
+    return true
+
+fn code_hint(code_ptr: *const u8, code_len: u64) -> &str:
+    let m1 = "WON-MEM-001"
+    if utf8::bytes_equal(code_ptr, code_len, m1.as_bytes().as_ptr(), m1.len() as u64):
+        return "value was moved earlier; borrow with `&x` or clone explicitly"
+    let m3 = "WON-MEM-003"
+    if utf8::bytes_equal(code_ptr, code_len, m3.as_bytes().as_ptr(), m3.len() as u64):
+        return "cannot return reference to local variable; return an owned value instead"
+    let m5 = "WON-MEM-005"
+    if utf8::bytes_equal(code_ptr, code_len, m5.as_bytes().as_ptr(), m5.len() as u64):
+        return "multiple mutable borrows overlap; bind intermediate results to separate `let` statements"
+    let s1 = "WON-SEC-001"
+    if utf8::bytes_equal(code_ptr, code_len, s1.as_bytes().as_ptr(), s1.len() as u64):
+        return "foreign C/FFI call requires an explicit `unsafe:` block"
+    let c1 = "WON-CON-001"
+    if utf8::bytes_equal(code_ptr, code_len, c1.as_bytes().as_ptr(), c1.len() as u64):
+        return "non-Sync value captured across `spawn`; wrap shared state in `Arc[Mutex[T]]`"
+    let n1 = "WON-NAM-001"
+    if utf8::bytes_equal(code_ptr, code_len, n1.as_bytes().as_ptr(), n1.len() as u64):
+        return "check spelling, import path, or declare the variable with `let` / `var` before use"
+    let t1 = "WON-TYP-001"
+    if utf8::bytes_equal(code_ptr, code_len, t1.as_bytes().as_ptr(), t1.len() as u64):
+        return "ensure both sides have matching types or cast explicitly with `as`"
+    let sy1 = "WON-SYN-001"
+    if utf8::bytes_equal(code_ptr, code_len, sy1.as_bytes().as_ptr(), sy1.len() as u64):
+        return "check indentation (4 spaces), missing colon `:`, or unmatched delimiters"
+    return ""
+
+// v1.4: 多行源码上下文 + 脱字符 (^) 诊断渲染
+fn render_caret_snippet(src: *const u8, slen: u64, target_line: i32, display_line: i32, target_col: i32, code_ptr: *const u8, code_len: u64):
+    if target_line <= 0 or slen == 0:
+        return
+    var cur_line: i32 = 1
+    var prev_start: u64 = 0
+    var prev_end: u64 = 0
+    var lstart: u64 = 0
+    var pos: u64 = 0
+    while pos < slen and cur_line < target_line:
+        var b: u8 = 0
+        unsafe:
+            b = won_rt::won_rt_byte_at(src, pos)
+        if b == 10:
+            prev_start = lstart
+            prev_end = pos
+            cur_line = cur_line + 1
+            lstart = pos + 1
+        pos = pos + 1
+    if cur_line != target_line or lstart >= slen:
+        return
+    var lend = lstart
+    while lend < slen:
+        var b: u8 = 0
+        unsafe:
+            b = won_rt::won_rt_byte_at(src, lend)
+        if b == 10 or b == 13:
+            break
+        lend = lend + 1
+    var cb = vec::bytebuf_new()
+    jb_str(&mut cb, "   |\n")
+    if display_line > 1 and prev_end > prev_start:
+        jb_str(&mut cb, " ")
+        jb_u64(&mut cb, (display_line - 1) as u64)
+        jb_str(&mut cb, " | ")
+        var pp: *const u8 = src
+        unsafe:
+            pp = won_rt::won_rt_ptr_add(src as *mut unit, prev_start) as *const u8
+        vec::bytebuf_append(&mut cb, pp, prev_end - prev_start)
+        jb_str(&mut cb, "\n")
+    jb_str(&mut cb, " ")
+    jb_u64(&mut cb, display_line as u64)
+    jb_str(&mut cb, " | ")
+    var lp: *const u8 = src
+    unsafe:
+        lp = won_rt::won_rt_ptr_add(src as *mut unit, lstart) as *const u8
+    vec::bytebuf_append(&mut cb, lp, lend - lstart)
+    jb_str(&mut cb, "\n   | ")
+    var sp: i32 = 1
+    while sp < target_col:
+        vec::bytebuf_push(&mut cb, 32 as u8)
+        sp = sp + 1
+    jb_str(&mut cb, "^\n")
+    let hint = code_hint(code_ptr, code_len)
+    if (hint.len() as u64) > 0:
+        jb_str(&mut cb, "   = hint: ")
+        jb_str(&mut cb, hint)
+        jb_str(&mut cb, "\n")
+    write_stdout_buf(&cb)
+    vec::bytebuf_free(&mut cb)
+
+// v1.4: 递归收集 AST 调用边 (call-graph) 与符号引用 (references)
+fn collect_ast_calls(qb: &mut vec::ByteBuf, src: *const u8, ar: &ast::AstArena, nid: i64, caller_off: u64, caller_len: u64, entry_line_off: i32, emitted: &mut u64):
+    if nid < 0 or nid >= ar.node_count:
+        return
+    let nk = ast::node_kind(ar, nid)
+    if nk == ast::nk_call():
+        let callee = ast::node_a(ar, nid)
+        if callee >= 0 and (ast::node_kind(ar, callee) == ast::nk_ident() or ast::node_kind(ar, callee) == ast::nk_path()):
+            if *emitted > 0:
+                jb_str(&mut (*qb), ",")
+            vec::bytebuf_push(&mut (*qb), 123 as u8)
+            jb_qstr(&mut (*qb), "caller")
+            jb_str(&mut (*qb), ":")
+            jb_qspan(&mut (*qb), src, caller_off, caller_len)
+            jb_str(&mut (*qb), ",")
+            jb_qstr(&mut (*qb), "callee")
+            jb_str(&mut (*qb), ":")
+            jb_qspan(&mut (*qb), src, ast::node_off(ar, callee), ast::node_len(ar, callee))
+            jb_str(&mut (*qb), ",")
+            jb_qstr(&mut (*qb), "line")
+            jb_str(&mut (*qb), ":")
+            jb_u64(&mut (*qb), offset_to_user_line(src, ast::node_off(ar, callee), entry_line_off) as u64)
+            vec::bytebuf_push(&mut (*qb), 125 as u8)
+            *emitted = *emitted + 1
+        let ast_st = ast::node_b(ar, nid) as u64
+        let acnt = ast::node_c(ar, nid) as u64
+        var ai: u64 = 0
+        while ai < acnt:
+            collect_ast_calls(&mut (*qb), src, ar, vec::i64buf_get(&(ar.extra), ast_st + ai), caller_off, caller_len, entry_line_off, &mut (*emitted))
+            ai = ai + 1
+        return
+    if nk == ast::nk_block() or nk == ast::nk_unsafe():
+        let bst = ast::node_a(ar, nid) as u64
+        let bcnt = ast::node_b(ar, nid) as u64
+        if nk == ast::nk_unsafe():
+            collect_ast_calls(&mut (*qb), src, ar, ast::node_a(ar, nid), caller_off, caller_len, entry_line_off, &mut (*emitted))
+            return
+        var bi: u64 = 0
+        while bi < bcnt:
+            collect_ast_calls(&mut (*qb), src, ar, vec::i64buf_get(&(ar.extra), bst + bi), caller_off, caller_len, entry_line_off, &mut (*emitted))
+            bi = bi + 1
+        return
+    if nk == ast::nk_let() or nk == ast::nk_var() or nk == ast::nk_expr_stmt() or nk == ast::nk_return():
+        collect_ast_calls(&mut (*qb), src, ar, ast::node_a(ar, nid), caller_off, caller_len, entry_line_off, &mut (*emitted))
+        if nk == ast::nk_let() or nk == ast::nk_var():
+            collect_ast_calls(&mut (*qb), src, ar, ast::node_b(ar, nid), caller_off, caller_len, entry_line_off, &mut (*emitted))
+        return
+    if nk == ast::nk_if() or nk == ast::nk_while():
+        collect_ast_calls(&mut (*qb), src, ar, ast::node_a(ar, nid), caller_off, caller_len, entry_line_off, &mut (*emitted))
+        collect_ast_calls(&mut (*qb), src, ar, ast::node_b(ar, nid), caller_off, caller_len, entry_line_off, &mut (*emitted))
+        if nk == ast::nk_if():
+            collect_ast_calls(&mut (*qb), src, ar, ast::node_c(ar, nid), caller_off, caller_len, entry_line_off, &mut (*emitted))
+        return
+    if nk == ast::nk_binary() or nk == ast::nk_assign():
+        collect_ast_calls(&mut (*qb), src, ar, ast::node_a(ar, nid), caller_off, caller_len, entry_line_off, &mut (*emitted))
+        collect_ast_calls(&mut (*qb), src, ar, ast::node_b(ar, nid), caller_off, caller_len, entry_line_off, &mut (*emitted))
+        return
+
+fn count_unsafe_blocks(ar: &ast::AstArena) -> u64:
+    var cnt: u64 = 0
+    var i: i64 = 0
+    while i < ar.node_count:
+        if ast::node_kind(ar, i) == ast::nk_unsafe():
+            cnt = cnt + 1
+        i = i + 1
+    return cnt
+
 fn emit_json_result(cmd: &str, status: &str, tname: &str, src: *const u8, ar: &ast::AstArena, prog_id: i64, sem: &checker::SemanticResult, tp: &tir::TirProgram, rep: &diag::DiagReport, include_symbols: bool):
     var out = vec::bytebuf_new()
     vec::bytebuf_push(&mut out, 123 as u8)
@@ -290,6 +475,10 @@ fn emit_json_result(cmd: &str, status: &str, tname: &str, src: *const u8, ar: &a
                 jb_qstr(&mut out, "arity")
                 jb_str(&mut out, ":")
                 jb_u64(&mut out, ast::node_b(ar, did) as u64)
+                jb_str(&mut out, ",")
+                jb_qstr(&mut out, "line")
+                jb_str(&mut out, ":")
+                jb_u64(&mut out, offset_to_user_line(src, ast::node_off(ar, did), 0) as u64)
                 vec::bytebuf_push(&mut out, 125 as u8)
                 emitted = emitted + 1
             i = i + 1
@@ -371,6 +560,9 @@ fn main() -> i32:
     var target_idx: i32 = -1
     var out_idx: i32 = -1
     var src_idx: i32 = -1
+    var qkind_idx: i32 = -1
+    var qname_idx: i32 = -1
+    var qline_val: i64 = 0
     var i: i32 = 2
     while i < argc:
         if arg_eq(i, "--emit-c"):
@@ -419,6 +611,19 @@ fn main() -> i32:
                 i = i + 1
         elif arg_eq(i, "--no-cache"):
             i = i
+        elif arg_starts_with(i, "--kind="):
+            qkind_idx = i
+        elif arg_starts_with(i, "--name="):
+            qname_idx = i
+        elif arg_starts_with(i, "--line="):
+            var lptr: *const u8 = 0 as *const u8
+            var llen: u64 = 0
+            unsafe:
+                let rp = won_rt::won_rt_argv_ptr(i)
+                let rn = won_rt::won_rt_argv_len(i)
+                lptr = won_rt::won_rt_ptr_add(rp as *mut unit, 7) as *const u8
+                llen = rn - 7
+                let _ = won_rt::won_rt_parse_i64(lptr, llen, &mut qline_val)
         else:
             src_idx = i
         i = i + 1
@@ -526,6 +731,11 @@ fn main() -> i32:
             write_stdout_buf(&eb)
             vec::bytebuf_free(&mut eb)
             println("wonc error line/col:", rep.first_line, "|", rep.first_col)
+            var c_ptr: *const u8 = rep.pool.ptr as *const u8
+            if rep.first_code_len > 0:
+                unsafe:
+                    c_ptr = won_rt::won_rt_ptr_add(rep.pool.ptr as *mut unit, rep.first_code_off) as *const u8
+            render_caret_snippet(merged_src.ptr as *const u8, merged_src.len, rep.first_line + entry_line_off, rep.first_line, rep.first_col, c_ptr, rep.first_code_len)
             println("wonc check/build failed with diagnostics")
         tir::tir_free(&mut tp)
         checker::semantic_free(&mut sem)
@@ -595,6 +805,196 @@ fn main() -> i32:
             jb_str(&mut qb, "true")
         else:
             jb_str(&mut qb, "false")
+        if qkind_idx >= 0:
+            var kptr: *const u8 = 0 as *const u8
+            var klen: u64 = 0
+            unsafe:
+                let rp = won_rt::won_rt_argv_ptr(qkind_idx)
+                let rn = won_rt::won_rt_argv_len(qkind_idx)
+                kptr = won_rt::won_rt_ptr_add(rp as *mut unit, 7) as *const u8
+                klen = rn - 7
+            var nptr: *const u8 = 0 as *const u8
+            var nlen: u64 = 0
+            if qname_idx >= 0:
+                unsafe:
+                    let np = won_rt::won_rt_argv_ptr(qname_idx)
+                    let nn = won_rt::won_rt_argv_len(qname_idx)
+                    nptr = won_rt::won_rt_ptr_add(np as *mut unit, 7) as *const u8
+                    nlen = nn - 7
+            jb_str(&mut qb, ",")
+            jb_qstr(&mut qb, "query_kind")
+            jb_str(&mut qb, ":")
+            jb_qspan(&mut qb, kptr, 0, klen)
+            let k_sym = "symbol-def"
+            let k_cg = "call-graph"
+            let k_own = "ownership-state"
+            let k_cap = "capabilities"
+            let k_ffi = "ffi-contracts"
+            let k_ref = "references"
+            let k_ty = "type-at"
+            if utf8::bytes_equal(kptr, klen, k_sym.as_bytes().as_ptr(), k_sym.len() as u64):
+                var found = false
+                jb_str(&mut qb, ",")
+                jb_qstr(&mut qb, "definitions")
+                jb_str(&mut qb, ":[")
+                let st_q = ast::node_a(&(p.ar), prog_id) as u64
+                let cnt_q = ast::node_b(&(p.ar), prog_id) as u64
+                var qi: u64 = 0
+                var em: u64 = 0
+                while qi < cnt_q:
+                    let did = vec::i64buf_get(&(p.ar.extra), st_q + qi)
+                    let dk = ast::node_kind(&(p.ar), did)
+                    if (dk == ast::nk_fn_decl() or dk == ast::nk_struct_decl() or dk == ast::nk_enum_decl()) and span_eq_ptr(merged_src.ptr as *const u8, ast::node_off(&(p.ar), did), ast::node_len(&(p.ar), did), nptr, nlen):
+                        if em > 0:
+                            jb_str(&mut qb, ",")
+                        vec::bytebuf_push(&mut qb, 123 as u8)
+                        jb_qstr(&mut qb, "kind")
+                        jb_str(&mut qb, ":")
+                        if dk == ast::nk_fn_decl():
+                            jb_qstr(&mut qb, "fn")
+                        elif dk == ast::nk_struct_decl():
+                            jb_qstr(&mut qb, "struct")
+                        else:
+                            jb_qstr(&mut qb, "enum")
+                        jb_str(&mut qb, ",")
+                        jb_qstr(&mut qb, "name")
+                        jb_str(&mut qb, ":")
+                        jb_qspan(&mut qb, merged_src.ptr as *const u8, ast::node_off(&(p.ar), did), ast::node_len(&(p.ar), did))
+                        jb_str(&mut qb, ",")
+                        jb_qstr(&mut qb, "arity")
+                        jb_str(&mut qb, ":")
+                        jb_u64(&mut qb, ast::node_b(&(p.ar), did) as u64)
+                        jb_str(&mut qb, ",")
+                        jb_qstr(&mut qb, "line")
+                        jb_str(&mut qb, ":")
+                        jb_u64(&mut qb, offset_to_user_line(merged_src.ptr as *const u8, ast::node_off(&(p.ar), did), entry_line_off) as u64)
+                        vec::bytebuf_push(&mut qb, 125 as u8)
+                        em = em + 1
+                        found = true
+                    qi = qi + 1
+                jb_str(&mut qb, "],")
+                jb_qstr(&mut qb, "found")
+                jb_str(&mut qb, ":")
+                if found:
+                    jb_str(&mut qb, "true")
+                else:
+                    jb_str(&mut qb, "false")
+            elif utf8::bytes_equal(kptr, klen, k_cg.as_bytes().as_ptr(), k_cg.len() as u64):
+                jb_str(&mut qb, ",")
+                jb_qstr(&mut qb, "edges")
+                jb_str(&mut qb, ":[")
+                let st_q = ast::node_a(&(p.ar), prog_id) as u64
+                let cnt_q = ast::node_b(&(p.ar), prog_id) as u64
+                var qi: u64 = 0
+                var em: u64 = 0
+                while qi < cnt_q:
+                    let did = vec::i64buf_get(&(p.ar.extra), st_q + qi)
+                    if ast::node_kind(&(p.ar), did) == ast::nk_fn_decl():
+                        collect_ast_calls(&mut qb, merged_src.ptr as *const u8, &(p.ar), ast::node_d(&(p.ar), did), ast::node_off(&(p.ar), did), ast::node_len(&(p.ar), did), entry_line_off, &mut em)
+                    qi = qi + 1
+                jb_str(&mut qb, "]")
+            elif utf8::bytes_equal(kptr, klen, k_own.as_bytes().as_ptr(), k_own.len() as u64):
+                jb_str(&mut qb, ",")
+                jb_qstr(&mut qb, "drop_elaborated")
+                jb_str(&mut qb, ":")
+                if sem.drop_elaborated:
+                    jb_str(&mut qb, "true")
+                else:
+                    jb_str(&mut qb, "false")
+                jb_str(&mut qb, ",")
+                jb_qstr(&mut qb, "drop_count")
+                jb_str(&mut qb, ":")
+                jb_u64(&mut qb, tp.drop_count as u64)
+                jb_str(&mut qb, ",")
+                jb_qstr(&mut qb, "drop_flag_count")
+                jb_str(&mut qb, ":")
+                jb_u64(&mut qb, tp.drop_flag_count as u64)
+            elif utf8::bytes_equal(kptr, klen, k_cap.as_bytes().as_ptr(), k_cap.len() as u64):
+                jb_str(&mut qb, ",")
+                jb_qstr(&mut qb, "caps_mask")
+                jb_str(&mut qb, ":")
+                jb_u64(&mut qb, aud.caps_mask)
+                jb_str(&mut qb, ",")
+                jb_qstr(&mut qb, "capabilities")
+                jb_str(&mut qb, ":")
+                cap::append_caps_json(&mut qb, aud.caps_mask)
+                jb_str(&mut qb, ",")
+                jb_qstr(&mut qb, "unsafe_blocks")
+                jb_str(&mut qb, ":")
+                jb_u64(&mut qb, count_unsafe_blocks(&(p.ar)))
+            elif utf8::bytes_equal(kptr, klen, k_ffi.as_bytes().as_ptr(), k_ffi.len() as u64):
+                jb_str(&mut qb, ",")
+                jb_qstr(&mut qb, "c_headers")
+                jb_str(&mut qb, ":[")
+                let st_q = ast::node_a(&(p.ar), prog_id) as u64
+                let cnt_q = ast::node_b(&(p.ar), prog_id) as u64
+                var qi: u64 = 0
+                var em: u64 = 0
+                while qi < cnt_q:
+                    let did = vec::i64buf_get(&(p.ar.extra), st_q + qi)
+                    if ast::node_kind(&(p.ar), did) == ast::nk_c_import():
+                        if em > 0:
+                            jb_str(&mut qb, ",")
+                        jb_qspan(&mut qb, merged_src.ptr as *const u8, ast::node_off(&(p.ar), did), ast::node_len(&(p.ar), did))
+                        em = em + 1
+                    qi = qi + 1
+                jb_str(&mut qb, "],")
+                jb_qstr(&mut qb, "unsafe_blocks")
+                jb_str(&mut qb, ":")
+                jb_u64(&mut qb, count_unsafe_blocks(&(p.ar)))
+            elif utf8::bytes_equal(kptr, klen, k_ref.as_bytes().as_ptr(), k_ref.len() as u64):
+                jb_str(&mut qb, ",")
+                jb_qstr(&mut qb, "references")
+                jb_str(&mut qb, ":[")
+                var ri: i64 = 0
+                var em: u64 = 0
+                while ri < p.ar.node_count:
+                    let rk = ast::node_kind(&(p.ar), ri)
+                    if (rk == ast::nk_ident() or rk == ast::nk_fn_decl() or rk == ast::nk_struct_decl()) and span_eq_ptr(merged_src.ptr as *const u8, ast::node_off(&(p.ar), ri), ast::node_len(&(p.ar), ri), nptr, nlen):
+                        if em > 0:
+                            jb_str(&mut qb, ",")
+                        vec::bytebuf_push(&mut qb, 123 as u8)
+                        jb_qstr(&mut qb, "line")
+                        jb_str(&mut qb, ":")
+                        jb_u64(&mut qb, offset_to_user_line(merged_src.ptr as *const u8, ast::node_off(&(p.ar), ri), entry_line_off) as u64)
+                        vec::bytebuf_push(&mut qb, 125 as u8)
+                        em = em + 1
+                    ri = ri + 1
+                jb_str(&mut qb, "]")
+            elif utf8::bytes_equal(kptr, klen, k_ty.as_bytes().as_ptr(), k_ty.len() as u64):
+                jb_str(&mut qb, ",")
+                jb_qstr(&mut qb, "line")
+                jb_str(&mut qb, ":")
+                jb_u64(&mut qb, qline_val as u64)
+                jb_str(&mut qb, ",")
+                jb_qstr(&mut qb, "symbols_on_line")
+                jb_str(&mut qb, ":[")
+                var ri: i64 = 0
+                var em: u64 = 0
+                while ri < p.ar.node_count:
+                    let rk = ast::node_kind(&(p.ar), ri)
+                    if rk == ast::nk_let() or rk == ast::nk_var() or rk == ast::nk_fn_decl():
+                        let rl = offset_to_user_line(merged_src.ptr as *const u8, ast::node_off(&(p.ar), ri), entry_line_off)
+                        if rl == qline_val:
+                            if em > 0:
+                                jb_str(&mut qb, ",")
+                            vec::bytebuf_push(&mut qb, 123 as u8)
+                            jb_qstr(&mut qb, "name")
+                            jb_str(&mut qb, ":")
+                            jb_qspan(&mut qb, merged_src.ptr as *const u8, ast::node_off(&(p.ar), ri), ast::node_len(&(p.ar), ri))
+                            jb_str(&mut qb, ",")
+                            jb_qstr(&mut qb, "kind")
+                            jb_str(&mut qb, ":")
+                            if rk == ast::nk_fn_decl():
+                                jb_qstr(&mut qb, "fn")
+                            elif rk == ast::nk_let():
+                                jb_qstr(&mut qb, "let")
+                            else:
+                                jb_qstr(&mut qb, "var")
+                            vec::bytebuf_push(&mut qb, 125 as u8)
+                            em = em + 1
+                    ri = ri + 1
+                jb_str(&mut qb, "]")
         vec::bytebuf_push(&mut qb, 125 as u8)
         jb_str(&mut qb, "\n")
         write_stdout_buf(&qb)
@@ -664,7 +1064,11 @@ fn main() -> i32:
         diag::report_free(&mut rep)
         vec::bytebuf_free(&mut merged_src)
         return 1
-    var c_buf = c11::emit_c11(tgt, merged_src.ptr as *const u8, &(p.ar), prog_id, &tp, allow_unverified_ownership)
+    var c_buf = vec::bytebuf_new()
+    if opt_level == 2:
+        c_buf = c11::emit_c11_debug(tgt, merged_src.ptr as *const u8, &(p.ar), prog_id, &tp, allow_unverified_ownership, src_ptr, src_len, entry_line_off)
+    else:
+        c_buf = c11::emit_c11(tgt, merged_src.ptr as *const u8, &(p.ar), prog_id, &tp, allow_unverified_ownership)
 
     var out_ptr: *const u8
     var out_len: u64 = 0

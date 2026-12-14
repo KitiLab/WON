@@ -1,0 +1,94 @@
+import std::strings::string
+import std::collections::vec
+import std::fs::fs
+import std::time::time
+import compiler::wonc::diagnostics::diag
+import compiler::wonc::lexer::lexer
+import compiler::wonc::ast::ast
+import compiler::wonc::parser::parser
+import compiler::wonc::checker::checker
+import compiler::wonc::cfg::cfg
+import compiler::wonc::borrow::borrow
+import compiler::wonc::drop::drop
+import compiler::wonc::tir::tir
+import compiler::wonc::toolchain::driver
+import compiler::wonc::codegen::c11
+
+// v1.4 黄金测试：DWARF #line 调试源码映射、AST 符号行号查询与原生 CLI 原语
+
+fn main() -> i32:
+    var fail: i32 = 0
+
+    let src = "fn helper(x: i64) -> i64:\n    return x + 1\n\nfn main() -> i64:\n    return helper(41) - 42\n"
+    let p = src.as_bytes().as_ptr()
+    let n = src.len() as u64
+
+    var rep = diag::report_new()
+    var ts = lexer::tokenize(p, n, &mut rep)
+    var par = parser::parser_new(p, n, ts)
+    let prog_id = parser::parse_program(&mut par, &mut rep)
+    var sem = checker::check_program(p, &(par.ar), prog_id, &mut rep)
+    var pcfg = cfg::build_program_cfg(p, &(par.ar), prog_id, &mut (sem.tctx), &(sem.symtab))
+    var bsum = borrow::check_program_borrow(p, &pcfg, &mut rep)
+    var dplan = drop::elaborate_program_drops(&pcfg, &(sem.tctx), &bsum)
+    var tp = tir::lower_cfg_to_tir(&(par.ar), &pcfg, &dplan, bsum.verified, dplan.verified)
+    let _ok = tir::verify_tir(&mut tp, &mut rep, false)
+
+    if not diag::report_has_errors(&rep):
+        println("PASS: v1_4_parse_clean")
+    else:
+        println("FAIL: v1_4_parse_clean")
+        fail = fail + 1
+
+    let sp = "sample.won"
+    var dbg_c = c11::emit_c11_debug(
+        driver::host_target(),
+        p,
+        &(par.ar),
+        prog_id,
+        &tp,
+        false,
+        sp.as_bytes().as_ptr(),
+        sp.len() as u64,
+        0
+    )
+    let dbg_s = string::string_from_bytes(dbg_c.ptr as *const u8, dbg_c.len)
+    if string::string_contains(&dbg_s, "#line 4 \"sample.won\""):
+        println("PASS: v1_4_debug_line_directive")
+    else:
+        println("FAIL: v1_4_debug_line_directive")
+        fail = fail + 1
+
+    if string::string_contains(&dbg_s, "int main("):
+        println("PASS: v1_4_debug_c11_main")
+    else:
+        println("FAIL: v1_4_debug_c11_main")
+        fail = fail + 1
+
+    let l1 = c11::offset_to_line_c11(p, 0)
+    let l4 = c11::offset_to_line_c11(p, 44)
+    if l1 == 1 and l4 == 4:
+        println("PASS: v1_4_offset_to_line")
+    else:
+        println("FAIL: v1_4_offset_to_line")
+        fail = fail + 1
+
+    let t0 = time::monotonic_ns()
+    let tmp = fs::temp_path("won_v14_golden_")
+    let t1 = time::monotonic_ns()
+    if t1 >= t0 and string::string_contains(&tmp, "won_v14_golden_"):
+        println("PASS: v1_4_native_cli_primitives")
+    else:
+        println("FAIL: v1_4_native_cli_primitives")
+        fail = fail + 1
+
+    vec::bytebuf_free(&mut dbg_c)
+    tir::tir_free(&mut tp)
+    drop::drop_plan_free(&mut dplan)
+    borrow::summary_free(&mut bsum)
+    cfg::program_cfg_free(&mut pcfg)
+    checker::semantic_free(&mut sem)
+    ast::arena_free(&mut (par.ar))
+    lexer::ts_free(&mut (par.ts))
+    diag::report_free(&mut rep)
+    return fail

@@ -1,0 +1,944 @@
+#import <won_rt.h>
+import std::strings::string
+import std::fs::fs
+import std::time::time
+import std::env::env
+import std::io::stdio
+
+// WON v1.4 原生统一命令行工具 (compiler/won/main.won)
+// 零 Python / 零 Go 运行时依赖，单一原生二进制驱动编译器、AI 修复闭环、JSON-RPC 与 LSP。
+
+struct ExecRes:
+    var out: string::String
+    var exit_code: i64
+
+fn exec_cmd(prog: &str, args: &string::String) -> ExecRes:
+    var out_len: u64 = 0
+    var out_exit: u64 = 1
+    var ptr: *mut u8 = 0 as *mut u8
+    unsafe:
+        ptr = won_rt::won_rt_exec(
+            prog.as_bytes().as_ptr(),
+            prog.len() as u64,
+            args.ptr as *const u8,
+            args.len,
+            &mut out_len,
+            &mut out_exit
+        )
+    var res = ExecRes {
+        out: string::string_new(),
+        exit_code: out_exit as i64
+    }
+    var is_null = true
+    unsafe:
+        is_null = won_rt::won_rt_ptr_is_null(ptr as *const unit)
+    if not is_null:
+        string::string_push_bytes(&mut res.out, ptr as *const u8, out_len)
+        unsafe:
+            won_rt::won_rt_free(ptr as *mut unit)
+    return res
+
+fn arg_str(idx: i32) -> string::String:
+    var s = string::string_new()
+    if idx < 0 or idx >= env::env_argc():
+        return s
+    let p = env::env_arg_ptr(idx)
+    let n = env::env_arg_len(idx)
+    string::string_push_bytes(&mut s, p, n)
+    return s
+
+fn push_arg(buf: &mut string::String, s: &str):
+    if buf.len > 0:
+        string::string_push_byte(&mut (*buf), 0 as u8)
+    string::string_push_str(&mut (*buf), s)
+    return
+
+fn push_arg_s(buf: &mut string::String, s: &string::String):
+    if buf.len > 0:
+        string::string_push_byte(&mut (*buf), 0 as u8)
+    string::string_push_bytes(&mut (*buf), s.ptr as *const u8, s.len)
+    return
+
+fn json_escape_into(dst: &mut string::String, src: &string::String):
+    var i: u64 = 0
+    while i < src.len:
+        var b: u8 = 0
+        unsafe:
+            b = won_rt::won_rt_byte_at(src.ptr as *const u8, i)
+        if b == 34:
+            string::string_push_str(&mut (*dst), "\\\"")
+        elif b == 92:
+            string::string_push_str(&mut (*dst), "\\\\")
+        elif b == 10:
+            string::string_push_str(&mut (*dst), "\\n")
+        elif b == 13:
+            string::string_push_str(&mut (*dst), "\\r")
+        elif b == 9:
+            string::string_push_str(&mut (*dst), "\\t")
+        else:
+            string::string_push_byte(&mut (*dst), b)
+        i = i + 1
+    return
+
+fn resolve_wonc() -> string::String:
+    var ev = env::env_get("WONC_BIN".as_bytes().as_ptr(), 8)
+    if ev.found and ev.len > 0:
+        var s = string::string_from_bytes(ev.ptr as *const u8, ev.len)
+        env::env_free(&mut ev)
+        return s
+    env::env_free(&mut ev)
+
+    // 优先检查与当前 `won` 同目录下的 `wonc`
+    let self_path = arg_str(0)
+    var last_slash: i64 = -1
+    var i: u64 = 0
+    while i < self_path.len:
+        var b: u8 = 0
+        unsafe:
+            b = won_rt::won_rt_byte_at(self_path.ptr as *const u8, i)
+        if b == 47:
+            last_slash = i as i64
+        i = i + 1
+    if last_slash >= 0:
+        var sib = string::string_from_bytes(self_path.ptr as *const u8, (last_slash + 1) as u64)
+        string::string_push_str(&mut sib, "wonc")
+        if fs::is_file(sib.as_str()):
+            return sib
+
+    if fs::is_file("dist/bin/wonc"):
+        return string::string_from("dist/bin/wonc")
+    return string::string_from("wonc")
+
+fn print_usage():
+    println("won 1.4.0-native — Unified WON Toolchain (zero Python/Go runtime)")
+    println("Usage: won <command> [options]")
+    println("Commands:")
+    println("  version | doctor | new | check | build | run | test | fmt")
+    println("  explain | fix | query | inspect | context | agent-rules | rpc | lsp | profile")
+    return
+
+fn has_flag(argc: i32, flag: &str) -> bool:
+    var i: i32 = 2
+    while i < argc:
+        let a = arg_str(i)
+        if string::string_eq_str(&a, flag):
+            return true
+        i = i + 1
+    return false
+
+fn cmd_version(argc: i32) -> i64:
+    if has_flag(argc, "--format=json"):
+        println("{\"schema_version\":\"won.cli/v1\",\"command\":\"version\",\"status\":\"ok\",\"won_version\":\"1.4.0-native\",\"compiler_version\":\"1.0.0-selfhosted\",\"runtime\":\"native-won\",\"python_dependency\":false,\"go_dependency\":false}")
+    else:
+        println("won 1.4.0-native (compiler 1.0.0-selfhosted, zero Python/Go runtime)")
+    return 0
+
+fn cmd_doctor(argc: i32) -> i64:
+    let wonc = resolve_wonc()
+    var v_args = string::string_new()
+    push_arg(&mut v_args, "version")
+    let r_wonc = exec_cmd(wonc.as_str(), &v_args)
+
+    var cc_args = string::string_new()
+    push_arg(&mut cc_args, "--version")
+    let r_cc = exec_cmd("cc", &cc_args)
+
+    let rt_ok = fs::is_file("std/runtime/won_rt.h")
+    let ok_all = r_wonc.exit_code == 0 and r_cc.exit_code == 0
+
+    if has_flag(argc, "--format=json"):
+        var out = string::string_new()
+        string::string_push_byte(&mut out, 123 as u8)
+        string::string_push_str(&mut out, "\"schema_version\":\"won.cli/v1\",\"command\":\"doctor\",\"status\":\"")
+        if ok_all:
+            string::string_push_str(&mut out, "ok")
+        else:
+            string::string_push_str(&mut out, "degraded")
+        string::string_push_str(&mut out, "\",\"wonc_path\":\"")
+        json_escape_into(&mut out, &wonc)
+        string::string_push_str(&mut out, "\",\"wonc_ok\":")
+        string::string_push_bool(&mut out, r_wonc.exit_code == 0)
+        string::string_push_str(&mut out, ",\"cc_ok\":")
+        string::string_push_bool(&mut out, r_cc.exit_code == 0)
+        string::string_push_str(&mut out, ",\"runtime_header_found\":")
+        string::string_push_bool(&mut out, rt_ok)
+        string::string_push_str(&mut out, ",\"python_dependency\":false,\"go_dependency\":false")
+        string::string_push_byte(&mut out, 125 as u8)
+        println(out.as_str())
+    else:
+        println(f"won doctor: wonc={wonc.as_str()} (ok={r_wonc.exit_code == 0}), cc_ok={r_cc.exit_code == 0}, runtime_h={rt_ok}")
+    if ok_all:
+        return 0
+    return 1
+
+fn default_agents_md() -> string::String:
+    var s = string::string_from("# WON Project AI Agent Rules (v1.4)\n\n")
+    string::string_push_str(&mut s, "- Use `won check --format=json <file>` before editing or declaring success.\n")
+    string::string_push_str(&mut s, "- Use `won query <file> --kind=symbol-def|type-at|references|call-graph|ownership-state|ffi-contracts|capabilities` for exact compiler facts.\n")
+    string::string_push_str(&mut s, "- Wrap all foreign C calls in explicit `unsafe:` blocks (`WON-SEC-001`).\n")
+    string::string_push_str(&mut s, "- Prefer `won fix --dry-run` then `won fix --apply` for deterministic diagnostics repair.\n")
+    string::string_push_str(&mut s, "- Avoid overlapping `&mut` borrows in a single call expression (`WON-MEM-005`).\n")
+    return s
+
+fn cmd_new(argc: i32) -> i64:
+    if argc < 3:
+        println("won new error: missing project name")
+        return 1
+    let name = arg_str(2)
+    var tmpl = string::string_from("minimal-cli")
+    var i: i32 = 3
+    while i < argc:
+        let a = arg_str(i)
+        if string::string_starts_with(&a, "--template="):
+            tmpl = string::string_from_bytes(unsafe_ptr_add(a.ptr as *const u8, 11), a.len - 11)
+        i = i + 1
+
+    var src_dir = string::string_from(name.as_str())
+    string::string_push_str(&mut src_dir, "/src")
+    if not fs::mkdir_all(src_dir.as_str()):
+        println("won new error: failed to create project directory")
+        return 1
+
+    var toml_path = string::string_from(name.as_str())
+    string::string_push_str(&mut toml_path, "/won.toml")
+    var toml = string::string_from("[package]\nname = \"")
+    string::string_push_str(&mut toml, name.as_str())
+    string::string_push_str(&mut toml, "\"\nversion = \"0.1.0\"\nedition = \"2026\"\n\n[capabilities]\nallow = [\"io\"]\n")
+    let _ = fs::write_string(toml_path.as_str(), toml.as_str())
+
+    var main_path = string::string_from(name.as_str())
+    string::string_push_str(&mut main_path, "/src/main.won")
+    var code = string::string_new()
+    if string::string_eq_str(&tmpl, "c-ffi"):
+        string::string_push_str(&mut code, "#import <won_rt.h>\n\nfn main() -> i64:\n    var ts: i64 = 0\n    unsafe:\n        ts = won_rt::won_rt_time_monotonic_ns()\n    println(ts)\n    return 0\n")
+    elif string::string_eq_str(&tmpl, "testable"):
+        string::string_push_str(&mut code, "fn add(a: i64, b: i64) -> i64:\n    return a + b\n\nfn main() -> i64:\n    if add(20, 22) != 42:\n        return 1\n    println(\"ok\")\n    return 0\n")
+    elif string::string_eq_str(&tmpl, "lib"):
+        string::string_push_str(&mut code, "pub fn double_val(x: i64) -> i64:\n    return x * 2\n\nfn main() -> i64:\n    println(double_val(21))\n    return 0\n")
+    else:
+        string::string_push_str(&mut code, "fn main() -> i64:\n    println(\"Hello from WON v1.4!\")\n    return 0\n")
+    let _ = fs::write_string(main_path.as_str(), code.as_str())
+
+    var rules_path = string::string_from(name.as_str())
+    string::string_push_str(&mut rules_path, "/AGENTS.md")
+    let rules = default_agents_md()
+    let _ = fs::write_string(rules_path.as_str(), rules.as_str())
+
+    if has_flag(argc, "--format=json"):
+        var out = string::string_new()
+        string::string_push_byte(&mut out, 123 as u8)
+        string::string_push_str(&mut out, "\"schema_version\":\"won.cli/v1\",\"command\":\"new\",\"status\":\"ok\",\"project\":\"")
+        json_escape_into(&mut out, &name)
+        string::string_push_str(&mut out, "\",\"template\":\"")
+        json_escape_into(&mut out, &tmpl)
+        string::string_push_str(&mut out, "\"")
+        string::string_push_byte(&mut out, 125 as u8)
+        println(out.as_str())
+    else:
+        println(f"Created WON project `{name.as_str()}` (template={tmpl.as_str()})")
+    return 0
+
+fn unsafe_ptr_add(p: *const u8, off: u64) -> *const u8:
+    var out: *const u8 = p
+    unsafe:
+        out = won_rt::won_rt_ptr_add(p as *mut unit, off) as *const u8
+    return out
+
+fn pass_through_wonc(subcmd: &str, argc: i32, start_idx: i32) -> i64:
+    let wonc = resolve_wonc()
+    var args = string::string_new()
+    push_arg(&mut args, subcmd)
+    var i: i32 = start_idx
+    while i < argc:
+        let a = arg_str(i)
+        push_arg_s(&mut args, &a)
+        i = i + 1
+    let r = exec_cmd(wonc.as_str(), &args)
+    if r.out.len > 0:
+        stdio::write_bytes(r.out.ptr as *const u8, r.out.len)
+    return r.exit_code
+
+fn cmd_run(argc: i32) -> i64:
+    var target = string::string_from("src/main.won")
+    if argc >= 3:
+        target = arg_str(2)
+    let tmp_bin = fs::temp_path("won_run_")
+    let wonc = resolve_wonc()
+    var bargs = string::string_new()
+    push_arg(&mut bargs, "build")
+    push_arg(&mut bargs, "-o")
+    push_arg_s(&mut bargs, &tmp_bin)
+    push_arg_s(&mut bargs, &target)
+    let rb = exec_cmd(wonc.as_str(), &bargs)
+    if rb.exit_code != 0:
+        if rb.out.len > 0:
+            stdio::write_bytes(rb.out.ptr as *const u8, rb.out.len)
+        return rb.exit_code
+    var rargs = string::string_new()
+    let rr = exec_cmd(tmp_bin.as_str(), &rargs)
+    if rr.out.len > 0:
+        stdio::write_bytes(rr.out.ptr as *const u8, rr.out.len)
+    let _ = fs::remove(tmp_bin.as_str())
+    return rr.exit_code
+
+fn format_won_source(src: &string::String) -> string::String:
+    var out = string::string_new()
+    var line = string::string_new()
+    var i: u64 = 0
+    while i <= src.len:
+        var b: u8 = 10
+        if i < src.len:
+            unsafe:
+                b = won_rt::won_rt_byte_at(src.ptr as *const u8, i)
+        if b == 13:
+            i = i + 1
+            continue
+        if b == 10 or i == src.len:
+            // 去除行尾空白
+            var trimmed_len = line.len
+            while trimmed_len > 0:
+                var lb: u8 = 0
+                unsafe:
+                    lb = won_rt::won_rt_byte_at(line.ptr as *const u8, trimmed_len - 1)
+                if lb == 32 or lb == 9:
+                    trimmed_len = trimmed_len - 1
+                else:
+                    break
+            if i < src.len or trimmed_len > 0:
+                if trimmed_len > 0:
+                    string::string_push_bytes(&mut out, line.ptr as *const u8, trimmed_len)
+                string::string_push_byte(&mut out, 10 as u8)
+            string::string_clear(&mut line)
+        else:
+            string::string_push_byte(&mut line, b)
+        i = i + 1
+    // 移除末尾多余空行，仅保留单个换行符
+    while out.len >= 2:
+        var b1: u8 = 0
+        var b2: u8 = 0
+        unsafe:
+            b1 = won_rt::won_rt_byte_at(out.ptr as *const u8, out.len - 1)
+            b2 = won_rt::won_rt_byte_at(out.ptr as *const u8, out.len - 2)
+        if b1 == 10 and b2 == 10:
+            out.len = out.len - 1
+        else:
+            break
+    return out
+
+fn cmd_fmt(argc: i32) -> i64:
+    let check_only = has_flag(argc, "--check")
+    var file_path = string::string_new()
+    var i: i32 = 2
+    while i < argc:
+        let a = arg_str(i)
+        if not string::string_starts_with(&a, "--"):
+            file_path = a
+            break
+        i = i + 1
+    if file_path.len == 0:
+        println("won fmt error: missing file path")
+        return 1
+    let src = fs::read_to_string(file_path.as_str())
+    let formatted = format_won_source(&src)
+    let same = string::string_eq_str(&src, formatted.as_str())
+    if check_only:
+        if same:
+            println(f"won fmt: OK ({file_path.as_str()})")
+            return 0
+        println(f"won fmt: NEEDS FORMAT ({file_path.as_str()})")
+        return 1
+    if not same:
+        let _ = fs::write_string(file_path.as_str(), formatted.as_str())
+    println(f"won fmt: formatted {file_path.as_str()}")
+    return 0
+
+fn explain_title(code: &str) -> &str:
+    let c = string::string_from(code)
+    if string::string_eq_str(&c, "WON-SEC-001"):
+        return "Foreign C/FFI call outside explicit unsafe block"
+    if string::string_eq_str(&c, "WON-MEM-001"):
+        return "Use of moved value"
+    if string::string_eq_str(&c, "WON-MEM-003"):
+        return "Dangling reference escape across scope boundary"
+    if string::string_eq_str(&c, "WON-MEM-005"):
+        return "Overlapping mutable borrows in single expression"
+    if string::string_eq_str(&c, "WON-CON-001"):
+        return "Non-Sync value captured across concurrent spawn"
+    if string::string_eq_str(&c, "WON-NAM-001"):
+        return "Undefined identifier or unresolved symbol"
+    if string::string_eq_str(&c, "WON-TYP-001"):
+        return "Type mismatch in assignment, call, or return"
+    if string::string_eq_str(&c, "WON-SYN-001"):
+        return "Syntax or indentation error"
+    return "Unknown diagnostic code"
+
+fn explain_fix(code: &str) -> &str:
+    let c = string::string_from(code)
+    if string::string_eq_str(&c, "WON-SEC-001"):
+        return "Wrap the C/FFI call inside an explicit `unsafe:` block and verify pointer bounds."
+    if string::string_eq_str(&c, "WON-MEM-001"):
+        return "Borrow with `&x` instead of moving, or clone explicitly before reusing."
+    if string::string_eq_str(&c, "WON-MEM-003"):
+        return "Return an owned value instead of returning a reference to a local variable."
+    if string::string_eq_str(&c, "WON-MEM-005"):
+        return "Bind intermediate results to separate `let` statements so `&mut` borrows do not overlap."
+    if string::string_eq_str(&c, "WON-CON-001"):
+        return "Wrap shared mutable state in `Arc[Mutex[T]]` or communicate over `Channel[T]`."
+    if string::string_eq_str(&c, "WON-NAM-001"):
+        return "Declare the binding with `let` / `var` or add the missing `import`."
+    if string::string_eq_str(&c, "WON-TYP-001"):
+        return "Align expression types or cast explicitly using `as`."
+    if string::string_eq_str(&c, "WON-SYN-001"):
+        return "Check 4-space indentation, trailing `:` after headers, and balanced delimiters."
+    return "Run `won check --format=json` to inspect the full diagnostic."
+
+fn cmd_explain(argc: i32) -> i64:
+    if argc < 3:
+        println("won explain error: missing diagnostic code")
+        return 1
+    let code = arg_str(2)
+    let title = explain_title(code.as_str())
+    let fix = explain_fix(code.as_str())
+    if has_flag(argc, "--format=json"):
+        var out = string::string_new()
+        string::string_push_byte(&mut out, 123 as u8)
+        string::string_push_str(&mut out, "\"schema_version\":\"won.cli/v1\",\"command\":\"explain\",\"status\":\"ok\",\"code\":\"")
+        json_escape_into(&mut out, &code)
+        string::string_push_str(&mut out, "\",\"title\":\"")
+        string::string_push_str(&mut out, title)
+        string::string_push_str(&mut out, "\",\"fix\":\"")
+        string::string_push_str(&mut out, fix)
+        string::string_push_str(&mut out, "\"")
+        string::string_push_byte(&mut out, 125 as u8)
+        println(out.as_str())
+    else:
+        println(f"{code.as_str()}: {title}")
+        println(f"Fix: {fix}")
+    return 0
+
+fn json_extract_i64(json: &string::String, key: &str) -> i64:
+    var pat = string::string_from("\"")
+    string::string_push_str(&mut pat, key)
+    string::string_push_str(&mut pat, "\":")
+    if json.len < pat.len:
+        return 0
+    var i: u64 = 0
+    while i + pat.len <= json.len:
+        var matched = true
+        var j: u64 = 0
+        while j < pat.len:
+            var a: u8 = 0
+            var b: u8 = 0
+            unsafe:
+                a = won_rt::won_rt_byte_at(json.ptr as *const u8, i + j)
+                b = won_rt::won_rt_byte_at(pat.ptr as *const u8, j)
+            if a != b:
+                matched = false
+                break
+            j = j + 1
+        if matched:
+            var pos = i + pat.len
+            while pos < json.len:
+                var sp: u8 = 0
+                unsafe:
+                    sp = won_rt::won_rt_byte_at(json.ptr as *const u8, pos)
+                if sp == 32 or sp == 9:
+                    pos = pos + 1
+                else:
+                    break
+            var val: i64 = 0
+            while pos < json.len:
+                var d: u8 = 0
+                unsafe:
+                    d = won_rt::won_rt_byte_at(json.ptr as *const u8, pos)
+                if d >= 48 and d <= 57:
+                    val = val * 10 + ((d - 48) as i64)
+                    pos = pos + 1
+                else:
+                    break
+            return val
+        i = i + 1
+    return 0
+
+fn json_extract_str(json: &string::String, key: &str) -> string::String:
+    var pat = string::string_from("\"")
+    string::string_push_str(&mut pat, key)
+    string::string_push_str(&mut pat, "\":")
+    var res = string::string_new()
+    if json.len < pat.len:
+        return res
+    var i: u64 = 0
+    while i + pat.len <= json.len:
+        var matched = true
+        var j: u64 = 0
+        while j < pat.len:
+            var a: u8 = 0
+            var b: u8 = 0
+            unsafe:
+                a = won_rt::won_rt_byte_at(json.ptr as *const u8, i + j)
+                b = won_rt::won_rt_byte_at(pat.ptr as *const u8, j)
+            if a != b:
+                matched = false
+                break
+            j = j + 1
+        if matched:
+            var pos = i + pat.len
+            while pos < json.len:
+                var sp: u8 = 0
+                unsafe:
+                    sp = won_rt::won_rt_byte_at(json.ptr as *const u8, pos)
+                if sp == 32 or sp == 9:
+                    pos = pos + 1
+                else:
+                    break
+            if pos >= json.len:
+                return res
+            var q0: u8 = 0
+            unsafe:
+                q0 = won_rt::won_rt_byte_at(json.ptr as *const u8, pos)
+            if q0 != 34:
+                i = i + 1
+                continue
+            pos = pos + 1
+            while pos < json.len:
+                var ch: u8 = 0
+                unsafe:
+                    ch = won_rt::won_rt_byte_at(json.ptr as *const u8, pos)
+                if ch == 34:
+                    break
+                string::string_push_byte(&mut res, ch)
+                pos = pos + 1
+            return res
+        i = i + 1
+    return res
+
+// v1.4 AI-Repair: 将第 target_line 行的未受保护 FFI 语句包裹进 `unsafe:` 块
+fn wrap_line_in_unsafe(src: &string::String, target_line: i64) -> string::String:
+    var out = string::string_new()
+    var cur_line: i64 = 1
+    var lstart: u64 = 0
+    var i: u64 = 0
+    while i <= src.len:
+        var b: u8 = 10
+        if i < src.len:
+            unsafe:
+                b = won_rt::won_rt_byte_at(src.ptr as *const u8, i)
+        if b == 10 or i == src.len:
+            let llen = i - lstart
+            if cur_line == target_line and llen > 0:
+                // 计算原始缩进
+                var ind: u64 = 0
+                while ind < llen:
+                    var ib: u8 = 0
+                    unsafe:
+                        ib = won_rt::won_rt_byte_at(src.ptr as *const u8, lstart + ind)
+                    if ib == 32:
+                        ind = ind + 1
+                    else:
+                        break
+                let line_trim = string::string_from_bytes(unsafe_ptr_add(src.ptr as *const u8, lstart + ind), llen - ind)
+                var is_let = string::string_starts_with(&line_trim, "let ")
+                var eq_pos: i64 = -1
+                if is_let:
+                    var ep: u64 = 4
+                    while ep < line_trim.len:
+                        var eb: u8 = 0
+                        unsafe:
+                            eb = won_rt::won_rt_byte_at(line_trim.ptr as *const u8, ep)
+                        if eb == 61:
+                            eq_pos = ep as i64
+                            break
+                        ep = ep + 1
+                if is_let and eq_pos > 4:
+                    let lhs_raw = string::string_from_bytes(unsafe_ptr_add(line_trim.ptr as *const u8, 4), (eq_pos - 4) as u64)
+                    let lhs = string::string_trim(&lhs_raw)
+                    var k0: u64 = 0
+                    while k0 < ind:
+                        string::string_push_byte(&mut out, 32 as u8)
+                        k0 = k0 + 1
+                    string::string_push_str(&mut out, "var ")
+                    string::string_push_str(&mut out, lhs.as_str())
+                    string::string_push_str(&mut out, ": i64 = 0\n")
+                    var k1: u64 = 0
+                    while k1 < ind:
+                        string::string_push_byte(&mut out, 32 as u8)
+                        k1 = k1 + 1
+                    string::string_push_str(&mut out, "unsafe:\n")
+                    var k2: u64 = 0
+                    while k2 < ind + 4:
+                        string::string_push_byte(&mut out, 32 as u8)
+                        k2 = k2 + 1
+                    string::string_push_bytes(&mut out, unsafe_ptr_add(line_trim.ptr as *const u8, 4), line_trim.len - 4)
+                else:
+                    var k: u64 = 0
+                    while k < ind:
+                        string::string_push_byte(&mut out, 32 as u8)
+                        k = k + 1
+                    string::string_push_str(&mut out, "unsafe:\n")
+                    string::string_push_str(&mut out, "    ")
+                    string::string_push_bytes(&mut out, unsafe_ptr_add(src.ptr as *const u8, lstart), llen)
+                if i < src.len:
+                    string::string_push_byte(&mut out, 10 as u8)
+            else:
+                if llen > 0:
+                    string::string_push_bytes(&mut out, unsafe_ptr_add(src.ptr as *const u8, lstart), llen)
+                if i < src.len:
+                    string::string_push_byte(&mut out, 10 as u8)
+            cur_line = cur_line + 1
+            lstart = i + 1
+        i = i + 1
+    return out
+
+fn cmd_fix(argc: i32) -> i64:
+    let do_apply = has_flag(argc, "--apply")
+    let as_json = has_flag(argc, "--format=json")
+    var file_path = string::string_new()
+    var i: i32 = 2
+    while i < argc:
+        let a = arg_str(i)
+        if not string::string_starts_with(&a, "--"):
+            file_path = a
+            break
+        i = i + 1
+    if file_path.len == 0:
+        println("won fix error: missing file path")
+        return 1
+
+    let wonc = resolve_wonc()
+    var cargs = string::string_new()
+    push_arg(&mut cargs, "check")
+    push_arg(&mut cargs, "--format=json")
+    push_arg_s(&mut cargs, &file_path)
+    let rc = exec_cmd(wonc.as_str(), &cargs)
+    if rc.exit_code == 0:
+        if as_json:
+            println("{\"schema_version\":\"won.cli/v1\",\"command\":\"fix\",\"status\":\"ok\",\"applied\":false,\"verified\":true,\"fixes\":[]}")
+        else:
+            println("won fix: no diagnostics to repair")
+        return 0
+
+    let code = json_extract_str(&rc.out, "first_code")
+    let line_no = json_extract_i64(&rc.out, "first_line")
+    var applied = false
+    var verified = false
+    var action = string::string_from("manual-review-required")
+
+    if string::string_eq_str(&code, "WON-SEC-001") and line_no > 0:
+        action = string::string_from("wrap-ffi-call-in-unsafe")
+        if do_apply:
+            let src = fs::read_to_string(file_path.as_str())
+            let patched = wrap_line_in_unsafe(&src, line_no)
+            if fs::write_string(file_path.as_str(), patched.as_str()):
+                applied = true
+                let rv = exec_cmd(wonc.as_str(), &cargs)
+                verified = rv.exit_code == 0
+
+    if as_json:
+        var out = string::string_new()
+        string::string_push_byte(&mut out, 123 as u8)
+        string::string_push_str(&mut out, "\"schema_version\":\"won.cli/v1\",\"command\":\"fix\",\"status\":\"ok\",\"code\":\"")
+        json_escape_into(&mut out, &code)
+        string::string_push_str(&mut out, "\",\"line\":")
+        string::string_push_i64(&mut out, line_no)
+        string::string_push_str(&mut out, ",\"action\":\"")
+        json_escape_into(&mut out, &action)
+        string::string_push_str(&mut out, "\",\"applied\":")
+        string::string_push_bool(&mut out, applied)
+        string::string_push_str(&mut out, ",\"verified\":")
+        string::string_push_bool(&mut out, verified)
+        string::string_push_byte(&mut out, 125 as u8)
+        println(out.as_str())
+    else:
+        println(f"won fix: code={code.as_str()} line={line_no} action={action.as_str()} applied={applied} verified={verified}")
+    if do_apply and not verified:
+        return 1
+    return 0
+
+fn cmd_agent_rules(argc: i32) -> i64:
+    let check_only = has_flag(argc, "--check")
+    var dir = string::string_from(".")
+    var i: i32 = 2
+    while i < argc:
+        let a = arg_str(i)
+        if not string::string_starts_with(&a, "--"):
+            dir = a
+            break
+        i = i + 1
+    var path = string::string_from(dir.as_str())
+    string::string_push_str(&mut path, "/AGENTS.md")
+    let expected = default_agents_md()
+    if check_only:
+        if fs::is_file(path.as_str()):
+            println(f"won agent-rules: OK ({path.as_str()})")
+            return 0
+        println(f"won agent-rules: MISSING ({path.as_str()})")
+        return 1
+    let _ = fs::write_string(path.as_str(), expected.as_str())
+    println(f"won agent-rules: wrote {path.as_str()}")
+    return 0
+
+fn cmd_context(argc: i32) -> i64:
+    var target = string::string_from("src/main.won")
+    if argc >= 3:
+        target = arg_str(2)
+    let wonc = resolve_wonc()
+    var iargs = string::string_new()
+    push_arg(&mut iargs, "inspect")
+    push_arg_s(&mut iargs, &target)
+    let ri = exec_cmd(wonc.as_str(), &iargs)
+    var out = string::string_new()
+    string::string_push_byte(&mut out, 123 as u8)
+    string::string_push_str(&mut out, "\"schema_version\":\"won.cli/v1\",\"command\":\"context\",\"status\":\"ok\",\"won_version\":\"1.4.0-native\",\"guide\":\"ai/guide/WON-AI-GUIDE-v1.4.md\",\"target\":\"")
+    json_escape_into(&mut out, &target)
+    string::string_push_str(&mut out, "\",\"inspect_ok\":")
+    string::string_push_bool(&mut out, ri.exit_code == 0)
+    string::string_push_str(&mut out, ",\"features\":[\"self-hosted-c11\",\"monomorphized-generics\",\"lifo-drop\",\"closures\",\"scope-spawn\",\"std-json-http-fs-time-rand\",\"sqlite-libcurl\",\"zero-ipc-cpython\",\"live-wonc-query\",\"native-won-cli\"]")
+    string::string_push_byte(&mut out, 125 as u8)
+    println(out.as_str())
+    return 0
+
+fn cmd_profile(argc: i32) -> i64:
+    var target = string::string_from("src/main.won")
+    var i: i32 = 2
+    while i < argc:
+        let a = arg_str(i)
+        if not string::string_starts_with(&a, "--"):
+            target = a
+            break
+        i = i + 1
+    let tmp_bin = fs::temp_path("won_prof_")
+    let wonc = resolve_wonc()
+    let t0 = time::monotonic_ns()
+    var bargs = string::string_new()
+    push_arg(&mut bargs, "build")
+    push_arg(&mut bargs, "--release")
+    push_arg(&mut bargs, "-o")
+    push_arg_s(&mut bargs, &tmp_bin)
+    push_arg_s(&mut bargs, &target)
+    let rb = exec_cmd(wonc.as_str(), &bargs)
+    let t1 = time::monotonic_ns()
+    if rb.exit_code != 0:
+        if rb.out.len > 0:
+            stdio::write_bytes(rb.out.ptr as *const u8, rb.out.len)
+        return rb.exit_code
+    let bin_bytes = fs::file_size(tmp_bin.as_str())
+    var rargs = string::string_new()
+    let t2 = time::monotonic_ns()
+    let rr = exec_cmd(tmp_bin.as_str(), &rargs)
+    let t3 = time::monotonic_ns()
+    let _ = fs::remove(tmp_bin.as_str())
+    let compile_ms = (t1 - t0) / 1000000
+    let run_us = (t3 - t2) / 1000
+    if has_flag(argc, "--format=json"):
+        var out = string::string_new()
+        string::string_push_byte(&mut out, 123 as u8)
+        string::string_push_str(&mut out, "\"schema_version\":\"won.cli/v1\",\"command\":\"profile\",\"status\":\"ok\",\"compile_ms\":")
+        string::string_push_i64(&mut out, compile_ms)
+        string::string_push_str(&mut out, ",\"run_us\":")
+        string::string_push_i64(&mut out, run_us)
+        string::string_push_str(&mut out, ",\"binary_bytes\":")
+        string::string_push_i64(&mut out, bin_bytes)
+        string::string_push_str(&mut out, ",\"exit_code\":")
+        string::string_push_i64(&mut out, rr.exit_code)
+        string::string_push_byte(&mut out, 125 as u8)
+        println(out.as_str())
+    else:
+        println(f"won profile: compile_ms={compile_ms} run_us={run_us} binary_bytes={bin_bytes} exit={rr.exit_code}")
+    return rr.exit_code
+
+fn cmd_rpc() -> i64:
+    let wonc = resolve_wonc()
+    while true:
+        var line = stdio::read_line()
+        if not line.ok:
+            break
+        let req = string::string_from_bytes(line.ptr as *const u8, line.len)
+        stdio::free_line(&mut line)
+        if req.len == 0:
+            continue
+        let id_num = json_extract_i64(&req, "id")
+        let method = json_extract_str(&req, "method")
+        if string::string_eq_str(&method, "won/shutdown"):
+            var r = string::string_new()
+            string::string_push_byte(&mut r, 123 as u8)
+            string::string_push_str(&mut r, "\"jsonrpc\":\"2.0\",\"id\":")
+            string::string_push_i64(&mut r, id_num)
+            string::string_push_str(&mut r, ",\"result\":{\"status\":\"shutdown\"}")
+            string::string_push_byte(&mut r, 125 as u8)
+            println(r.as_str())
+            break
+        elif string::string_eq_str(&method, "won/version"):
+            var r = string::string_new()
+            string::string_push_byte(&mut r, 123 as u8)
+            string::string_push_str(&mut r, "\"jsonrpc\":\"2.0\",\"id\":")
+            string::string_push_i64(&mut r, id_num)
+            string::string_push_str(&mut r, ",\"result\":{\"won_version\":\"1.4.0-native\",\"compiler_version\":\"1.0.0-selfhosted\",\"python_dependency\":false}")
+            string::string_push_byte(&mut r, 125 as u8)
+            println(r.as_str())
+        elif string::string_eq_str(&method, "won/explain"):
+            let code = json_extract_str(&req, "code")
+            let title = explain_title(code.as_str())
+            var r = string::string_new()
+            string::string_push_byte(&mut r, 123 as u8)
+            string::string_push_str(&mut r, "\"jsonrpc\":\"2.0\",\"id\":")
+            string::string_push_i64(&mut r, id_num)
+            string::string_push_str(&mut r, ",\"result\":")
+            string::string_push_byte(&mut r, 123 as u8)
+            string::string_push_str(&mut r, "\"code\":\"")
+            json_escape_into(&mut r, &code)
+            string::string_push_str(&mut r, "\",\"title\":\"")
+            string::string_push_str(&mut r, title)
+            string::string_push_str(&mut r, "\"")
+            string::string_push_byte(&mut r, 125 as u8)
+            string::string_push_byte(&mut r, 125 as u8)
+            println(r.as_str())
+        elif string::string_eq_str(&method, "won/query"):
+            let file_p = json_extract_str(&req, "file")
+            let kind_p = json_extract_str(&req, "kind")
+            let name_p = json_extract_str(&req, "name")
+            var qargs = string::string_new()
+            push_arg(&mut qargs, "query")
+            push_arg_s(&mut qargs, &file_p)
+            if kind_p.len > 0:
+                var kf = string::string_from("--kind=")
+                string::string_push_str(&mut kf, kind_p.as_str())
+                push_arg_s(&mut qargs, &kf)
+            if name_p.len > 0:
+                var nf = string::string_from("--name=")
+                string::string_push_str(&mut nf, name_p.as_str())
+                push_arg_s(&mut qargs, &nf)
+            let rq = exec_cmd(wonc.as_str(), &qargs)
+            let trimmed = string::string_trim(&rq.out)
+            var r = string::string_new()
+            string::string_push_byte(&mut r, 123 as u8)
+            string::string_push_str(&mut r, "\"jsonrpc\":\"2.0\",\"id\":")
+            string::string_push_i64(&mut r, id_num)
+            string::string_push_str(&mut r, ",\"result\":")
+            if trimmed.len > 0:
+                string::string_push_str(&mut r, trimmed.as_str())
+            else:
+                string::string_push_str(&mut r, "{\"status\":\"error\"}")
+            string::string_push_byte(&mut r, 125 as u8)
+            println(r.as_str())
+        else:
+            var r = string::string_new()
+            string::string_push_byte(&mut r, 123 as u8)
+            string::string_push_str(&mut r, "\"jsonrpc\":\"2.0\",\"id\":")
+            string::string_push_i64(&mut r, id_num)
+            string::string_push_str(&mut r, ",\"error\":{\"code\":-32601,\"message\":\"method not found\"}")
+            string::string_push_byte(&mut r, 125 as u8)
+            println(r.as_str())
+    return 0
+
+fn lsp_send(body: &str):
+    let n = body.len() as i64
+    var hdr = string::string_from("Content-Length: ")
+    string::string_push_i64(&mut hdr, n)
+    string::string_push_str(&mut hdr, "\r\n\r\n")
+    string::string_push_str(&mut hdr, body)
+    stdio::write_bytes(hdr.ptr as *const u8, hdr.len)
+    return
+
+fn cmd_lsp() -> i64:
+    while true:
+        var content_len: i64 = -1
+        var eof = false
+        while true:
+            var line = stdio::read_line()
+            if not line.ok:
+                eof = true
+                break
+            let s = string::string_from_bytes(line.ptr as *const u8, line.len)
+            stdio::free_line(&mut line)
+            if s.len == 0:
+                break
+            if string::string_starts_with(&s, "Content-Length:"):
+                let rest = string::string_from_bytes(unsafe_ptr_add(s.ptr as *const u8, 15), s.len - 15)
+                let tr = string::string_trim(&rest)
+                let parsed = string::string_parse_i64(&tr)
+                if parsed.is_some():
+                    content_len = parsed.unwrap_or(0)
+        if eof or content_len < 0:
+            break
+        var got: u64 = 0
+        var bp: *mut u8 = 0 as *mut u8
+        unsafe:
+            bp = won_rt::won_rt_read_stdin_exact(content_len as u64, &mut got)
+        var body = string::string_new()
+        var is_null = true
+        unsafe:
+            is_null = won_rt::won_rt_ptr_is_null(bp as *const unit)
+        if not is_null:
+            string::string_push_bytes(&mut body, bp as *const u8, got)
+            unsafe:
+                won_rt::won_rt_free(bp as *mut unit)
+        let method = json_extract_str(&body, "method")
+        let id_num = json_extract_i64(&body, "id")
+        if string::string_eq_str(&method, "initialize"):
+            var r = string::string_new()
+            string::string_push_byte(&mut r, 123 as u8)
+            string::string_push_str(&mut r, "\"jsonrpc\":\"2.0\",\"id\":")
+            string::string_push_i64(&mut r, id_num)
+            string::string_push_str(&mut r, ",\"result\":{\"capabilities\":{\"textDocumentSync\":1,\"documentSymbolProvider\":true,\"hoverProvider\":true},\"serverInfo\":{\"name\":\"won-lsp-native\",\"version\":\"1.4.0\"}}")
+            string::string_push_byte(&mut r, 125 as u8)
+            lsp_send(r.as_str())
+        elif string::string_eq_str(&method, "shutdown"):
+            var r = string::string_new()
+            string::string_push_byte(&mut r, 123 as u8)
+            string::string_push_str(&mut r, "\"jsonrpc\":\"2.0\",\"id\":")
+            string::string_push_i64(&mut r, id_num)
+            string::string_push_str(&mut r, ",\"result\":null")
+            string::string_push_byte(&mut r, 125 as u8)
+            lsp_send(r.as_str())
+        elif string::string_eq_str(&method, "exit"):
+            break
+        elif string::string_eq_str(&method, "textDocument/documentSymbol"):
+            var r = string::string_new()
+            string::string_push_byte(&mut r, 123 as u8)
+            string::string_push_str(&mut r, "\"jsonrpc\":\"2.0\",\"id\":")
+            string::string_push_i64(&mut r, id_num)
+            string::string_push_str(&mut r, ",\"result\":[]")
+            string::string_push_byte(&mut r, 125 as u8)
+            lsp_send(r.as_str())
+    return 0
+
+fn main() -> i64:
+    let argc = env::env_argc()
+    if argc < 2:
+        print_usage()
+        return 0
+    let cmd = arg_str(1)
+    if string::string_eq_str(&cmd, "version") or string::string_eq_str(&cmd, "--version"):
+        return cmd_version(argc)
+    if string::string_eq_str(&cmd, "doctor"):
+        return cmd_doctor(argc)
+    if string::string_eq_str(&cmd, "new"):
+        return cmd_new(argc)
+    if string::string_eq_str(&cmd, "check"):
+        return pass_through_wonc("check", argc, 2)
+    if string::string_eq_str(&cmd, "build"):
+        return pass_through_wonc("build", argc, 2)
+    if string::string_eq_str(&cmd, "run") or string::string_eq_str(&cmd, "test"):
+        return cmd_run(argc)
+    if string::string_eq_str(&cmd, "fmt"):
+        return cmd_fmt(argc)
+    if string::string_eq_str(&cmd, "explain"):
+        return cmd_explain(argc)
+    if string::string_eq_str(&cmd, "fix"):
+        return cmd_fix(argc)
+    if string::string_eq_str(&cmd, "query"):
+        return pass_through_wonc("query", argc, 2)
+    if string::string_eq_str(&cmd, "inspect"):
+        return pass_through_wonc("inspect", argc, 2)
+    if string::string_eq_str(&cmd, "context"):
+        return cmd_context(argc)
+    if string::string_eq_str(&cmd, "agent-rules"):
+        return cmd_agent_rules(argc)
+    if string::string_eq_str(&cmd, "profile"):
+        return cmd_profile(argc)
+    if string::string_eq_str(&cmd, "rpc"):
+        return cmd_rpc()
+    if string::string_eq_str(&cmd, "lsp"):
+        return cmd_lsp()
+    print_usage()
+    return 1
