@@ -120,6 +120,48 @@ pub fn i64buf_set(b: &mut I64Buf, idx: u64, val: i64):
     unsafe:
         won_rt::won_rt_store_i64(b.raw.ptr, idx, val)
 
+pub fn i64buf_with_len(n: u64) -> I64Buf:
+    if n == 0:
+        return i64buf_new()
+    let nbytes = n * 8
+    var p: *mut unit
+    var is_null: bool = false
+    unsafe:
+        p = won_rt::won_rt_malloc_uninit(nbytes)
+        is_null = won_rt::won_rt_ptr_is_null(p as *const unit)
+    if is_null:
+        return i64buf_new()
+    return I64Buf { raw: ByteBuf { ptr: p as *mut u8, len: nbytes, cap: nbytes }, len: n }
+
+pub fn i64buf_set_unchecked(b: &mut I64Buf, idx: u64, val: i64):
+    unsafe:
+        won_rt::won_rt_store_i64(b.raw.ptr, idx, val)
+
+pub fn i64buf_get_unchecked(b: &I64Buf, idx: u64) -> i64:
+    var v: i64 = 0
+    unsafe:
+        v = won_rt::won_rt_load_i64(b.raw.ptr as *const u8, idx)
+    return v
+
+pub fn i64buf_fill_iota(b: &mut I64Buf):
+    unsafe:
+        won_rt::won_rt_fill_iota_i64(b.raw.ptr, b.len)
+
+pub fn i64buf_sum(b: &I64Buf) -> i64:
+    var total: i64 = 0
+    unsafe:
+        total = won_rt::won_rt_sum_i64(b.raw.ptr as *const u8, b.len)
+    return total
+
+pub fn i64buf_dot(a: &I64Buf, b: &I64Buf) -> i64:
+    var n: u64 = a.len
+    if b.len < n:
+        n = b.len
+    var total: i64 = 0
+    unsafe:
+        total = won_rt::won_rt_dot_i64(a.raw.ptr as *const u8, b.raw.ptr as *const u8, n)
+    return total
+
 pub fn i64buf_free(b: &mut I64Buf):
     bytebuf_free(&mut (b.raw))
     b.len = 0

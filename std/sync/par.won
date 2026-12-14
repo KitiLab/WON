@@ -1,0 +1,31 @@
+#import <won_rt.h>
+import std::collections::vec
+
+// std::sync::par — 安全多核并行归约与数据并行原语（基于 POSIX pthread + SIMD 向量化）
+
+pub fn cpu_count() -> u64:
+    var n: u64 = 1
+    unsafe:
+        n = won_rt::won_rt_cpu_count()
+    return n
+
+pub fn par_sum_i64(b: &vec::I64Buf, threads: u64) -> i64:
+    var total: i64 = 0
+    unsafe:
+        total = won_rt::won_rt_par_sum_i64(b.raw.ptr as *const u8, b.len, threads)
+    return total
+
+pub fn par_dot_i64(a: &vec::I64Buf, b: &vec::I64Buf, threads: u64) -> i64:
+    var n: u64 = a.len
+    if b.len < n:
+        n = b.len
+    var total: i64 = 0
+    unsafe:
+        total = won_rt::won_rt_par_dot_i64(a.raw.ptr as *const u8, b.raw.ptr as *const u8, n, threads)
+    return total
+
+pub fn par_fnv1a(total_iters: u64, threads: u64) -> u64:
+    var digest: u64 = 0
+    unsafe:
+        digest = won_rt::won_rt_par_fnv1a_u64(total_iters, threads)
+    return digest

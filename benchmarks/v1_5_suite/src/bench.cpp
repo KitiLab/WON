@@ -29,7 +29,8 @@ static int64_t array_sum_2m() {
 int main() {
     using clk = std::chrono::steady_clock;
     auto t0 = clk::now();
-    int64_t f = fib(30);
+    volatile int64_t fib_n = 30;
+    int64_t f = fib(fib_n);
     auto t1 = clk::now();
     uint64_t h = fnv1a_5m();
     auto t2 = clk::now();

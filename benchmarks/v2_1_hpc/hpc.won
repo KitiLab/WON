@@ -1,0 +1,33 @@
+#import <won_rt.h>
+import std::collections::vec
+import std::sync::par
+import std::time::time
+
+// WON v2.1 HPC 基准测试：多核 + SIMD (--native) 对比单线程 C11 (-O3)
+
+fn main() -> i64:
+    let n: u64 = 20000000
+    let hash_iters: u64 = 80000000
+    let threads = par::cpu_count()
+
+    var a = vec::i64buf_with_len(n)
+    var b = vec::i64buf_with_len(n)
+    vec::i64buf_fill_iota(&mut a)
+    vec::i64buf_fill_iota(&mut b)
+
+    let t0 = time::monotonic_ns()
+    let s = par::par_sum_i64(&a, threads)
+    let t1 = time::monotonic_ns()
+    let d = par::par_dot_i64(&a, &b, threads)
+    let t2 = time::monotonic_ns()
+    let h = par::par_fnv1a(hash_iters, threads)
+    let t3 = time::monotonic_ns()
+
+    vec::i64buf_free(&mut a)
+    vec::i64buf_free(&mut b)
+
+    let sum_us = (t1 - t0) / 1000
+    let dot_us = (t2 - t1) / 1000
+    let hash_us = (t3 - t2) / 1000
+    println(f"threads={threads} sum_us={sum_us} dot_us={dot_us} hash_us={hash_us} sum={s} dot={d} hash={h}")
+    return 0

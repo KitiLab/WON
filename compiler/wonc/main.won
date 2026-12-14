@@ -577,6 +577,8 @@ fn main() -> i32:
             json_mode = true
         elif arg_eq(i, "--release"):
             opt_level = 1
+        elif arg_eq(i, "--native"):
+            opt_level = 4
         elif arg_eq(i, "--debug"):
             opt_level = 2
         elif arg_eq(i, "--hardened"):

@@ -64,6 +64,29 @@ pub fn compile_c_native(t: TargetID, c_path: *const u8, c_len: u64, out_path: *c
         else:
             let f_ds = "-Wl,-dead_strip"
             append_arg(&mut args, f_ds.as_bytes().as_ptr(), 15)
+    elif opt_level == 4:
+        let f_march = "-march=native"
+        let f_unroll = "-funroll-loops"
+        let f_ofp4 = "-fomit-frame-pointer"
+        let f_fsec4 = "-ffunction-sections"
+        let f_dsec4 = "-fdata-sections"
+        append_arg(&mut args, f_o3.as_bytes().as_ptr(), 3)
+        append_arg(&mut args, f_march.as_bytes().as_ptr(), 13)
+        append_arg(&mut args, f_unroll.as_bytes().as_ptr(), 14)
+        append_arg(&mut args, f_ofp4.as_bytes().as_ptr(), 20)
+        append_arg(&mut args, f_fsec4.as_bytes().as_ptr(), 19)
+        append_arg(&mut args, f_dsec4.as_bytes().as_ptr(), 15)
+        var nhc: i32 = 1
+        unsafe:
+            nhc = won_rt::won_rt_host_target_code()
+        if nhc == 1:
+            let f_gc4 = "-Wl,--gc-sections"
+            let f_strip4 = "-s"
+            append_arg(&mut args, f_gc4.as_bytes().as_ptr(), 17)
+            append_arg(&mut args, f_strip4.as_bytes().as_ptr(), 2)
+        else:
+            let f_ds4 = "-Wl,-dead_strip"
+            append_arg(&mut args, f_ds4.as_bytes().as_ptr(), 15)
     elif opt_level == 2:
         append_arg(&mut args, f_dbg.as_bytes().as_ptr(), 2)
         append_arg(&mut args, f_o0.as_bytes().as_ptr(), 3)

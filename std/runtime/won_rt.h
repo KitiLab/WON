@@ -1370,4 +1370,183 @@ static inline int64_t won_rt_udp_recv_from(int32_t fd, uint8_t *buf, uint64_t ca
     return (int64_t)n;
 }
 
+/* ==================== v2.1 SIMD & Multi-Core Parallel Runtime Helpers ==================== */
+
+static inline void *won_rt_malloc_uninit(uint64_t bytes) {
+    if (bytes == 0) {
+        return NULL;
+    }
+    return malloc((size_t)bytes);
+}
+
+static inline uint64_t won_rt_cpu_count(void) {
+#if defined(_SC_NPROCESSORS_ONLN)
+    long n = sysconf(_SC_NPROCESSORS_ONLN);
+#elif defined(__APPLE__)
+    long n = sysconf(58);
+#else
+    long n = 4;
+#endif
+    if (n < 1) return 1u;
+    if (n > 64) return 64u;
+    return (uint64_t)n;
+}
+
+static inline void won_rt_fill_iota_i64(uint8_t *p, uint64_t n) {
+    if (!p || n == 0) return;
+    int64_t * restrict a = (int64_t *)p;
+    for (uint64_t i = 0; i < n; i++) {
+        a[i] = (int64_t)i;
+    }
+}
+
+static inline int64_t won_rt_sum_i64(const uint8_t *p, uint64_t n) {
+    if (!p || n == 0) return 0;
+    const int64_t * restrict a = (const int64_t *)p;
+    uint64_t s0 = 0, s1 = 0, s2 = 0, s3 = 0;
+    uint64_t i = 0;
+    uint64_t lim = n & ~3ULL;
+    for (; i < lim; i += 4) {
+        s0 += (uint64_t)a[i];
+        s1 += (uint64_t)a[i + 1];
+        s2 += (uint64_t)a[i + 2];
+        s3 += (uint64_t)a[i + 3];
+    }
+    uint64_t sum = s0 + s1 + s2 + s3;
+    for (; i < n; i++) {
+        sum += (uint64_t)a[i];
+    }
+    return (int64_t)sum;
+}
+
+static inline int64_t won_rt_dot_i64(const uint8_t *a_p, const uint8_t *b_p, uint64_t n) {
+    if (!a_p || !b_p || n == 0) return 0;
+    const int64_t * restrict a = (const int64_t *)a_p;
+    const int64_t * restrict b = (const int64_t *)b_p;
+    uint64_t s0 = 0, s1 = 0, s2 = 0, s3 = 0;
+    uint64_t i = 0;
+    uint64_t lim = n & ~3ULL;
+    for (; i < lim; i += 4) {
+        s0 += (uint64_t)a[i] * (uint64_t)b[i];
+        s1 += (uint64_t)a[i + 1] * (uint64_t)b[i + 1];
+        s2 += (uint64_t)a[i + 2] * (uint64_t)b[i + 2];
+        s3 += (uint64_t)a[i + 3] * (uint64_t)b[i + 3];
+    }
+    uint64_t sum = s0 + s1 + s2 + s3;
+    for (; i < n; i++) {
+        sum += (uint64_t)a[i] * (uint64_t)b[i];
+    }
+    return (int64_t)sum;
+}
+
+typedef struct {
+    const uint8_t *a;
+    const uint8_t *b;
+    uint64_t start;
+    uint64_t count;
+    uint64_t result;
+    int mode; /* 0 = sum_i64, 1 = dot_i64, 2 = fnv1a */
+} won_rt_par_task_t;
+
+static void *won_rt_par_worker(void *arg) {
+    won_rt_par_task_t *t = (won_rt_par_task_t *)arg;
+    if (t->mode == 0) {
+        t->result = (uint64_t)won_rt_sum_i64(t->a + t->start * 8ULL, t->count);
+    } else if (t->mode == 1) {
+        t->result = (uint64_t)won_rt_dot_i64(t->a + t->start * 8ULL, t->b + t->start * 8ULL, t->count);
+    } else {
+        uint64_t h = 14695981039346656037ULL;
+        uint64_t end = t->start + t->count;
+        for (uint64_t i = t->start; i < end; i++) {
+            h ^= ((i ^ (i >> 8)) & 255ULL);
+            h *= 1099511628211ULL;
+        }
+        t->result = h;
+    }
+    return NULL;
+}
+
+static inline uint64_t won_rt_clamp_threads(uint64_t threads) {
+    if (threads == 0) threads = won_rt_cpu_count();
+    if (threads < 1) return 1u;
+    if (threads > 64) return 64u;
+    return threads;
+}
+
+static inline int64_t won_rt_par_sum_i64(const uint8_t *p, uint64_t n, uint64_t threads) {
+    if (!p || n == 0) return 0;
+    uint64_t nt = won_rt_clamp_threads(threads);
+    if (nt <= 1 || n < 65536ULL) return won_rt_sum_i64(p, n);
+    if (nt > n) nt = n;
+    pthread_t th[64];
+    won_rt_par_task_t tasks[64];
+    uint64_t chunk = n / nt;
+    for (uint64_t k = 0; k < nt; k++) {
+        tasks[k].a = p;
+        tasks[k].b = NULL;
+        tasks[k].start = k * chunk;
+        tasks[k].count = (k + 1 == nt) ? (n - k * chunk) : chunk;
+        tasks[k].result = 0;
+        tasks[k].mode = 0;
+        if (k > 0) pthread_create(&th[k], NULL, won_rt_par_worker, &tasks[k]);
+    }
+    won_rt_par_worker(&tasks[0]);
+    uint64_t total = tasks[0].result;
+    for (uint64_t k = 1; k < nt; k++) {
+        pthread_join(th[k], NULL);
+        total += tasks[k].result;
+    }
+    return (int64_t)total;
+}
+
+static inline int64_t won_rt_par_dot_i64(const uint8_t *a_p, const uint8_t *b_p, uint64_t n, uint64_t threads) {
+    if (!a_p || !b_p || n == 0) return 0;
+    uint64_t nt = won_rt_clamp_threads(threads);
+    if (nt <= 1 || n < 65536ULL) return won_rt_dot_i64(a_p, b_p, n);
+    if (nt > n) nt = n;
+    pthread_t th[64];
+    won_rt_par_task_t tasks[64];
+    uint64_t chunk = n / nt;
+    for (uint64_t k = 0; k < nt; k++) {
+        tasks[k].a = a_p;
+        tasks[k].b = b_p;
+        tasks[k].start = k * chunk;
+        tasks[k].count = (k + 1 == nt) ? (n - k * chunk) : chunk;
+        tasks[k].result = 0;
+        tasks[k].mode = 1;
+        if (k > 0) pthread_create(&th[k], NULL, won_rt_par_worker, &tasks[k]);
+    }
+    won_rt_par_worker(&tasks[0]);
+    uint64_t total = tasks[0].result;
+    for (uint64_t k = 1; k < nt; k++) {
+        pthread_join(th[k], NULL);
+        total += tasks[k].result;
+    }
+    return (int64_t)total;
+}
+
+static inline uint64_t won_rt_par_fnv1a_u64(uint64_t total_iters, uint64_t threads) {
+    uint64_t nt = won_rt_clamp_threads(threads);
+    if (nt > total_iters && total_iters > 0) nt = total_iters;
+    pthread_t th[64];
+    won_rt_par_task_t tasks[64];
+    uint64_t chunk = total_iters / nt;
+    for (uint64_t k = 0; k < nt; k++) {
+        tasks[k].a = NULL;
+        tasks[k].b = NULL;
+        tasks[k].start = k * chunk;
+        tasks[k].count = (k + 1 == nt) ? (total_iters - k * chunk) : chunk;
+        tasks[k].result = 0;
+        tasks[k].mode = 2;
+        if (k > 0) pthread_create(&th[k], NULL, won_rt_par_worker, &tasks[k]);
+    }
+    won_rt_par_worker(&tasks[0]);
+    uint64_t acc = tasks[0].result;
+    for (uint64_t k = 1; k < nt; k++) {
+        pthread_join(th[k], NULL);
+        acc ^= tasks[k].result;
+    }
+    return acc;
+}
+
 #endif
