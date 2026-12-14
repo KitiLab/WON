@@ -90,6 +90,9 @@ jobs:
   publish:
     name: Publish GitHub Release
     needs: build
+    # 即使 advisory 平台（macos-arm64）因托管 runner 容量被 cancelled，也必须照常发布核心平台产物；
+    # 核心三平台缺失时由下面的 "Require core platform bundles" 步骤显式失败。
+    if: always() && !cancelled()
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -101,6 +104,20 @@ jobs:
           pattern: won-bundle-*
           merge-multiple: true
           path: release-assets
+
+      - name: Require core platform bundles
+        shell: bash
+        run: |
+          set -euo pipefail
+          for target in linux-x86_64-gnu linux-arm64-gnu macos-x86_64; do
+            if ! ls release-assets/won-*-"${target}".tar.gz >/dev/null 2>&1; then
+              echo "ERROR: missing required release bundle for ${target}" >&2
+              ls -la release-assets >&2 || true
+              exit 1
+            fi
+          done
+          echo "Core platform bundles present:"
+          ls -la release-assets
 
       - name: Generate unified SHA256SUMS.txt
         shell: bash
