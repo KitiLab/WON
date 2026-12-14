@@ -195,6 +195,7 @@ The implementation roadmap adheres to strict technical dependency ordering acros
   - Seamless data type conversion between WON primitives and Python PyObject pointers.
   - High-performance native bindings for AI/ML libraries (e.g. PyTorch, NumPy).
 - **Acceptance Criteria**: WON programs can instantiate embedded Python runtimes, execute code, and exchange high-dimensional arrays with zero serialization copy overhead.
+- **Status**: `IMPLEMENTED` ([Phase 6 Acceptance Report](phase-6/acceptance-report.md); high-level typed PyTorch/NumPy tensor wrapper crates `PLANNED` for Phase 7).
 
 ### Phase 7: Long-Term Ecosystem & Alternative Backends
 - **Objective**: Expand compiler backend architecture to support dedicated code generation and grow language tooling.

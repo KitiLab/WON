@@ -51,3 +51,6 @@ zig-out/
 !.env.example
 *.pem
 *.key
+__pycache__/
+*.pyc
+!bootstrap/seed/wonc.won.c

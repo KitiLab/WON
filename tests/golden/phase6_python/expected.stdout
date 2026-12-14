@@ -1,0 +1,13 @@
+PASS: py_init
+PASS: py_is_initialized
+PASS: py_roundtrip_i64
+PASS: py_roundtrip_f64
+PASS: py_bind_scalars
+PASS: py_eval_i64
+PASS: py_eval_f64
+PASS: py_bind_zerocopy
+PASS: py_run_zerocopy_mutate
+PASS: py_zerocopy_verified
+PASS: py_has_module
+PASS: py_finalize
+PHASE6_PYTHON_OK

@@ -21,7 +21,7 @@
 - **Go**: `go1.27.4 darwin/amd64` (`/opt/local/bin/go`)
 - **C Compiler**: `Apple clang version 21.0.0 (clang-2100.1.1.101)` (`/usr/bin/clang`); `/usr/bin/gcc` is Apple Clang alias (no GNU GCC installed)
 - **SDK / Sysroot**: `/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk` (contains `usr/include/zlib.h` and `usr/include/sqlite3.h`)
-- **Backend Selected Target**: Hardcoded `DefaultLinuxX86_64()` (`linux/x86_64` LP64) in [`target.go`](../../compiler/poc/internal/codegen/c11/target.go#L16-L47)
+- **Backend Selected Target**: Hardcoded `DefaultLinuxX86_64()` (`linux/x86_64` LP64) in `target.go` *(retired Go PoC)*
 
 ## 3. Local Test Baseline (`go test ./... -count=1`)
 

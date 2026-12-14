@@ -1,0 +1,102 @@
+#import <won_py_rt.h>
+import std::collections::vec
+
+// std::python::cpython — Phase 6 嵌入式 CPython C-API 标准库封装
+// 提供零 IPC 同进程解释器初始化、原始类型与 PyObject* 转换，
+// 以及基于 PyMemoryView_FromMemory 的零拷贝缓冲区协议（适配 NumPy / PyTorch）。
+
+pub fn init() -> bool:
+    var rc: i32 = -1
+    unsafe:
+        rc = won_py_rt::won_py_init()
+    return rc == 0
+
+pub fn is_initialized() -> bool:
+    var v: i32 = 0
+    unsafe:
+        v = won_py_rt::won_py_is_initialized()
+    return v != 0
+
+pub fn finalize() -> bool:
+    var rc: i32 = -1
+    unsafe:
+        rc = won_py_rt::won_py_finalize()
+    return rc == 0
+
+pub fn run(code: &str) -> bool:
+    var rc: i32 = -1
+    unsafe:
+        rc = won_py_rt::won_py_run_simple(code.as_bytes().as_ptr(), code.len() as u64)
+    return rc == 0
+
+pub fn eval_i64(expr: &str, fallback: i64) -> i64:
+    var out: i64 = fallback
+    unsafe:
+        out = won_py_rt::won_py_eval_i64(expr.as_bytes().as_ptr(), expr.len() as u64, fallback)
+    return out
+
+pub fn eval_f64(expr: &str, fallback: f64) -> f64:
+    var out: f64 = fallback
+    unsafe:
+        out = won_py_rt::won_py_eval_f64(expr.as_bytes().as_ptr(), expr.len() as u64, fallback)
+    return out
+
+pub fn bind_i64(name: &str, val: i64) -> bool:
+    var rc: i32 = -1
+    var obj: *mut unit
+    unsafe:
+        obj = won_py_rt::won_py_from_i64(val)
+        rc = won_py_rt::won_py_set_main_obj(name.as_bytes().as_ptr(), name.len() as u64, obj)
+        won_py_rt::won_py_decref(obj)
+    return rc == 0
+
+pub fn bind_f64(name: &str, val: f64) -> bool:
+    var rc: i32 = -1
+    var obj: *mut unit
+    unsafe:
+        obj = won_py_rt::won_py_from_f64(val)
+        rc = won_py_rt::won_py_set_main_obj(name.as_bytes().as_ptr(), name.len() as u64, obj)
+        won_py_rt::won_py_decref(obj)
+    return rc == 0
+
+pub fn bind_str(name: &str, val: &str) -> bool:
+    var rc: i32 = -1
+    var obj: *mut unit
+    unsafe:
+        obj = won_py_rt::won_py_from_str(val.as_bytes().as_ptr(), val.len() as u64)
+        rc = won_py_rt::won_py_set_main_obj(name.as_bytes().as_ptr(), name.len() as u64, obj)
+        won_py_rt::won_py_decref(obj)
+    return rc == 0
+
+pub fn roundtrip_i64(val: i64, fallback: i64) -> i64:
+    var out: i64 = fallback
+    var obj: *mut unit
+    unsafe:
+        obj = won_py_rt::won_py_from_i64(val)
+        out = won_py_rt::won_py_to_i64(obj, fallback)
+        won_py_rt::won_py_decref(obj)
+    return out
+
+pub fn roundtrip_f64(val: f64, fallback: f64) -> f64:
+    var out: f64 = fallback
+    var obj: *mut unit
+    unsafe:
+        obj = won_py_rt::won_py_from_f64(val)
+        out = won_py_rt::won_py_to_f64(obj, fallback)
+        won_py_rt::won_py_decref(obj)
+    return out
+
+pub fn bind_i64buf_zerocopy(name: &str, buf: &mut vec::I64Buf, writable: bool) -> bool:
+    var rc: i32 = -1
+    var w: i32 = 0
+    if writable:
+        w = 1
+    unsafe:
+        rc = won_py_rt::won_py_bind_i64_buffer_zerocopy(name.as_bytes().as_ptr(), name.len() as u64, buf.raw.ptr as *mut i64, buf.len, w)
+    return rc == 0
+
+pub fn has_module(name: &str) -> bool:
+    var v: i32 = 0
+    unsafe:
+        v = won_py_rt::won_py_has_module(name.as_bytes().as_ptr(), name.len() as u64)
+    return v != 0

@@ -22,8 +22,8 @@ The compiler does **not** treat non-`Copy` types identically to resource-owning 
 ## 2. Three-Stage Implementation
 
 ### 2.1 Stage A — Resource Cleanup IR & Glue Taxonomy (`internal/cfg`, `internal/drop`)
-- Added `OpDrop`, `OpCondDrop`, `OpFFITransfer`, `DropFlag`, and `DropGlue` statement fields in [cfg.go](../../compiler/poc/internal/cfg/cfg.go) (`ArgPlaces` added in Stage C for exact FFI argument tracking without altering Phase 2B.1/2B.2 snapshots).
-- Implemented canonical resource classification & glue descriptors (`ClassifyContext.ResolveDropGlue`) in [classify.go](../../compiler/poc/internal/drop/classify.go):
+- Added `OpDrop`, `OpCondDrop`, `OpFFITransfer`, `DropFlag`, and `DropGlue` statement fields in cfg.go *(retired Go PoC)* (`ArgPlaces` added in Stage C for exact FFI argument tracking without altering Phase 2B.1/2B.2 snapshots).
+- Implemented canonical resource classification & glue descriptors (`ClassifyContext.ResolveDropGlue`) in classify.go *(retired Go PoC)*:
   - `GlueString` (`String`)
   - `GlueStruct` (preserves strict **field declaration order** for structural teardown)
   - `GlueEnum` (active-variant payload teardown)
@@ -31,18 +31,18 @@ The compiler does **not** treat non-`Copy` types identically to resource-owning 
   - `GlueForeignResource` (`ReleaseFn` bound via explicit FFI contract)
   - `GlueRegisteredResource` (extension hook for future standard-library containers without prematurely polluting Prelude with `Vec`/`Shared`/`Arc`)
   - `GlueCustomDropReserved` (extension hook enforcing `WON-MEM-007`)
-- Added `DropFlagID`, `DropFlagOpKind` (`FlagDecl`, `FlagInit`, `FlagSetTrue`, `FlagSetFalse`, `FlagCheck`), `DropFlagMeta`, `DropFlagEvent`, `DropElaboratedProgram`, and immutable `CloneProgramCFG` in [ir.go](../../compiler/poc/internal/drop/ir.go).
+- Added `DropFlagID`, `DropFlagOpKind` (`FlagDecl`, `FlagInit`, `FlagSetTrue`, `FlagSetFalse`, `FlagCheck`), `DropFlagMeta`, `DropFlagEvent`, `DropElaboratedProgram`, and immutable `CloneProgramCFG` in ir.go *(retired Go PoC)*.
 
 ### 2.2 Stage B — CFG Drop Elaboration, Partial Cleanup & Invariant Verification
-Consumes Phase 2B.1's converged fixed-point states directly via `borrow.SolveMoveInitTrace` and `borrow.StepStatement` ([analyzer.go](../../compiler/poc/internal/borrow/analyzer.go)):
+Consumes Phase 2B.1's converged fixed-point states directly via `borrow.SolveMoveInitTrace` and `borrow.StepStatement` (analyzer.go *(retired Go PoC)*):
 - **Lexical LIFO Exit (`elaborate.go`)**: Within every `OpScopeExit`, owned locals drop strictly in reverse declaration order *before* `OpStorageDead`. Owned by-value function parameters (`ScopeID == 0`) drop in reverse parameter order at function exit (`ScopeID == 1` exit or `TermReturn`).
 - **Move & Return Exclusion**: Definitely `Uninit` or `Moved` places (including moved `return s` values) emit neither `OpDrop` nor redundant `DropFlagID`s.
 - **Minimal Drop Flags**: Only `MaybeInit` places allocate `DropFlagID` (`OpCondDrop`), with deterministic `FlagDecl`, `FlagSetTrue`, `FlagSetFalse`, and `FlagCheck` events emitted for downstream ADR-009 TIR lowering.
 - **Reassignment Replacement**: Reassigning an already-live non-`Copy` `var` binding emits `OpDrop` (when definitely `Init`) or `OpCondDrop` (when `MaybeInit`) *before* `OpAssign`. Reassigning after a move or uninitialized `var` emits no prior drop.
 - **Partial Struct Move Cleanup**: When struct fields diverge via partial move, custom-Drop types reject with **`WON-MEM-007`**; non-custom-`Drop` structs emit per-field `OpDrop`/`OpCondDrop` in field declaration order without touching moved fields.
-- **Partial Aggregate Construction (`?`)**: [builder.go](../../compiler/poc/internal/cfg/builder.go) tracks earlier resource fields in an internal scope when a trailing aggregate member contains `?`, ensuring `?` early returns drop already-evaluated fields while never touching trailing uninitialized fields.
-- **Post-Elaboration Fail-Closed Verifier ([verify.go](../../compiler/poc/internal/drop/verify.go))**: Independently re-verifies structural and abstract lifecycle/flag invariants across the elaborated CFG (`WON-INT-001` on double drop, drop after move/uninit, drop after `OpStorageDead`, invalid glue/flag, or LIFO order violation).
-- **Pipeline Gate**: [checker.go](../../compiler/poc/internal/checker/checker.go) sets `TypedProgram.DropElaborated` and gates `OwnershipChecked`, enforced in `wonc check` / `wonc build` ([main.go](../../compiler/poc/cmd/wonc/main.go)) and [codegen.go](../../compiler/poc/internal/codegen/codegen.go).
+- **Partial Aggregate Construction (`?`)**: builder.go *(retired Go PoC)* tracks earlier resource fields in an internal scope when a trailing aggregate member contains `?`, ensuring `?` early returns drop already-evaluated fields while never touching trailing uninitialized fields.
+- **Post-Elaboration Fail-Closed Verifier (verify.go *(retired Go PoC)*)**: Independently re-verifies structural and abstract lifecycle/flag invariants across the elaborated CFG (`WON-INT-001` on double drop, drop after move/uninit, drop after `OpStorageDead`, invalid glue/flag, or LIFO order violation).
+- **Pipeline Gate**: checker.go *(retired Go PoC)* sets `TypedProgram.DropElaborated` and gates `OwnershipChecked`, enforced in `wonc check` / `wonc build` (main.go *(retired Go PoC)*) and codegen.go *(retired Go PoC)*.
 
 ### 2.3 Stage C & Phase 2B.3.1/2B.3.2 Closure — Typed FFI Ownership Contract Integration (`internal/bindgen/contracts.go`, `internal/borrow/ffi.go`, `internal/drop/ffi.go`)
 - Defined `FFIContractCatalog`, `FFIFuncContract`, `FFIParamContract`, `FFIReturnContract`, and `FFIOwnershipKind` (`owned_transfer`, `borrow`, `borrow_mut`, `owned_return`, `opaque_handle`, `raw_unmanaged`, `unknown`) with strict fail-closed envelope and semantic validation (`ValidateEnvelope()`, `Validate()`), cross-catalog conflict detection (`IndexValidatedFFIContracts`), C-header arity & header-identity cross-checking (`ValidateBindingContracts`), and strict JSON sidecar parser `ParseFFIContractJSON` (`DisallowUnknownFields`, trailing-data rejection, explicit missing `param_index` rejection, and `borrows_param` defaulting to `-1` when omitted).

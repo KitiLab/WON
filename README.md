@@ -1,194 +1,175 @@
 <div align="center">
 
+<!-- LOGO_SLOT: Insert custom WON logo SVG/PNG here once finalized
+<img src="docs/assets/won-logo.svg" alt="WON Language Logo" width="180" />
+-->
+
 # WON
 
-**An independent, high-performance compiled programming language with ownership-lite memory safety, native execution, universal C interoperability and an AI-native compiler.**
+**Pythonic clarity. C-class native speed. Zero garbage collector. Zero GIL. Zero-IPC embedded Python.**
 
-*Developed by KitiLab*
+[![Version](https://img.shields.io/badge/version-v1.0.0--selfhosted-0ea5e9?style=for-the-badge)](docs/phase-5/v1.0-release-notes.md)
+[![Edition](https://img.shields.io/badge/edition-2026-6366f1?style=for-the-badge)](docs/phase-5/v1.0-stability-guarantee.md)
+[![Bootstrap](https://img.shields.io/badge/bootstrap-100%25%20Go--Free%20C11%20Seed-10b981?style=for-the-badge)](docs/self-hosting/GO-RETIREMENT-RECORD.md)
+[![Safety](https://img.shields.io/badge/safety-ASan%2BUBSan%20%7C%20TSan%200%20Races-f59e0b?style=for-the-badge)](docs/phase-4/acceptance-report.md)
+[![License](https://img.shields.io/badge/license-Apache--2.0%20%2F%20MIT-64748b?style=for-the-badge)](LICENSE)
 
----
-
-[![Project Status](https://img.shields.io/badge/status-Phase%202%2F3%20%28wonc0%20IMPLEMENTED%2C%20wonc%20EXPERIMENTAL%29-blue.svg)](#4-current-development-status)
-[![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
-[![Organization](https://img.shields.io/badge/org-KitiLab-black.svg)](https://github.com/KitiLab)
+[Quickstart](#quickstart) • [Architecture](#architecture) • [Benchmarks](#verified-benchmarks) • [Embedded Python](#zero-ipc-embedded-python) • [Documentation](#documentation)
 
 </div>
 
 ---
 
-## 1. Project Identity & Positioning
+## Why WON?
 
-> **"One tool. One file. Any C library. Built for AI agents."**
+WON is a **self-hosted, natively compiled systems programming language** designed for teams and AI coding agents that want Python-level readability without paying interpreter, GC, or GIL overhead.
 
-WON is an independent programming language created to unite systems-level performance with modern ergonomics, frictionless C library integration, and native support for automated AI coding agents.
+- **C-Class Native Performance**: Compiles through a verified Typed IR (TIR) to portable LP64 C11 (`GCC` / `Apple Clang -O3`), producing tiny standalone binaries (~14.5 KB stripped) with zero GC pauses.
+- **Compile-Time Ownership & Safety**: Non-lexical lifetimes (NLL), affine moves, deterministic `Drop` elaboration, compile-time capability auditing (`WON-SEC-001`), and `--hardened` security builds.
+- **True Zero-GIL Concurrency**: Structured `pthread` scoped parallelism (`std::sync::Scope`), lock-free `AtomicI64`, `MutexI64`, and bounded `ChanI64` verified with ThreadSanitizer (0 data races).
+- **Zero-IPC Embedded CPython**: Embed CPython directly inside native WON binaries (`std::python::cpython`) and share `vec::I64Buf` / `f64` buffers with Python, NumPy, and PyTorch via `PyMemoryView_FromMemory` with zero serialization copy overhead.
+- **100% Self-Hosted (Go Retired)**: Bootstraps cold from a single plain-text C11 seed ([`bootstrap/seed/wonc.won.c`](bootstrap/seed/wonc.won.c)) with zero checked-in binaries and zero Go dependency; Stage 2 and Stage 3 converge bit-for-bit.
+- **AI-Native Toolchain**: Unified `won` CLI with structured `--format=json` diagnostics, `--explain`, `--suggest-fix`, capability `audit`, and built-in LSP server.
 
-WON is **not** a wrapper around an existing runtime. It is designed from first principles with its own grammar, compiler pipeline, type system, intermediate representation, runtime, standard library, and developer tooling.
+## Architecture
 
----
+<p align="center">
+  <img src="docs/assets/won-architecture.svg" alt="WON v1.0 Self-Hosted Compiler Architecture" width="100%" />
+</p>
 
-## 2. The Five Engineering Pillars
+## Quickstart
 
-### A. Performance (Non-Negotiable)
-- **Target**: Competitive with optimized native C across standard production workloads.
-- **Architecture**: Ahead-of-Time (AOT) compilation to native machine code via an optimized C generation pipeline and native toolchains (GCC / Clang).
-- **Zero Overhead**: No garbage collection pauses, no Global Interpreter Lock (GIL), deterministic memory layouts, and predictable cache-friendly data structures.
-- **Empirical Rigor**: Transparent, public, reproducible benchmarks run under identical hardware and compiler optimization levels.
+WON requires **only a standard C11 compiler (`clang` or `gcc`) and Python 3** — no Go toolchain, no LLVM download, and no prebuilt binaries.
 
-### B. Ownership-Lite Memory Safety
-- **Core Model**: Compile-time move and borrow semantics without Rust-style lifetime annotations (`'a`).
-- **Safety Boundaries**: Thread safety enforced in safe code; explicit `unsafe:` blocks for raw pointer manipulation and low-level FFI.
-- **Explicit Shared Ownership**: Ergonomic shared types for dynamic graph topologies without hidden runtime tracing.
-
-### C. Universal C Interoperability
-- **Header Parsing**: Direct compilation against existing C headers (`zlib.h`, `sqlite3.h`, `curl.h`, etc.).
-- **Zero-Friction Bindings**: Automated type and function signature translation, eliminating manual binding boilerplate.
-- **Future Integration**: Planned native embedding of CPython runtime via C API without inter-process overhead.
-
-### D. AI-Native Toolchain
-- **Machine-Readable Diagnostics**: First-class JSON output for errors, type queries, and symbol resolution.
-- **Self-Repair Protocol**: Interactive `--explain` and `--suggest-fix` commands designed for automated coding agents.
-- **Vendor Independence**: Provider-neutral JSON-RPC / CLI protocol compatible with any LLM or IDE orchestrator.
-- **Embedded Agent Rules**: Automated `AGENTS.md` synchronization reflecting compiler versions and language rules.
-
-### E. Single-File Static Deployment
-- **Portability**: Native compilation to standalone, statically linked binaries.
-- **Minimal Dependencies**: Zero external runtime requirements for deployed executables.
-
----
-
-## 3. Planned Compiler Architecture
-
-```
-                 WON Source File (.won)
-                           │
-                           ▼
-                 Lexer & Parsing Subsystem
-                           │  AST (Abstract Syntax Tree)
-                           ▼
-               Type Checking & Inference Engine
-                           │  TIR (Typed Intermediate Representation)
-                           ▼
-                  TIR Optimization Passes
-                           │  Optimized TIR
-                           ▼
-                  C Code Generation Backend
-                           │  Generated Standard C Source
-                           ▼
-                  Clang / GCC Native Compiler
-                           │  Machine Code
-                           ▼
-               Statically Linked Native Binary
-```
-
-The initial backend generates standard C code, harnessing decades of mature optimization passes within GCC and Clang while establishing rapid validation of language semantics. Future phases will evaluate dedicated intermediate backends (such as LLVM or QBE).
-
----
-
-## 4. Current Development Status
-
-> [!NOTE]
-> **Reference Bootstrap Compiler (`compiler/poc`, `wonc0`): `IMPLEMENTED` (Phase 2 complete through 2C.4.4 + Phase 3 developer tooling).**
-> **Self-Hosted WON Compiler (`compiler/wonc`, `wonc`): `EXPERIMENTAL` (bootstrap stages 1–3 converge on its own subset, but full semantic/ownership/borrow/drop/TIR/bindgen parity with `wonc0` is `NOT IMPLEMENTED`; see [GO-REMOVAL-LEDGER.md](docs/self-hosting/GO-REMOVAL-LEDGER.md)).**
->
-> The Go reference oracle (`wonc0` under `compiler/poc/`, ~38.6k LoC, 257 passing Go tests) implements strict UTF-8 validation (`WON-LEX-004`), the canonical Python-inspired indentation lexer (`INDENT`/`DEDENT`/`NEWLINE` off-side rule), recursive-descent/Pratt parser (Draft 0.1 EBNF + `@derive(Copy)` + uninit `let`/`var`), canonical interned type system (`internal/types`), hierarchical two-pass symbol table (`internal/symbols`), bidirectional type checker (`internal/checker`), place-based Ownership CFG, definite-init/move DFA, NLL borrow checker, Tarjan SCC per-field & candidate reference provenance (`internal/cfg`, `internal/borrow`), deterministic Drop Elaboration & FFI ownership contract lifecycle (`internal/drop`, `internal/bindgen`), backend-neutral TIR representation, verified lowering & independent verifier (`internal/tir`), pure TIR-driven strict ISO C11 codegen & runtime FFI resource cleanup (`internal/codegen/c11`, including slices `&[T]`/`&mut [T]`, `List<T>`, bounded generics, multi-file modules, incremental build cache, `zlib`/`sqlite3` FFI, and `wonc query`).
->
-> *Note on Self-Hosted Compiler (`compiler/wonc`)*: `compiler/wonc` (~2.9k LoC WON) can bootstrap itself through Stages 1–3 with bit-identical C11 convergence when invoked with `--allow-unverified-ownership`. By default, `wonc build` fails closed (`WON-OWN-000`) because full type checking, ownership CFG, NLL borrow checking, drop elaboration, TIR lowering, and Clang bindgen are `NOT IMPLEMENTED` in WON yet. Do not retire `compiler/poc/` until full parity and ADR-010 Criterion 10 owner sign-off are met.
->
-> *Note on Static Linking*: Standalone `-static` linking is `UNDER INVESTIGATION` (environment-dependent on host archives such as `libc.a` and `libz.a`). Dynamic native builds link against host shared libraries and pass functional gates.
-
-### Working CLI Commands (`wonc0` / `wonc`)
+### 1. Cold Bootstrap & Install (`wonc`)
 
 ```bash
-# Build the reference Go compiler (wonc0)
-cd compiler/poc && go build -o bin/wonc ./cmd/wonc
+# Clone the repository
+git clone https://github.com/KitiLab/WON.git && cd WON
 
-# Parse canonical WON syntax (lexical + AST only)
-./bin/wonc parse ../../tests/language-spec/valid/types/struct_and_enum.won
+# Bootstrap wonc from the plain-text C11 seed (macOS: omit -ldl)
+cc -std=c11 -O2 -Istd/runtime bootstrap/seed/wonc.won.c -o /tmp/wonc_seed -pthread -ldl
+/tmp/wonc_seed build --release -o /tmp/wonc compiler/wonc/main.won
 
-# Check syntax and full Phase 2 semantics (with terminal or JSON output)
-./bin/wonc check ../../examples/zlib_compression.won
-./bin/wonc check ../../tests/language-spec/valid/types/struct_and_enum.won
-./bin/wonc check --format=json ../../tests/language-spec/invalid/patterns/non_exhaustive_match.won
-
-# Generate bindings directly from /usr/include/zlib.h
-./bin/wonc bindings zlib
-
-# Compile to native executable and execute (with optional --lto)
-./bin/wonc build -o zlib_demo ../../examples/zlib_compression.won
-./zlib_demo
+# Package a standalone distribution under ./dist/bin/wonc
+python3 tools/package_release.py --wonc /tmp/wonc --out-dir ./dist --verify
+export PATH="$PWD/dist/bin:$PATH"
 ```
 
-### Feature & Component Status Summary
+### 2. Write & Compile Your First Program
 
-| Subsystem / Feature | Current Status | Specification Reference |
-| :--- | :--- | :--- |
-| Repository Architecture & Governance | `IMPLEMENTED` | [AGENTS.md](AGENTS.md), [GOVERNANCE.md](GOVERNANCE.md) |
-| Architecture Decision Records (ADRs 001–012) | `SPECIFIED` | [docs/decisions/](docs/decisions/) |
-| Language Specification (Draft 0.1) | `SPECIFIED` | [docs/language-spec/](docs/language-spec/README.md) |
-| Canonical Lexer (UTF-8 + Indentation EBNF) & Parser (`wonc0`) | `IMPLEMENTED` | [docs/language-spec/syntax-and-grammar.md](docs/language-spec/syntax-and-grammar.md) |
-| Core Semantic Analysis & Type System (`wonc0`) | `IMPLEMENTED` | [docs/compiler/phase-2a-semantic-analysis.md](docs/compiler/phase-2a-semantic-analysis.md), [docs/compiler/phase-2a.1-correctness-hardening.md](docs/compiler/phase-2a.1-correctness-hardening.md) |
-| Bounded Generics & Multi-File Modules (`wonc0`) | `IMPLEMENTED` | [docs/language-spec/type-system.md](docs/language-spec/type-system.md) |
-| Full Traits / Unbounded Generics | `SPECIFIED` | [docs/language-spec/type-system.md](docs/language-spec/type-system.md) |
-| Ownership-Lite Analysis (CFG, Move, NLL Borrow, Provenance, Drop & FFI — `wonc0`) | `IMPLEMENTED` | [Phase 2B.0 Architecture](docs/compiler/phase-2b.0-ownership-architecture.md), [Phase 2B.2 Borrow/NLL/Prov](docs/compiler/phase-2b.2-borrow-checker-nll-provenance.md), [Phase 2B.3 Drop & FFI](docs/compiler/phase-2b.3-drop-elaboration.md), [ADR-011](docs/decisions/ADR-011-ownership-and-borrow-checking-semantics.md) |
-| Typed Intermediate Rep (TIR — Model, Lowering & Verifier — `wonc0`) | `IMPLEMENTED` | [Phase 2C.0 TIR Foundation](docs/compiler/phase-2c.0-tir-foundation.md), [ADR-009](docs/decisions/ADR-009-typed-intermediate-representation-architecture.md) |
-| TIR-Driven C11 Backend & Native Drop Execution (`wonc0`) | `IMPLEMENTED` | [Phase 2C.1 TIR C11 Backend](docs/compiler/phase-2c.1-tir-c11-backend.md), [Phase 2C.2 Native Layout & Resources](docs/compiler/phase-2c.2-native-layout-and-resource-representation.md), [ADR-001](docs/decisions/ADR-001-c-codegen-backend.md) |
-| C Header Binding Engine (Clang AST — `wonc0`) | `IMPLEMENTED` | [ADR-006](docs/decisions/ADR-006-c-header-parsing-strategy.md) |
-| Self-Hosted WON Compiler (`compiler/wonc`) | `EXPERIMENTAL` | [GO-REMOVAL-LEDGER.md](docs/self-hosting/GO-REMOVAL-LEDGER.md), [ADR-010](docs/decisions/ADR-010-compiler-self-hosting-bootstrap-pipeline.md) |
-| Self-Hosted Ownership/Borrow/Drop/TIR/Bindgen Parity | `NOT IMPLEMENTED` | [GO-REMOVAL-LEDGER.md](docs/self-hosting/GO-REMOVAL-LEDGER.md) |
-| Developer CLI (`tools/won_cli`), LSP & AI Diagnostics | `IMPLEMENTED` | [docs/ai-native-design.md](docs/ai-native-design.md) |
-| Structured Concurrency & Zero-GIL Runtime | `SPECIFIED` | [docs/language-spec/concurrency-model.md](docs/language-spec/concurrency-model.md) |
-| Static Linking (`-static`) | `UNDER INVESTIGATION` | [docs/phase-0-proof-of-concept.md#4-static-linking-evaluation--environment-status](docs/phase-0-proof-of-concept.md#4-static-linking-evaluation--environment-status) |
-| Production Compiler (v1.0) | `PLANNED` | [docs/roadmap.md](docs/roadmap.md) |
+```python
+// hello.won
+import std::core::math
 
----
+fn fib(n: i32) -> i32:
+    if n <= 1:
+        return n
+    return fib(n - 1) + fib(n - 2)
 
-## 5. Roadmap Overview
+fn main() -> i32:
+    let clamped = math::clamp_i64(fib(10) as i64, 0 as i64, 100 as i64)
+    if clamped == (55 as i64):
+        println("Hello from WON v1.0!")
+        return 0
+    return 1
+```
 
-- **Phase 0 — Proof of Concept**: Repository foundation (0A) followed by minimal parser, zlib binding slice, static native build, and AI repair demonstration (0B).
-- **Phase 1 — Language Foundations**: Formal grammar, AST definitions, lexical analysis, and basic TIR.
-- **Phase 2 — Core Compiler**: Type inference engine, ownership-lite verification passes, and C codegen backend.
-- **Phase 3 — Toolchain & AI Integration**: Command-line interface (`won build`, `won test`), JSON diagnostics, and agent query APIs.
-- **Phase 4 — Security & Validation**: Formal safety verification, sandboxing, fuzzing, and stress test suites.
-- **Phase 5 — Version 1.0 Public Release**: Stabilized core language, production packaging, and public reproducible benchmarks.
-- **Phase 6 — Embedded Python Integration**: Zero-cost CPython C-API embedding.
-- **Phase 7 — Long-Term Ecosystem**: Native LLVM/QBE backends, standard package distribution, and language maturation.
+```bash
+wonc build --release -o /tmp/hello hello.won && /tmp/hello
+```
 
-*For detailed phase deliverables and acceptance criteria, see [docs/roadmap.md](docs/roadmap.md).*
+### 3. Run the Full 8-Gate Go-Free Verification Suite
 
----
+```bash
+bash tools/verify_all.sh
+```
 
-## 6. Architecture & Design Documentation
+Verifies in one command:
+1. Cold C11 seed bootstrap → Stage 2 == Stage 3 bit-identical C11 convergence
+2. **18/18** golden test suites (210 assertions) in both native and ASan+UBSan modes
+3. Self-hosted compiler regression suite under ASan+UBSan
+4. Unified `won` CLI, JSON diagnostics, AI interfaces, and LSP tests
+5. Relative Markdown link integrity (0 broken links)
+6. Phase 4 `WON-SEC-001` capability audit, `--hardened` build, ASan+UBSan frontend fuzzer, and TSan 0-race gate
+7. Phase 5 v1.0.0 standalone release bundle packaging & isolated off-repo build verification
+8. Phase 6 embedded Python zero-copy example (in-process `dlopen` + direct `<Python.h>`)
 
-Comprehensive technical documentation is maintained under [`docs/`](docs/):
+## Zero-IPC Embedded Python
 
-- **[Project Vision](docs/vision.md)**: Mission, user personas, and target use cases.
-- **[Development Roadmap](docs/roadmap.md)**: Full milestone breakdown from Phase 0 to Phase 7.
-- **[Language Design](docs/language-design.md)**: Syntax, type system, pattern matching, error handling, and traits.
-- **[Compiler Architecture](docs/compiler-architecture.md)**: Multi-pass pipeline, TIR representation, and codegen.
-- **[Performance Principles](docs/performance-principles.md)**: Performance engineering commitments and metrics.
-- **[Memory Model](docs/memory-model.md)**: Detailed mechanics of the ownership-lite memory model.
-- **[C Interoperability](docs/interoperability.md)**: Header parsing, FFI semantics, and memory boundaries.
-- **[AI-Native Design](docs/ai-native-design.md)**: Machine-readable queries, diagnostics, and self-repair flows.
-- **[Security Model](docs/security-model.md)**: Compile-time capabilities, sandboxing, and unsafe boundaries.
-- **[Benchmarking Protocol](docs/benchmarking.md)**: Empirical methodology, competitor matrix, and reproducibility rules.
-- **[Phase 0B Plan](docs/phase-0-proof-of-concept.md)**: Vertical slice specification for the upcoming proof of concept.
+Embed CPython directly in-process and mutate WON heap arrays in place via CPython's Buffer Protocol (`PyMemoryView_FromMemory`) with zero serialization or copy overhead ([`examples/phase6_embedded_python/main.won`](examples/phase6_embedded_python/main.won)):
 
----
+```python
+import std::collections::vec
+import std::python::cpython
 
-## 7. Community & Governance
+fn main() -> i32:
+    if cpython::init() == false:
+        return 1
 
-- **[AGENTS.md](AGENTS.md)**: Mandatory rules and operational boundaries for AI coding agents.
-- **[GOVERNANCE.md](GOVERNANCE.md)**: Project management, RFC process, and maintainer responsibilities.
-- **[CONTRIBUTING.md](CONTRIBUTING.md)**: Contribution guidelines and workflow.
-- **[CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)**: Community standards and expectations.
-- **[SECURITY.md](SECURITY.md)**: Vulnerability disclosure policy.
-- **[LICENSE](LICENSE)**: Apache License, Version 2.0 (`SPDX-License-Identifier: Apache-2.0`).
+    var tensor = vec::i64buf_new()
+    vec::i64buf_push(&mut tensor, 10 as i64)
+    vec::i64buf_push(&mut tensor, 20 as i64)
+    vec::i64buf_push(&mut tensor, 30 as i64)
 
----
+    // Expose WON memory directly to Python (compatible with memoryview & np.frombuffer)
+    let _b = cpython::bind_i64buf_zerocopy("won_tensor", &mut tensor, true)
+    let _r = cpython::run("v = won_tensor.cast('q')\nfor i in range(len(v)): v[i] *= 2\n")
+    let total = cpython::eval_i64("sum(v)", 0 as i64)
 
-## 8. License
+    let _c = cpython::run("del v, won_tensor")
+    let _f = cpython::finalize()
+    vec::i64buf_free(&mut tensor)
+    return 0
+```
 
-This repository is licensed under the **Apache License, Version 2.0** (`SPDX-License-Identifier: Apache-2.0`). See [`LICENSE`](LICENSE) for the full, unmodified legal text.
+## Verified Benchmarks
 
-- **Trademarks (Section 6)**: This license does not grant permission to use the trade names, trademarks, service marks, or product names of **KitiLab** or **WON**, except as required for reasonable and customary use in describing the origin of the Work.
-- **Third-Party Libraries & Toolchains**: External libraries and compiler/system toolchains referenced or invoked externally by WON examples or host builds (such as `zlib`, `GCC`, and `Clang`) remain subject to their own respective upstream licenses and are not relicensed under Apache-2.0.
+All numbers below follow [ADR-005](docs/decisions/ADR-005-public-benchmark-methodology.md) (5 warmup runs, 30 measured runs, median wall-clock time) and are reproducible with `python3 tools/bench_v1.py --wonc ./dist/bin/wonc`.
+
+<p align="center">
+  <img src="docs/assets/won-benchmarks.svg" alt="WON v1.0 vs C (-O3) vs Go Benchmarks" width="100%" />
+</p>
+
+| Benchmark | macOS WON (`--release`) | macOS C (`-O3`) | macOS Go `1.22` | Linux WON (`--release`) | Linux C (`-O3`) | Linux Go `1.22` |
+|---|---:|---:|---:|---:|---:|---:|
+| `fib_30` | **7.04 ms** | 7.37 ms | 11.16 ms | **1.65 ms** | 1.67 ms | 4.10 ms |
+| `fnv1a_5m` | **10.68 ms** | 11.15 ms | 12.66 ms | **5.71 ms** | 5.62 ms | 6.30 ms |
+| `array_sum_2m` | **18.09 ms** | 16.06 ms | 41.34 ms | **18.06 ms** | 7.13 ms | 50.56 ms |
+| `hello_startup` | **4.71 ms** | 4.69 ms | 6.77 ms | **0.34 ms** | 0.33 ms | 0.97 ms |
+
+> Full data and interactive dashboard: [`docs/performance/V1.0-BENCHMARKS.md`](docs/performance/V1.0-BENCHMARKS.md)
+
+## Standard Library (`std/`)
+
+| Module | Capabilities |
+|---|---|
+| `std::core` | `memory` (allocator primitives), `math` (`min`, `max`, `clamp`, `abs`, `gcd`, `pow`, `popcount`) |
+| `std::io` | `files` (read/write/exists/mkdir_p), `stdio` (stdout writers) |
+| `std::collections` | `vec` (`ByteBuf`, `I64Buf`), `hashmap` (`HashMapI64`) |
+| `std::sync` | Zero-GIL `pthread` `Scope`, `AtomicI64`, `MutexI64`, bounded `ChanI64` |
+| `std::net` | `tcp` (loopback POSIX TCP listener & client) |
+| `std::python` | `cpython` (zero-IPC embedded CPython, primitive ↔ `PyObject*`, zero-copy `PyMemoryView`) |
+| `std::security` | `sandbox` (OS process hardening `PR_SET_NO_NEW_PRIVS` / `rlimit` / `umask`) |
+| `std::strings`, `std::json`, `std::path`, `std::env`, `std::process`, `std::test` | UTF-8 & FNV-1a, JSON helpers, path manipulation, env/process execution, assertions |
+
+## Roadmap Status
+
+| Phase | Milestone | Status | Report |
+|---|---|---|---|
+| Phase 0–1 | Foundation, Formal Grammar & Semantic Spec | `IMPLEMENTED` | [`docs/language-spec/README.md`](docs/language-spec/README.md) |
+| Phase 2 | Ownership/NLL, Drop Elaboration, TIR & Self-Hosting | `IMPLEMENTED` | [`docs/self-hosting/GO-RETIREMENT-RECORD.md`](docs/self-hosting/GO-RETIREMENT-RECORD.md) |
+| Phase 3 | Unified `won` CLI, JSON Diagnostics, AI Tooling & LSP | `IMPLEMENTED` | [`docs/phase-3/PHASE-3-FINAL-ACCEPTANCE.md`](docs/phase-3/PHASE-3-FINAL-ACCEPTANCE.md) |
+| Phase 4 | Capability Audit (`WON-SEC-001`), `--hardened`, Fuzzing & TSan | `IMPLEMENTED` | [`docs/phase-4/acceptance-report.md`](docs/phase-4/acceptance-report.md) |
+| Phase 5 | **WON v1.0.0 Public Release** (Edition `2026`, Packager, Benchmarks) | `IMPLEMENTED` | [`docs/phase-5/v1.0-release-notes.md`](docs/phase-5/v1.0-release-notes.md) |
+| Phase 6 | **Embedded Python Integration** (Zero-IPC C-API & `PyMemoryView`) | `IMPLEMENTED` | [`docs/phase-6/acceptance-report.md`](docs/phase-6/acceptance-report.md) |
+| Phase 7 | Direct LLVM/QBE Backend, Package Manager & Ecosystem Crates | `PLANNED` | [`docs/roadmap.md`](docs/roadmap.md) |
+
+## Documentation
+
+- **Architecture & Vision**: [`docs/vision.md`](docs/vision.md) • [`docs/compiler-architecture.md`](docs/compiler-architecture.md) • [`docs/memory-model.md`](docs/memory-model.md) • [`docs/security-model.md`](docs/security-model.md)
+- **Language Specification**: [`docs/language-spec/README.md`](docs/language-spec/README.md)
+- **Standard Library Reference**: [`std/README.md`](std/README.md)
+- **Bootstrap & Go Retirement**: [`bootstrap/seed/README.md`](bootstrap/seed/README.md) • [`docs/self-hosting/GO-RETIREMENT-RECORD.md`](docs/self-hosting/GO-RETIREMENT-RECORD.md)
+- **Architecture Decision Records**: [`docs/decisions/ADR-001-c-codegen-backend.md`](docs/decisions/ADR-001-c-codegen-backend.md) through [`ADR-012`](docs/decisions/ADR-012-native-string-aggregate-layout-and-allocator.md)
+- **Contributing & Governance**: [`CONTRIBUTING.md`](CONTRIBUTING.md) • [`GOVERNANCE.md`](GOVERNANCE.md) • [`SECURITY.md`](SECURITY.md) • [`AGENTS.md`](AGENTS.md)

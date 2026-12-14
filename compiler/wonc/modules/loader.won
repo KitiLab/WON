@@ -38,6 +38,17 @@ fn spans_eq(a: *const u8, ao: u64, an: u64, b: *const u8, bo: u64, bn: u64) -> b
         let bp = won_rt::won_rt_ptr_add(b as *mut unit, bo) as *const u8
         return utf8::bytes_equal(ap, an, bp, bn)
 
+fn c_imports_has_line(buf: &vec::ByteBuf, src: *const u8, off: u64, n: u64) -> bool:
+    var p: u64 = 0
+    while p < buf.len:
+        var e = p
+        while e < buf.len and b_at(buf.ptr as *const u8, e) != 10:
+            e = e + 1
+        if (e - p) == n and spans_eq(buf.ptr as *const u8, p, e - p, src, off, n):
+            return true
+        p = e + 1
+    return false
+
 fn is_ident_ch(c: u8) -> bool:
     return (c >= 65 and c <= 90) or (c >= 97 and c <= 122) or (c >= 48 and c <= 57) or c == 95
 
@@ -281,8 +292,8 @@ fn load_mod_recursive(l: &mut ModLoader, path: *const u8, plen: u64, mod_key: *c
         if line_len >= 8 and span_eq_str(src, pos, 8, "#import "):
             if is_entry:
                 vec::bytebuf_push(&mut (l.merged), 10 as u8)
-            // 去重 C 头文件导入，仅在 merged 顶部输出一次
-            if l.c_imports.len == 0:
+            // 去重 C 头文件导入，不同头文件各在 merged 顶部输出一次
+            if !c_imports_has_line(&(l.c_imports), src, pos, line_len):
                 append_slice(&mut (l.c_imports), src, pos, line_len)
                 append_str(&mut (l.c_imports), "\n")
             pos = line_end + 1

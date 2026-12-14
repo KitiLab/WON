@@ -64,12 +64,12 @@ frameworks, cross-platform or alternative backends.
 
 - `resolveBuiltinMethodSig` gains the `as_slice` builtin method: a fixed-size array receiver
   `[T; N]` yields the read-only slice view type `&[T]` with the concrete element type `T`
-  ([`expressions.go`](../../compiler/poc/internal/checker/expressions.go)).
+  (`expressions.go` *(retired Go PoC)*).
 - `checkBorrowExpr` performs the unsize coercion `&[T; N] -> &[T]` **only** when the
   contextual expected type is a read-only slice view and the element types match.
 - `types.Context.CanAssign` and `types.Context.CommonType` learn the same
   `&[T; N] -> &[T]` unsize relation so that arguments and returns agree with the
-  contextual coercion ([`relations.go`](../../compiler/poc/internal/types/relations.go)).
+  contextual coercion (`relations.go` *(retired Go PoC)*).
 - `internal/checker/slice_static.go` implements the **static slice length analysis**:
   lengths that are determinable at compile time (an `as_slice()` over a fixed-size array,
   or a subslice with literal bounds) are recorded per expression and per local binding.
@@ -101,14 +101,14 @@ applies unchanged:
 | Slice length | `OpBuiltinCall` with `BuiltinKind: BuiltinLen` (the same builtin as `&str` and `[T; N]`) |
 
 - `Projection` carries `RangeStartValue`, `RangeEndValue`, `HasRangeStart`, `HasRangeEnd`
-  and `IsInclusive` for subslice bounds ([`place.go`](../../compiler/poc/internal/tir/place.go)).
+  and `IsInclusive` for subslice bounds (`place.go` *(retired Go PoC)*).
 - The TIR verifier enforces the slice invariants: the result of a slice view construction
   must be a read-only slice view `&[T]`; the base must be a shared borrow of a fixed-size
   array or of a read-only slice; the element types must agree; the index and range bound
   operands must be declared integer registers
-  ([`verify.go`](../../compiler/poc/internal/tir/verify.go)).
+  (`verify.go` *(retired Go PoC)*).
 - The TIR dump is deterministic and explicitly records the slice projections
-  (`Extract %v[..]`, `Extract %v[%%n]`) ([`dump.go`](../../compiler/poc/internal/tir/dump.go)).
+  (`Extract %v[..]`, `Extract %v[%%n]`) (`dump.go` *(retired Go PoC)*).
 
 ### 3.4 C11 Backend (`internal/codegen/c11`)
 
@@ -116,11 +116,11 @@ applies unchanged:
   `typedef struct { const T* ptr; size_t len; } _won_slc_<id>_t;` with a `_Static_assert`
   pinning size and alignment. The name is derived from the TIR type id, so it is stable
   within a compilation unit and collision-free
-  ([`layout.go`](../../compiler/poc/internal/codegen/c11/layout.go),
-  [`types.go`](../../compiler/poc/internal/codegen/c11/types.go)).
+  (`layout.go` *(retired Go PoC)*,
+  `types.go` *(retired Go PoC)*).
 - **No sentinel**: an empty slice is the canonical `{ NULL, 0 }`. No global sentinel object
   is emitted for slices; the slice view never reuses the `String` empty sentinel.
-- **View construction** ([`emitter.go`](../../compiler/poc/internal/codegen/c11/emitter.go)):
+- **View construction** (`emitter.go` *(retired Go PoC)*):
   - whole-array view → `{ .ptr = <array elems>, .len = N }`, with `ptr = NULL` when `N == 0`;
   - whole-slice view → `{ .ptr = <slice>.ptr, .len = <slice>.len }`;
   - subslice → range validation **first**, then pointer arithmetic, with the result length

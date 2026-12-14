@@ -11,15 +11,15 @@
 
 Phase 2A stored `ast.IntegerLiteral.Value` as `int64` via `strconv.ParseInt(..., 64)`, truncating or overflowing 64-bit signed limits for `u64`, `usize`, `i128`, and `u128`. Phase 2A.1 replaces lossy 64-bit parsing across the entire frontend pipeline:
 
-- **AST Representation ([ast.go](../../compiler/poc/internal/ast/ast.go))**: `IntegerLiteral` stores an authoritative `*big.Int` (`Value`), original source spelling (`Raw`), explicit type suffix (`Suffix`), and parse validity flag (`Valid bool`).
-- **Lexer Arbitrary-Precision Parser ([lexer.go](../../compiler/poc/internal/lexer/lexer.go))**: `ParseBigIntLiteralWithSuffix` strips recognized suffixes longest-first (`isize`, `usize`, `i128`, `u128`, `i16`, `u16`, `i32`, `u32`, `i64`, `u64`, `i8`, `u8`), strips underscore separators (`_`), validates every digit against the parsed radix (base 2, 8, 10, 16), and constructs `*big.Int` cleanly via `SetString`.
-- **No Silent Parse Fallback ([parser.go](../../compiler/poc/internal/parser/parser.go))**: Malformed numeric literals emit `WON-SYN-008` and produce `IntegerLiteral{Valid: false, Value: nil}` rather than defaulting to `0`. Invalid literals propagate `types.Invalid` in the checker without emitting spurious downstream `WON-TYP-003` errors.
+- **AST Representation (ast.go *(retired Go PoC)*)**: `IntegerLiteral` stores an authoritative `*big.Int` (`Value`), original source spelling (`Raw`), explicit type suffix (`Suffix`), and parse validity flag (`Valid bool`).
+- **Lexer Arbitrary-Precision Parser (lexer.go *(retired Go PoC)*)**: `ParseBigIntLiteralWithSuffix` strips recognized suffixes longest-first (`isize`, `usize`, `i128`, `u128`, `i16`, `u16`, `i32`, `u32`, `i64`, `u64`, `i8`, `u8`), strips underscore separators (`_`), validates every digit against the parsed radix (base 2, 8, 10, 16), and constructs `*big.Int` cleanly via `SetString`.
+- **No Silent Parse Fallback (parser.go *(retired Go PoC)*)**: Malformed numeric literals emit `WON-SYN-008` and produce `IntegerLiteral{Valid: false, Value: nil}` rather than defaulting to `0`. Invalid literals propagate `types.Invalid` in the checker without emitting spurious downstream `WON-TYP-003` errors.
 
 ---
 
 ## 2. Exact Supported Numeric Ranges (`FitsBigIntLiteral`)
 
-Range verification in [relations.go](../../compiler/poc/internal/types/relations.go) compares parsed `math/big.Int` values against exact arbitrary-precision bounds (`TargetPointerBits = 64` for LP64 `linux/amd64`):
+Range verification in relations.go *(retired Go PoC)* compares parsed `math/big.Int` values against exact arbitrary-precision bounds (`TargetPointerBits = 64` for LP64 `linux/amd64`):
 
 | Type | Exact Signed / Unsigned Bounds | Decimal Limit Examples |
 | :--- | :--- | :--- |
@@ -49,8 +49,8 @@ Range verification in [relations.go](../../compiler/poc/internal/types/relations
 Per [Ownership and Memory Model](../language-spec/ownership-and-memory.md#7-raw-pointers-and-unsafe-operations):
 
 - **Safe Construction**: Creating raw pointers (`&x as *const T`, `&mut x as *mut T`, `addr as *const T` for `usize`/`isize`) does **not** require `unsafe:`.
-- **Unsafe Dereference Reads ([expressions.go](../../compiler/poc/internal/checker/expressions.go))**: Unary dereference `*ptr` on `*const T` or `*mut T` outside `unsafe:` emits **`WON-SEC-002`**, while safe `&T`/`&mut T` dereferencing remains allowed outside `unsafe:`.
-- **Unsafe Dereference Writes ([statements.go](../../compiler/poc/internal/checker/statements.go))**: Assigning through `*ptr = value` where `ptr` is `*mut T` (or `*const T`) outside `unsafe:` also enforces **`WON-SEC-002`** (in addition to `WON-MUT-001` for immutable targets).
+- **Unsafe Dereference Reads (expressions.go *(retired Go PoC)*)**: Unary dereference `*ptr` on `*const T` or `*mut T` outside `unsafe:` emits **`WON-SEC-002`**, while safe `&T`/`&mut T` dereferencing remains allowed outside `unsafe:`.
+- **Unsafe Dereference Writes (statements.go *(retired Go PoC)*)**: Assigning through `*ptr = value` where `ptr` is `*mut T` (or `*const T`) outside `unsafe:` also enforces **`WON-SEC-002`** (in addition to `WON-MUT-001` for immutable targets).
 
 ---
 
@@ -119,11 +119,11 @@ Comparison operators (`==`, `!=`, `<`, `<=`, `>`, `>=`) check operands via `Comm
 
 ## 10. Test Coverage Summary
 
-- **Types Package**: [types_test.go](../../compiler/poc/internal/types/types_test.go) (`TestFitsBigIntLiteralExactBounds`, `TestCommonTypeJoin`)
-- **Integer Literals**: [integer_literal_test.go](../../compiler/poc/internal/checker/integer_literal_test.go) (`i8..i128` & `u8..u128` & `isize`/`usize` bounds, +/-1 overflows, negative unsigned, multi-base, underscores, suffixes, malformed numeric parse errors)
-- **Pointers, Methods, Match & Comparisons**: [hardening_test.go](../../compiler/poc/internal/checker/hardening_test.go) (`WON-SEC-002`, single-diagnostic method checks, `CommonType` / `ExprTypes` join assertions, comparison safety)
-- **Fuzzing**: [fuzz_test.go](../../compiler/poc/internal/checker/fuzz_test.go) seeded with `u128`/`-2^127` bounds, `0x`, raw-ptr deref, bad method args, and reference joins
-- **End-to-End Fixtures**: [semantic_fixtures_test.go](../../compiler/poc/tests/semantic_fixtures_test.go) covering `full_width_integers.won`, `int_overflow_u128.won`, `raw_ptr_deref_outside_unsafe.won`, `invalid_method_args.won`, `match_incompatible_join.won`, and `wonc build` `WON-GEN-002` checks
+- **Types Package**: types_test.go *(retired Go PoC)* (`TestFitsBigIntLiteralExactBounds`, `TestCommonTypeJoin`)
+- **Integer Literals**: integer_literal_test.go *(retired Go PoC)* (`i8..i128` & `u8..u128` & `isize`/`usize` bounds, +/-1 overflows, negative unsigned, multi-base, underscores, suffixes, malformed numeric parse errors)
+- **Pointers, Methods, Match & Comparisons**: hardening_test.go *(retired Go PoC)* (`WON-SEC-002`, single-diagnostic method checks, `CommonType` / `ExprTypes` join assertions, comparison safety)
+- **Fuzzing**: fuzz_test.go *(retired Go PoC)* seeded with `u128`/`-2^127` bounds, `0x`, raw-ptr deref, bad method args, and reference joins
+- **End-to-End Fixtures**: semantic_fixtures_test.go *(retired Go PoC)* covering `full_width_integers.won`, `int_overflow_u128.won`, `raw_ptr_deref_outside_unsafe.won`, `invalid_method_args.won`, `match_incompatible_join.won`, and `wonc build` `WON-GEN-002` checks
 
 ---
 

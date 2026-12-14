@@ -1,0 +1,112 @@
+import std::collections::vec
+import std::python::cpython
+
+// Phase 6 黄金测试：嵌入式 CPython C-API（零 IPC + PyMemoryView 零拷贝缓冲区协议）
+
+fn main() -> i32:
+    if cpython::init():
+        println("PASS: py_init")
+    else:
+        println("FAIL: py_init")
+        return 1
+
+    if cpython::is_initialized():
+        println("PASS: py_is_initialized")
+    else:
+        println("FAIL: py_is_initialized")
+        return 1
+
+    // 1. 原始类型与 PyObject* 双向往返转换
+    let rt_i = cpython::roundtrip_i64(1234567890123 as i64, -1 as i64)
+    if rt_i == (1234567890123 as i64):
+        println("PASS: py_roundtrip_i64")
+    else:
+        println("FAIL: py_roundtrip_i64")
+        return 1
+
+    let rt_f = cpython::roundtrip_f64(3.25, -1.0)
+    if rt_f > 3.24 and rt_f < 3.26:
+        println("PASS: py_roundtrip_f64")
+    else:
+        println("FAIL: py_roundtrip_f64")
+        return 1
+
+    // 2. 向 __main__ 绑定标量与字符串并执行 Python 计算
+    let b1 = cpython::bind_i64("won_a", 19 as i64)
+    let b2 = cpython::bind_i64("won_b", 23 as i64)
+    let b3 = cpython::bind_str("won_tag", "WON-v1")
+    if b1 and b2 and b3:
+        println("PASS: py_bind_scalars")
+    else:
+        println("FAIL: py_bind_scalars")
+        return 1
+
+    let sum_res = cpython::eval_i64("won_a + won_b + len(won_tag)", 0 as i64)
+    if sum_res == (48 as i64):
+        println("PASS: py_eval_i64")
+    else:
+        println("FAIL: py_eval_i64")
+        return 1
+
+    let f_res = cpython::eval_f64("float(won_a + won_b) / 8.0", 0.0)
+    if f_res > 5.24 and f_res < 5.26:
+        println("PASS: py_eval_f64")
+    else:
+        println("FAIL: py_eval_f64")
+        return 1
+
+    // 3. 零拷贝缓冲区协议 (PyMemoryView_FromMemory)：Python 直接原地修改 WON 堆缓冲区
+    var buf = vec::i64buf_new()
+    vec::i64buf_push(&mut buf, 10 as i64)
+    vec::i64buf_push(&mut buf, 20 as i64)
+    vec::i64buf_push(&mut buf, 30 as i64)
+    vec::i64buf_push(&mut buf, 40 as i64)
+
+    if cpython::bind_i64buf_zerocopy("won_buf", &mut buf, true):
+        println("PASS: py_bind_zerocopy")
+    else:
+        println("FAIL: py_bind_zerocopy")
+        vec::i64buf_free(&mut buf)
+        return 1
+
+    let mutated = cpython::run("v = won_buf.cast('q')\nfor i in range(len(v)):\n    v[i] = v[i] * 3 + 1\n")
+    if mutated:
+        println("PASS: py_run_zerocopy_mutate")
+    else:
+        println("FAIL: py_run_zerocopy_mutate")
+        vec::i64buf_free(&mut buf)
+        return 1
+
+    let v0 = vec::i64buf_get(&buf, 0 as u64)
+    let v1 = vec::i64buf_get(&buf, 1 as u64)
+    let v2 = vec::i64buf_get(&buf, 2 as u64)
+    let v3 = vec::i64buf_get(&buf, 3 as u64)
+    if v0 == (31 as i64) and v1 == (61 as i64) and v2 == (91 as i64) and v3 == (121 as i64):
+        println("PASS: py_zerocopy_verified")
+    else:
+        println("FAIL: py_zerocopy_verified")
+        vec::i64buf_free(&mut buf)
+        return 1
+
+    // 4. 模块探测（标准库 math 必存在，不存在的模块返回 false）
+    let has_math = cpython::has_module("math")
+    let has_fake = cpython::has_module("won_nonexistent_mod_xyz_999")
+    if has_math and (has_fake == false):
+        println("PASS: py_has_module")
+    else:
+        println("FAIL: py_has_module")
+        vec::i64buf_free(&mut buf)
+        return 1
+
+    // 5. 释放内存视图引用后安全退出嵌入式解释器并释放 WON 缓冲区
+    let _ = cpython::run("del v, won_buf")
+    if cpython::finalize():
+        println("PASS: py_finalize")
+    else:
+        println("FAIL: py_finalize")
+        vec::i64buf_free(&mut buf)
+        return 1
+
+    vec::i64buf_free(&mut buf)
+    println("PHASE6_PYTHON_OK")
+    return 0

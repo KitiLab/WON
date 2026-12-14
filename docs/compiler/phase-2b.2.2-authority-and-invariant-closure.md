@@ -41,7 +41,7 @@ Every projection layer (`ProjDeref`, `ProjField`, `ProjConstIdx`, `ProjIndex`, `
 
 ## 2. Phase 2B.2.2.1 — Parent Loan Type & Function Identity Closure
 
-Phase 2B.2.2.1 eliminates remaining fail-open fallbacks in [`authority.go`](../../compiler/poc/internal/borrow/authority.go), [`loans.go`](../../compiler/poc/internal/borrow/loans.go), and [`provenance.go`](../../compiler/poc/internal/borrow/provenance.go):
+Phase 2B.2.2.1 eliminates remaining fail-open fallbacks in `authority.go` *(retired Go PoC)*, `loans.go` *(retired Go PoC)*, and `provenance.go` *(retired Go PoC)*:
 
 1. **Mandatory `LoanInfo.Type` & Mutability Validation (`validateLoanRecordMetadata`)**:
    - Replaced conditional checks (`if pl.Type != types.Invalid && tctx != nil`) with mandatory validation across every child reborrow `selfLoan` and every parent `pl` and carrier loan in `OriginSet.Loans`: requires non-nil `types.Context`, non-`Invalid` `TypeID`, `KindRef` or `KindRawPtr`, valid `Elem`, exact agreement between `LoanInfo.IsMut` and `TypeInfo.IsMut`, and matching `BorrowKind`. Missing or contradictory metadata emits **`WON-INT-001`**.

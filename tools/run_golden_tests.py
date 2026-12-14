@@ -10,15 +10,39 @@ from __future__ import annotations
 
 import argparse
 import os
+import platform
 import shutil
 import subprocess
 import sys
+import sysconfig
 import tempfile
 from pathlib import Path
 
 
-def run_cmd(cmd: list[str], cwd: Path) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(cmd, cwd=str(cwd), stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+def detect_libpython() -> str:
+    env_val = os.environ.get("WON_LIBPYTHON", "").strip()
+    if env_val and Path(env_val).exists():
+        return env_val
+    libdir = sysconfig.get_config_var("LIBDIR") or ""
+    ldlib = sysconfig.get_config_var("LDLIBRARY") or ""
+    framework = sysconfig.get_config_var("PYTHONFRAMEWORKPREFIX") or ""
+    candidates: list[Path] = []
+    if libdir and ldlib:
+        candidates.append(Path(libdir) / ldlib)
+    if framework and ldlib:
+        candidates.append(Path(framework) / ldlib)
+    if libdir:
+        ver = f"{sys.version_info.major}.{sys.version_info.minor}"
+        for name in (f"libpython{ver}.so", f"libpython{ver}.so.1.0", f"libpython{ver}.dylib"):
+            candidates.append(Path(libdir) / name)
+    for c in candidates:
+        if c.exists():
+            return str(c)
+    return ""
+
+
+def run_cmd(cmd: list[str], cwd: Path, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(cmd, cwd=str(cwd), env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
 
 
 def main() -> int:
@@ -40,6 +64,12 @@ def main() -> int:
         return 1
 
     cc = shutil.which("clang") or shutil.which("gcc") or shutil.which("cc")
+    is_linux = platform.system() == "Linux"
+    libpython = detect_libpython()
+    base_env = os.environ.copy()
+    if libpython and not base_env.get("WON_LIBPYTHON"):
+        base_env["WON_LIBPYTHON"] = libpython
+
     passed = 0
     failed = 0
 
@@ -56,28 +86,35 @@ def main() -> int:
             expected = (suite / "expected.stdout").read_text(encoding="utf-8")
             out_bin = td_path / src.stem
 
-            b = run_cmd([str(wonc), "build", "--allow-unverified-ownership", "-o", str(out_bin), str(src)], repo_root)
+            b = run_cmd([str(wonc), "build", "--allow-unverified-ownership", "-o", str(out_bin), str(src)], repo_root, base_env)
             if b.returncode != 0:
                 print(f"[FAIL] {rel}: wonc build failed:\n{b.stdout}\n{b.stderr}", file=sys.stderr)
                 failed += 1
                 continue
 
             run_bin = out_bin
+            run_env = base_env.copy()
             if args.asan:
                 c_file = Path(f"{out_bin}.won.c")
                 asan_bin = td_path / f"{src.stem}_asan"
-                c_proc = run_cmd(
-                    [cc, "-std=c11", "-O1", "-g", "-fsanitize=address,undefined", "-fno-omit-frame-pointer",
-                     "-Istd/runtime", str(c_file), "-o", str(asan_bin)],
-                    repo_root,
-                )
+                cc_cmd = [
+                    cc, "-std=c11", "-O1", "-g", "-fsanitize=address,undefined", "-fno-omit-frame-pointer",
+                    "-Istd/runtime", str(c_file), "-o", str(asan_bin), "-pthread",
+                ]
+                if is_linux:
+                    cc_cmd.append("-ldl")
+                c_proc = run_cmd(cc_cmd, repo_root, base_env)
                 if c_proc.returncode != 0:
                     print(f"[FAIL] {rel}: ASan compile failed:\n{c_proc.stderr}", file=sys.stderr)
                     failed += 1
                     continue
                 run_bin = asan_bin
+                if "phase6_python" in rel:
+                    # CPython 内部 pymalloc / immortal 对象在 Py_FinalizeEx 后有意保留内存，
+                    # 仅对嵌入式 CPython 测试关闭 LSan，仍保留完整 ASan 越界/UAF 与 UBSan 检测。
+                    run_env["ASAN_OPTIONS"] = "detect_leaks=0"
 
-            r = run_cmd([str(run_bin)], repo_root)
+            r = run_cmd([str(run_bin)], repo_root, run_env)
             if r.returncode != 0 or r.stdout != expected:
                 print(f"[FAIL] {rel}: rc={r.returncode}", file=sys.stderr)
                 if r.stdout != expected:

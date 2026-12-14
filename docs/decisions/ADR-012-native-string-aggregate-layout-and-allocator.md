@@ -13,7 +13,7 @@
 
 ## Context
 
-Following Phase 2C.1 (TIR-driven strict ISO C11 backend and native `GlueForeignResource` Drop execution), [`internal/codegen/c11`](../../compiler/poc/internal/codegen/c11/capabilities.go) gated `String` (`GlueString`), general structs (`GlueStruct`), enums (`GlueEnum`), `Option`/`Result`, tuples (`GlueTuple`), resource-bearing arrays (`GlueArray`), and `&str.len()`/`==` with `WON-GEN-002`. Before enabling native representation and execution, WON must lock down target ABI, allocator, empty-buffer sentinel, ZST, enum discriminant, and C-interop invariants in strict compliance with [ADR-009](ADR-009-typed-intermediate-representation-architecture.md) and [ADR-011](ADR-011-ownership-and-borrow-checking-semantics.md).
+Following Phase 2C.1 (TIR-driven strict ISO C11 backend and native `GlueForeignResource` Drop execution), `internal/codegen/c11` *(retired Go PoC)* gated `String` (`GlueString`), general structs (`GlueStruct`), enums (`GlueEnum`), `Option`/`Result`, tuples (`GlueTuple`), resource-bearing arrays (`GlueArray`), and `&str.len()`/`==` with `WON-GEN-002`. Before enabling native representation and execution, WON must lock down target ABI, allocator, empty-buffer sentinel, ZST, enum discriminant, and C-interop invariants in strict compliance with [ADR-009](ADR-009-typed-intermediate-representation-architecture.md) and [ADR-011](ADR-011-ownership-and-borrow-checking-semantics.md).
 
 ---
 
