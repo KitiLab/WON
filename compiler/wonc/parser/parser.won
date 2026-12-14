@@ -195,6 +195,9 @@ fn parse_primary(p: &mut Parser, rep: &mut diag::DiagReport) -> i64:
     if k == lexer::tok_str():
         advance(&mut (*p))
         return ast::arena_alloc(&mut (p.ar), ast::nk_str(), off, length, 0, 0, 0, 0, 0)
+    if k == lexer::tok_fstr():
+        advance(&mut (*p))
+        return ast::arena_alloc(&mut (p.ar), ast::nk_fstr(), off, length, 0, 0, 0, 0, 0)
     if k == lexer::tok_true():
         advance(&mut (*p))
         return ast::arena_alloc(&mut (p.ar), ast::nk_bool(), off, length, 1, 0, 0, 0, 0)
@@ -442,7 +445,7 @@ fn parse_unary(p: &mut Parser, rep: &mut diag::DiagReport) -> i64:
             advance(&mut (*p))
         let sub = parse_unary(&mut (*p), &mut (*rep))
         return ast::arena_alloc(&mut (p.ar), ast::nk_borrow(), 0, 0, is_mut, sub, 0, 0, 0)
-    if k == lexer::tok_minus() or k == lexer::tok_bang() or k == lexer::tok_star():
+    if k == lexer::tok_minus() or k == lexer::tok_bang() or k == lexer::tok_not() or k == lexer::tok_star():
         let uoff = lexer::ts_off(&(p.ts), p.pos)
         let ulen = lexer::ts_len(&(p.ts), p.pos)
         advance(&mut (*p))
@@ -477,11 +480,11 @@ fn parse_expr(p: &mut Parser, rep: &mut diag::DiagReport, min_prec: i64) -> i64:
     var left = parse_unary(&mut (*p), &mut (*rep))
     while true:
         let op = cur_kind(&mut (*p))
-        if op == lexer::tok_dotdot() and min_prec == 0:
+        if (op == lexer::tok_dotdot() or op == lexer::tok_dotdoteq()) and min_prec == 0:
             advance(&mut (*p))
             let right = parse_expr(&mut (*p), &mut (*rep), 1)
             left = ast::arena_alloc(&mut (p.ar), ast::nk_binary(), 0, 0, op, left, right, 0, 0)
-            if cur_kind(&mut (*p)) == lexer::tok_dotdot():
+            if cur_kind(&mut (*p)) == lexer::tok_dotdot() or cur_kind(&mut (*p)) == lexer::tok_dotdoteq():
                 let rline = lexer::ts_line(&(p.ts), p.pos)
                 let rcol = lexer::ts_col(&(p.ts), p.pos)
                 let rcode = "WON-SYN-009"

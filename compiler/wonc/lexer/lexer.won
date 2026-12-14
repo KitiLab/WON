@@ -77,6 +77,10 @@ pub fn tok_false() -> i64:
     return 34
 pub fn tok_mut() -> i64:
     return 35
+pub fn tok_not() -> i64:
+    return 36
+pub fn tok_fstr() -> i64:
+    return 37
 // 标点与运算符 50..99
 pub fn tok_lparen() -> i64:
     return 50
@@ -154,6 +158,8 @@ pub fn tok_star_eq() -> i64:
     return 86
 pub fn tok_slash_eq() -> i64:
     return 87
+pub fn tok_dotdoteq() -> i64:
+    return 88
 
 // 每个 Token 在 I64Buf 中占 5 个 i64 槽位: [kind, off, len, line, col]
 pub struct TokenStream:
@@ -260,6 +266,8 @@ fn classify_ident(src: *const u8, off: u64, length: u64) -> i64:
         return tok_false()
     if match_kw(src, off, length, "mut"):
         return tok_mut()
+    if match_kw(src, off, length, "not"):
+        return tok_not()
     return tok_ident()
 
 // 判断 src[pos..] 是否以 #import 指令开头（其余 # 均为单行注释）
@@ -475,6 +483,57 @@ pub fn tokenize(src: *const u8, src_len: u64, rep: &mut diag::DiagReport) -> Tok
                 col = col + 1
             ts_push(&mut ts, tok_char(), cstart, clen, line, tok_col)
             continue
+        if b == 102 and pos + 1 < src_len and byte_at(src, pos + 1) == 34:
+            pos = pos + 2
+            col = col + 2
+            let fstart = pos
+            var finterp_open = false
+            var finterp_line: i32 = line
+            var finterp_col: i32 = col
+            while pos < src_len and byte_at(src, pos) != 34:
+                let sb = byte_at(src, pos)
+                if sb == 92 and pos + 1 < src_len:
+                    pos = pos + 2
+                    col = col + 2
+                elif sb == 10:
+                    pos = pos + 1
+                    line = line + 1
+                    col = 1
+                elif sb == 123:
+                    if pos + 1 < src_len and byte_at(src, pos + 1) == 123:
+                        pos = pos + 2
+                        col = col + 2
+                    else:
+                        if !(finterp_open):
+                            finterp_open = true
+                            finterp_line = line
+                            finterp_col = col
+                        pos = pos + 1
+                        col = col + 1
+                elif sb == 125:
+                    if finterp_open:
+                        finterp_open = false
+                        pos = pos + 1
+                        col = col + 1
+                    elif pos + 1 < src_len and byte_at(src, pos + 1) == 125:
+                        pos = pos + 2
+                        col = col + 2
+                    else:
+                        pos = pos + 1
+                        col = col + 1
+                else:
+                    pos = pos + 1
+                    col = col + 1
+            let flen = pos - fstart
+            if pos < src_len and byte_at(src, pos) == 34:
+                pos = pos + 1
+                col = col + 1
+            if finterp_open:
+                let fcode = "WON-SYN-007"
+                let fmsg = "unclosed string interpolation delimiter"
+                diag::report_add_error(&mut (*rep), fcode.as_bytes().as_ptr(), fcode.len() as u64, fmsg.as_bytes().as_ptr(), fmsg.len() as u64, finterp_line, finterp_col)
+            ts_push(&mut ts, tok_fstr(), fstart, flen, line, tok_col)
+            continue
         if is_alpha(b):
             let start = pos
             while pos < src_len and (is_alpha(byte_at(src, pos)) or is_digit(byte_at(src, pos))):
@@ -584,6 +643,11 @@ pub fn tokenize(src: *const u8, src_len: u64, rep: &mut diag::DiagReport) -> Tok
                 col = col + 2
                 continue
             if b == 46 and b2 == 46:
+                if pos + 2 < src_len and byte_at(src, pos + 2) == 61:
+                    ts_push(&mut ts, tok_dotdoteq(), pos, 3, line, tok_col)
+                    pos = pos + 3
+                    col = col + 3
+                    continue
                 ts_push(&mut ts, tok_dotdot(), pos, 2, line, tok_col)
                 pos = pos + 2
                 col = col + 2

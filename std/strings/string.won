@@ -1,0 +1,199 @@
+#import <won_rt.h>
+import std::core::memory
+import std::strings::utf8
+
+// v1.1 堆分配拥有所有权的 UTF-8 字符串 (std::strings::string)
+// 支持自动 LIFO Drop 释放与零拷贝 .as_str() 视图借用
+
+pub struct String:
+    pub var ptr: *mut u8
+    pub var len: u64
+    pub var cap: u64
+
+impl Drop for String:
+    fn drop(self: &mut String):
+        if self.cap > 0:
+            memory::free_bytes(self.ptr)
+            self.ptr = 0 as *mut u8
+            self.len = 0
+            self.cap = 0
+
+pub fn string_new() -> String:
+    return String { ptr: 0 as *mut u8, len: 0, cap: 0 }
+
+pub fn string_reserve(s: &mut String, extra: u64) -> bool:
+    let need = s.len + extra + 1
+    if need <= s.cap:
+        return true
+    var new_cap = s.cap
+    if new_cap == 0:
+        new_cap = 32
+    while new_cap < need:
+        new_cap = new_cap * 2
+    var np: *mut u8 = 0 as *mut u8
+    if s.cap == 0:
+        np = memory::alloc_bytes(new_cap)
+    else:
+        np = memory::realloc_bytes(s.ptr, new_cap)
+    if memory::is_null_ptr(np as *const u8):
+        return false
+    s.ptr = np
+    s.cap = new_cap
+    return true
+
+pub fn string_push_bytes(s: &mut String, src: *const u8, n: u64) -> bool:
+    if !string_reserve(&mut (*s), n):
+        return false
+    if n > 0:
+        unsafe:
+            let dst = won_rt::won_rt_ptr_add(s.ptr as *mut unit, s.len) as *mut u8
+            memory::copy_bytes(dst, src, n)
+        s.len = s.len + n
+    memory::write_byte(s.ptr, s.len, 0 as u8)
+    return true
+
+pub fn string_push_str(s: &mut String, text: &str) -> bool:
+    return string_push_bytes(&mut (*s), text.as_bytes().as_ptr(), text.len() as u64)
+
+pub fn string_push_byte(s: &mut String, b: u8) -> bool:
+    if !string_reserve(&mut (*s), 1):
+        return false
+    memory::write_byte(s.ptr, s.len, b)
+    s.len = s.len + 1
+    memory::write_byte(s.ptr, s.len, 0 as u8)
+    return true
+
+pub fn string_from_bytes(src: *const u8, n: u64) -> String:
+    var s = string_new()
+    let _ = string_push_bytes(&mut s, src, n)
+    return s
+
+pub fn string_from(text: &str) -> String:
+    return string_from_bytes(text.as_bytes().as_ptr(), text.len() as u64)
+
+pub fn string_push_i64(s: &mut String, v: i64) -> bool:
+    if !string_reserve(&mut (*s), 32):
+        return false
+    var written: u64 = 0
+    unsafe:
+        let dst = won_rt::won_rt_ptr_add(s.ptr as *mut unit, s.len) as *mut u8
+        written = won_rt::won_rt_i64_to_str(v, dst, s.cap - s.len)
+    s.len = s.len + written
+    memory::write_byte(s.ptr, s.len, 0 as u8)
+    return true
+
+pub fn string_push_f64(s: &mut String, v: f64) -> bool:
+    if !string_reserve(&mut (*s), 48):
+        return false
+    var written: u64 = 0
+    unsafe:
+        let dst = won_rt::won_rt_ptr_add(s.ptr as *mut unit, s.len) as *mut u8
+        written = won_rt::won_rt_f64_to_str(v, dst, s.cap - s.len)
+    s.len = s.len + written
+    memory::write_byte(s.ptr, s.len, 0 as u8)
+    return true
+
+pub fn string_push_bool(s: &mut String, b: bool) -> bool:
+    if b:
+        return string_push_str(&mut (*s), "true")
+    return string_push_str(&mut (*s), "false")
+
+pub fn string_from_i64(v: i64) -> String:
+    var s = string_new()
+    let _ = string_push_i64(&mut s, v)
+    return s
+
+pub fn string_from_f64(v: f64) -> String:
+    var s = string_new()
+    let _ = string_push_f64(&mut s, v)
+    return s
+
+pub fn string_from_bool(b: bool) -> String:
+    var s = string_new()
+    let _ = string_push_bool(&mut s, b)
+    return s
+
+pub fn string_concat(a: &String, b: &String) -> String:
+    var out = string_new()
+    let _ = string_reserve(&mut out, a.len + b.len)
+    let _ = string_push_bytes(&mut out, a.ptr as *const u8, a.len)
+    let _ = string_push_bytes(&mut out, b.ptr as *const u8, b.len)
+    return out
+
+pub fn string_clear(s: &mut String):
+    s.len = 0
+    if s.cap > 0:
+        memory::write_byte(s.ptr, 0, 0 as u8)
+    return
+
+pub fn string_is_empty(s: &String) -> bool:
+    return s.len == 0
+
+pub fn string_eq_str(s: &String, other: &str) -> bool:
+    return utf8::bytes_equal(s.ptr as *const u8, s.len, other.as_bytes().as_ptr(), other.len() as u64)
+
+pub fn string_starts_with(s: &String, prefix: &str) -> bool:
+    let plen = prefix.len() as u64
+    if plen > s.len:
+        return false
+    return utf8::bytes_equal(s.ptr as *const u8, plen, prefix.as_bytes().as_ptr(), plen)
+
+pub fn string_ends_with(s: &String, suffix: &str) -> bool:
+    let slen = suffix.len() as u64
+    if slen > s.len:
+        return false
+    var off_ptr: *const u8 = s.ptr as *const u8
+    unsafe:
+        off_ptr = won_rt::won_rt_ptr_add(s.ptr as *mut unit, s.len - slen) as *const u8
+    return utf8::bytes_equal(off_ptr, slen, suffix.as_bytes().as_ptr(), slen)
+
+pub fn string_contains(s: &String, needle: &str) -> bool:
+    let nlen = needle.len() as u64
+    if nlen == 0:
+        return true
+    if nlen > s.len:
+        return false
+    let nptr = needle.as_bytes().as_ptr()
+    var i: u64 = 0
+    while i + nlen <= s.len:
+        var sub: *const u8 = s.ptr as *const u8
+        unsafe:
+            sub = won_rt::won_rt_ptr_add(s.ptr as *mut unit, i) as *const u8
+        if utf8::bytes_equal(sub, nlen, nptr, nlen):
+            return true
+        i = i + 1
+    return false
+
+fn is_ascii_ws(b: u8) -> bool:
+    return b == 32 or b == 9 or b == 10 or b == 13
+
+pub fn string_trim(s: &String) -> String:
+    var start: u64 = 0
+    var end: u64 = s.len
+    while start < end and is_ascii_ws(memory::read_byte(s.ptr as *const u8, start)):
+        start = start + 1
+    while end > start and is_ascii_ws(memory::read_byte(s.ptr as *const u8, end - 1)):
+        end = end - 1
+    if start >= end:
+        return string_new()
+    var sub: *const u8 = s.ptr as *const u8
+    unsafe:
+        sub = won_rt::won_rt_ptr_add(s.ptr as *mut unit, start) as *const u8
+    return string_from_bytes(sub, end - start)
+
+pub fn string_parse_i64(s: &String) -> Option[i64]:
+    var out: i64 = 0
+    var ok = false
+    unsafe:
+        ok = won_rt::won_rt_parse_i64(s.ptr as *const u8, s.len, &mut out)
+    if ok:
+        return Some(out)
+    return None
+
+pub fn string_free(s: &mut String):
+    if s.cap > 0:
+        memory::free_bytes(s.ptr)
+        s.ptr = 0 as *mut u8
+        s.len = 0
+        s.cap = 0
+    return

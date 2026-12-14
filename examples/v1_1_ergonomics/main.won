@@ -1,0 +1,19 @@
+import std::strings::string
+
+// WON v1.1 开发者体验示例：简洁语法、f-string、范围循环与自动 Drop String
+
+fn sum_numbers(limit: i64) -> i64:
+    var total: i64 = 0
+    for n in 1..=limit:
+        total = total + n
+    return total
+
+fn main():
+    let name = "world"
+    let total = sum_numbers(10)
+    println(f"Hello, {name}! sum(1..=10) = {total}")
+
+    var msg: string::String = string::string_from("  WON v1.1  ")
+    var clean: string::String = string::string_trim(&msg)
+    let _ = string::string_push_str(&mut clean, " is fast & clean!")
+    println(clean.as_str())

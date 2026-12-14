@@ -1,0 +1,100 @@
+import std::strings::string
+import std::env::env
+
+// v1.1 开发者体验与语法人体工程学黄金测试套件
+// 覆盖: 范围循环(.. / ..=)、not 关键字、可复用 _ 丢弃、多态 print/println、
+//       零分配 f-string、Option/Result 辅助方法、拥有所有权的 String 与自动 Drop、多行调用
+
+fn sum_inclusive(n: i64) -> i64:
+    var total: i64 = 0
+    for i in 1..=n:
+        total = total + i
+    return total
+
+fn sum_exclusive(n: i64) -> i64:
+    var total: i64 = 0
+    for i in 0..n:
+        total = total + i
+    return total
+
+fn add3(a: i64, b: i64, c: i64) -> i64:
+    return a + b + c
+
+fn maybe_val(ok: bool) -> Option[i64]:
+    if ok:
+        return Some(42)
+    return None
+
+fn divide_check(ok: bool) -> Result[i64, &str]:
+    if ok:
+        return Ok(77)
+    return Err("failed")
+
+fn test_owned_string_auto_drop():
+    var s: string::String = string::string_from("  Hello, WON ")
+    let _ = string::string_push_i64(&mut s, 2026)
+    let _ = string::string_push_str(&mut s, "!  ")
+    var trimmed: string::String = string::string_trim(&s)
+    println(f"trimmed={trimmed.as_str()} len={trimmed.len()}")
+    let has_won = string::string_contains(&trimmed, "WON")
+    let starts = string::string_starts_with(&trimmed, "Hello")
+    let ends = string::string_ends_with(&trimmed, "2026!")
+    println(f"str_checks={has_won},{starts},{ends}")
+    var num_s: string::String = string::string_from("12345")
+    let parsed = string::string_parse_i64(&num_s)
+    println(f"parsed_some={parsed.is_some()} val={parsed.unwrap_or(-1)}")
+    var bad_s: string::String = string::string_from("abc")
+    let bad_p = string::string_parse_i64(&bad_s)
+    println(f"bad_none={bad_p.is_none()} fallback={bad_p.unwrap_or(-7)}")
+    var a: string::String = string::string_from("foo-")
+    var b: string::String = string::string_from_bool(true)
+    var ab: string::String = string::string_concat(&a, &b)
+    let eq_ok = string::string_eq_str(&ab, "foo-true")
+    println(f"concat={ab.as_str()} eq={eq_ok}")
+
+fn main():
+    // 1. 范围循环与多行函数调用
+    let s1 = sum_inclusive(10)
+    let s2 = sum_exclusive(5)
+    let ml = add3(
+        10,
+        20,
+        30,
+    )
+    println(f"ranges: 1..=10={s1}, 0..5={s2}, multiline={ml}")
+
+    // 2. not 关键字与可复用 _ 丢弃
+    let flag = false
+    let inv = not flag
+    let _ = sum_exclusive(3)
+    let _ = sum_inclusive(3)
+    println(f"not_false={inv}")
+
+    // 3. 多态 print / println 与 f-string 转义花括号
+    print("poly: ")
+    print(123)
+    print(" ")
+    print(true)
+    print(" ")
+    println(3.5)
+    println("multi", 7, false)
+    let name = "WON"
+    println(f"greeting: Hello, {name}! {{braces}}")
+
+    // 4. Option / Result 辅助方法
+    let o1 = maybe_val(true)
+    let o2 = maybe_val(false)
+    let r1 = divide_check(true)
+    let r2 = divide_check(false)
+    println(f"opt: {o1.is_some()},{o1.unwrap_or(0)},{o2.is_none()},{o2.unwrap_or(99)}")
+    println(f"res: {r1.is_ok()},{r1.unwrap_or(0)},{r2.is_err()},{r2.unwrap_or(-1)}")
+
+    // 5. 拥有所有权的 String 与自动 LIFO Drop（ASan 零泄漏）
+    test_owned_string_auto_drop()
+
+    // 6. CLI 参数访问
+    let argc = env::env_argc()
+    let arg0_len = env::env_arg_len(0)
+    let has_argv = argc >= 1 and arg0_len > 0
+    println(f"argv_ok={has_argv}")
+    println("V1_1_ERGONOMICS_OK")

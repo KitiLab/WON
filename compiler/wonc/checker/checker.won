@@ -161,7 +161,7 @@ fn infer_expr(src: *const u8, ar: &ast::AstArena, eid: i64, expected_ty: i64, cu
             return expected_ty
         return res.tctx.ty_i64
 
-    if nk == ast::nk_str():
+    if nk == ast::nk_str() or nk == ast::nk_fstr():
         return res.tctx.ty_str_view
 
     if nk == ast::nk_bool():
@@ -191,7 +191,7 @@ fn infer_expr(src: *const u8, ar: &ast::AstArena, eid: i64, expected_ty: i64, cu
                     emit_err(&mut (*rep), src, uoff, "WON-TYP-003", "negative integer literal overflows target type")
                 return expected_ty
             return infer_expr(src, ar, sub, expected_ty, cur_fn_ret, in_unsafe, &mut (*res), &mut (*rep))
-        if op == lexer::tok_bang():
+        if op == lexer::tok_bang() or op == lexer::tok_not():
             let _bt = infer_expr(src, ar, sub, res.tctx.ty_bool, cur_fn_ret, in_unsafe, &mut (*res), &mut (*rep))
             return res.tctx.ty_bool
         if op == lexer::tok_star():
@@ -281,12 +281,18 @@ fn infer_expr(src: *const u8, ar: &ast::AstArena, eid: i64, expected_ty: i64, cu
         while i < cnt:
             let _at = infer_expr(src, ar, vec::i64buf_get(&(ar.extra), st + i), types::ty_invalid(), cur_fn_ret, in_unsafe, &mut (*res), &mut (*rep))
             i = i + 1
-        if kw_eq(src, moff, mlen, "len") or kw_eq(src, moff, mlen, "as_bytes") or kw_eq(src, moff, mlen, "as_ptr"):
+        if kw_eq(src, moff, mlen, "len") or kw_eq(src, moff, mlen, "as_bytes") or kw_eq(src, moff, mlen, "as_ptr") or kw_eq(src, moff, mlen, "as_str") or kw_eq(src, moff, mlen, "is_some") or kw_eq(src, moff, mlen, "is_none") or kw_eq(src, moff, mlen, "is_ok") or kw_eq(src, moff, mlen, "is_err"):
             if cnt != 0:
                 let err_off = ast::node_off(ar, recv)
                 emit_err(&mut (*rep), src, err_off, "WON-TYP-001", "built-in method takes 0 arguments")
             if kw_eq(src, moff, mlen, "len"):
                 return res.tctx.ty_usize
+            if kw_eq(src, moff, mlen, "as_str"):
+                return res.tctx.ty_str_view
+            if kw_eq(src, moff, mlen, "is_some") or kw_eq(src, moff, mlen, "is_none") or kw_eq(src, moff, mlen, "is_ok") or kw_eq(src, moff, mlen, "is_err"):
+                return res.tctx.ty_bool
+        if kw_eq(src, moff, mlen, "unwrap_or"):
+            return res.tctx.ty_i64
         return types::ty_invalid()
 
     if nk == ast::nk_field_access():
@@ -489,7 +495,10 @@ fn check_stmt(src: *const u8, ar: &ast::AstArena, sid: i64, cur_fn_ret: i64, in_
         let voff = ast::node_off(ar, sid)
         let vlen = ast::node_len(ar, sid)
         let vkh = symbols::hash_span(src, voff, vlen)
-        let _vs = symbols::scope_insert(&mut (res.symtab), symbols::sym_var(), vkh, types::ty_invalid(), symbols::flag_defined(), sid)
+        var vty = types::ty_invalid()
+        if iter_e >= 0 and ast::node_kind(ar, iter_e) == ast::nk_binary() and (ast::node_flags(ar, iter_e) == lexer::tok_dotdot() or ast::node_flags(ar, iter_e) == lexer::tok_dotdoteq()):
+            vty = res.tctx.ty_i64
+        let _vs = symbols::scope_insert(&mut (res.symtab), symbols::sym_var(), vkh, vty, symbols::flag_defined(), sid)
         check_stmt(src, ar, ast::node_b(ar, sid), cur_fn_ret, in_unsafe, true, &mut (*res), &mut (*rep))
         symbols::scope_pop(&mut (res.symtab))
     elif nk == ast::nk_let() or nk == ast::nk_var():

@@ -1,0 +1,14 @@
+ranges: 1..=10=55, 0..5=10, multiline=60
+not_false=true
+poly: 123 true 3.5
+multi 7 false
+greeting: Hello, WON! {braces}
+opt: true,42,true,99
+res: true,77,true,-1
+trimmed=Hello, WON 2026! len=16
+str_checks=true,true,true
+parsed_some=true val=12345
+bad_none=true fallback=-7
+concat=foo-true eq=true
+argv_ok=true
+V1_1_ERGONOMICS_OK

@@ -204,3 +204,6 @@ The implementation roadmap adheres to strict technical dependency ordering acros
   - Package manager and dependency resolution engine.
   - Official Language Server Protocol (LSP) server for editors.
 - **Acceptance Criteria**: Native LLVM backend generates comparable or superior machine code to the C backend; full ecosystem tooling operational.
+
+### Post-v1.0 Desirability & Adoption Plan (`v1.1` → `v2.0`)
+- See [Post-v1.0 Desirability & Adoption Roadmap](roadmap/POST-V1-ROADMAP.md) for the milestone-by-milestone execution plan covering developer ergonomics (`v1.1`), monomorphized generics (`v1.2`), batteries-included stdlib & C bindings (`v1.3`), native `won` CLI & live `won query` (`v1.4`), multi-language benchmarks & platforms (`v1.5`), and package ecosystem / WON Bridge (`v2.0`).

@@ -1,6 +1,11 @@
 #import <won_rt.h>
 
-// Phase 5 v1.0 标准输入输出封装 (std::io::stdio)
+// Phase 5 v1.0 & v1.1 标准输入输出封装 (std::io::stdio)
+
+pub struct StdinLine:
+    pub var ptr: *mut u8
+    pub var len: u64
+    pub var ok: bool
 
 pub fn write_bytes(p: *const u8, n: u64):
     unsafe:
@@ -17,4 +22,23 @@ pub fn write_line(s: &str):
     unsafe:
         won_rt::won_rt_write_stdout(s.as_bytes().as_ptr(), s.len() as u64)
         won_rt::won_rt_write_stdout(nl.as_bytes().as_ptr(), 1)
+    return
+
+pub fn read_line() -> StdinLine:
+    var out_len: u64 = 0
+    var p: *mut u8 = 0 as *mut u8
+    unsafe:
+        p = won_rt::won_rt_read_stdin_line(&mut out_len)
+    var found = false
+    unsafe:
+        found = !(won_rt::won_rt_ptr_is_null(p as *const unit))
+    return StdinLine { ptr: p, len: out_len, ok: found }
+
+pub fn free_line(line: &mut StdinLine):
+    if line.ok:
+        unsafe:
+            won_rt::won_rt_free(line.ptr as *mut unit)
+        line.ptr = 0 as *mut u8
+        line.len = 0
+        line.ok = false
     return

@@ -97,6 +97,8 @@ pub fn nk_array_lit() -> i64:
     return 51
 pub fn nk_float() -> i64:
     return 52
+pub fn nk_fstr() -> i64:
+    return 53
 
 // 类型节点 60..69
 pub fn nk_type_named() -> i64:

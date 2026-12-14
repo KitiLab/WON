@@ -779,4 +779,76 @@ static inline int32_t won_rt_sandbox_backend_code(void) {
 #endif
 }
 
+/* v1.1 Ergonomics: stdin line reader & numeric string formatting/parsing */
+static inline uint8_t *won_rt_read_stdin_line(uint64_t *out_len) {
+    if (out_len) *out_len = 0;
+    size_t cap = 128;
+    size_t len = 0;
+    uint8_t *buf = (uint8_t *)malloc(cap);
+    if (!buf) return NULL;
+    int ch = 0;
+    while ((ch = fgetc(stdin)) != EOF) {
+        if (ch == '\n') break;
+        if (len + 1 >= cap) {
+            cap *= 2;
+            uint8_t *nb = (uint8_t *)realloc(buf, cap);
+            if (!nb) { free(buf); return NULL; }
+            buf = nb;
+        }
+        buf[len++] = (uint8_t)ch;
+    }
+    if (ch == EOF && len == 0) {
+        free(buf);
+        return NULL;
+    }
+    if (len > 0 && buf[len - 1] == '\r') {
+        len--;
+    }
+    buf[len] = 0;
+    if (out_len) *out_len = (uint64_t)len;
+    return buf;
+}
+
+static inline uint64_t won_rt_i64_to_str(int64_t v, uint8_t *buf, uint64_t cap) {
+    if (!buf || cap == 0) return 0;
+    int n = snprintf((char *)buf, (size_t)cap, "%lld", (long long)v);
+    if (n < 0) return 0;
+    if ((uint64_t)n >= cap) return cap - 1;
+    return (uint64_t)n;
+}
+
+static inline uint64_t won_rt_f64_to_str(double v, uint8_t *buf, uint64_t cap) {
+    if (!buf || cap == 0) return 0;
+    int n = snprintf((char *)buf, (size_t)cap, "%g", v);
+    if (n < 0) return 0;
+    if ((uint64_t)n >= cap) return cap - 1;
+    return (uint64_t)n;
+}
+
+static inline bool won_rt_parse_i64(const uint8_t *p, uint64_t len, int64_t *out) {
+    if (!p || len == 0 || len > 63 || !out) return false;
+    char tmp[64];
+    memcpy(tmp, p, (size_t)len);
+    tmp[len] = '\0';
+    char *end = NULL;
+    errno = 0;
+    long long v = strtoll(tmp, &end, 10);
+    if (errno != 0 || end == tmp || *end != '\0') return false;
+    *out = (int64_t)v;
+    return true;
+}
+
+static inline bool won_rt_parse_f64(const uint8_t *p, uint64_t len, double *out) {
+    if (!p || len == 0 || len > 127 || !out) return false;
+    char tmp[128];
+    memcpy(tmp, p, (size_t)len);
+    tmp[len] = '\0';
+    char *end = NULL;
+    errno = 0;
+    double v = strtod(tmp, &end);
+    if (errno != 0 || end == tmp || *end != '\0') return false;
+    *out = v;
+    return true;
+}
+
 #endif
