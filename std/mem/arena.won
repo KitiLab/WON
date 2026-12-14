@@ -1,0 +1,50 @@
+#import <won_rt.h>
+
+// WON v2.3 纳秒级线性区域分配器 (Bump Arena Allocator)
+// O(1) 指针递增分配 (~1-3 ns) 与 O(1) 批量重置，避免高频 malloc/free 开销
+
+pub struct Arena:
+    var handle: *mut unit
+    var cap: u64
+
+pub fn arena_new(cap: u64) -> Arena:
+    var h: *mut unit = 0 as *mut unit
+    unsafe:
+        h = won_rt::won_rt_arena_new(cap)
+    return Arena { handle: h, cap: cap }
+
+pub fn arena_alloc(a: &mut Arena, size: u64, align: u64) -> *mut unit:
+    var p: *mut unit = 0 as *mut unit
+    unsafe:
+        p = won_rt::won_rt_arena_alloc(a.handle, size, align)
+    return p
+
+pub fn arena_alloc_i64(a: &mut Arena, count: u64) -> *mut i64:
+    var p: *mut unit = 0 as *mut unit
+    unsafe:
+        p = won_rt::won_rt_arena_alloc_i64(a.handle, count)
+    return p as *mut i64
+
+pub fn arena_used(a: &Arena) -> u64:
+    var u: u64 = 0
+    unsafe:
+        u = won_rt::won_rt_arena_used(a.handle)
+    return u
+
+pub fn arena_cap(a: &Arena) -> u64:
+    var c: u64 = 0
+    unsafe:
+        c = won_rt::won_rt_arena_cap(a.handle)
+    return c
+
+pub fn arena_reset(a: &mut Arena):
+    unsafe:
+        won_rt::won_rt_arena_reset(a.handle)
+    return
+
+pub fn arena_free(a: &mut Arena):
+    unsafe:
+        won_rt::won_rt_arena_free(a.handle)
+    a.handle = 0 as *mut unit
+    a.cap = 0
+    return

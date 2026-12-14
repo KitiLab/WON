@@ -15,6 +15,7 @@
 #include <fcntl.h>
 #include <spawn.h>
 #include <stdbool.h>
+#include <stdatomic.h>
 #include <limits.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -1614,6 +1615,136 @@ static inline uint64_t won_rt_par_fnv1a_u64(uint64_t total_iters, uint64_t threa
 static inline void won_rt_write_stderr(const uint8_t *buf, uint64_t len) {
     if (!buf || len == 0) return;
     (void)fwrite(buf, 1, (size_t)len, stderr);
+}
+
+
+/* ==================== v2.3: Nanosecond Bump Arena Allocator ==================== */
+
+typedef struct won_rt_arena_s {
+    uint8_t *base;
+    uint64_t cap;
+    uint64_t used;
+} won_rt_arena_t;
+
+static inline void *won_rt_arena_new(uint64_t cap) {
+    if (cap == 0) cap = 65536ULL;
+    if (cap > (1ULL << 31)) return NULL;
+    won_rt_arena_t *a = (won_rt_arena_t *)calloc(1, sizeof(won_rt_arena_t));
+    if (!a) return NULL;
+    a->base = (uint8_t *)malloc((size_t)cap);
+    if (!a->base) {
+        free(a);
+        return NULL;
+    }
+    a->cap = cap;
+    a->used = 0;
+    return (void *)a;
+}
+
+static inline void *won_rt_arena_alloc(void *arena_ptr, uint64_t size, uint64_t align) {
+    if (!arena_ptr) return NULL;
+    won_rt_arena_t *a = (won_rt_arena_t *)arena_ptr;
+    if (align == 0 || (align & (align - 1)) != 0) align = 8;
+    uint64_t mask = align - 1;
+    if (a->used > UINT64_MAX - mask) return NULL;
+    uint64_t aligned = (a->used + mask) & ~mask;
+    if (size > a->cap || aligned > a->cap - size) return NULL;
+    void *res = (void *)(a->base + aligned);
+    a->used = aligned + size;
+    return res;
+}
+
+static inline void *won_rt_arena_alloc_i64(void *arena_ptr, uint64_t count) {
+    if (count > UINT64_MAX / 8ULL) return NULL;
+    return won_rt_arena_alloc(arena_ptr, count * 8ULL, 8ULL);
+}
+
+static inline uint64_t won_rt_arena_used(void *arena_ptr) {
+    if (!arena_ptr) return 0;
+    return ((won_rt_arena_t *)arena_ptr)->used;
+}
+
+static inline uint64_t won_rt_arena_cap(void *arena_ptr) {
+    if (!arena_ptr) return 0;
+    return ((won_rt_arena_t *)arena_ptr)->cap;
+}
+
+static inline void won_rt_arena_reset(void *arena_ptr) {
+    if (!arena_ptr) return;
+    ((won_rt_arena_t *)arena_ptr)->used = 0;
+}
+
+static inline void won_rt_arena_free(void *arena_ptr) {
+    if (!arena_ptr) return;
+    won_rt_arena_t *a = (won_rt_arena_t *)arena_ptr;
+    free(a->base);
+    free(a);
+}
+
+/* ==================== v2.3: Lock-Free Cache-Line-Aligned SPSC Ring Buffer ==================== */
+
+typedef struct won_rt_spsc_s {
+    uint64_t mask;
+    int64_t *buf;
+    uint8_t _pad0[48];
+    atomic_uint_fast64_t head;
+    uint8_t _pad1[56];
+    atomic_uint_fast64_t tail;
+    uint8_t _pad2[56];
+} won_rt_spsc_t;
+
+static inline void *won_rt_spsc_new(uint64_t min_cap) {
+    uint64_t cap = 2;
+    if (min_cap > (1ULL << 24)) min_cap = (1ULL << 24);
+    while (cap < min_cap) cap <<= 1;
+    won_rt_spsc_t *q = (won_rt_spsc_t *)calloc(1, sizeof(won_rt_spsc_t));
+    if (!q) return NULL;
+    q->buf = (int64_t *)calloc((size_t)cap, sizeof(int64_t));
+    if (!q->buf) {
+        free(q);
+        return NULL;
+    }
+    q->mask = cap - 1;
+    atomic_init(&q->head, 0);
+    atomic_init(&q->tail, 0);
+    return (void *)q;
+}
+
+static inline bool won_rt_spsc_try_push(void *q_ptr, int64_t val) {
+    if (!q_ptr) return false;
+    won_rt_spsc_t *q = (won_rt_spsc_t *)q_ptr;
+    uint64_t t = atomic_load_explicit(&q->tail, memory_order_relaxed);
+    uint64_t h = atomic_load_explicit(&q->head, memory_order_acquire);
+    if ((t - h) > q->mask) return false;
+    q->buf[t & q->mask] = val;
+    atomic_store_explicit(&q->tail, t + 1, memory_order_release);
+    return true;
+}
+
+static inline bool won_rt_spsc_try_pop(void *q_ptr, int64_t *out_val) {
+    if (!q_ptr || !out_val) return false;
+    won_rt_spsc_t *q = (won_rt_spsc_t *)q_ptr;
+    uint64_t h = atomic_load_explicit(&q->head, memory_order_relaxed);
+    uint64_t t = atomic_load_explicit(&q->tail, memory_order_acquire);
+    if (h == t) return false;
+    *out_val = q->buf[h & q->mask];
+    atomic_store_explicit(&q->head, h + 1, memory_order_release);
+    return true;
+}
+
+static inline uint64_t won_rt_spsc_len(void *q_ptr) {
+    if (!q_ptr) return 0;
+    won_rt_spsc_t *q = (won_rt_spsc_t *)q_ptr;
+    uint64_t t = atomic_load_explicit(&q->tail, memory_order_acquire);
+    uint64_t h = atomic_load_explicit(&q->head, memory_order_acquire);
+    return t - h;
+}
+
+static inline void won_rt_spsc_free(void *q_ptr) {
+    if (!q_ptr) return;
+    won_rt_spsc_t *q = (won_rt_spsc_t *)q_ptr;
+    free(q->buf);
+    free(q);
 }
 
 #endif

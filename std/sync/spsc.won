@@ -1,0 +1,37 @@
+#import <won_rt.h>
+
+// WON v2.3 无锁单生产者单消费者环形队列 (Lock-Free Cache-Line-Aligned SPSC Ring Buffer)
+// 基于 C11 <stdatomic.h> acquire/release 内存序，消除伪共享，实现纳秒级跨线程消息传递
+
+pub struct SpscI64:
+    var handle: *mut unit
+
+pub fn spsc_new(min_cap: u64) -> SpscI64:
+    var h: *mut unit = 0 as *mut unit
+    unsafe:
+        h = won_rt::won_rt_spsc_new(min_cap)
+    return SpscI64 { handle: h }
+
+pub fn spsc_try_push(q: &SpscI64, val: i64) -> bool:
+    var ok: bool = false
+    unsafe:
+        ok = won_rt::won_rt_spsc_try_push(q.handle, val)
+    return ok
+
+pub fn spsc_try_pop(q: &SpscI64, out_val: &mut i64) -> bool:
+    var ok: bool = false
+    unsafe:
+        ok = won_rt::won_rt_spsc_try_pop(q.handle, out_val)
+    return ok
+
+pub fn spsc_len(q: &SpscI64) -> u64:
+    var n: u64 = 0
+    unsafe:
+        n = won_rt::won_rt_spsc_len(q.handle)
+    return n
+
+pub fn spsc_free(q: &mut SpscI64):
+    unsafe:
+        won_rt::won_rt_spsc_free(q.handle)
+    q.handle = 0 as *mut unit
+    return

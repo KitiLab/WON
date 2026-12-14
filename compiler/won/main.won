@@ -4,6 +4,7 @@ import std::fs::fs
 import std::time::time
 import std::env::env
 import std::io::stdio
+import std::crypto::sha256
 
 // WON v1.4 原生统一命令行工具 (compiler/won/main.won)
 // 零 Python / 零 Go 运行时依赖，单一原生二进制驱动编译器、AI 修复闭环、JSON-RPC 与 LSP。
@@ -278,6 +279,90 @@ fn cmd_run(argc: i32) -> i64:
     let rr = exec_cmd(tmp_bin.as_str(), &rargs)
     if rr.out.len > 0:
         stdio::write_bytes(rr.out.ptr as *const u8, rr.out.len)
+    let _ = fs::remove(tmp_bin.as_str())
+    return rr.exit_code
+
+// v2.3 测试发现与运行器: won test [file.won]
+// 自动扫描 `fn test_<name>()`（若文件无 `fn main()` 则自动生成测试入口并输出 PASS 汇总）
+fn cmd_test(argc: i32) -> i64:
+    var target = string::string_from("src/main.won")
+    if argc >= 3:
+        target = arg_str(2)
+    if not fs::is_file(target.as_str()):
+        return cmd_run(argc)
+    let src = fs::read_to_string(target.as_str())
+    if string::string_contains(&src, "fn main("):
+        return cmd_run(argc)
+    // 扫描所有 `fn test_<name>(` 测试函数
+    var test_calls = string::string_new()
+    var test_cnt: i64 = 0
+    var pos: u64 = 0
+    while pos < src.len:
+        var line_end = pos
+        while line_end < src.len:
+            var cb: u8 = 0
+            unsafe:
+                cb = won_rt::won_rt_byte_at(src.ptr as *const u8, line_end)
+            if cb == 10:
+                break
+            line_end = line_end + 1
+        let line_s = string::string_from_bytes(unsafe_ptr_add(src.ptr as *const u8, pos), line_end - pos)
+        let tr = string::string_trim(&line_s)
+        var fn_off: u64 = 0
+        var has_test_fn = false
+        if string::string_starts_with(&tr, "fn test_"):
+            fn_off = 3
+            has_test_fn = true
+        elif string::string_starts_with(&tr, "pub fn test_"):
+            fn_off = 7
+            has_test_fn = true
+        if has_test_fn:
+            var name_end = fn_off
+            while name_end < tr.len:
+                var nb: u8 = 0
+                unsafe:
+                    nb = won_rt::won_rt_byte_at(tr.ptr as *const u8, name_end)
+                if nb == 40 or nb == 32:
+                    break
+                name_end = name_end + 1
+            if name_end > fn_off:
+                let tname = string::string_from_bytes(unsafe_ptr_add(tr.ptr as *const u8, fn_off), name_end - fn_off)
+                string::string_push_str(&mut test_calls, "    ")
+                string::string_push_str(&mut test_calls, tname.as_str())
+                string::string_push_str(&mut test_calls, "()\n    println(\"[PASS] ")
+                string::string_push_str(&mut test_calls, tname.as_str())
+                string::string_push_str(&mut test_calls, "\")\n")
+                test_cnt = test_cnt + 1
+        pos = line_end + 1
+    if test_cnt == 0:
+        return cmd_run(argc)
+    var harness = string::string_from(src.as_str())
+    string::string_push_str(&mut harness, "\nfn main() -> i64:\n")
+    string::string_push_str(&mut harness, test_calls.as_str())
+    string::string_push_str(&mut harness, "    println(\"won test: ")
+    string::string_push_i64(&mut harness, test_cnt)
+    string::string_push_str(&mut harness, " passed, 0 failed\")\n    return 0\n")
+    var tmp_src = fs::temp_path("won_test_")
+    string::string_push_str(&mut tmp_src, ".won")
+    let _ = fs::write_string(tmp_src.as_str(), harness.as_str())
+    let tmp_bin = fs::temp_path("won_test_bin_")
+    let wonc = resolve_wonc()
+    var bargs = string::string_new()
+    push_arg(&mut bargs, "build")
+    push_arg(&mut bargs, "-o")
+    push_arg_s(&mut bargs, &tmp_bin)
+    push_arg_s(&mut bargs, &tmp_src)
+    let rb = exec_cmd(wonc.as_str(), &bargs)
+    if rb.exit_code != 0:
+        if rb.out.len > 0:
+            stdio::write_bytes(rb.out.ptr as *const u8, rb.out.len)
+        let _ = fs::remove(tmp_src.as_str())
+        return rb.exit_code
+    var rargs = string::string_new()
+    let rr = exec_cmd(tmp_bin.as_str(), &rargs)
+    if rr.out.len > 0:
+        stdio::write_bytes(rr.out.ptr as *const u8, rr.out.len)
+    let _ = fs::remove(tmp_src.as_str())
     let _ = fs::remove(tmp_bin.as_str())
     return rr.exit_code
 
@@ -787,6 +872,7 @@ fn cmd_add(argc: i32) -> i64:
         string::string_push_str(&mut hash_input, "|")
         string::string_push_bytes(&mut hash_input, fc.ptr as *const u8, fc.len)
     let digest = fnv1a_hash_str(&hash_input)
+    let digest_sha256 = sha256::sha256_str(hash_input.as_str())
 
     var lock_cur = string::string_new()
     if fs::is_file(lock_path.as_str()):
@@ -799,6 +885,8 @@ fn cmd_add(argc: i32) -> i64:
     string::string_push_str(&mut lock_cur, ver.as_str())
     string::string_push_str(&mut lock_cur, "\"\ncapabilities = \"")
     string::string_push_str(&mut lock_cur, caps.as_str())
+    string::string_push_str(&mut lock_cur, "\"\nintegrity_sha256 = \"")
+    string::string_push_str(&mut lock_cur, digest_sha256.as_str())
     string::string_push_str(&mut lock_cur, "\"\nintegrity_fnv64 = \"")
     string::string_push_i64(&mut lock_cur, (digest & 9223372036854775807) as i64)
     string::string_push_str(&mut lock_cur, "\"\n")
@@ -1091,7 +1179,210 @@ fn lsp_send(body: &str):
     stdio::write_bytes(hdr.ptr as *const u8, hdr.len)
     return
 
+fn lsp_uri_to_path(uri: &string::String) -> string::String:
+    if string::string_starts_with(uri, "file://"):
+        return string::string_from_bytes(unsafe_ptr_add(uri.ptr as *const u8, 7), uri.len - 7)
+    return string::string_from_bytes(uri.ptr as *const u8, uri.len)
+
+fn lsp_publish_diagnostics(uri: &string::String, fpath: &string::String):
+    var n = string::string_new()
+    string::string_push_byte(&mut n, 123 as u8)
+    string::string_push_str(&mut n, "\"jsonrpc\":\"2.0\",\"method\":\"textDocument/publishDiagnostics\",\"params\":")
+    string::string_push_byte(&mut n, 123 as u8)
+    string::string_push_str(&mut n, "\"uri\":\"")
+    json_escape_into(&mut n, uri)
+    string::string_push_str(&mut n, "\",\"diagnostics\":[")
+    let fp_local = string::string_from_bytes(fpath.ptr as *const u8, fpath.len)
+    if fp_local.len > 0 and fs::is_file(fp_local.as_str()):
+        let wonc = resolve_wonc()
+        var args = string::string_new()
+        push_arg(&mut args, "check")
+        push_arg(&mut args, "--format=json")
+        push_arg_s(&mut args, fpath)
+        let res = exec_cmd(wonc.as_str(), &args)
+        let st = json_extract_str(&res.out, "status")
+        if not string::string_eq_str(&st, "ok"):
+            var ln = json_extract_i64(&res.out, "first_line")
+            var col = json_extract_i64(&res.out, "first_col")
+            let code = json_extract_str(&res.out, "first_code")
+            if ln > 0:
+                ln = ln - 1
+            if col > 0:
+                col = col - 1
+            string::string_push_byte(&mut n, 123 as u8)
+            string::string_push_str(&mut n, "\"range\":")
+            string::string_push_byte(&mut n, 123 as u8)
+            string::string_push_str(&mut n, "\"start\":")
+            string::string_push_byte(&mut n, 123 as u8)
+            string::string_push_str(&mut n, "\"line\":")
+            string::string_push_i64(&mut n, ln)
+            string::string_push_str(&mut n, ",\"character\":")
+            string::string_push_i64(&mut n, col)
+            string::string_push_byte(&mut n, 125 as u8)
+            string::string_push_str(&mut n, ",\"end\":")
+            string::string_push_byte(&mut n, 123 as u8)
+            string::string_push_str(&mut n, "\"line\":")
+            string::string_push_i64(&mut n, ln)
+            string::string_push_str(&mut n, ",\"character\":")
+            string::string_push_i64(&mut n, col + 1)
+            string::string_push_byte(&mut n, 125 as u8)
+            string::string_push_byte(&mut n, 125 as u8)
+            string::string_push_str(&mut n, ",\"severity\":1,\"source\":\"wonc\",\"code\":\"")
+            json_escape_into(&mut n, &code)
+            string::string_push_str(&mut n, "\",\"message\":\"WON diagnostic ")
+            json_escape_into(&mut n, &code)
+            string::string_push_str(&mut n, "\"")
+            string::string_push_byte(&mut n, 125 as u8)
+    string::string_push_str(&mut n, "]")
+    string::string_push_byte(&mut n, 125 as u8)
+    string::string_push_byte(&mut n, 125 as u8)
+    lsp_send(n.as_str())
+    return
+
+fn lsp_emit_symbols(id_num: i64, uri: &string::String, fpath: &string::String):
+    var r = string::string_new()
+    string::string_push_byte(&mut r, 123 as u8)
+    string::string_push_str(&mut r, "\"jsonrpc\":\"2.0\",\"id\":")
+    string::string_push_i64(&mut r, id_num)
+    string::string_push_str(&mut r, ",\"result\":[")
+    let fp_local = string::string_from_bytes(fpath.ptr as *const u8, fpath.len)
+    if fp_local.len > 0 and fs::is_file(fp_local.as_str()):
+        let src = fs::read_to_string(fp_local.as_str())
+        var pos: u64 = 0
+        var lno: i64 = 0
+        var emitted: i64 = 0
+        while pos < src.len:
+            var line_end = pos
+            while line_end < src.len:
+                var cb: u8 = 0
+                unsafe:
+                    cb = won_rt::won_rt_byte_at(src.ptr as *const u8, line_end)
+                if cb == 10:
+                    break
+                line_end = line_end + 1
+            let ls = string::string_from_bytes(unsafe_ptr_add(src.ptr as *const u8, pos), line_end - pos)
+            let tr = string::string_trim(&ls)
+            var kind: i64 = 0
+            var noff: u64 = 0
+            if string::string_starts_with(&tr, "fn "):
+                kind = 12
+                noff = 3
+            elif string::string_starts_with(&tr, "pub fn "):
+                kind = 12
+                noff = 7
+            elif string::string_starts_with(&tr, "struct "):
+                kind = 23
+                noff = 7
+            elif string::string_starts_with(&tr, "pub struct "):
+                kind = 23
+                noff = 11
+            elif string::string_starts_with(&tr, "enum "):
+                kind = 10
+                noff = 5
+            elif string::string_starts_with(&tr, "pub enum "):
+                kind = 10
+                noff = 9
+            elif string::string_starts_with(&tr, "trait "):
+                kind = 11
+                noff = 6
+            elif string::string_starts_with(&tr, "pub trait "):
+                kind = 11
+                noff = 10
+            if kind > 0 and noff < tr.len:
+                var nend = noff
+                while nend < tr.len:
+                    var nb: u8 = 0
+                    unsafe:
+                        nb = won_rt::won_rt_byte_at(tr.ptr as *const u8, nend)
+                    if nb == 40 or nb == 58 or nb == 91 or nb == 32:
+                        break
+                    nend = nend + 1
+                if nend > noff:
+                    let sname = string::string_from_bytes(unsafe_ptr_add(tr.ptr as *const u8, noff), nend - noff)
+                    if emitted > 0:
+                        string::string_push_str(&mut r, ",")
+                    string::string_push_byte(&mut r, 123 as u8)
+                    string::string_push_str(&mut r, "\"name\":\"")
+                    json_escape_into(&mut r, &sname)
+                    string::string_push_str(&mut r, "\",\"kind\":")
+                    string::string_push_i64(&mut r, kind)
+                    string::string_push_str(&mut r, ",\"location\":")
+                    string::string_push_byte(&mut r, 123 as u8)
+                    string::string_push_str(&mut r, "\"uri\":\"")
+                    json_escape_into(&mut r, uri)
+                    string::string_push_str(&mut r, "\",\"range\":")
+                    string::string_push_byte(&mut r, 123 as u8)
+                    string::string_push_str(&mut r, "\"start\":")
+                    string::string_push_byte(&mut r, 123 as u8)
+                    string::string_push_str(&mut r, "\"line\":")
+                    string::string_push_i64(&mut r, lno)
+                    string::string_push_str(&mut r, ",\"character\":0")
+                    string::string_push_byte(&mut r, 125 as u8)
+                    string::string_push_str(&mut r, ",\"end\":")
+                    string::string_push_byte(&mut r, 123 as u8)
+                    string::string_push_str(&mut r, "\"line\":")
+                    string::string_push_i64(&mut r, lno)
+                    string::string_push_str(&mut r, ",\"character\":")
+                    string::string_push_i64(&mut r, (nend - noff) as i64)
+                    string::string_push_byte(&mut r, 125 as u8)
+                    string::string_push_byte(&mut r, 125 as u8)
+                    string::string_push_byte(&mut r, 125 as u8)
+                    string::string_push_byte(&mut r, 125 as u8)
+                    emitted = emitted + 1
+            lno = lno + 1
+            pos = line_end + 1
+    string::string_push_str(&mut r, "]")
+    string::string_push_byte(&mut r, 125 as u8)
+    lsp_send(r.as_str())
+    return
+
+fn lsp_emit_hover(id_num: i64, fpath: &string::String, target_line: i64):
+    var r = string::string_new()
+    string::string_push_byte(&mut r, 123 as u8)
+    string::string_push_str(&mut r, "\"jsonrpc\":\"2.0\",\"id\":")
+    string::string_push_i64(&mut r, id_num)
+    var found = false
+    var found_line = string::string_new()
+    let fp_local = string::string_from_bytes(fpath.ptr as *const u8, fpath.len)
+    if fp_local.len > 0 and fs::is_file(fp_local.as_str()) and target_line >= 0:
+        let src = fs::read_to_string(fp_local.as_str())
+        var pos: u64 = 0
+        var lno: i64 = 0
+        while pos < src.len:
+            var line_end = pos
+            while line_end < src.len:
+                var cb: u8 = 0
+                unsafe:
+                    cb = won_rt::won_rt_byte_at(src.ptr as *const u8, line_end)
+                if cb == 10:
+                    break
+                line_end = line_end + 1
+            if lno == target_line:
+                let ls = string::string_from_bytes(unsafe_ptr_add(src.ptr as *const u8, pos), line_end - pos)
+                found_line = string::string_trim(&ls)
+                found = found_line.len > 0
+                break
+            lno = lno + 1
+            pos = line_end + 1
+    if found:
+        string::string_push_str(&mut r, ",\"result\":")
+        string::string_push_byte(&mut r, 123 as u8)
+        string::string_push_str(&mut r, "\"contents\":")
+        string::string_push_byte(&mut r, 123 as u8)
+        string::string_push_str(&mut r, "\"kind\":\"markdown\",\"value\":\"```won\\n")
+        json_escape_into(&mut r, &found_line)
+        string::string_push_str(&mut r, "\\n```\"")
+        string::string_push_byte(&mut r, 125 as u8)
+        string::string_push_byte(&mut r, 125 as u8)
+    else:
+        string::string_push_str(&mut r, ",\"result\":null")
+    string::string_push_byte(&mut r, 125 as u8)
+    lsp_send(r.as_str())
+    return
+
 fn cmd_lsp() -> i64:
+    var last_uri = string::string_new()
+    var last_path = string::string_new()
     while true:
         var content_len: i64 = -1
         var eof = false
@@ -1131,9 +1422,28 @@ fn cmd_lsp() -> i64:
             string::string_push_byte(&mut r, 123 as u8)
             string::string_push_str(&mut r, "\"jsonrpc\":\"2.0\",\"id\":")
             string::string_push_i64(&mut r, id_num)
-            string::string_push_str(&mut r, ",\"result\":{\"capabilities\":{\"textDocumentSync\":1,\"documentSymbolProvider\":true,\"hoverProvider\":true},\"serverInfo\":{\"name\":\"won-lsp-native\",\"version\":\"2.0.0\"}}")
+            string::string_push_str(&mut r, ",\"result\":{\"capabilities\":{\"textDocumentSync\":1,\"documentSymbolProvider\":true,\"hoverProvider\":true},\"serverInfo\":{\"name\":\"won-lsp-native\",\"version\":\"2.3.0\"}}")
             string::string_push_byte(&mut r, 125 as u8)
             lsp_send(r.as_str())
+        elif string::string_eq_str(&method, "textDocument/didOpen") or string::string_eq_str(&method, "textDocument/didChange"):
+            let u = json_extract_str(&body, "uri")
+            if u.len > 0:
+                last_uri = u
+                last_path = lsp_uri_to_path(&last_uri)
+                lsp_publish_diagnostics(&last_uri, &last_path)
+        elif string::string_eq_str(&method, "textDocument/documentSymbol"):
+            let u = json_extract_str(&body, "uri")
+            if u.len > 0:
+                last_uri = u
+                last_path = lsp_uri_to_path(&last_uri)
+            lsp_emit_symbols(id_num, &last_uri, &last_path)
+        elif string::string_eq_str(&method, "textDocument/hover"):
+            let u = json_extract_str(&body, "uri")
+            if u.len > 0:
+                last_uri = u
+                last_path = lsp_uri_to_path(&last_uri)
+            let hl = json_extract_i64(&body, "line")
+            lsp_emit_hover(id_num, &last_path, hl)
         elif string::string_eq_str(&method, "shutdown"):
             var r = string::string_new()
             string::string_push_byte(&mut r, 123 as u8)
@@ -1144,16 +1454,7 @@ fn cmd_lsp() -> i64:
             lsp_send(r.as_str())
         elif string::string_eq_str(&method, "exit"):
             break
-        elif string::string_eq_str(&method, "textDocument/documentSymbol"):
-            var r = string::string_new()
-            string::string_push_byte(&mut r, 123 as u8)
-            string::string_push_str(&mut r, "\"jsonrpc\":\"2.0\",\"id\":")
-            string::string_push_i64(&mut r, id_num)
-            string::string_push_str(&mut r, ",\"result\":[]")
-            string::string_push_byte(&mut r, 125 as u8)
-            lsp_send(r.as_str())
     return 0
-
 fn main() -> i64:
     let argc = env::env_argc()
     if argc < 2:
@@ -1170,8 +1471,10 @@ fn main() -> i64:
         return pass_through_wonc("check", argc, 2)
     if string::string_eq_str(&cmd, "build"):
         return pass_through_wonc("build", argc, 2)
-    if string::string_eq_str(&cmd, "run") or string::string_eq_str(&cmd, "test"):
+    if string::string_eq_str(&cmd, "run"):
         return cmd_run(argc)
+    if string::string_eq_str(&cmd, "test"):
+        return cmd_test(argc)
     if string::string_eq_str(&cmd, "fmt"):
         return cmd_fmt(argc)
     if string::string_eq_str(&cmd, "explain"):

@@ -87,6 +87,27 @@ pub fn compile_c_native(t: TargetID, c_path: *const u8, c_len: u64, out_path: *c
         else:
             let f_ds4 = "-Wl,-dead_strip"
             append_arg(&mut args, f_ds4.as_bytes().as_ptr(), 15)
+    elif opt_level == 5:
+        let f_lto = "-flto"
+        let f_ofp5 = "-fomit-frame-pointer"
+        let f_fsec5 = "-ffunction-sections"
+        let f_dsec5 = "-fdata-sections"
+        append_arg(&mut args, f_o3.as_bytes().as_ptr(), 3)
+        append_arg(&mut args, f_lto.as_bytes().as_ptr(), 5)
+        append_arg(&mut args, f_ofp5.as_bytes().as_ptr(), 20)
+        append_arg(&mut args, f_fsec5.as_bytes().as_ptr(), 19)
+        append_arg(&mut args, f_dsec5.as_bytes().as_ptr(), 15)
+        var lhc: i32 = 1
+        unsafe:
+            lhc = won_rt::won_rt_host_target_code()
+        if lhc == 1:
+            let f_gc5 = "-Wl,--gc-sections"
+            let f_strip5 = "-s"
+            append_arg(&mut args, f_gc5.as_bytes().as_ptr(), 17)
+            append_arg(&mut args, f_strip5.as_bytes().as_ptr(), 2)
+        else:
+            let f_ds5 = "-Wl,-dead_strip"
+            append_arg(&mut args, f_ds5.as_bytes().as_ptr(), 15)
     elif opt_level == 2:
         append_arg(&mut args, f_dbg.as_bytes().as_ptr(), 2)
         append_arg(&mut args, f_o0.as_bytes().as_ptr(), 3)
