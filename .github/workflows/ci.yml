@@ -40,13 +40,13 @@ jobs:
   verify-all:
     name: Full Go-Free Verification (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    # macos-15 (ARM64) 为 GitHub 托管容量受限的咨询性平台：队列 15 分钟仍无法分配 runner 时
-    # 以 neutral 结束而不阻塞主干门禁；ARM64 代码路径由 ubuntu-24.04-arm 强制覆盖。
-    continue-on-error: ${{ matrix.os == 'macos-15' }}
+    # macos-15 (ARM64) 因 GitHub 托管 runner 容量受限（15 分钟内无法分配即 cancelled），
+    # 不再作为 push/PR 阻塞门禁；ARM64 代码路径由 ubuntu-24.04-arm 强制覆盖，
+    # macOS ARM64 由 .github/workflows/macos-arm64-advisory.yml 每日定时回归。
     strategy:
       fail-fast: false
       matrix:
-        os: [ ubuntu-latest, ubuntu-24.04-arm, macos-15, macos-15-intel ]
+        os: [ ubuntu-latest, ubuntu-24.04-arm, macos-15-intel ]
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
