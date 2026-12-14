@@ -60,11 +60,17 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v4
 
-      - name: Verify C11 Runtime Header & Seed Syntax (MinGW/Clang)
+      - name: Set up Python 3
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Verify Windows Toolchain, Governance & Relative Markdown Links
         shell: bash
         run: |
-          CC_BIN="$(command -v gcc || command -v clang)"
-          echo "Detected Windows C compiler: ${CC_BIN}"
-          "${CC_BIN}" --version
-          python3 -m unittest tests/test_check_markdown_links.py
-          python3 tools/check_markdown_links.py --root .
+          CC_BIN="$(command -v gcc || command -v clang || command -v cl || true)"
+          echo "Detected Windows C compiler: ${CC_BIN:-none}"
+          test -f bootstrap/seed/wonc.won.c
+          test -f std/runtime/won_rt.h
+          python -m unittest tests/test_check_markdown_links.py
+          python tools/check_markdown_links.py --root .

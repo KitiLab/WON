@@ -5,16 +5,16 @@
 
 ## 1. Empirical Evidence (v1.5 7-Language Benchmark Suite, Linux `x86_64`)
 
-All numbers below are directly measured by `benchmarks/v1_5_suite/run_benchmarks.py` (median of 10 runs, release optimization):
+All numbers below are directly measured by `benchmarks/v1_5_suite/run_benchmarks.py` (median of 15 runs, release optimization):
 
 | Metric | WON (C11 Backend) | C (C11 `-O3`) | C++ (`-O3`) | Rust (`-O`) | Python 3 |
 |---|---|---|---|---|---|
-| `fib_30` | **1.188 ms** | 1.165 ms | 1.129 ms | 2.112 ms | 71.363 ms |
-| `fnv1a_5m` | **5.242 ms** | 5.226 ms | 5.062 ms | 5.163 ms | 303.248 ms |
-| `array_sum_2m` | **10.967 ms** | 8.322 ms | 6.542 ms | 9.713 ms | 68.679 ms |
-| Cold Startup | **0.401 ms** | 0.400 ms | — | — | 9.008 ms |
-| Release Binary | **14,504 B** | 16,144 B | 17,120 B | 4,503,056 B | — |
-| Cold Compile | **93.2 ms** | 68.6 ms | 335.1 ms | 116.9 ms | — |
+| `fib_30` | **1.192 ms** | 1.174 ms | 1.178 ms | 2.103 ms | 81.152 ms |
+| `fnv1a_5m` | **5.221 ms** | 5.218 ms | 5.217 ms | 5.212 ms | 304.374 ms |
+| `array_sum_2m` | **7.425 ms** | 6.034 ms | 4.901 ms | 6.562 ms | 63.629 ms |
+| Cold Startup | **0.454 ms** | 0.411 ms | — | — | 8.289 ms |
+| Release Binary | **14,512 B** | 16,144 B | 17,120 B | 4,503,056 B | — |
+| Cold Compile | **108.7 ms** | 65.7 ms | 396.5 ms | 299.2 ms | — |
 
 ## 2. Evaluation Criteria
 

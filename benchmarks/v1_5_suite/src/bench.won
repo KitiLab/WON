@@ -20,6 +20,7 @@ fn fnv1a_5m() -> u64:
 
 fn array_sum_2m() -> i64:
     var buf = vec::i64buf_new()
+    let _ = vec::bytebuf_reserve(&mut buf.raw, 16000000)
     var i: i64 = 0
     while i < 2000000:
         let _ = vec::i64buf_push(&mut buf, i)
