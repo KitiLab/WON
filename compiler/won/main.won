@@ -710,6 +710,17 @@ fn fnv1a_hash_str(s: &string::String) -> u64:
     return h
 
 // v2.0 原生包管理器: won add <pkg> [--path=...] [--version=...] [--caps=io,ffi]
+fn has_unsafe_toml_char(s: &string::String) -> bool:
+    var i: u64 = 0
+    while i < s.len:
+        var b: u8 = 0
+        unsafe:
+            b = won_rt::won_rt_byte_at(s.ptr as *const u8, i)
+        if b == 34 or b == 92 or b == 10 or b == 13 or b == 91 or b == 93:
+            return true
+        i = i + 1
+    return false
+
 fn cmd_add(argc: i32) -> i64:
     if argc < 3:
         println("won add error: missing package name")
@@ -737,6 +748,9 @@ fn cmd_add(argc: i32) -> i64:
     var lock_path = string::string_from(dir.as_str())
     string::string_push_str(&mut lock_path, "/won.lock")
 
+    if has_unsafe_toml_char(&pkg) or has_unsafe_toml_char(&ver) or has_unsafe_toml_char(&src_path) or has_unsafe_toml_char(&caps):
+        println("won add: invalid characters in package metadata (quotes/newlines/brackets forbidden)")
+        return 1
     var toml_cur = string::string_new()
     if fs::is_file(toml_path.as_str()):
         toml_cur = fs::read_to_string(toml_path.as_str())
@@ -845,10 +859,21 @@ fn cmd_audit_caps(argc: i32) -> i64:
         let _ = string::string_push_byte(&mut cap_section, cb)
         ci = ci + 1
     let allow_net = string::string_contains(&cap_section, "\"net\"")
-    let has_net1 = string::string_contains(&lock_s, "capabilities = \"net")
-    let has_net2 = string::string_contains(&lock_s, ",net")
-    let dep_needs_net = has_net1 or has_net2
-    let compliant = (not dep_needs_net) or allow_net
+    let allow_exec = string::string_contains(&cap_section, "\"exec\"")
+    let allow_fsw = string::string_contains(&cap_section, "\"fs_write\"")
+    let hn1 = string::string_contains(&lock_s, "capabilities = \"net")
+    let hn2 = string::string_contains(&lock_s, ",net")
+    let hn3 = string::string_contains(&lock_s, ", net")
+    let dep_needs_net = hn1 or hn2 or hn3
+    let he1 = string::string_contains(&lock_s, "capabilities = \"exec")
+    let he2 = string::string_contains(&lock_s, ",exec")
+    let he3 = string::string_contains(&lock_s, ", exec")
+    let dep_needs_exec = he1 or he2 or he3
+    let hf1 = string::string_contains(&lock_s, "capabilities = \"fs_write")
+    let hf2 = string::string_contains(&lock_s, ",fs_write")
+    let hf3 = string::string_contains(&lock_s, ", fs_write")
+    let dep_needs_fsw = hf1 or hf2 or hf3
+    let compliant = ((not dep_needs_net) or allow_net) and ((not dep_needs_exec) or allow_exec) and ((not dep_needs_fsw) or allow_fsw)
     if has_flag(argc, "--format=json"):
         var out = string::string_new()
         string::string_push_byte(&mut out, 123 as u8)
@@ -1085,7 +1110,7 @@ fn cmd_lsp() -> i64:
                 let parsed = string::string_parse_i64(&tr)
                 if parsed.is_some():
                     content_len = parsed.unwrap_or(0)
-        if eof or content_len < 0:
+        if eof or content_len < 0 or content_len > 16777216:
             break
         var got: u64 = 0
         var bp: *mut u8 = 0 as *mut u8

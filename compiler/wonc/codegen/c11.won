@@ -25,6 +25,7 @@ struct EmitCtx:
     var hoisted_fwd: vec::ByteBuf
     var hoisted_body: vec::ByteBuf
     var tmp_counter: i64
+    var loop_drop_depth: u64
 
 fn ctx_new(mt: mono::MonoTable) -> EmitCtx:
     return EmitCtx {
@@ -40,6 +41,7 @@ fn ctx_new(mt: mono::MonoTable) -> EmitCtx:
         hoisted_fwd: vec::bytebuf_new(),
         hoisted_body: vec::bytebuf_new(),
         tmp_counter: 0,
+        loop_drop_depth: 0,
     }
 
 fn ctx_free(ctx: &mut EmitCtx):
@@ -958,7 +960,11 @@ fn try_emit_generic_intrinsic(out: &mut vec::ByteBuf, src: *const u8, ar: &ast::
         emit_str(&mut (*out), ")))")
         return true
     if span_eq(src, coff, clen, "won_realloc_array") and acnt == 2:
-        emit_str(&mut (*out), "(realloc((")
+        emit_str(&mut (*out), "(((size_t)(")
+        emit_expr(&mut (*out), src, ar, prog_id, vec::i64buf_get(&(ar.extra), ast_st + 1), ret_ty, ptr_vars, &mut (*ctx))
+        emit_str(&mut (*out), ") > ((size_t)-1 / sizeof(")
+        mono::emit_c_type_from_canon(&mut (*out), ctx.mt.pool.ptr as *const u8, t0o, t0l)
+        emit_str(&mut (*out), "))) ? NULL : realloc((")
         emit_expr(&mut (*out), src, ar, prog_id, vec::i64buf_get(&(ar.extra), ast_st), ret_ty, ptr_vars, &mut (*ctx))
         emit_str(&mut (*out), "), (size_t)(")
         emit_expr(&mut (*out), src, ar, prog_id, vec::i64buf_get(&(ar.extra), ast_st + 1), ret_ty, ptr_vars, &mut (*ctx))
@@ -2653,10 +2659,34 @@ fn emit_stmt(out: &mut vec::ByteBuf, src: *const u8, ar: &ast::AstArena, prog_id
         emit_str(&mut (*out), ";\n")
         return
     if nk == ast::nk_assign():
-        emit_expr(&mut (*out), src, ar, prog_id, ast::node_a(ar, sid), ret_ty, &(*ptr_vars), &mut (*ctx))
+        let lhs_n = ast::node_a(ar, sid)
+        let rhs_n = ast::node_b(ar, sid)
+        emit_expr(&mut (*out), src, ar, prog_id, lhs_n, ret_ty, &(*ptr_vars), &mut (*ctx))
         emit_str(&mut (*out), " = ")
-        emit_expr(&mut (*out), src, ar, prog_id, ast::node_b(ar, sid), ret_ty, &(*ptr_vars), &mut (*ctx))
+        emit_expr(&mut (*out), src, ar, prog_id, rhs_n, ret_ty, &(*ptr_vars), &mut (*ctx))
         emit_str(&mut (*out), ";\n")
+        // 若右值是 drop_stack 中的拥有型局部变量，移动赋值后将其清零以防止 break/return 双重释放 (WON-AUD-005)
+        if rhs_n >= 0 and ast::node_kind(ar, rhs_n) == ast::nk_ident() and ctx.drop_stack.len > 0:
+            let roff = ast::node_off(ar, rhs_n)
+            let rlen = ast::node_len(ar, rhs_n)
+            var is_self_assign: bool = false
+            if lhs_n >= 0 and ast::node_kind(ar, lhs_n) == ast::nk_ident():
+                if ast::node_len(ar, lhs_n) == rlen and hash_span(src, ast::node_off(ar, lhs_n), rlen) == hash_span(src, roff, rlen):
+                    is_self_assign = true
+            if not is_self_assign:
+                var di: u64 = 0
+                let dcnt = ctx.drop_stack.len / 3
+                while di < dcnt:
+                    let doff = vec::i64buf_get(&(ctx.drop_stack), di * 3) as u64
+                    let dlen = vec::i64buf_get(&(ctx.drop_stack), di * 3 + 1) as u64
+                    if dlen == rlen and hash_span(src, doff, dlen) == hash_span(src, roff, rlen):
+                        emit_str(&mut (*out), "memset(&(")
+                        emit_span(&mut (*out), src, roff, rlen)
+                        emit_str(&mut (*out), "), 0, sizeof(")
+                        emit_span(&mut (*out), src, roff, rlen)
+                        emit_str(&mut (*out), "));\n")
+                        break
+                    di = di + 1
         return
     if nk == ast::nk_return():
         let rval = ast::node_a(ar, sid)
@@ -2724,6 +2754,8 @@ fn emit_stmt(out: &mut vec::ByteBuf, src: *const u8, ar: &ast::AstArena, prog_id
             emit_str(&mut (*out), "\n")
         return
     if nk == ast::nk_while():
+        let prev_ld = ctx.loop_drop_depth
+        ctx.loop_drop_depth = ctx.drop_stack.len / 3
         emit_str(&mut (*out), "while (")
         emit_cond_expr(&mut (*out), src, ar, prog_id, ast::node_a(ar, sid), ret_ty, &(*ptr_vars), &mut (*ctx))
         emit_str(&mut (*out), ") ")
@@ -2732,6 +2764,7 @@ fn emit_stmt(out: &mut vec::ByteBuf, src: *const u8, ar: &ast::AstArena, prog_id
         emit_stmt(&mut (*out), src, ar, prog_id, tp, ast::node_b(ar, sid), ret_ty, &mut (*ptr_vars), &mut (*ctx))
         vec::bytebuf_push(&mut (*out), 125 as u8)
         emit_str(&mut (*out), "\n")
+        ctx.loop_drop_depth = prev_ld
         return
     if nk == ast::nk_for():
         let voff = ast::node_off(ar, sid)
@@ -2800,9 +2833,11 @@ fn emit_stmt(out: &mut vec::ByteBuf, src: *const u8, ar: &ast::AstArena, prog_id
         emit_spawn_stmt(&mut (*out), src, ar, prog_id, tp, sid, &mut (*ptr_vars), &mut (*ctx))
         return
     if nk == ast::nk_break():
+        emit_drops_from(&mut (*out), src, &(*ctx), ctx.loop_drop_depth, 0, 0)
         emit_str(&mut (*out), "break;\n")
         return
     if nk == ast::nk_continue():
+        emit_drops_from(&mut (*out), src, &(*ctx), ctx.loop_drop_depth, 0, 0)
         emit_str(&mut (*out), "continue;\n")
         return
     if nk == ast::nk_unsafe():
@@ -3357,8 +3392,28 @@ pub fn emit_c11(tgt: driver::TargetID, src: *const u8, ar: &ast::AstArena, prog_
             let ioff = ast::node_off(ar, decl_id)
             let ilen = ast::node_len(ar, decl_id)
             if ilen > 7 and span_eq(src, ioff, 7, "#import"):
-                emit_str(&mut out, "#include")
-                emit_span(&mut out, src, ioff + 7, ilen - 7)
+                var safe_inc: bool = true
+                var si_c: u64 = 7
+                while si_c < ilen:
+                    var cb_i: u8 = 0
+                    unsafe:
+                        cb_i = won_rt::won_rt_byte_at(src, ioff + si_c)
+                    if cb_i == 10 or cb_i == 13:
+                        safe_inc = false
+                        break
+                    if cb_i == 46 and si_c + 1 < ilen:
+                        var cb_i2: u8 = 0
+                        unsafe:
+                            cb_i2 = won_rt::won_rt_byte_at(src, ioff + si_c + 1)
+                        if cb_i2 == 46:
+                            safe_inc = false
+                            break
+                    si_c = si_c + 1
+                if safe_inc:
+                    emit_str(&mut out, "#include")
+                    emit_span(&mut out, src, ioff + 7, ilen - 7)
+                else:
+                    emit_str(&mut out, "/* rejected unsafe #import */")
             else:
                 emit_span(&mut out, src, ioff, ilen)
             emit_str(&mut out, "\n")

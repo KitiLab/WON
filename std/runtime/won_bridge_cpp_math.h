@@ -2,21 +2,26 @@
 #define WON_BRIDGE_CPP_MATH_H
 
 #include <dlfcn.h>
+#include <pthread.h>
 #include <stdint.h>
 #include <stdlib.h>
 
 typedef int64_t (*won_cpp_dot_fn)(const int64_t *, const int64_t *, int64_t);
 typedef int64_t (*won_cpp_wsum_fn)(int64_t);
 
-static inline void *won_cpp_math_dl(void) {
-    static void *handle = NULL;
-    if (!handle) {
-        const char *p = getenv("WON_BRIDGE_CPP_LIB");
-        if (p && p[0]) {
-            handle = dlopen(p, RTLD_NOW);
-        }
+static void *won_cpp_math_g_handle = NULL;
+static pthread_once_t won_cpp_math_g_once = PTHREAD_ONCE_INIT;
+
+static void won_cpp_math_init_once(void) {
+    const char *p = getenv("WON_BRIDGE_CPP_LIB");
+    if (p && p[0]) {
+        won_cpp_math_g_handle = dlopen(p, RTLD_NOW | RTLD_LOCAL);
     }
-    return handle;
+}
+
+static inline void *won_cpp_math_dl(void) {
+    pthread_once(&won_cpp_math_g_once, won_cpp_math_init_once);
+    return won_cpp_math_g_handle;
 }
 
 static inline int64_t won_bridge_cpp_weighted_sum(int64_t n) {

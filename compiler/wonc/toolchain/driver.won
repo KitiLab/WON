@@ -133,8 +133,25 @@ pub fn compile_c_native(t: TargetID, c_path: *const u8, c_len: u64, out_path: *c
         TargetID::LinuxX86_64GNU => "gcc"
         TargetID::MacOSX86_64 => "clang"
         TargetID::MacOSARM64 => "clang"
+    if c_len > 0:
+        var c0: u8 = 0
+        unsafe:
+            c0 = won_rt::won_rt_byte_at(c_path, 0)
+        if c0 == 45:
+            vec::bytebuf_free(&mut args)
+            return 1
+    if out_len > 0:
+        var o0: u8 = 0
+        unsafe:
+            o0 = won_rt::won_rt_byte_at(out_path, 0)
+        if o0 == 45:
+            vec::bytebuf_free(&mut args)
+            return 1
     let eo = process::run_exec(cc.as_bytes().as_ptr(), cc.len() as u64, args.ptr as *const u8, args.len)
     let rc = eo.exit_code
+    if rc != 0 and eo.out_len > 0:
+        unsafe:
+            won_rt::won_rt_write_stderr(eo.out_ptr as *const u8, eo.out_len)
     process::free_exec_output(eo)
     vec::bytebuf_free(&mut args)
     return rc

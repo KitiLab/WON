@@ -14,6 +14,7 @@
 #endif
 #endif
 
+#include <limits.h>
 #include <stdint.h>
 #include <stddef.h>
 #include <stdlib.h>
@@ -36,6 +37,7 @@
 #endif
 
 static inline char* won_py_dup_cstr(const uint8_t* s, uint64_t len) {
+    if (len > (uint64_t)(SIZE_MAX - 1u)) return NULL;
     char* out = (char*)malloc((size_t)len + 1u);
     if (!out) return NULL;
     if (len > 0 && s) {
@@ -175,15 +177,19 @@ static inline int32_t won_py_bind_i64_buffer_zerocopy(
     int64_t* data, uint64_t elem_count, int32_t writable
 ) {
     if (!Py_IsInitialized() || !data) return -1;
+    if (elem_count > (uint64_t)(PTRDIFF_MAX / sizeof(int64_t))) return -1;
+    PyGILState_STATE gstate = PyGILState_Ensure();
     Py_ssize_t nbytes = (Py_ssize_t)(elem_count * sizeof(int64_t));
     int flags = writable ? PyBUF_WRITE : PyBUF_READ;
     PyObject* mv = PyMemoryView_FromMemory((char*)data, nbytes, flags);
     if (!mv) {
         PyErr_Clear();
+        PyGILState_Release(gstate);
         return -1;
     }
     int32_t rc = won_py_set_main_obj(name, name_len, (void*)mv);
     Py_DecRef(mv);
+    PyGILState_Release(gstate);
     return rc;
 }
 
@@ -192,15 +198,19 @@ static inline int32_t won_py_bind_f64_buffer_zerocopy(
     double* data, uint64_t elem_count, int32_t writable
 ) {
     if (!Py_IsInitialized() || !data) return -1;
+    if (elem_count > (uint64_t)(PTRDIFF_MAX / sizeof(double))) return -1;
+    PyGILState_STATE gstate = PyGILState_Ensure();
     Py_ssize_t nbytes = (Py_ssize_t)(elem_count * sizeof(double));
     int flags = writable ? PyBUF_WRITE : PyBUF_READ;
     PyObject* mv = PyMemoryView_FromMemory((char*)data, nbytes, flags);
     if (!mv) {
         PyErr_Clear();
+        PyGILState_Release(gstate);
         return -1;
     }
     int32_t rc = won_py_set_main_obj(name, name_len, (void*)mv);
     Py_DecRef(mv);
+    PyGILState_Release(gstate);
     return rc;
 }
 
@@ -474,6 +484,7 @@ static inline int32_t won_py_bind_i64_buffer_zerocopy(
 ) {
     won_py_api_t* api = won_py_api_state();
     if (!won_py_is_initialized() || !data) return -1;
+    if (elem_count > (uint64_t)(PTRDIFF_MAX / sizeof(int64_t))) return -1;
     intptr_t nbytes = (intptr_t)(elem_count * sizeof(int64_t));
     int flags = writable ? WON_PY_BUF_WRITE : WON_PY_BUF_READ;
     void* mv = api->PyMemoryView_FromMemory((char*)data, nbytes, flags);
@@ -492,6 +503,7 @@ static inline int32_t won_py_bind_f64_buffer_zerocopy(
 ) {
     won_py_api_t* api = won_py_api_state();
     if (!won_py_is_initialized() || !data) return -1;
+    if (elem_count > (uint64_t)(PTRDIFF_MAX / sizeof(double))) return -1;
     intptr_t nbytes = (intptr_t)(elem_count * sizeof(double));
     int flags = writable ? WON_PY_BUF_WRITE : WON_PY_BUF_READ;
     void* mv = api->PyMemoryView_FromMemory((char*)data, nbytes, flags);

@@ -9,6 +9,8 @@
  */
 
 #include <stdbool.h>
+#include <limits.h>
+#include <pthread.h>
 #include <stdint.h>
 #include <stddef.h>
 #include <stdlib.h>
@@ -23,6 +25,7 @@
 typedef int (*won_sqlite_exec_cb_fn)(void *, int, char **, char **);
 
 static inline char *won_sqlite_dup_cstr(const uint8_t *s, uint64_t len) {
+    if (len > (uint64_t)(SIZE_MAX - 1u)) return NULL;
     char *out = (char *)malloc((size_t)len + 1u);
     if (!out) return NULL;
     if (len > 0 && s) memcpy(out, s, (size_t)len);
@@ -56,10 +59,10 @@ typedef struct {
     int64_t (*last_insert_rowid)(won_sqlite3_t *);
 } won_sqlite_api_t;
 
-static inline won_sqlite_api_t *won_sqlite_api(void) {
-    static won_sqlite_api_t api;
-    if (api.loaded) return &api;
-    api.loaded = 1;
+static won_sqlite_api_t won_sqlite_g_api;
+static pthread_once_t won_sqlite_g_once = PTHREAD_ONCE_INIT;
+static void won_sqlite_init_once(void) {
+    won_sqlite_api_t *apip = &won_sqlite_g_api;
     const char *candidates[] = {
 #if defined(__APPLE__)
         "libsqlite3.dylib",
@@ -71,26 +74,30 @@ static inline won_sqlite_api_t *won_sqlite_api(void) {
         NULL
     };
     for (int i = 0; candidates[i] != NULL; i++) {
-        api.dl = dlopen(candidates[i], RTLD_LAZY | RTLD_LOCAL);
-        if (api.dl) break;
+        apip->dl = dlopen(candidates[i], RTLD_LAZY | RTLD_LOCAL);
+        if (apip->dl) break;
     }
-    if (!api.dl) return &api;
-    api.libversion = (const char *(*)(void))dlsym(api.dl, "sqlite3_libversion");
-    api.open_v2 = (int (*)(const char *, won_sqlite3_t **, int, const char *))dlsym(api.dl, "sqlite3_open_v2");
-    api.close_v2 = (int (*)(won_sqlite3_t *))dlsym(api.dl, "sqlite3_close_v2");
-    api.exec = (int (*)(won_sqlite3_t *, const char *, won_sqlite_exec_cb_fn, void *, char **))dlsym(api.dl, "sqlite3_exec");
-    api.free_fn = (void (*)(void *))dlsym(api.dl, "sqlite3_free");
-    api.prepare_v2 = (int (*)(won_sqlite3_t *, const char *, int, won_sqlite3_stmt_t **, const char **))dlsym(api.dl, "sqlite3_prepare_v2");
-    api.bind_int64 = (int (*)(won_sqlite3_stmt_t *, int, int64_t))dlsym(api.dl, "sqlite3_bind_int64");
-    api.bind_text = (int (*)(won_sqlite3_stmt_t *, int, const char *, int, won_sqlite_destructor_t))dlsym(api.dl, "sqlite3_bind_text");
-    api.step = (int (*)(won_sqlite3_stmt_t *))dlsym(api.dl, "sqlite3_step");
-    api.column_int64 = (int64_t (*)(won_sqlite3_stmt_t *, int))dlsym(api.dl, "sqlite3_column_int64");
-    api.column_text = (const unsigned char *(*)(won_sqlite3_stmt_t *, int))dlsym(api.dl, "sqlite3_column_text");
-    api.column_bytes = (int (*)(won_sqlite3_stmt_t *, int))dlsym(api.dl, "sqlite3_column_bytes");
-    api.finalize = (int (*)(won_sqlite3_stmt_t *))dlsym(api.dl, "sqlite3_finalize");
-    api.changes = (int (*)(won_sqlite3_t *))dlsym(api.dl, "sqlite3_changes");
-    api.last_insert_rowid = (int64_t (*)(won_sqlite3_t *))dlsym(api.dl, "sqlite3_last_insert_rowid");
-    return &api;
+    if (!apip->dl) return;
+    apip->libversion = (const char *(*)(void))dlsym(apip->dl, "sqlite3_libversion");
+    apip->open_v2 = (int (*)(const char *, won_sqlite3_t **, int, const char *))dlsym(apip->dl, "sqlite3_open_v2");
+    apip->close_v2 = (int (*)(won_sqlite3_t *))dlsym(apip->dl, "sqlite3_close_v2");
+    apip->exec = (int (*)(won_sqlite3_t *, const char *, won_sqlite_exec_cb_fn, void *, char **))dlsym(apip->dl, "sqlite3_exec");
+    apip->free_fn = (void (*)(void *))dlsym(apip->dl, "sqlite3_free");
+    apip->prepare_v2 = (int (*)(won_sqlite3_t *, const char *, int, won_sqlite3_stmt_t **, const char **))dlsym(apip->dl, "sqlite3_prepare_v2");
+    apip->bind_int64 = (int (*)(won_sqlite3_stmt_t *, int, int64_t))dlsym(apip->dl, "sqlite3_bind_int64");
+    apip->bind_text = (int (*)(won_sqlite3_stmt_t *, int, const char *, int, won_sqlite_destructor_t))dlsym(apip->dl, "sqlite3_bind_text");
+    apip->step = (int (*)(won_sqlite3_stmt_t *))dlsym(apip->dl, "sqlite3_step");
+    apip->column_int64 = (int64_t (*)(won_sqlite3_stmt_t *, int))dlsym(apip->dl, "sqlite3_column_int64");
+    apip->column_text = (const unsigned char *(*)(won_sqlite3_stmt_t *, int))dlsym(apip->dl, "sqlite3_column_text");
+    apip->column_bytes = (int (*)(won_sqlite3_stmt_t *, int))dlsym(apip->dl, "sqlite3_column_bytes");
+    apip->finalize = (int (*)(won_sqlite3_stmt_t *))dlsym(apip->dl, "sqlite3_finalize");
+    apip->changes = (int (*)(won_sqlite3_t *))dlsym(apip->dl, "sqlite3_changes");
+    apip->last_insert_rowid = (int64_t (*)(won_sqlite3_t *))dlsym(apip->dl, "sqlite3_last_insert_rowid");
+    apip->loaded = 1;
+}
+static inline won_sqlite_api_t *won_sqlite_api(void) {
+    pthread_once(&won_sqlite_g_once, won_sqlite_init_once);
+    return &won_sqlite_g_api;
 }
 #endif
 
@@ -178,7 +185,7 @@ static inline int32_t won_sqlite_exec(void *db, const uint8_t *sql, uint64_t sle
 }
 
 static inline void *won_sqlite_prepare(void *db, const uint8_t *sql, uint64_t slen) {
-    if (!db) return NULL;
+    if (!db || slen > (uint64_t)INT_MAX) return NULL;
 #ifdef WON_SQLITE_DIRECT
     sqlite3_stmt *stmt = NULL;
     int rc = sqlite3_prepare_v2((sqlite3 *)db, (const char *)sql, (int)slen, &stmt, NULL);
@@ -204,7 +211,7 @@ static inline int32_t won_sqlite_bind_i64(void *stmt, int32_t idx, int64_t val) 
 }
 
 static inline int32_t won_sqlite_bind_text(void *stmt, int32_t idx, const uint8_t *txt, uint64_t len) {
-    if (!stmt) return -1;
+    if (!stmt || len > (uint64_t)INT_MAX) return -1;
     const char *p = txt ? (const char *)txt : "";
 #ifdef WON_SQLITE_DIRECT
     return (int32_t)sqlite3_bind_text((sqlite3_stmt *)stmt, idx, p, (int)len, SQLITE_TRANSIENT);

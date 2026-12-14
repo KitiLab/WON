@@ -9,7 +9,10 @@
  * 演示 C 互操作 Stage 2：不透明句柄 (CURL*)、同步回调 (CURLOPT_WRITEFUNCTION) 与变参函数 (curl_easy_setopt)。
  */
 
+#include <limits.h>
+#include <pthread.h>
 #include <stdbool.h>
+#include <stdio.h>
 #include <stdint.h>
 #include <stddef.h>
 #include <stdlib.h>
@@ -22,6 +25,7 @@
 #endif
 
 static inline char *won_curl_dup_cstr(const uint8_t *s, uint64_t len) {
+    if (len > (uint64_t)(SIZE_MAX - 1u)) return NULL;
     char *out = (char *)malloc((size_t)len + 1u);
     if (!out) return NULL;
     if (len > 0 && s) memcpy(out, s, (size_t)len);
@@ -36,12 +40,19 @@ typedef struct {
 } won_curl_buf_t;
 
 static inline size_t won_curl_write_cb(char *ptr, size_t size, size_t nmemb, void *userdata) {
+    if (size != 0 && nmemb > SIZE_MAX / size) return 0;
     size_t total = size * nmemb;
     won_curl_buf_t *b = (won_curl_buf_t *)userdata;
     if (!b || total == 0) return total;
-    if (b->len + total + 1 > b->cap) {
-        size_t ncap = b->cap == 0 ? 4096 : b->cap * 2;
-        while (ncap < b->len + total + 1) ncap *= 2;
+    const size_t max_resp = 64u * 1024u * 1024u;
+    if (total > max_resp || b->len > max_resp - total) return 0;
+    size_t needed = b->len + total + 1u;
+    if (needed > b->cap) {
+        size_t ncap = b->cap == 0 ? 4096u : b->cap;
+        while (ncap < needed) {
+            if (ncap > max_resp / 2u) { ncap = needed; break; }
+            ncap *= 2u;
+        }
         uint8_t *nd = (uint8_t *)realloc(b->data, ncap);
         if (!nd) return 0;
         b->data = nd;
@@ -58,6 +69,9 @@ typedef void won_curl_t;
 typedef void won_curl_slist_t;
 
 #define WON_CURLOPT_WRITEDATA 10001
+#define WON_CURLOPT_PROTOCOLS 181
+#define WON_CURLOPT_REDIR_PROTOCOLS 182
+#define WON_CURLPROTO_HTTP_HTTPS 3L
 #define WON_CURLOPT_URL 10002
 #define WON_CURLOPT_POSTFIELDS 10015
 #define WON_CURLOPT_HTTPHEADER 10023
@@ -84,10 +98,10 @@ typedef struct {
     void (*slist_free_all)(won_curl_slist_t *);
 } won_curl_api_t;
 
-static inline won_curl_api_t *won_curl_api(void) {
-    static won_curl_api_t api;
-    if (api.loaded) return &api;
-    api.loaded = 1;
+static won_curl_api_t won_curl_g_api;
+static pthread_once_t won_curl_g_once = PTHREAD_ONCE_INIT;
+static void won_curl_init_once(void) {
+    won_curl_api_t *apip = &won_curl_g_api;
     const char *candidates[] = {
 #if defined(__APPLE__)
         "libcurl.dylib",
@@ -99,22 +113,26 @@ static inline won_curl_api_t *won_curl_api(void) {
         NULL
     };
     for (int i = 0; candidates[i] != NULL; i++) {
-        api.dl = dlopen(candidates[i], RTLD_LAZY | RTLD_LOCAL);
-        if (api.dl) break;
+        apip->dl = dlopen(candidates[i], RTLD_LAZY | RTLD_LOCAL);
+        if (apip->dl) break;
     }
-    if (!api.dl) return &api;
-    api.version = (const char *(*)(void))dlsym(api.dl, "curl_version");
-    api.global_init = (int (*)(long))dlsym(api.dl, "curl_global_init");
-    api.easy_init = (won_curl_t *(*)(void))dlsym(api.dl, "curl_easy_init");
-    api.easy_cleanup = (void (*)(won_curl_t *))dlsym(api.dl, "curl_easy_cleanup");
-    api.easy_reset = (void (*)(won_curl_t *))dlsym(api.dl, "curl_easy_reset");
-    api.easy_setopt = (int (*)(won_curl_t *, int, ...))dlsym(api.dl, "curl_easy_setopt");
-    api.easy_perform = (int (*)(won_curl_t *))dlsym(api.dl, "curl_easy_perform");
-    api.easy_getinfo = (int (*)(won_curl_t *, int, ...))dlsym(api.dl, "curl_easy_getinfo");
-    api.slist_append = (won_curl_slist_t *(*)(won_curl_slist_t *, const char *))dlsym(api.dl, "curl_slist_append");
-    api.slist_free_all = (void (*)(won_curl_slist_t *))dlsym(api.dl, "curl_slist_free_all");
-    if (api.global_init) api.global_init(3L); /* CURL_GLOBAL_DEFAULT */
-    return &api;
+    if (!apip->dl) return;
+    apip->version = (const char *(*)(void))dlsym(apip->dl, "curl_version");
+    apip->global_init = (int (*)(long))dlsym(apip->dl, "curl_global_init");
+    apip->easy_init = (won_curl_t *(*)(void))dlsym(apip->dl, "curl_easy_init");
+    apip->easy_cleanup = (void (*)(won_curl_t *))dlsym(apip->dl, "curl_easy_cleanup");
+    apip->easy_reset = (void (*)(won_curl_t *))dlsym(apip->dl, "curl_easy_reset");
+    apip->easy_setopt = (int (*)(won_curl_t *, int, ...))dlsym(apip->dl, "curl_easy_setopt");
+    apip->easy_perform = (int (*)(won_curl_t *))dlsym(apip->dl, "curl_easy_perform");
+    apip->easy_getinfo = (int (*)(won_curl_t *, int, ...))dlsym(apip->dl, "curl_easy_getinfo");
+    apip->slist_append = (won_curl_slist_t *(*)(won_curl_slist_t *, const char *))dlsym(apip->dl, "curl_slist_append");
+    apip->slist_free_all = (void (*)(won_curl_slist_t *))dlsym(apip->dl, "curl_slist_free_all");
+    if (apip->global_init) apip->global_init(3L); /* CURL_GLOBAL_DEFAULT */
+    apip->loaded = 1;
+}
+static inline won_curl_api_t *won_curl_api(void) {
+    pthread_once(&won_curl_g_once, won_curl_init_once);
+    return &won_curl_g_api;
 }
 #endif
 
@@ -186,6 +204,15 @@ static inline uint8_t *won_curl_perform(
         free(cmethod); free(curl_url); free(cbody); free(cctype);
         return NULL;
     }
+    /* WON-AUD-007: 仅允许 http:// 与 https:// 协议并拒绝头注入控制字符 */
+    if (strncmp(curl_url, "http://", 7) != 0 && strncmp(curl_url, "https://", 8) != 0) {
+        free(cmethod); free(curl_url); free(cbody); free(cctype);
+        return NULL;
+    }
+    if (strpbrk(cmethod, "\r\n") != NULL || (cctype && strpbrk(cctype, "\r\n") != NULL)) {
+        free(cmethod); free(curl_url); free(cbody); free(cctype);
+        return NULL;
+    }
     won_curl_buf_t rbuf;
     rbuf.data = NULL;
     rbuf.len = 0;
@@ -200,14 +227,20 @@ static inline uint8_t *won_curl_perform(
     curl_easy_setopt(c, CURLOPT_WRITEFUNCTION, won_curl_write_cb);
     curl_easy_setopt(c, CURLOPT_WRITEDATA, &rbuf);
     curl_easy_setopt(c, CURLOPT_FOLLOWLOCATION, 1L);
+    curl_easy_setopt(c, CURLOPT_PROTOCOLS, (long)(CURLPROTO_HTTP | CURLPROTO_HTTPS));
+    curl_easy_setopt(c, CURLOPT_REDIR_PROTOCOLS, (long)(CURLPROTO_HTTP | CURLPROTO_HTTPS));
     curl_easy_setopt(c, CURLOPT_NOSIGNAL, 1L);
     if (timeout_ms > 0) curl_easy_setopt(c, CURLOPT_TIMEOUT_MS, (long)timeout_ms);
     struct curl_slist *hdrs = NULL;
     if (cctype) {
-        char hbuf[256];
-        snprintf(hbuf, sizeof(hbuf), "Content-Type: %s", cctype);
-        hdrs = curl_slist_append(hdrs, hbuf);
-        curl_easy_setopt(c, CURLOPT_HTTPHEADER, hdrs);
+        size_t hlen = strlen(cctype) + 16u;
+        char *hbuf = (char *)malloc(hlen);
+        if (hbuf) {
+            snprintf(hbuf, hlen, "Content-Type: %s", cctype);
+            hdrs = curl_slist_append(hdrs, hbuf);
+            free(hbuf);
+            curl_easy_setopt(c, CURLOPT_HTTPHEADER, hdrs);
+        }
     }
     if (cbody && blen > 0) {
         curl_easy_setopt(c, CURLOPT_POSTFIELDS, cbody);
@@ -228,14 +261,20 @@ static inline uint8_t *won_curl_perform(
     api->easy_setopt((won_curl_t *)handle, WON_CURLOPT_WRITEFUNCTION, won_curl_write_cb);
     api->easy_setopt((won_curl_t *)handle, WON_CURLOPT_WRITEDATA, &rbuf);
     api->easy_setopt((won_curl_t *)handle, WON_CURLOPT_FOLLOWLOCATION, 1L);
+    api->easy_setopt((won_curl_t *)handle, WON_CURLOPT_PROTOCOLS, WON_CURLPROTO_HTTP_HTTPS);
+    api->easy_setopt((won_curl_t *)handle, WON_CURLOPT_REDIR_PROTOCOLS, WON_CURLPROTO_HTTP_HTTPS);
     api->easy_setopt((won_curl_t *)handle, WON_CURLOPT_NOSIGNAL, 1L);
     if (timeout_ms > 0) api->easy_setopt((won_curl_t *)handle, WON_CURLOPT_TIMEOUT_MS, (long)timeout_ms);
     won_curl_slist_t *hdrs = NULL;
     if (cctype && api->slist_append) {
-        char hbuf[256];
-        snprintf(hbuf, sizeof(hbuf), "Content-Type: %s", cctype);
-        hdrs = api->slist_append(hdrs, hbuf);
-        api->easy_setopt((won_curl_t *)handle, WON_CURLOPT_HTTPHEADER, hdrs);
+        size_t hlen = strlen(cctype) + 16u;
+        char *hbuf = (char *)malloc(hlen);
+        if (hbuf) {
+            snprintf(hbuf, hlen, "Content-Type: %s", cctype);
+            hdrs = api->slist_append(hdrs, hbuf);
+            free(hbuf);
+            api->easy_setopt((won_curl_t *)handle, WON_CURLOPT_HTTPHEADER, hdrs);
+        }
     }
     if (cbody && blen > 0) {
         api->easy_setopt((won_curl_t *)handle, WON_CURLOPT_POSTFIELDS, cbody);

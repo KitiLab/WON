@@ -125,8 +125,32 @@ fn mark_visited(l: &mut ModLoader, path: *const u8, plen: u64) -> i64:
     l.visited_cnt = l.visited_cnt + 1
     return idx
 
+// 严格校验 import 路径片段仅允许 [A-Za-z0-9_]，阻止 .. / \ 路径遍历 (WON-AUD-003)
+fn is_valid_import_path(imp: *const u8, imp_len: u64) -> bool:
+    if imp_len == 0:
+        return false
+    var i: u64 = 0
+    var seg_len: u64 = 0
+    while i < imp_len:
+        let c = b_at(imp, i)
+        if c == 58 and i + 1 < imp_len and b_at(imp, i + 1) == 58:
+            if seg_len == 0:
+                return false
+            seg_len = 0
+            i = i + 2
+            continue
+        let is_alpha = (c >= 65 and c <= 90) or (c >= 97 and c <= 122)
+        let is_digit = c >= 48 and c <= 57
+        if not is_alpha and not is_digit and c != 95:
+            return false
+        seg_len = seg_len + 1
+        i = i + 1
+    return seg_len > 0
+
 // 将 `import a::b::c` 转换为 `<repo_root>a/b/c.won` 并返回 mod_key (`a_b_c`) 与别名 (`c`)
-fn resolve_import_path(l: &ModLoader, imp: *const u8, imp_len: u64, out_path: &mut vec::ByteBuf, out_key: &mut vec::ByteBuf, out_alias: &mut vec::ByteBuf):
+fn resolve_import_path(l: &ModLoader, imp: *const u8, imp_len: u64, out_path: &mut vec::ByteBuf, out_key: &mut vec::ByteBuf, out_alias: &mut vec::ByteBuf) -> bool:
+    if not is_valid_import_path(imp, imp_len):
+        return false
     if l.repo_root.len > 0:
         let _ok = vec::bytebuf_append(&mut (*out_path), l.repo_root.ptr as *const u8, l.repo_root.len)
     var i: u64 = 0
@@ -144,7 +168,7 @@ fn resolve_import_path(l: &ModLoader, imp: *const u8, imp_len: u64, out_path: &m
         i = i + 1
     append_str(&mut (*out_path), ".won")
     append_slice(&mut (*out_alias), imp, last_seg_start, imp_len - last_seg_start)
-    return
+    return true
 
 fn is_generic_fn_bracket(src: *const u8, pos: u64, line_end: u64) -> bool:
     if pos >= line_end or b_at(src, pos) != 91:
@@ -169,6 +193,11 @@ fn load_mod_recursive(l: &mut ModLoader, path: *const u8, plen: u64, mod_key: *c
             let ccode = "WON-MOD-001"
             let cmsg = "circular module import detected"
             diag::report_add_error(&mut (*rep), ccode.as_bytes().as_ptr(), ccode.len() as u64, cmsg.as_bytes().as_ptr(), cmsg.len() as u64, 1, 1)
+        return
+    if l.visited_cnt >= 128:
+        let dcode = "WON-MOD-003"
+        let dmsg = "maximum module import limit exceeded"
+        diag::report_add_error(&mut (*rep), dcode.as_bytes().as_ptr(), dcode.len() as u64, dmsg.as_bytes().as_ptr(), dmsg.len() as u64, 1, 1)
         return
     let my_vidx = mark_visited(&mut (*l), path, plen)
 

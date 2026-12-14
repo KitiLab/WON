@@ -45,7 +45,7 @@ pub fn bytebuf_push(buf: &mut ByteBuf, b: u8) -> bool:
 pub fn bytebuf_append(buf: &mut ByteBuf, src: *const u8, n: u64) -> bool:
     if n == 0:
         return true
-    if buf.len + n > buf.cap:
+    if n > buf.cap - buf.len:
         if !bytebuf_reserve(&mut (*buf), n):
             return false
     unsafe:
@@ -121,13 +121,13 @@ pub fn i64buf_set(b: &mut I64Buf, idx: u64, val: i64):
         won_rt::won_rt_store_i64(b.raw.ptr, idx, val)
 
 pub fn i64buf_with_len(n: u64) -> I64Buf:
-    if n == 0:
+    if n == 0 or n > 2305843009213693951:
         return i64buf_new()
     let nbytes = n * 8
     var p: *mut unit
     var is_null: bool = false
     unsafe:
-        p = won_rt::won_rt_malloc_uninit(nbytes)
+        p = won_rt::won_rt_alloc(nbytes)
         is_null = won_rt::won_rt_ptr_is_null(p as *const unit)
     if is_null:
         return i64buf_new()

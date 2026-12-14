@@ -15,6 +15,7 @@
 #include <fcntl.h>
 #include <spawn.h>
 #include <stdbool.h>
+#include <limits.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -100,7 +101,10 @@ static inline bool won_rt_ptr_is_null(const void *p) {
 }
 
 static inline char *won_rt_cstr_dup(const uint8_t *s, uint64_t len) {
-    char *buf = (char *)malloc((size_t)len + 1);
+    if (len > (uint64_t)(SIZE_MAX - 1u)) {
+        return NULL;
+    }
+    char *buf = (char *)malloc((size_t)len + 1u);
     if (!buf) {
         return NULL;
     }
@@ -128,6 +132,10 @@ static inline int32_t won_rt_mkdir_p(const uint8_t *path, uint64_t path_len) {
         return ENOMEM;
     }
     size_t n = strlen(cpath);
+    if (n == 0) {
+        free(cpath);
+        return EINVAL;
+    }
     if (n > 0 && cpath[n - 1] == '/') {
         cpath[n - 1] = '\0';
     }
@@ -799,8 +807,14 @@ static inline bool won_rt_sandbox_no_new_privs(void) {
     }
     return false;
 #else
-    *won_rt_sandbox_state_ptr() = 1;
-    return true;
+    struct rlimit rl;
+    rl.rlim_cur = 0;
+    rl.rlim_max = 0;
+    if (setrlimit(RLIMIT_CORE, &rl) == 0) {
+        *won_rt_sandbox_state_ptr() = 1;
+        return true;
+    }
+    return false;
 #endif
 }
 
@@ -863,7 +877,8 @@ static inline uint8_t *won_rt_read_stdin_line(uint64_t *out_len) {
 
 static inline uint8_t *won_rt_read_stdin_exact(uint64_t n, uint64_t *out_len) {
     if (out_len) *out_len = 0;
-    uint8_t *buf = (uint8_t *)malloc((size_t)n + 1);
+    if (n > (uint64_t)(SIZE_MAX - 1u)) return NULL;
+    uint8_t *buf = (uint8_t *)malloc((size_t)n + 1u);
     if (!buf) return NULL;
     size_t got = 0;
     if (n > 0) {
@@ -1166,13 +1181,36 @@ static inline uint8_t *won_rt_fs_list_dir(const uint8_t *path, uint64_t plen, ui
 
 static inline uint8_t *won_rt_fs_temp_path(const uint8_t *prefix, uint64_t plen, uint64_t *out_len) {
     if (out_len) *out_len = 0;
+    char pdir[128];
+    bool dir_ok = false;
+    for (int attempt = 0; attempt < 32; attempt++) {
+        uint64_t dr = 0;
+        if (!won_rt_rand_os_u64(&dr)) dr = (uint64_t)won_rt_time_monotonic_ns() ^ ((uint64_t)attempt << 32);
+        snprintf(pdir, sizeof(pdir), "/tmp/won_priv_%ld_%016llx", (long)getpid(), (unsigned long long)dr);
+        if (mkdir(pdir, 0700) == 0) { dir_ok = true; break; }
+        if (errno != EEXIST) break;
+    }
+    if (!dir_ok) return NULL;
+    char clean_pfx[64];
+    size_t clen = 0;
+    if (prefix && plen > 0) {
+        for (uint64_t i = 0; i < plen && clen < sizeof(clean_pfx) - 1u; i++) {
+            unsigned char ch = prefix[i];
+            if ((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') ||
+                (ch >= '0' && ch <= '9') || ch == '_' || ch == '-') {
+                clean_pfx[clen++] = (char)ch;
+            }
+        }
+    }
+    if (clen == 0) {
+        memcpy(clean_pfx, "won_tmp", 7);
+        clen = 7;
+    }
+    clean_pfx[clen] = '\0';
     uint64_t r = 0;
     if (!won_rt_rand_os_u64(&r)) r = (uint64_t)won_rt_time_monotonic_ns();
-    char *cp = won_rt_cstr_dup(prefix, plen);
-    const char *pfx = (cp && cp[0]) ? cp : "won_tmp";
     char tmp[512];
-    int n = snprintf(tmp, sizeof(tmp), "/tmp/%s_%ld_%016llx", pfx, (long)getpid(), (unsigned long long)r);
-    free(cp);
+    int n = snprintf(tmp, sizeof(tmp), "%s/%s_%016llx", pdir, clean_pfx, (unsigned long long)r);
     if (n <= 0) return NULL;
     size_t slen = (size_t)n >= sizeof(tmp) ? sizeof(tmp) - 1 : (size_t)n;
     uint8_t *buf = (uint8_t *)malloc(slen + 1);
@@ -1479,21 +1517,29 @@ static inline int64_t won_rt_par_sum_i64(const uint8_t *p, uint64_t n, uint64_t 
     if (nt <= 1 || n < 65536ULL) return won_rt_sum_i64(p, n);
     if (nt > n) nt = n;
     pthread_t th[64];
+    bool started[64];
     won_rt_par_task_t tasks[64];
     uint64_t chunk = n / nt;
     for (uint64_t k = 0; k < nt; k++) {
+        started[k] = false;
         tasks[k].a = p;
         tasks[k].b = NULL;
         tasks[k].start = k * chunk;
         tasks[k].count = (k + 1 == nt) ? (n - k * chunk) : chunk;
         tasks[k].result = 0;
         tasks[k].mode = 0;
-        if (k > 0) pthread_create(&th[k], NULL, won_rt_par_worker, &tasks[k]);
+        if (k > 0) {
+            if (pthread_create(&th[k], NULL, won_rt_par_worker, &tasks[k]) == 0) {
+                started[k] = true;
+            } else {
+                won_rt_par_worker(&tasks[k]);
+            }
+        }
     }
     won_rt_par_worker(&tasks[0]);
     uint64_t total = tasks[0].result;
     for (uint64_t k = 1; k < nt; k++) {
-        pthread_join(th[k], NULL);
+        if (started[k]) pthread_join(th[k], NULL);
         total += tasks[k].result;
     }
     return (int64_t)total;
@@ -1505,21 +1551,29 @@ static inline int64_t won_rt_par_dot_i64(const uint8_t *a_p, const uint8_t *b_p,
     if (nt <= 1 || n < 65536ULL) return won_rt_dot_i64(a_p, b_p, n);
     if (nt > n) nt = n;
     pthread_t th[64];
+    bool started[64];
     won_rt_par_task_t tasks[64];
     uint64_t chunk = n / nt;
     for (uint64_t k = 0; k < nt; k++) {
+        started[k] = false;
         tasks[k].a = a_p;
         tasks[k].b = b_p;
         tasks[k].start = k * chunk;
         tasks[k].count = (k + 1 == nt) ? (n - k * chunk) : chunk;
         tasks[k].result = 0;
         tasks[k].mode = 1;
-        if (k > 0) pthread_create(&th[k], NULL, won_rt_par_worker, &tasks[k]);
+        if (k > 0) {
+            if (pthread_create(&th[k], NULL, won_rt_par_worker, &tasks[k]) == 0) {
+                started[k] = true;
+            } else {
+                won_rt_par_worker(&tasks[k]);
+            }
+        }
     }
     won_rt_par_worker(&tasks[0]);
     uint64_t total = tasks[0].result;
     for (uint64_t k = 1; k < nt; k++) {
-        pthread_join(th[k], NULL);
+        if (started[k]) pthread_join(th[k], NULL);
         total += tasks[k].result;
     }
     return (int64_t)total;
@@ -1529,24 +1583,37 @@ static inline uint64_t won_rt_par_fnv1a_u64(uint64_t total_iters, uint64_t threa
     uint64_t nt = won_rt_clamp_threads(threads);
     if (nt > total_iters && total_iters > 0) nt = total_iters;
     pthread_t th[64];
+    bool started[64];
     won_rt_par_task_t tasks[64];
     uint64_t chunk = total_iters / nt;
     for (uint64_t k = 0; k < nt; k++) {
+        started[k] = false;
         tasks[k].a = NULL;
         tasks[k].b = NULL;
         tasks[k].start = k * chunk;
         tasks[k].count = (k + 1 == nt) ? (total_iters - k * chunk) : chunk;
         tasks[k].result = 0;
         tasks[k].mode = 2;
-        if (k > 0) pthread_create(&th[k], NULL, won_rt_par_worker, &tasks[k]);
+        if (k > 0) {
+            if (pthread_create(&th[k], NULL, won_rt_par_worker, &tasks[k]) == 0) {
+                started[k] = true;
+            } else {
+                won_rt_par_worker(&tasks[k]);
+            }
+        }
     }
     won_rt_par_worker(&tasks[0]);
     uint64_t acc = tasks[0].result;
     for (uint64_t k = 1; k < nt; k++) {
-        pthread_join(th[k], NULL);
+        if (started[k]) pthread_join(th[k], NULL);
         acc ^= tasks[k].result;
     }
     return acc;
+}
+
+static inline void won_rt_write_stderr(const uint8_t *buf, uint64_t len) {
+    if (!buf || len == 0) return;
+    (void)fwrite(buf, 1, (size_t)len, stderr);
 }
 
 #endif

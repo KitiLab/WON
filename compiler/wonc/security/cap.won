@@ -133,13 +133,13 @@ pub fn analyze_program(src: *const u8, ar: &ast::AstArena) -> AuditReport:
                     is_env_ns = true
             if is_won_rt or slice_has_prefix(src, off, n, "won_rt_"):
                 foreign_cnt = foreign_cnt + 1
-            if slice_eq_lit(src, off, n, "won_rt_file_read") or slice_eq_lit(src, off, n, "won_rt_file_exists") or slice_eq_lit(src, off, n, "read_file_bytes") or slice_eq_lit(src, off, n, "file_exists"):
+            if slice_eq_lit(src, off, n, "won_rt_file_read") or slice_eq_lit(src, off, n, "won_rt_file_exists") or slice_eq_lit(src, off, n, "won_rt_fs_list_dir") or slice_eq_lit(src, off, n, "read_file_bytes") or slice_eq_lit(src, off, n, "file_exists") or slice_eq_lit(src, off, n, "list_dir"):
                 caps = caps | cap_fs_read()
-            elif slice_eq_lit(src, off, n, "won_rt_file_write") or slice_eq_lit(src, off, n, "won_rt_mkdir_p") or slice_eq_lit(src, off, n, "write_file_bytes") or slice_eq_lit(src, off, n, "mkdir_p"):
+            elif slice_eq_lit(src, off, n, "won_rt_file_write") or slice_eq_lit(src, off, n, "won_rt_mkdir_p") or slice_eq_lit(src, off, n, "won_rt_fs_remove") or slice_eq_lit(src, off, n, "won_rt_fs_rename") or slice_eq_lit(src, off, n, "won_rt_fs_append") or slice_eq_lit(src, off, n, "write_file_bytes") or slice_eq_lit(src, off, n, "mkdir_p") or slice_eq_lit(src, off, n, "remove") or slice_eq_lit(src, off, n, "rename") or slice_eq_lit(src, off, n, "append_string"):
                 caps = caps | cap_fs_write()
-            elif slice_eq_lit(src, off, n, "won_rt_tcp_connect") or slice_eq_lit(src, off, n, "tcp_connect"):
+            elif slice_eq_lit(src, off, n, "won_rt_tcp_connect") or slice_eq_lit(src, off, n, "won_rt_tcp_connect_host") or slice_eq_lit(src, off, n, "won_rt_udp_send_to") or slice_eq_lit(src, off, n, "won_rt_dns_resolve") or slice_has_prefix(src, off, n, "won_curl_") or slice_eq_lit(src, off, n, "tcp_connect"):
                 caps = caps | cap_net_connect()
-            elif slice_eq_lit(src, off, n, "won_rt_tcp_listen") or slice_eq_lit(src, off, n, "won_rt_tcp_accept") or slice_eq_lit(src, off, n, "tcp_listen") or slice_eq_lit(src, off, n, "tcp_accept"):
+            elif slice_eq_lit(src, off, n, "won_rt_tcp_listen") or slice_eq_lit(src, off, n, "won_rt_tcp_listen_host") or slice_eq_lit(src, off, n, "won_rt_tcp_accept") or slice_eq_lit(src, off, n, "won_rt_udp_bind") or slice_eq_lit(src, off, n, "tcp_listen") or slice_eq_lit(src, off, n, "tcp_accept"):
                 caps = caps | cap_net_listen()
             elif slice_eq_lit(src, off, n, "won_rt_getenv") or slice_eq_lit(src, off, n, "won_rt_getcwd") or slice_eq_lit(src, off, n, "env_get") or slice_eq_lit(src, off, n, "env_cwd") or (is_env_ns and (slice_eq_lit(src, off, n, "get") or slice_eq_lit(src, off, n, "cwd"))):
                 caps = caps | cap_env_read()

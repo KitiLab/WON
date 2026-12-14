@@ -47,9 +47,7 @@ def find_wonc() -> Path | None:
     if env:
         candidates.append(Path(env))
     candidates.extend([
-        Path("/tmp/wonc2"),
-        Path("/tmp/wonc3"),
-        Path("/tmp/wonc1"),
+        repo_root() / "dist" / "bin" / "wonc",
         repo_root() / "target" / "wonc",
     ])
     which_wonc = shutil.which("wonc")

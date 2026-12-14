@@ -2,10 +2,12 @@
 #define WON_ARROW_RT_H
 
 /*
- * WON v2.0 Embedded Python v2: Official Apache Arrow C Data Interface (ABI-compliant)
- * Zero-copy ArrowSchema + ArrowArray exchange between WON native buffers and PyArrow/Polars/DuckDB.
+ * WON v2.2 Embedded Python v2: Official Apache Arrow C Data Interface (ABI-compliant)
+ * Memory-safe, reference-counted ArrowSchema + ArrowArray exchange between WON and PyArrow/Polars/DuckDB.
  */
 
+#include <limits.h>
+#include <stdatomic.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -46,28 +48,54 @@ typedef struct WonArrowBatch {
     const void *buf_ptrs[2];
     int64_t *owned_data;
     int64_t len;
+    atomic_int refcount;
 } WonArrowBatch;
+
+static void won_arrow_batch_decref(WonArrowBatch *b) {
+    if (!b) return;
+    if (atomic_fetch_sub(&b->refcount, 1) == 1) {
+        free(b->owned_data);
+        b->owned_data = NULL;
+        free(b);
+    }
+}
 
 static void won_arrow_schema_release(struct ArrowSchema *s) {
     if (!s || !s->release) return;
+    WonArrowBatch *b = (WonArrowBatch *)s->private_data;
     s->release = NULL;
+    s->private_data = NULL;
+    won_arrow_batch_decref(b);
 }
 
 static void won_arrow_array_release(struct ArrowArray *a) {
     if (!a || !a->release) return;
+    WonArrowBatch *b = (WonArrowBatch *)a->private_data;
     a->release = NULL;
+    a->private_data = NULL;
+    won_arrow_batch_decref(b);
 }
 
 static inline void *won_arrow_export_i64(const int64_t *src_ptr, int64_t len) {
     if (!src_ptr || len < 0) return NULL;
+    if ((uint64_t)len > (uint64_t)(SIZE_MAX / sizeof(int64_t))) return NULL;
     WonArrowBatch *b = (WonArrowBatch *)calloc(1, sizeof(WonArrowBatch));
     if (!b) return NULL;
-    /* 零拷贝视图：直接引用调用方 i64 缓冲区，不执行数据复制 */
-    b->buf_ptrs[0] = NULL; /* no null bitmap (0 nulls) */
-    b->buf_ptrs[1] = (const void *)src_ptr;
+    size_t nbytes = (size_t)len * sizeof(int64_t);
+    if (nbytes > 0) {
+        b->owned_data = (int64_t *)malloc(nbytes);
+        if (!b->owned_data) {
+            free(b);
+            return NULL;
+        }
+        memcpy(b->owned_data, src_ptr, nbytes);
+    }
+    atomic_init(&b->refcount, 2);
+    b->buf_ptrs[0] = NULL;
+    b->buf_ptrs[1] = (const void *)b->owned_data;
     b->len = len;
 
-    b->schema.format = "l"; /* Arrow C Data Interface format for int64 */
+    b->schema.format = "l";
     b->schema.name = "won_i64_col";
     b->schema.metadata = NULL;
     b->schema.flags = 0;
@@ -113,19 +141,20 @@ static inline int64_t won_arrow_import_i64_sum(const void *handle) {
     const WonArrowBatch *b = (const WonArrowBatch *)handle;
     if (b->array.n_buffers < 2 || !b->array.buffers || !b->array.buffers[1]) return 0;
     const int64_t *vals = (const int64_t *)b->array.buffers[1];
-    int64_t total = 0;
+    uint64_t total = 0;
     for (int64_t i = 0; i < b->array.length; i++) {
-        total += vals[i];
+        total += (uint64_t)vals[i];
     }
-    return total;
+    return (int64_t)total;
 }
 
 static inline void won_arrow_release_batch(void *handle) {
     if (!handle) return;
     WonArrowBatch *b = (WonArrowBatch *)handle;
-    if (b->array.release) b->array.release(&b->array);
-    if (b->schema.release) b->schema.release(&b->schema);
-    free(b);
+    void (*arr_rel)(struct ArrowArray *) = b->array.release;
+    void (*sch_rel)(struct ArrowSchema *) = b->schema.release;
+    if (arr_rel) arr_rel(&b->array);
+    if (sch_rel) sch_rel(&b->schema);
 }
 
 #define won_arrow_rt__won_arrow_export_i64 won_arrow_export_i64

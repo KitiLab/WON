@@ -137,7 +137,7 @@ fn check_func_borrow(src: *const u8, pc: &cfg::ProgramCFG, fidx: i64, summary: &
     // 阶段 A：迭代不动点 Move/Init 数据流分析 (收敛跨分支/循环回边的初始化与移动状态)
     var iter: i64 = 0
     var changed = true
-    while changed and iter < 32:
+    while changed and iter < 256:
         changed = false
         iter = iter + 1
         var bi: i64 = 0
@@ -459,7 +459,7 @@ fn check_func_borrow(src: *const u8, pc: &cfg::ProgramCFG, fidx: i64, summary: &
                                 ti = ti - 1
 
                 elif sk == cfg::op_return():
-                    // 引用逃逸检查 (WON-MEM-003)：禁止返回指向局部变量的引用
+                    // 引用逃逸检查 (WON-MEM-003)：禁止返回指向局部变量的引用（直接临时引用或局部载体变量）
                     if stmp > 0:
                         var ti2: i64 = temp_cnt - 1
                         while ti2 >= 0:
@@ -469,6 +469,11 @@ fn check_func_borrow(src: *const u8, pc: &cfg::ProgramCFG, fidx: i64, summary: &
                                     emit_borrow_err(&mut (*rep), src, soff, "WON-MEM-003", "cannot return reference to local variable")
                                 break
                             ti2 = ti2 - 1
+                    elif pid >= 0:
+                        let rsym_ret = cfg::place_root_sym(pc, pid)
+                        let lidx_ret = find_local_idx(pc, lst, lcnt, rsym_ret)
+                        if lidx_ret >= 0 and vec::i64buf_get(&loc_orig, lidx_ret as u64) == origin_local():
+                            emit_borrow_err(&mut (*rep), src, soff, "WON-MEM-003", "cannot return reference to local variable")
 
                 elif sk == cfg::op_call():
                     // 函数调用完成后释放未绑定到局部变量的临时参数借用 (csym == 0)
