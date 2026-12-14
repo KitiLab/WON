@@ -1,0 +1,55 @@
+#import <won_rt.h>
+
+// v1.3 标准随机数库 (std::rand::rand)
+// 提供可复现 SplitMix64 伪随机数生成器与操作系统密码学安全随机源 (CSPRNG)
+
+pub struct Rng:
+    pub var state: u64
+
+pub fn rng_seeded(seed: u64) -> Rng:
+    return Rng { state: seed }
+
+pub fn rng_from_os() -> Rng:
+    var s: u64 = 0
+    var ok: bool = false
+    unsafe:
+        ok = won_rt::won_rt_rand_os_u64(&mut s)
+    if not ok or s == 0:
+        unsafe:
+            s = won_rt::won_rt_time_monotonic_ns() as u64
+    return Rng { state: s }
+
+pub fn rng_next_u64(r: &mut Rng) -> u64:
+    r.state = r.state + 11400714819323198485
+    var z: u64 = r.state
+    z = (z ^ (z >> 30)) * 13787848793156543929
+    z = (z ^ (z >> 27)) * 10723151780598845931
+    return z ^ (z >> 31)
+
+pub fn rng_next_i64(r: &mut Rng) -> i64:
+    return rng_next_u64(&mut (*r)) as i64
+
+pub fn rng_range_i64(r: &mut Rng, low: i64, high: i64) -> i64:
+    if high <= low:
+        return low
+    let span = (high - low) as u64
+    let v = rng_next_u64(&mut (*r)) % span
+    return low + (v as i64)
+
+pub fn rng_next_bool(r: &mut Rng) -> bool:
+    return (rng_next_u64(&mut (*r)) & 1) == 1
+
+pub fn os_random_u64() -> Option[u64]:
+    var v: u64 = 0
+    var ok: bool = false
+    unsafe:
+        ok = won_rt::won_rt_rand_os_u64(&mut v)
+    if ok:
+        return Some(v)
+    return None
+
+pub fn os_random_bytes(buf: *mut u8, len: u64) -> bool:
+    var ok: bool = false
+    unsafe:
+        ok = won_rt::won_rt_rand_os_bytes(buf, len)
+    return ok

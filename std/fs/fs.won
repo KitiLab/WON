@@ -1,0 +1,101 @@
+#import <won_rt.h>
+import std::strings::string
+
+// v1.3 扩展文件系统库 (std::fs::fs)
+// 基于 String 自动 LIFO Drop，提供目录遍历、元数据查询、读写追加、重命名、删除与临时路径
+
+pub fn exists(path: &str) -> bool:
+    var ok: bool = false
+    unsafe:
+        ok = won_rt::won_rt_file_exists(path.as_bytes().as_ptr(), path.len() as u64)
+    return ok
+
+pub fn is_file(path: &str) -> bool:
+    var ok: bool = false
+    unsafe:
+        ok = won_rt::won_rt_fs_is_file(path.as_bytes().as_ptr(), path.len() as u64)
+    return ok
+
+pub fn is_dir(path: &str) -> bool:
+    var ok: bool = false
+    unsafe:
+        ok = won_rt::won_rt_fs_is_dir(path.as_bytes().as_ptr(), path.len() as u64)
+    return ok
+
+pub fn file_size(path: &str) -> i64:
+    var sz: i64 = -1
+    unsafe:
+        sz = won_rt::won_rt_fs_file_size(path.as_bytes().as_ptr(), path.len() as u64)
+    return sz
+
+pub fn mkdir_all(path: &str) -> bool:
+    var rc: i32 = -1
+    unsafe:
+        rc = won_rt::won_rt_mkdir_p(path.as_bytes().as_ptr(), path.len() as u64)
+    return rc == 0
+
+pub fn remove(path: &str) -> bool:
+    var rc: i32 = -1
+    unsafe:
+        rc = won_rt::won_rt_fs_remove(path.as_bytes().as_ptr(), path.len() as u64)
+    return rc == 0
+
+pub fn rename_path(old_path: &str, new_path: &str) -> bool:
+    var rc: i32 = -1
+    unsafe:
+        rc = won_rt::won_rt_fs_rename(old_path.as_bytes().as_ptr(), old_path.len() as u64, new_path.as_bytes().as_ptr(), new_path.len() as u64)
+    return rc == 0
+
+pub fn write_string(path: &str, content: &str) -> bool:
+    var rc: i32 = -1
+    unsafe:
+        rc = won_rt::won_rt_file_write(path.as_bytes().as_ptr(), path.len() as u64, content.as_bytes().as_ptr(), content.len() as u64)
+    return rc == 0
+
+pub fn append_string(path: &str, content: &str) -> bool:
+    var rc: i32 = -1
+    unsafe:
+        rc = won_rt::won_rt_fs_append(path.as_bytes().as_ptr(), path.len() as u64, content.as_bytes().as_ptr(), content.len() as u64)
+    return rc == 0
+
+pub fn read_to_string(path: &str) -> string::String:
+    var out_len: u64 = 0
+    var out_ptr: *mut u8 = 0 as *mut u8
+    var is_null: bool = true
+    unsafe:
+        out_ptr = won_rt::won_rt_file_read(path.as_bytes().as_ptr(), path.len() as u64, &mut out_len)
+        is_null = won_rt::won_rt_ptr_is_null(out_ptr as *const unit)
+    if is_null:
+        return string::string_new()
+    let s = string::string_from_bytes(out_ptr as *const u8, out_len)
+    unsafe:
+        won_rt::won_rt_free(out_ptr as *mut unit)
+    return s
+
+pub fn list_dir_text(path: &str) -> string::String:
+    var out_len: u64 = 0
+    var out_ptr: *mut u8 = 0 as *mut u8
+    var is_null: bool = true
+    unsafe:
+        out_ptr = won_rt::won_rt_fs_list_dir(path.as_bytes().as_ptr(), path.len() as u64, &mut out_len)
+        is_null = won_rt::won_rt_ptr_is_null(out_ptr as *const unit)
+    if is_null:
+        return string::string_new()
+    let s = string::string_from_bytes(out_ptr as *const u8, out_len)
+    unsafe:
+        won_rt::won_rt_free(out_ptr as *mut unit)
+    return s
+
+pub fn temp_path(prefix: &str) -> string::String:
+    var out_len: u64 = 0
+    var out_ptr: *mut u8 = 0 as *mut u8
+    var is_null: bool = true
+    unsafe:
+        out_ptr = won_rt::won_rt_fs_temp_path(prefix.as_bytes().as_ptr(), prefix.len() as u64, &mut out_len)
+        is_null = won_rt::won_rt_ptr_is_null(out_ptr as *const unit)
+    if is_null:
+        return string::string_new()
+    let s = string::string_from_bytes(out_ptr as *const u8, out_len)
+    unsafe:
+        won_rt::won_rt_free(out_ptr as *mut unit)
+    return s

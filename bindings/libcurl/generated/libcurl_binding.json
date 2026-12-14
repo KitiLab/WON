@@ -1,0 +1,37 @@
+{
+  "binding_version": "1.3",
+  "library": "libcurl",
+  "header": "curl/curl.h",
+  "runtime_header": "std/runtime/won_curl_rt.h",
+  "load_modes": ["dlopen", "direct(-DWON_CURL_DIRECT -lcurl)"],
+  "functions": [
+    {
+      "name": "won_curl_easy_init",
+      "ownership": "opaque_handle",
+      "release_fn": "won_curl_easy_cleanup",
+      "nullability": "nullable",
+      "thread_safety": "unsync",
+      "variadic": false,
+      "requires_unsafe": true
+    },
+    {
+      "name": "curl_easy_setopt",
+      "ownership": "borrow_mut",
+      "callback_lifetime": "sync_scoped",
+      "nullability": "non_null",
+      "thread_safety": "unsync",
+      "variadic": true,
+      "requires_unsafe": true
+    },
+    {
+      "name": "won_curl_perform",
+      "ownership": "owned_return",
+      "release_fn": "won_rt_free",
+      "callback_lifetime": "sync_scoped",
+      "nullability": "nullable",
+      "thread_safety": "unsync",
+      "variadic": false,
+      "requires_unsafe": true
+    }
+  ]
+}

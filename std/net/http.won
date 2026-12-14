@@ -1,0 +1,229 @@
+#import <won_rt.h>
+import std::core::memory
+import std::net::tcp
+import std::strings::string
+import std::strings::utf8
+
+// v1.3 零依赖 HTTP/1.1 客户端与服务端 (std::net::http)
+// 基于 std::net::tcp 与 String 自动 LIFO Drop 实现，支持并发服务与 JSON API
+
+pub struct HttpRequest:
+    pub var method: string::String
+    pub var path: string::String
+    pub var body: string::String
+    pub var content_length: i64
+    pub var valid: bool
+
+impl Drop for HttpRequest:
+    fn drop(self: &mut HttpRequest):
+        string::string_free(&mut (self.method))
+        string::string_free(&mut (self.path))
+        string::string_free(&mut (self.body))
+        self.valid = false
+
+pub struct HttpResponse:
+    pub var status: i32
+    pub var body: string::String
+    pub var ok: bool
+
+impl Drop for HttpResponse:
+    fn drop(self: &mut HttpResponse):
+        string::string_free(&mut (self.body))
+        self.ok = false
+
+fn status_reason(status: i32) -> &str:
+    if status == 200:
+        return "OK"
+    if status == 201:
+        return "Created"
+    if status == 204:
+        return "No Content"
+    if status == 400:
+        return "Bad Request"
+    if status == 404:
+        return "Not Found"
+    if status == 405:
+        return "Method Not Allowed"
+    if status == 500:
+        return "Internal Server Error"
+    return "OK"
+
+fn find_header_end(ptr: *const u8, len: u64) -> i64:
+    if len < 4:
+        return -1
+    var i: u64 = 0
+    while i + 3 < len:
+        if memory::read_byte(ptr, i) == 13 and memory::read_byte(ptr, i + 1) == 10 and memory::read_byte(ptr, i + 2) == 13 and memory::read_byte(ptr, i + 3) == 10:
+            return i as i64
+        i = i + 1
+    return -1
+
+fn to_lower_ascii(b: u8) -> u8:
+    if b >= 65 and b <= 90:
+        return b + 32
+    return b
+
+fn ascii_eq_ci(a: *const u8, b: *const u8, n: u64) -> bool:
+    var i: u64 = 0
+    while i < n:
+        if to_lower_ascii(memory::read_byte(a, i)) != to_lower_ascii(memory::read_byte(b, i)):
+            return false
+        i = i + 1
+    return true
+
+fn parse_content_length(hdr_ptr: *const u8, hdr_len: u64) -> i64:
+    let needle = "content-length:"
+    let nptr = needle.as_bytes().as_ptr()
+    let nlen = needle.len() as u64
+    var i: u64 = 0
+    while i < hdr_len:
+        var line_end = i
+        while line_end < hdr_len and memory::read_byte(hdr_ptr, line_end) != 10:
+            line_end = line_end + 1
+        var clean_end = line_end
+        if clean_end > i and memory::read_byte(hdr_ptr, clean_end - 1) == 13:
+            clean_end = clean_end - 1
+        if clean_end - i >= nlen:
+            var lp: *const u8 = hdr_ptr
+            unsafe:
+                lp = won_rt::won_rt_ptr_add(hdr_ptr as *mut unit, i) as *const u8
+            if ascii_eq_ci(lp, nptr, nlen):
+                var pos = i + nlen
+                while pos < clean_end and (memory::read_byte(hdr_ptr, pos) == 32 or memory::read_byte(hdr_ptr, pos) == 9):
+                    pos = pos + 1
+                var vp: *const u8 = hdr_ptr
+                unsafe:
+                    vp = won_rt::won_rt_ptr_add(hdr_ptr as *mut unit, pos) as *const u8
+                var v: i64 = 0
+                var ok: bool = false
+                unsafe:
+                    ok = won_rt::won_rt_parse_i64(vp, clean_end - pos, &mut v)
+                if ok and v >= 0:
+                    return v
+        i = line_end + 1
+    return 0
+
+pub fn http_read_request(fd: i32) -> HttpRequest:
+    var raw = string::string_new()
+    let tmp = memory::alloc_bytes(4096)
+    if memory::is_null_ptr(tmp as *const u8):
+        return HttpRequest { method: string::string_new(), path: string::string_new(), body: string::string_new(), content_length: 0, valid: false }
+    var hdr_end: i64 = -1
+    while raw.len < 65536:
+        let n = tcp::tcp_recv(fd, tmp, 4096)
+        if n <= 0:
+            break
+        let _ = string::string_push_bytes(&mut raw, tmp as *const u8, n as u64)
+        hdr_end = find_header_end(raw.ptr as *const u8, raw.len)
+        if hdr_end >= 0:
+            break
+    if hdr_end < 0:
+        memory::free_bytes(tmp)
+        return HttpRequest { method: string::string_new(), path: string::string_new(), body: string::string_new(), content_length: 0, valid: false }
+    let body_start = (hdr_end as u64) + 4
+    let clen = parse_content_length(raw.ptr as *const u8, hdr_end as u64)
+    while clen > 0 and (raw.len - body_start) < (clen as u64) and raw.len < 1048576:
+        let n = tcp::tcp_recv(fd, tmp, 4096)
+        if n <= 0:
+            break
+        let _ = string::string_push_bytes(&mut raw, tmp as *const u8, n as u64)
+    memory::free_bytes(tmp)
+
+    // 解析请求行: METHOD PATH HTTP/1.x
+    var sp1: u64 = 0
+    while sp1 < (hdr_end as u64) and memory::read_byte(raw.ptr as *const u8, sp1) != 32:
+        sp1 = sp1 + 1
+    var sp2 = sp1 + 1
+    while sp2 < (hdr_end as u64) and memory::read_byte(raw.ptr as *const u8, sp2) != 32 and memory::read_byte(raw.ptr as *const u8, sp2) != 13:
+        sp2 = sp2 + 1
+    if sp1 == 0 or sp2 <= sp1 + 1:
+        return HttpRequest { method: string::string_new(), path: string::string_new(), body: string::string_new(), content_length: 0, valid: false }
+    var out = HttpRequest { method: string::string_new(), path: string::string_new(), body: string::string_new(), content_length: clen, valid: true }
+    let _ = string::string_push_bytes(&mut (out.method), raw.ptr as *const u8, sp1)
+    var path_ptr: *const u8 = raw.ptr as *const u8
+    unsafe:
+        path_ptr = won_rt::won_rt_ptr_add(raw.ptr as *mut unit, sp1 + 1) as *const u8
+    let _ = string::string_push_bytes(&mut (out.path), path_ptr, sp2 - (sp1 + 1))
+    if raw.len > body_start:
+        var blen = raw.len - body_start
+        if clen > 0 and (clen as u64) < blen:
+            blen = clen as u64
+        var bptr: *const u8 = raw.ptr as *const u8
+        unsafe:
+            bptr = won_rt::won_rt_ptr_add(raw.ptr as *mut unit, body_start) as *const u8
+        let _ = string::string_push_bytes(&mut (out.body), bptr, blen)
+    return out
+
+pub fn http_write_response(fd: i32, status: i32, content_type: &str, body: &str) -> bool:
+    var resp = string::string_from("HTTP/1.1 ")
+    let _ = string::string_push_i64(&mut resp, status as i64)
+    let _ = string::string_push_str(&mut resp, " ")
+    let _ = string::string_push_str(&mut resp, status_reason(status))
+    let _ = string::string_push_str(&mut resp, "\r\nContent-Type: ")
+    let _ = string::string_push_str(&mut resp, content_type)
+    let _ = string::string_push_str(&mut resp, "\r\nContent-Length: ")
+    let _ = string::string_push_i64(&mut resp, body.len() as i64)
+    let _ = string::string_push_str(&mut resp, "\r\nConnection: close\r\n\r\n")
+    let _ = string::string_push_str(&mut resp, body)
+    return tcp::tcp_send_all(fd, resp.ptr as *const u8, resp.len)
+
+pub fn http_write_json(fd: i32, status: i32, json_body: &str) -> bool:
+    return http_write_response(fd, status, "application/json", json_body)
+
+pub fn http_request(method: &str, host: &str, port: i32, path: &str, content_type: &str, body: &str, timeout_ms: i32) -> HttpResponse:
+    let fd = tcp::tcp_connect_host(host, port, timeout_ms)
+    if fd < 0:
+        return HttpResponse { status: 0, body: string::string_new(), ok: false }
+    var req = string::string_from(method)
+    let _ = string::string_push_str(&mut req, " ")
+    let _ = string::string_push_str(&mut req, path)
+    let _ = string::string_push_str(&mut req, " HTTP/1.1\r\nHost: ")
+    let _ = string::string_push_str(&mut req, host)
+    let _ = string::string_push_str(&mut req, "\r\nConnection: close\r\n")
+    if (body.len() as u64) > 0:
+        let _ = string::string_push_str(&mut req, "Content-Type: ")
+        let _ = string::string_push_str(&mut req, content_type)
+        let _ = string::string_push_str(&mut req, "\r\nContent-Length: ")
+        let _ = string::string_push_i64(&mut req, body.len() as i64)
+        let _ = string::string_push_str(&mut req, "\r\n")
+    let _ = string::string_push_str(&mut req, "\r\n")
+    if (body.len() as u64) > 0:
+        let _ = string::string_push_str(&mut req, body)
+    if not tcp::tcp_send_all(fd, req.ptr as *const u8, req.len):
+        tcp::tcp_close(fd)
+        return HttpResponse { status: 0, body: string::string_new(), ok: false }
+    let raw = tcp::tcp_recv_all(fd, 1048576)
+    tcp::tcp_close(fd)
+    let hdr_end = find_header_end(raw.ptr as *const u8, raw.len)
+    if hdr_end < 0:
+        return HttpResponse { status: 0, body: string::string_new(), ok: false }
+    // 解析状态码: HTTP/1.1 200 OK
+    var sp1: u64 = 0
+    while sp1 < (hdr_end as u64) and memory::read_byte(raw.ptr as *const u8, sp1) != 32:
+        sp1 = sp1 + 1
+    var st_start = sp1 + 1
+    var st_end = st_start
+    while st_end < (hdr_end as u64) and memory::read_byte(raw.ptr as *const u8, st_end) >= 48 and memory::read_byte(raw.ptr as *const u8, st_end) <= 57:
+        st_end = st_end + 1
+    var st_code: i64 = 0
+    var parsed: bool = false
+    if st_end > st_start:
+        var stp: *const u8 = raw.ptr as *const u8
+        unsafe:
+            stp = won_rt::won_rt_ptr_add(raw.ptr as *mut unit, st_start) as *const u8
+        unsafe:
+            parsed = won_rt::won_rt_parse_i64(stp, st_end - st_start, &mut st_code)
+    let body_start = (hdr_end as u64) + 4
+    var out = HttpResponse { status: st_code as i32, body: string::string_new(), ok: parsed }
+    if raw.len > body_start:
+        var bptr: *const u8 = raw.ptr as *const u8
+        unsafe:
+            bptr = won_rt::won_rt_ptr_add(raw.ptr as *mut unit, body_start) as *const u8
+        let _ = string::string_push_bytes(&mut (out.body), bptr, raw.len - body_start)
+    return out
+
+pub fn http_get(host: &str, port: i32, path: &str) -> HttpResponse:
+    return http_request("GET", host, port, path, "", "", 5000)
+
+pub fn http_post_json(host: &str, port: i32, path: &str, json_body: &str) -> HttpResponse:
+    return http_request("POST", host, port, path, "application/json", json_body, 5000)

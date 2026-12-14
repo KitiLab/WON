@@ -1,0 +1,3 @@
+bindgen_stage2: valid=true fail_closed=true contracts=true
+sqlite: avail=true ver_nonempty=true ok=true
+libcurl: avail=true ver_nonempty=true ok=true

@@ -1,0 +1,83 @@
+import std::json::json
+import std::net::tcp
+import std::net::http
+import std::strings::string
+import std::sync::sync
+import bindings::sqlite::sqlite
+import bindings::libcurl::curl
+
+// v1.3 旗舰示例：并发 HTTP/1.1 + SQLite JSON API 服务，并同时以 std::net::http 与 bindings::libcurl 端到端校验
+
+fn api_server_worker(listen_fd: i64) -> i64:
+    let db = sqlite::open(":memory:")
+    if not db.ok:
+        return 1
+    let _ = sqlite::exec(&db, "CREATE TABLE tasks (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL);")
+    let l = tcp::TcpListener { fd: listen_fd as i32, port: 0 }
+    // 处理 2 个请求：1) POST /tasks 写入 SQLite；2) GET /tasks 查询列表
+    for step in 0..2:
+        let cfd = tcp::tcp_accept(&l)
+        if cfd < 0:
+            return 2
+        let req = http::http_read_request(cfd)
+        if req.valid and string::string_eq_str(&(req.method), "POST") and string::string_eq_str(&(req.path), "/tasks"):
+            let doc = json::parse(req.body.as_str())
+            if json::doc_is_ok(&doc):
+                let title = json::as_string(&doc, json::object_get(&doc, json::doc_root(&doc), "title"))
+                let ins = sqlite::prepare(&db, "INSERT INTO tasks (title) VALUES (?1);")
+                let _ = sqlite::bind_text(&ins, 1, title.as_str())
+                let _ = sqlite::step_done(&ins)
+                let rid = sqlite::last_insert_rowid(&db)
+                var out_doc = json::doc_new()
+                let obj = json::new_object(&mut out_doc)
+                let n_id = json::new_int(&mut out_doc, rid)
+                let _ = json::object_set(&mut out_doc, obj, "id", n_id)
+                let n_title = json::new_str(&mut out_doc, title.as_str())
+                let _ = json::object_set(&mut out_doc, obj, "title", n_title)
+                json::doc_set_root(&mut out_doc, obj)
+                let body = json::stringify(&out_doc)
+                let _ = http::http_write_json(cfd, 201, body.as_str())
+            else:
+                let _ = http::http_write_json(cfd, 400, "{\"error\":\"invalid_json\"}")
+        elif req.valid and string::string_eq_str(&(req.method), "GET") and string::string_eq_str(&(req.path), "/tasks"):
+            var out_doc = json::doc_new()
+            let arr = json::new_array(&mut out_doc)
+            let sel = sqlite::prepare(&db, "SELECT id, title FROM tasks ORDER BY id ASC;")
+            while sqlite::step_row(&sel):
+                let item = json::new_object(&mut out_doc)
+                let n_iid = json::new_int(&mut out_doc, sqlite::col_i64(&sel, 0))
+                let _ = json::object_set(&mut out_doc, item, "id", n_iid)
+                let t = sqlite::col_text(&sel, 1)
+                let n_t = json::new_str(&mut out_doc, t.as_str())
+                let _ = json::object_set(&mut out_doc, item, "title", n_t)
+                let _ = json::array_push(&mut out_doc, arr, item)
+            json::doc_set_root(&mut out_doc, arr)
+            let body = json::stringify(&out_doc)
+            let _ = http::http_write_json(cfd, 200, body.as_str())
+        else:
+            let _ = http::http_write_json(cfd, 404, "{\"error\":\"not_found\"}")
+        tcp::tcp_close(cfd)
+    return 0
+
+fn main() -> i32:
+    let listener = tcp::tcp_listen_host("127.0.0.1", 0)
+    let lfd = listener.fd as i64
+    let port = listener.port
+    var r1 = http::HttpResponse { status: 0, body: string::string_new(), ok: false }
+    var r2 = curl::CurlResponse { status: 0, body: string::string_new(), ok: false }
+    var url = string::string_from("http://127.0.0.1:")
+    let _ = string::string_push_i64(&mut url, port as i64)
+    let _ = string::string_push_str(&mut url, "/tasks")
+    let client = curl::client_new()
+    scope s:
+        s.spawn:
+            let _ = api_server_worker(lfd)
+        // 1. 使用内置零依赖 std::net::http 发送 POST /tasks
+        r1 = http::http_post_json("127.0.0.1", port, "/tasks", "{\"title\":\"ship_won_v1_3\"}")
+        // 2. 使用官方 bindings::libcurl 发送 GET /tasks
+        r2 = curl::get(&client, url.as_str())
+    tcp::tcp_close(listener.fd)
+    println(f"api_demo: post={r1.status} get={r2.status} list={r2.body.as_str()}")
+    if r1.status == 201 and r2.status == 200:
+        return 0
+    return 1

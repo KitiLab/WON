@@ -1,0 +1,153 @@
+#import <won_rt.h>
+#import <won_sqlite_rt.h>
+import std::strings::string
+
+// v1.3 官方 SQLite3 安全封装 (bindings::sqlite::sqlite)
+// 基于不透明句柄 (opaque_handle) 与自动 LIFO Drop 管理 sqlite3* / sqlite3_stmt* 生命周期
+
+pub struct Database:
+    pub var handle: *mut unit
+    pub var ok: bool
+
+impl Drop for Database:
+    fn drop(self: &mut Database):
+        var is_null: bool = true
+        unsafe:
+            is_null = won_rt::won_rt_ptr_is_null(self.handle as *const unit)
+        if not is_null:
+            unsafe:
+                let _ = won_sqlite_rt::won_sqlite_close(self.handle)
+            self.handle = 0 as *mut unit
+        self.ok = false
+
+pub struct Statement:
+    pub var handle: *mut unit
+    pub var ok: bool
+
+impl Drop for Statement:
+    fn drop(self: &mut Statement):
+        var is_null: bool = true
+        unsafe:
+            is_null = won_rt::won_rt_ptr_is_null(self.handle as *const unit)
+        if not is_null:
+            unsafe:
+                let _ = won_sqlite_rt::won_sqlite_finalize(self.handle)
+            self.handle = 0 as *mut unit
+        self.ok = false
+
+pub fn is_available() -> bool:
+    var ok: bool = false
+    unsafe:
+        ok = won_sqlite_rt::won_sqlite_available()
+    return ok
+
+pub fn version() -> string::String:
+    var out_len: u64 = 0
+    var out_ptr: *mut u8 = 0 as *mut u8
+    var is_null: bool = true
+    unsafe:
+        out_ptr = won_sqlite_rt::won_sqlite_version(&mut out_len)
+        is_null = won_rt::won_rt_ptr_is_null(out_ptr as *const unit)
+    if is_null:
+        return string::string_new()
+    let s = string::string_from_bytes(out_ptr as *const u8, out_len)
+    unsafe:
+        won_rt::won_rt_free(out_ptr as *mut unit)
+    return s
+
+pub fn open(path: &str) -> Database:
+    var h: *mut unit = 0 as *mut unit
+    var is_null: bool = true
+    unsafe:
+        h = won_sqlite_rt::won_sqlite_open(path.as_bytes().as_ptr(), path.len() as u64)
+        is_null = won_rt::won_rt_ptr_is_null(h as *const unit)
+    return Database { handle: h, ok: not is_null }
+
+pub fn exec(db: &Database, sql: &str) -> bool:
+    if not db.ok:
+        return false
+    var rc: i32 = -1
+    unsafe:
+        rc = won_sqlite_rt::won_sqlite_exec(db.handle, sql.as_bytes().as_ptr(), sql.len() as u64)
+    return rc == 0
+
+pub fn prepare(db: &Database, sql: &str) -> Statement:
+    if not db.ok:
+        return Statement { handle: 0 as *mut unit, ok: false }
+    var st: *mut unit = 0 as *mut unit
+    var is_null: bool = true
+    unsafe:
+        st = won_sqlite_rt::won_sqlite_prepare(db.handle, sql.as_bytes().as_ptr(), sql.len() as u64)
+        is_null = won_rt::won_rt_ptr_is_null(st as *const unit)
+    return Statement { handle: st, ok: not is_null }
+
+pub fn bind_i64(st: &Statement, idx: i32, val: i64) -> bool:
+    if not st.ok:
+        return false
+    var rc: i32 = -1
+    unsafe:
+        rc = won_sqlite_rt::won_sqlite_bind_i64(st.handle, idx, val)
+    return rc == 0
+
+pub fn bind_text(st: &Statement, idx: i32, text: &str) -> bool:
+    if not st.ok:
+        return false
+    var rc: i32 = -1
+    unsafe:
+        rc = won_sqlite_rt::won_sqlite_bind_text(st.handle, idx, text.as_bytes().as_ptr(), text.len() as u64)
+    return rc == 0
+
+// 返回值: 100 = SQLITE_ROW, 101 = SQLITE_DONE, 其他为错误码
+pub fn step(st: &Statement) -> i32:
+    if not st.ok:
+        return -1
+    var rc: i32 = -1
+    unsafe:
+        rc = won_sqlite_rt::won_sqlite_step(st.handle)
+    return rc
+
+pub fn step_row(st: &Statement) -> bool:
+    return step(st) == 100
+
+pub fn step_done(st: &Statement) -> bool:
+    return step(st) == 101
+
+pub fn col_i64(st: &Statement, col: i32) -> i64:
+    if not st.ok:
+        return 0
+    var v: i64 = 0
+    unsafe:
+        v = won_sqlite_rt::won_sqlite_column_i64(st.handle, col)
+    return v
+
+pub fn col_text(st: &Statement, col: i32) -> string::String:
+    if not st.ok:
+        return string::string_new()
+    var out_len: u64 = 0
+    var out_ptr: *mut u8 = 0 as *mut u8
+    var is_null: bool = true
+    unsafe:
+        out_ptr = won_sqlite_rt::won_sqlite_column_text(st.handle, col, &mut out_len)
+        is_null = won_rt::won_rt_ptr_is_null(out_ptr as *const unit)
+    if is_null:
+        return string::string_new()
+    let s = string::string_from_bytes(out_ptr as *const u8, out_len)
+    unsafe:
+        won_rt::won_rt_free(out_ptr as *mut unit)
+    return s
+
+pub fn changes(db: &Database) -> i32:
+    if not db.ok:
+        return 0
+    var c: i32 = 0
+    unsafe:
+        c = won_sqlite_rt::won_sqlite_changes(db.handle)
+    return c
+
+pub fn last_insert_rowid(db: &Database) -> i64:
+    if not db.ok:
+        return 0
+    var id: i64 = 0
+    unsafe:
+        id = won_sqlite_rt::won_sqlite_last_insert_rowid(db.handle)
+    return id

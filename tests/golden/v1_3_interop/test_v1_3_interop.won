@@ -1,0 +1,118 @@
+import compiler::wonc::bindgen::bindgen
+import compiler::wonc::diagnostics::diag
+import std::fs::fs
+import std::json::json
+import std::net::tcp
+import std::net::http
+import std::strings::string
+import std::sync::sync
+import bindings::sqlite::sqlite
+import bindings::libcurl::curl
+
+// v1.3 C Interop Stage 2 + 官方 bindings/sqlite 与 bindings/libcurl 黄金测试
+
+fn test_bindgen_stage2():
+    var rep = diag::report_new()
+    var cat = bindgen::catalog_new(1001)
+    // 1. 合法 Stage 2 函数（不透明句柄 + 明确 release_fn + 线程安全契约）
+    let f_open = bindgen::catalog_add_stage2_fn(
+        &mut cat, "won_sqlite_open", bindgen::ffi_opaque_handle(), "won_sqlite_close", -1,
+        false, bindgen::null_nullable(), bindgen::thread_sync(), true, &mut rep
+    )
+    // 2. 合法变参函数（显式 requires_unsafe=true）+ 同步回调
+    let f_setopt = bindgen::catalog_add_stage2_fn(
+        &mut cat, "curl_easy_setopt", bindgen::ffi_borrow_mut(), "", 0,
+        true, bindgen::null_non_null(), bindgen::thread_unsync(), true, &mut rep
+    )
+    let cb_ok = bindgen::catalog_add_callback(&mut cat, f_setopt, 2, bindgen::cb_sync_scoped(), false, &mut rep)
+    let ts_open = bindgen::catalog_lookup_thread_safety(&cat, "won_sqlite_open")
+    let valid_ok = f_open >= 0 and f_setopt >= 0 and cb_ok and ts_open == bindgen::thread_sync() and rep.count == 0
+
+    // 3. Fail-Closed: 变参函数未标记 requires_unsafe 必须拒绝 (WON-FFI-006)
+    let bad_var = bindgen::catalog_add_stage2_fn(
+        &mut cat, "bad_printf", bindgen::ffi_borrow(), "", 0,
+        true, bindgen::null_non_null(), bindgen::thread_unsync(), false, &mut rep
+    )
+    // 4. Fail-Closed: 逃逸回调未标记 requires_unsafe 必须拒绝 (WON-FFI-005)
+    let bad_cb = bindgen::catalog_add_callback(&mut cat, f_open, 1, bindgen::cb_foreign_thread(), false, &mut rep)
+    let fail_closed_ok = bad_var < 0 and not bad_cb and rep.count == 2
+
+    bindgen::catalog_free(&mut cat)
+    diag::report_free(&mut rep)
+
+    // 5. 校验官方 bindings/sqlite 与 bindings/libcurl 的 Stage 2 JSON 契约文件
+    var jrep = diag::report_new()
+    let sq_json = fs::read_to_string("bindings/sqlite/generated/sqlite_binding.json")
+    let cu_json = fs::read_to_string("bindings/libcurl/generated/libcurl_binding.json")
+    let sq_cnt = bindgen::validate_stage2_contract_json(sq_json.ptr as *const u8, sq_json.len, &mut jrep)
+    let cu_cnt = bindgen::validate_stage2_contract_json(cu_json.ptr as *const u8, cu_json.len, &mut jrep)
+    let contracts_ok = sq_cnt >= 12 and cu_cnt >= 10 and jrep.count == 0
+    diag::report_free(&mut jrep)
+    println(f"bindgen_stage2: valid={valid_ok} fail_closed={fail_closed_ok} contracts={contracts_ok}")
+
+fn test_sqlite_binding():
+    let avail = sqlite::is_available()
+    let ver = sqlite::version()
+    let db = sqlite::open(":memory:")
+    let created = sqlite::exec(&db, "CREATE TABLE items (id INTEGER PRIMARY KEY, name TEXT NOT NULL, qty INTEGER NOT NULL);")
+    let ins = sqlite::prepare(&db, "INSERT INTO items (name, qty) VALUES (?1, ?2);")
+    let b1 = sqlite::bind_text(&ins, 1, "widget")
+    let b2 = sqlite::bind_i64(&ins, 2, 42)
+    let inserted = sqlite::step_done(&ins)
+    let rowid = sqlite::last_insert_rowid(&db)
+
+    let sel = sqlite::prepare(&db, "SELECT id, name, qty FROM items WHERE id = ?1;")
+    let _ = sqlite::bind_i64(&sel, 1, rowid)
+    let has_row = sqlite::step_row(&sel)
+    let got_id = sqlite::col_i64(&sel, 0)
+    let got_name = sqlite::col_text(&sel, 1)
+    let got_qty = sqlite::col_i64(&sel, 2)
+    let name_ok = string::string_eq_str(&got_name, "widget")
+    let ver_ok = ver.len > 0
+    let sq_ok = db.ok and created and b1 and b2 and inserted and has_row and got_id == 1 and name_ok and got_qty == 42
+    println(f"sqlite: avail={avail} ver_nonempty={ver_ok} ok={sq_ok}")
+
+fn curl_target_server(listen_fd: i64) -> i64:
+    let l = tcp::TcpListener { fd: listen_fd as i32, port: 0 }
+    let cfd = tcp::tcp_accept(&l)
+    if cfd < 0:
+        return 1
+    let req = http::http_read_request(cfd)
+    if req.valid and string::string_eq_str(&(req.path), "/health"):
+        let _ = http::http_write_json(cfd, 200, "{\"service\":\"won\",\"curl\":\"ok\"}")
+        tcp::tcp_close(cfd)
+        return 0
+    let _ = http::http_write_json(cfd, 404, "{\"error\":\"not_found\"}")
+    tcp::tcp_close(cfd)
+    return 1
+
+fn test_libcurl_binding():
+    let avail = curl::is_available()
+    let ver = curl::version()
+    let listener = tcp::tcp_listen_host("127.0.0.1", 0)
+    let lfd = listener.fd as i64
+    let port = listener.port
+    var url = string::string_from("http://127.0.0.1:")
+    let _ = string::string_push_i64(&mut url, port as i64)
+    let _ = string::string_push_str(&mut url, "/health")
+    let client = curl::client_new()
+    var resp = curl::CurlResponse { status: 0, body: string::string_new(), ok: false }
+    scope s:
+        s.spawn:
+            let _ = curl_target_server(lfd)
+        resp = curl::get(&client, url.as_str())
+    tcp::tcp_close(listener.fd)
+    let resp_ok = resp.ok
+    let resp_status = resp.status
+    let doc = json::parse(resp.body.as_str())
+    let svc = json::as_string(&doc, json::object_get(&doc, json::doc_root(&doc), "service"))
+    let svc_ok = string::string_eq_str(&svc, "won")
+    let cver_ok = ver.len > 0
+    let cok = client.ok and resp_ok and resp_status == 200 and svc_ok
+    println(f"libcurl: avail={avail} ver_nonempty={cver_ok} ok={cok}")
+
+fn main() -> i32:
+    test_bindgen_stage2()
+    test_sqlite_binding()
+    test_libcurl_binding()
+    return 0

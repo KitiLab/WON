@@ -1,0 +1,45 @@
+{
+  "binding_version": "1.3",
+  "library": "sqlite3",
+  "header": "sqlite3.h",
+  "runtime_header": "std/runtime/won_sqlite_rt.h",
+  "load_modes": ["dlopen", "direct(-DWON_SQLITE_DIRECT -lsqlite3)"],
+  "functions": [
+    {
+      "name": "won_sqlite_open",
+      "ownership": "opaque_handle",
+      "release_fn": "won_sqlite_close",
+      "nullability": "nullable",
+      "thread_safety": "sync",
+      "variadic": false,
+      "requires_unsafe": true
+    },
+    {
+      "name": "won_sqlite_prepare",
+      "ownership": "opaque_handle",
+      "release_fn": "won_sqlite_finalize",
+      "nullability": "nullable",
+      "thread_safety": "unsync",
+      "variadic": false,
+      "requires_unsafe": true
+    },
+    {
+      "name": "won_sqlite_exec",
+      "ownership": "borrow",
+      "callback_lifetime": "sync_scoped",
+      "nullability": "non_null",
+      "thread_safety": "sync",
+      "variadic": false,
+      "requires_unsafe": true
+    },
+    {
+      "name": "won_sqlite_column_text",
+      "ownership": "owned_return",
+      "release_fn": "won_rt_free",
+      "nullability": "nullable",
+      "thread_safety": "unsync",
+      "variadic": false,
+      "requires_unsafe": true
+    }
+  ]
+}

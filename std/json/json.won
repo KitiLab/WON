@@ -1,4 +1,34 @@
 #import <won_rt.h>
+import std::collections::vec
+import std::core::memory
+import std::strings::string
+import std::strings::utf8
+
+// v1.3 完整 RFC 8259 JSON 解析器与序列化器 (std::json::json)
+// 采用 Arena 托管 DOM (JsonDoc) 与自动 LIFO Drop，支持任意嵌套对象/数组且零内存泄漏
+
+// ==================== 1. 节点类型常量与向后兼容辅助 ====================
+
+pub fn kind_null() -> i64:
+    return 0
+
+pub fn kind_bool() -> i64:
+    return 1
+
+pub fn kind_int() -> i64:
+    return 2
+
+pub fn kind_float() -> i64:
+    return 3
+
+pub fn kind_string() -> i64:
+    return 4
+
+pub fn kind_array() -> i64:
+    return 5
+
+pub fn kind_object() -> i64:
+    return 6
 
 pub fn needs_json_escape(b: u8) -> bool:
     return b == 34 or b == 92 or b == 10 or b == 13 or b == 9 or b < 32
@@ -16,3 +46,639 @@ pub fn escaped_len(ptr: *const u8, len: u64) -> u64:
             total = total + 1
         i = i + 1
     return total
+
+// ==================== 2. Arena DOM 结构与自动 Drop ====================
+
+// nodes: 每节点 6 个 i64 [kind, val_a, val_b, first_child, last_child, count]
+// next_sibling: 每节点 1 个 i64 (数组链表下一节点索引，-1 表示结束)
+// entries: 每对象条目 4 个 i64 [key_off, key_len, val_node, next_entry]
+pub struct JsonDoc:
+    pub var nodes: vec::I64Buf
+    pub var next_sibling: vec::I64Buf
+    pub var entries: vec::I64Buf
+    pub var str_buf: vec::ByteBuf
+    pub var node_count: i64
+    pub var entry_count: i64
+    pub var root: i64
+    pub var err_code: i32
+    pub var err_pos: u64
+
+impl Drop for JsonDoc:
+    fn drop(self: &mut JsonDoc):
+        vec::i64buf_free(&mut (self.nodes))
+        vec::i64buf_free(&mut (self.next_sibling))
+        vec::i64buf_free(&mut (self.entries))
+        vec::bytebuf_free(&mut (self.str_buf))
+        self.node_count = 0
+        self.entry_count = 0
+        self.root = -1
+
+pub fn doc_new() -> JsonDoc:
+    return JsonDoc {
+        nodes: vec::i64buf_new(),
+        next_sibling: vec::i64buf_new(),
+        entries: vec::i64buf_new(),
+        str_buf: vec::bytebuf_new(),
+        node_count: 0,
+        entry_count: 0,
+        root: -1,
+        err_code: 0,
+        err_pos: 0,
+    }
+
+pub fn doc_is_ok(doc: &JsonDoc) -> bool:
+    return doc.err_code == 0 and doc.root >= 0
+
+pub fn doc_root(doc: &JsonDoc) -> i64:
+    return doc.root
+
+pub fn doc_err_code(doc: &JsonDoc) -> i32:
+    return doc.err_code
+
+pub fn doc_err_pos(doc: &JsonDoc) -> u64:
+    return doc.err_pos
+
+pub fn doc_set_root(doc: &mut JsonDoc, id: i64):
+    doc.root = id
+    return
+
+// ==================== 3. 节点构造与构建器 API ====================
+
+fn alloc_node(doc: &mut JsonDoc, k: i64, va: i64, vb: i64) -> i64:
+    let id = doc.node_count
+    vec::i64buf_push(&mut (doc.nodes), k)
+    vec::i64buf_push(&mut (doc.nodes), va)
+    vec::i64buf_push(&mut (doc.nodes), vb)
+    vec::i64buf_push(&mut (doc.nodes), -1)
+    vec::i64buf_push(&mut (doc.nodes), -1)
+    vec::i64buf_push(&mut (doc.nodes), 0)
+    vec::i64buf_push(&mut (doc.next_sibling), -1)
+    doc.node_count = doc.node_count + 1
+    return id
+
+fn push_arena_bytes(doc: &mut JsonDoc, ptr: *const u8, len: u64) -> i64:
+    let off = doc.str_buf.len as i64
+    if len > 0:
+        let _ = vec::bytebuf_append(&mut (doc.str_buf), ptr, len)
+    return off
+
+pub fn new_null(doc: &mut JsonDoc) -> i64:
+    return alloc_node(&mut (*doc), kind_null(), 0, 0)
+
+pub fn new_bool(doc: &mut JsonDoc, v: bool) -> i64:
+    var b: i64 = 0
+    if v:
+        b = 1
+    return alloc_node(&mut (*doc), kind_bool(), b, 0)
+
+pub fn new_int(doc: &mut JsonDoc, v: i64) -> i64:
+    return alloc_node(&mut (*doc), kind_int(), v, 0)
+
+pub fn new_float_text(doc: &mut JsonDoc, text: &str) -> i64:
+    let len = text.len() as u64
+    let off = push_arena_bytes(&mut (*doc), text.as_bytes().as_ptr(), len)
+    return alloc_node(&mut (*doc), kind_float(), off, len as i64)
+
+pub fn new_str(doc: &mut JsonDoc, text: &str) -> i64:
+    let len = text.len() as u64
+    let off = push_arena_bytes(&mut (*doc), text.as_bytes().as_ptr(), len)
+    return alloc_node(&mut (*doc), kind_string(), off, len as i64)
+
+pub fn new_array(doc: &mut JsonDoc) -> i64:
+    return alloc_node(&mut (*doc), kind_array(), 0, 0)
+
+pub fn new_object(doc: &mut JsonDoc) -> i64:
+    return alloc_node(&mut (*doc), kind_object(), 0, 0)
+
+pub fn array_push(doc: &mut JsonDoc, arr_id: i64, child_id: i64) -> bool:
+    if arr_id < 0 or arr_id >= doc.node_count or child_id < 0 or child_id >= doc.node_count:
+        return false
+    if vec::i64buf_get(&(doc.nodes), (arr_id * 6) as u64) != kind_array():
+        return false
+    let first = vec::i64buf_get(&(doc.nodes), (arr_id * 6 + 3) as u64)
+    let last = vec::i64buf_get(&(doc.nodes), (arr_id * 6 + 4) as u64)
+    let cnt = vec::i64buf_get(&(doc.nodes), (arr_id * 6 + 5) as u64)
+    if first < 0:
+        vec::i64buf_set(&mut (doc.nodes), (arr_id * 6 + 3) as u64, child_id)
+        vec::i64buf_set(&mut (doc.nodes), (arr_id * 6 + 4) as u64, child_id)
+    else:
+        vec::i64buf_set(&mut (doc.next_sibling), last as u64, child_id)
+        vec::i64buf_set(&mut (doc.nodes), (arr_id * 6 + 4) as u64, child_id)
+    vec::i64buf_set(&mut (doc.nodes), (arr_id * 6 + 5) as u64, cnt + 1)
+    return true
+
+fn object_add_entry_span(doc: &mut JsonDoc, obj_id: i64, koff: i64, klen: i64, val_id: i64) -> bool:
+    if obj_id < 0 or obj_id >= doc.node_count or val_id < 0 or val_id >= doc.node_count:
+        return false
+    if vec::i64buf_get(&(doc.nodes), (obj_id * 6) as u64) != kind_object():
+        return false
+    let eid = doc.entry_count
+    vec::i64buf_push(&mut (doc.entries), koff)
+    vec::i64buf_push(&mut (doc.entries), klen)
+    vec::i64buf_push(&mut (doc.entries), val_id)
+    vec::i64buf_push(&mut (doc.entries), -1)
+    doc.entry_count = doc.entry_count + 1
+    let first = vec::i64buf_get(&(doc.nodes), (obj_id * 6 + 3) as u64)
+    let last = vec::i64buf_get(&(doc.nodes), (obj_id * 6 + 4) as u64)
+    let cnt = vec::i64buf_get(&(doc.nodes), (obj_id * 6 + 5) as u64)
+    if first < 0:
+        vec::i64buf_set(&mut (doc.nodes), (obj_id * 6 + 3) as u64, eid)
+        vec::i64buf_set(&mut (doc.nodes), (obj_id * 6 + 4) as u64, eid)
+    else:
+        vec::i64buf_set(&mut (doc.entries), (last * 4 + 3) as u64, eid)
+        vec::i64buf_set(&mut (doc.nodes), (obj_id * 6 + 4) as u64, eid)
+    vec::i64buf_set(&mut (doc.nodes), (obj_id * 6 + 5) as u64, cnt + 1)
+    return true
+
+pub fn object_set(doc: &mut JsonDoc, obj_id: i64, key: &str, val_id: i64) -> bool:
+    let klen = key.len() as u64
+    let koff = push_arena_bytes(&mut (*doc), key.as_bytes().as_ptr(), klen)
+    return object_add_entry_span(&mut (*doc), obj_id, koff, klen as i64, val_id)
+
+// ==================== 4. 节点查询 API ====================
+
+pub fn node_kind(doc: &JsonDoc, id: i64) -> i64:
+    if id < 0 or id >= doc.node_count:
+        return -1
+    return vec::i64buf_get(&(doc.nodes), (id * 6) as u64)
+
+pub fn as_bool(doc: &JsonDoc, id: i64) -> Option[bool]:
+    if node_kind(doc, id) != kind_bool():
+        return None
+    return Some(vec::i64buf_get(&(doc.nodes), (id * 6 + 1) as u64) != 0)
+
+pub fn as_i64(doc: &JsonDoc, id: i64) -> Option[i64]:
+    if node_kind(doc, id) != kind_int():
+        return None
+    return Some(vec::i64buf_get(&(doc.nodes), (id * 6 + 1) as u64))
+
+pub fn as_f64(doc: &JsonDoc, id: i64) -> Option[f64]:
+    let k = node_kind(doc, id)
+    if k == kind_int():
+        return Some(vec::i64buf_get(&(doc.nodes), (id * 6 + 1) as u64) as f64)
+    if k != kind_float():
+        return None
+    let off = vec::i64buf_get(&(doc.nodes), (id * 6 + 1) as u64) as u64
+    let len = vec::i64buf_get(&(doc.nodes), (id * 6 + 2) as u64) as u64
+    var out: f64 = 0.0
+    var ok: bool = false
+    unsafe:
+        let p = won_rt::won_rt_ptr_add(doc.str_buf.ptr as *mut unit, off) as *const u8
+        ok = won_rt::won_rt_parse_f64(p, len, &mut out)
+    if ok:
+        return Some(out)
+    return None
+
+pub fn as_string(doc: &JsonDoc, id: i64) -> string::String:
+    if node_kind(doc, id) != kind_string():
+        return string::string_new()
+    let off = vec::i64buf_get(&(doc.nodes), (id * 6 + 1) as u64) as u64
+    let len = vec::i64buf_get(&(doc.nodes), (id * 6 + 2) as u64) as u64
+    if len == 0:
+        return string::string_new()
+    var p: *const u8 = doc.str_buf.ptr as *const u8
+    unsafe:
+        p = won_rt::won_rt_ptr_add(doc.str_buf.ptr as *mut unit, off) as *const u8
+    return string::string_from_bytes(p, len)
+
+pub fn array_len(doc: &JsonDoc, arr_id: i64) -> i64:
+    if node_kind(doc, arr_id) != kind_array():
+        return 0
+    return vec::i64buf_get(&(doc.nodes), (arr_id * 6 + 5) as u64)
+
+pub fn array_get(doc: &JsonDoc, arr_id: i64, idx: i64) -> i64:
+    if node_kind(doc, arr_id) != kind_array() or idx < 0:
+        return -1
+    var cur = vec::i64buf_get(&(doc.nodes), (arr_id * 6 + 3) as u64)
+    var i: i64 = 0
+    while cur >= 0:
+        if i == idx:
+            return cur
+        cur = vec::i64buf_get(&(doc.next_sibling), cur as u64)
+        i = i + 1
+    return -1
+
+pub fn object_len(doc: &JsonDoc, obj_id: i64) -> i64:
+    if node_kind(doc, obj_id) != kind_object():
+        return 0
+    return vec::i64buf_get(&(doc.nodes), (obj_id * 6 + 5) as u64)
+
+pub fn object_get(doc: &JsonDoc, obj_id: i64, key: &str) -> i64:
+    if node_kind(doc, obj_id) != kind_object():
+        return -1
+    let kptr = key.as_bytes().as_ptr()
+    let klen = key.len() as u64
+    var cur = vec::i64buf_get(&(doc.nodes), (obj_id * 6 + 3) as u64)
+    var found: i64 = -1
+    while cur >= 0:
+        let eo = vec::i64buf_get(&(doc.entries), (cur * 4) as u64) as u64
+        let el = vec::i64buf_get(&(doc.entries), (cur * 4 + 1) as u64) as u64
+        if el == klen:
+            var ep: *const u8 = doc.str_buf.ptr as *const u8
+            if el > 0:
+                unsafe:
+                    ep = won_rt::won_rt_ptr_add(doc.str_buf.ptr as *mut unit, eo) as *const u8
+            if utf8::bytes_equal(ep, el, kptr, klen):
+                found = vec::i64buf_get(&(doc.entries), (cur * 4 + 2) as u64)
+        cur = vec::i64buf_get(&(doc.entries), (cur * 4 + 3) as u64)
+    return found
+
+// ==================== 5. 递归下降 RFC 8259 解析器 ====================
+
+struct JsonParser:
+    var src: *const u8
+    var len: u64
+    var pos: u64
+    var depth: i32
+
+fn jp_peek(p: &JsonParser) -> u8:
+    if p.pos >= p.len:
+        return 0 as u8
+    return memory::read_byte(p.src, p.pos)
+
+fn jp_skip_ws(p: &mut JsonParser):
+    while p.pos < p.len:
+        let b = memory::read_byte(p.src, p.pos)
+        if b == 32 or b == 9 or b == 10 or b == 13:
+            p.pos = p.pos + 1
+        else:
+            break
+    return
+
+fn jp_fail(doc: &mut JsonDoc, p: &JsonParser, code: i32) -> i64:
+    if doc.err_code == 0:
+        doc.err_code = code
+        doc.err_pos = p.pos
+    return -1
+
+fn hex_val(b: u8) -> i32:
+    if b >= 48 and b <= 57:
+        return (b - 48) as i32
+    if b >= 65 and b <= 70:
+        return (b - 55) as i32
+    if b >= 97 and b <= 102:
+        return (b - 87) as i32
+    return -1
+
+fn jp_parse_string_into_arena(doc: &mut JsonDoc, p: &mut JsonParser, out_off: &mut i64, out_len: &mut i64) -> bool:
+    if jp_peek(&(*p)) != 34:
+        let _ = jp_fail(&mut (*doc), &(*p), 10)
+        return false
+    p.pos = p.pos + 1
+    let start_off = doc.str_buf.len
+    while p.pos < p.len:
+        let b = memory::read_byte(p.src, p.pos)
+        if b == 34:
+            p.pos = p.pos + 1
+            *out_off = start_off as i64
+            *out_len = (doc.str_buf.len - start_off) as i64
+            return true
+        if b < 32:
+            let _ = jp_fail(&mut (*doc), &(*p), 11)
+            return false
+        if b == 92:
+            p.pos = p.pos + 1
+            if p.pos >= p.len:
+                let _ = jp_fail(&mut (*doc), &(*p), 12)
+                return false
+            let esc = memory::read_byte(p.src, p.pos)
+            p.pos = p.pos + 1
+            if esc == 34:
+                vec::bytebuf_push(&mut (doc.str_buf), 34 as u8)
+            elif esc == 92:
+                vec::bytebuf_push(&mut (doc.str_buf), 92 as u8)
+            elif esc == 47:
+                vec::bytebuf_push(&mut (doc.str_buf), 47 as u8)
+            elif esc == 98:
+                vec::bytebuf_push(&mut (doc.str_buf), 8 as u8)
+            elif esc == 102:
+                vec::bytebuf_push(&mut (doc.str_buf), 12 as u8)
+            elif esc == 110:
+                vec::bytebuf_push(&mut (doc.str_buf), 10 as u8)
+            elif esc == 114:
+                vec::bytebuf_push(&mut (doc.str_buf), 13 as u8)
+            elif esc == 116:
+                vec::bytebuf_push(&mut (doc.str_buf), 9 as u8)
+            elif esc == 117:
+                if p.pos + 4 > p.len:
+                    let _ = jp_fail(&mut (*doc), &(*p), 13)
+                    return false
+                let h0 = hex_val(memory::read_byte(p.src, p.pos))
+                let h1 = hex_val(memory::read_byte(p.src, p.pos + 1))
+                let h2 = hex_val(memory::read_byte(p.src, p.pos + 2))
+                let h3 = hex_val(memory::read_byte(p.src, p.pos + 3))
+                if h0 < 0 or h1 < 0 or h2 < 0 or h3 < 0:
+                    let _ = jp_fail(&mut (*doc), &(*p), 14)
+                    return false
+                p.pos = p.pos + 4
+                let cp = (h0 << 12) | (h1 << 8) | (h2 << 4) | h3
+                if cp < 128:
+                    vec::bytebuf_push(&mut (doc.str_buf), cp as u8)
+                elif cp < 2048:
+                    vec::bytebuf_push(&mut (doc.str_buf), (192 | (cp >> 6)) as u8)
+                    vec::bytebuf_push(&mut (doc.str_buf), (128 | (cp & 63)) as u8)
+                else:
+                    vec::bytebuf_push(&mut (doc.str_buf), (224 | (cp >> 12)) as u8)
+                    vec::bytebuf_push(&mut (doc.str_buf), (128 | ((cp >> 6) & 63)) as u8)
+                    vec::bytebuf_push(&mut (doc.str_buf), (128 | (cp & 63)) as u8)
+            else:
+                let _ = jp_fail(&mut (*doc), &(*p), 15)
+                return false
+        else:
+            vec::bytebuf_push(&mut (doc.str_buf), b)
+            p.pos = p.pos + 1
+    let _ = jp_fail(&mut (*doc), &(*p), 16)
+    return false
+
+fn jp_match_lit(p: &mut JsonParser, lit: &str) -> bool:
+    let n = lit.len() as u64
+    if p.pos + n > p.len:
+        return false
+    var sub: *const u8 = p.src
+    unsafe:
+        sub = won_rt::won_rt_ptr_add(p.src as *mut unit, p.pos) as *const u8
+    if utf8::bytes_equal(sub, n, lit.as_bytes().as_ptr(), n):
+        p.pos = p.pos + n
+        return true
+    return false
+
+fn jp_parse_number(doc: &mut JsonDoc, p: &mut JsonParser) -> i64:
+    let st = p.pos
+    var is_float = false
+    if p.pos < p.len and memory::read_byte(p.src, p.pos) == 45:
+        p.pos = p.pos + 1
+    if p.pos >= p.len:
+        return jp_fail(&mut (*doc), &(*p), 20)
+    let first_d = memory::read_byte(p.src, p.pos)
+    if first_d == 48:
+        p.pos = p.pos + 1
+    elif first_d >= 49 and first_d <= 57:
+        while p.pos < p.len:
+            let d = memory::read_byte(p.src, p.pos)
+            if d >= 48 and d <= 57:
+                p.pos = p.pos + 1
+            else:
+                break
+    else:
+        return jp_fail(&mut (*doc), &(*p), 21)
+    if p.pos < p.len and memory::read_byte(p.src, p.pos) == 46:
+        is_float = true
+        p.pos = p.pos + 1
+        let fstart = p.pos
+        while p.pos < p.len:
+            let d = memory::read_byte(p.src, p.pos)
+            if d >= 48 and d <= 57:
+                p.pos = p.pos + 1
+            else:
+                break
+        if p.pos == fstart:
+            return jp_fail(&mut (*doc), &(*p), 22)
+    if p.pos < p.len:
+        let eb = memory::read_byte(p.src, p.pos)
+        if eb == 101 or eb == 69:
+            is_float = true
+            p.pos = p.pos + 1
+            if p.pos < p.len:
+                let sb = memory::read_byte(p.src, p.pos)
+                if sb == 43 or sb == 45:
+                    p.pos = p.pos + 1
+            let estart = p.pos
+            while p.pos < p.len:
+                let d = memory::read_byte(p.src, p.pos)
+                if d >= 48 and d <= 57:
+                    p.pos = p.pos + 1
+                else:
+                    break
+            if p.pos == estart:
+                return jp_fail(&mut (*doc), &(*p), 23)
+    let nlen = p.pos - st
+    var nptr: *const u8 = p.src
+    unsafe:
+        nptr = won_rt::won_rt_ptr_add(p.src as *mut unit, st) as *const u8
+    if not is_float:
+        var iv: i64 = 0
+        var ok: bool = false
+        unsafe:
+            ok = won_rt::won_rt_parse_i64(nptr, nlen, &mut iv)
+        if ok:
+            return new_int(&mut (*doc), iv)
+    var fv: f64 = 0.0
+    var fok: bool = false
+    unsafe:
+        fok = won_rt::won_rt_parse_f64(nptr, nlen, &mut fv)
+    if not fok:
+        return jp_fail(&mut (*doc), &(*p), 24)
+    let off = push_arena_bytes(&mut (*doc), nptr, nlen)
+    return alloc_node(&mut (*doc), kind_float(), off, nlen as i64)
+
+fn jp_parse_value(doc: &mut JsonDoc, p: &mut JsonParser) -> i64:
+    if p.depth > 128:
+        return jp_fail(&mut (*doc), &(*p), 30)
+    jp_skip_ws(&mut (*p))
+    if p.pos >= p.len:
+        return jp_fail(&mut (*doc), &(*p), 1)
+    let b = jp_peek(&(*p))
+    if b == 110:
+        if jp_match_lit(&mut (*p), "null"):
+            return new_null(&mut (*doc))
+        return jp_fail(&mut (*doc), &(*p), 2)
+    if b == 116:
+        if jp_match_lit(&mut (*p), "true"):
+            return new_bool(&mut (*doc), true)
+        return jp_fail(&mut (*doc), &(*p), 3)
+    if b == 102:
+        if jp_match_lit(&mut (*p), "false"):
+            return new_bool(&mut (*doc), false)
+        return jp_fail(&mut (*doc), &(*p), 4)
+    if b == 34:
+        var off: i64 = 0
+        var slen: i64 = 0
+        if not jp_parse_string_into_arena(&mut (*doc), &mut (*p), &mut off, &mut slen):
+            return -1
+        return alloc_node(&mut (*doc), kind_string(), off, slen)
+    if b == 91:
+        p.pos = p.pos + 1
+        p.depth = p.depth + 1
+        let arr = new_array(&mut (*doc))
+        jp_skip_ws(&mut (*p))
+        if jp_peek(&(*p)) == 93:
+            p.pos = p.pos + 1
+            p.depth = p.depth - 1
+            return arr
+        while true:
+            let elem = jp_parse_value(&mut (*doc), &mut (*p))
+            if elem < 0:
+                return -1
+            let _ = array_push(&mut (*doc), arr, elem)
+            jp_skip_ws(&mut (*p))
+            let sep = jp_peek(&(*p))
+            if sep == 44:
+                p.pos = p.pos + 1
+                continue
+            if sep == 93:
+                p.pos = p.pos + 1
+                p.depth = p.depth - 1
+                return arr
+            return jp_fail(&mut (*doc), &(*p), 31)
+    if b == 123:
+        p.pos = p.pos + 1
+        p.depth = p.depth + 1
+        let obj = new_object(&mut (*doc))
+        jp_skip_ws(&mut (*p))
+        if jp_peek(&(*p)) == 125:
+            p.pos = p.pos + 1
+            p.depth = p.depth - 1
+            return obj
+        while true:
+            jp_skip_ws(&mut (*p))
+            var koff: i64 = 0
+            var klen: i64 = 0
+            if not jp_parse_string_into_arena(&mut (*doc), &mut (*p), &mut koff, &mut klen):
+                return -1
+            jp_skip_ws(&mut (*p))
+            if jp_peek(&(*p)) != 58:
+                return jp_fail(&mut (*doc), &(*p), 32)
+            p.pos = p.pos + 1
+            let val = jp_parse_value(&mut (*doc), &mut (*p))
+            if val < 0:
+                return -1
+            let _ = object_add_entry_span(&mut (*doc), obj, koff, klen, val)
+            jp_skip_ws(&mut (*p))
+            let sep = jp_peek(&(*p))
+            if sep == 44:
+                p.pos = p.pos + 1
+                continue
+            if sep == 125:
+                p.pos = p.pos + 1
+                p.depth = p.depth - 1
+                return obj
+            return jp_fail(&mut (*doc), &(*p), 33)
+    if b == 45 or (b >= 48 and b <= 57):
+        return jp_parse_number(&mut (*doc), &mut (*p))
+    return jp_fail(&mut (*doc), &(*p), 5)
+
+pub fn parse_bytes(ptr: *const u8, len: u64) -> JsonDoc:
+    var doc = doc_new()
+    var p = JsonParser { src: ptr, len: len, pos: 0, depth: 0 }
+    let root = jp_parse_value(&mut doc, &mut p)
+    if root < 0:
+        doc.root = -1
+        return doc
+    jp_skip_ws(&mut p)
+    if p.pos != p.len:
+        let _ = jp_fail(&mut doc, &p, 40)
+        doc.root = -1
+        return doc
+    doc.root = root
+    return doc
+
+pub fn parse(text: &str) -> JsonDoc:
+    return parse_bytes(text.as_bytes().as_ptr(), text.len() as u64)
+
+// ==================== 6. RFC 8259 序列化器 ====================
+
+fn push_escaped_span(out: &mut string::String, ptr: *const u8, len: u64):
+    let _ = string::string_push_byte(&mut (*out), 34 as u8)
+    var i: u64 = 0
+    while i < len:
+        let b = memory::read_byte(ptr, i)
+        if b == 34:
+            let _ = string::string_push_str(&mut (*out), "\\\"")
+        elif b == 92:
+            let _ = string::string_push_str(&mut (*out), "\\\\")
+        elif b == 10:
+            let _ = string::string_push_str(&mut (*out), "\\n")
+        elif b == 13:
+            let _ = string::string_push_str(&mut (*out), "\\r")
+        elif b == 9:
+            let _ = string::string_push_str(&mut (*out), "\\t")
+        elif b == 8:
+            let _ = string::string_push_str(&mut (*out), "\\b")
+        elif b == 12:
+            let _ = string::string_push_str(&mut (*out), "\\f")
+        elif b < 32:
+            let _ = string::string_push_str(&mut (*out), "\\u00")
+            let hex = "0123456789abcdef"
+            let hptr = hex.as_bytes().as_ptr()
+            let hi = memory::read_byte(hptr, ((b >> 4) & 15) as u64)
+            let lo = memory::read_byte(hptr, (b & 15) as u64)
+            let _ = string::string_push_byte(&mut (*out), hi)
+            let _ = string::string_push_byte(&mut (*out), lo)
+        else:
+            let _ = string::string_push_byte(&mut (*out), b)
+        i = i + 1
+    let _ = string::string_push_byte(&mut (*out), 34 as u8)
+    return
+
+fn stringify_rec(doc: &JsonDoc, id: i64, out: &mut string::String):
+    let k = node_kind(doc, id)
+    if k == kind_null():
+        let _ = string::string_push_str(&mut (*out), "null")
+        return
+    if k == kind_bool():
+        let _ = string::string_push_bool(&mut (*out), vec::i64buf_get(&(doc.nodes), (id * 6 + 1) as u64) != 0)
+        return
+    if k == kind_int():
+        let _ = string::string_push_i64(&mut (*out), vec::i64buf_get(&(doc.nodes), (id * 6 + 1) as u64))
+        return
+    if k == kind_float():
+        let off = vec::i64buf_get(&(doc.nodes), (id * 6 + 1) as u64) as u64
+        let len = vec::i64buf_get(&(doc.nodes), (id * 6 + 2) as u64) as u64
+        if len > 0:
+            var p: *const u8 = doc.str_buf.ptr as *const u8
+            unsafe:
+                p = won_rt::won_rt_ptr_add(doc.str_buf.ptr as *mut unit, off) as *const u8
+            let _ = string::string_push_bytes(&mut (*out), p, len)
+        return
+    if k == kind_string():
+        let off = vec::i64buf_get(&(doc.nodes), (id * 6 + 1) as u64) as u64
+        let len = vec::i64buf_get(&(doc.nodes), (id * 6 + 2) as u64) as u64
+        var p: *const u8 = doc.str_buf.ptr as *const u8
+        if len > 0:
+            unsafe:
+                p = won_rt::won_rt_ptr_add(doc.str_buf.ptr as *mut unit, off) as *const u8
+        push_escaped_span(&mut (*out), p, len)
+        return
+    if k == kind_array():
+        let _ = string::string_push_byte(&mut (*out), 91 as u8)
+        var cur = vec::i64buf_get(&(doc.nodes), (id * 6 + 3) as u64)
+        var first = true
+        while cur >= 0:
+            if not first:
+                let _ = string::string_push_byte(&mut (*out), 44 as u8)
+            stringify_rec(doc, cur, &mut (*out))
+            first = false
+            cur = vec::i64buf_get(&(doc.next_sibling), cur as u64)
+        let _ = string::string_push_byte(&mut (*out), 93 as u8)
+        return
+    if k == kind_object():
+        let _ = string::string_push_byte(&mut (*out), 123 as u8)
+        var cur = vec::i64buf_get(&(doc.nodes), (id * 6 + 3) as u64)
+        var first = true
+        while cur >= 0:
+            if not first:
+                let _ = string::string_push_byte(&mut (*out), 44 as u8)
+            let ko = vec::i64buf_get(&(doc.entries), (cur * 4) as u64) as u64
+            let kl = vec::i64buf_get(&(doc.entries), (cur * 4 + 1) as u64) as u64
+            let vid = vec::i64buf_get(&(doc.entries), (cur * 4 + 2) as u64)
+            var kp: *const u8 = doc.str_buf.ptr as *const u8
+            if kl > 0:
+                unsafe:
+                    kp = won_rt::won_rt_ptr_add(doc.str_buf.ptr as *mut unit, ko) as *const u8
+            push_escaped_span(&mut (*out), kp, kl)
+            let _ = string::string_push_byte(&mut (*out), 58 as u8)
+            stringify_rec(doc, vid, &mut (*out))
+            first = false
+            cur = vec::i64buf_get(&(doc.entries), (cur * 4 + 3) as u64)
+        let _ = string::string_push_byte(&mut (*out), 125 as u8)
+        return
+
+pub fn stringify_node(doc: &JsonDoc, id: i64) -> string::String:
+    var out = string::string_new()
+    stringify_rec(doc, id, &mut out)
+    return out
+
+pub fn stringify(doc: &JsonDoc) -> string::String:
+    if doc.root < 0:
+        return string::string_new()
+    return stringify_node(doc, doc.root)

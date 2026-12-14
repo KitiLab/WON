@@ -3,9 +3,9 @@ import std::collections::vec
 import std::strings::utf8
 import compiler::wonc::diagnostics::diag
 
-// WON 自举 FFI 绑定契约目录与验证器 (WP10)
-// 对应参考实现: compiler/poc/internal/bindgen/contracts.go
-// 严格遵循 Fail-Closed 原则：未在旁路契约中显式声明的 C 函数一律保持 FFIUnknown。
+// WON 自举 FFI 绑定契约目录与验证器 (WP10 + v1.3 C Interop Stage 2)
+// 严格遵循 Fail-Closed 原则：未在旁路契约中显式声明的 C 函数一律保持 FFIUnknown；
+// Stage 2 扩展支持回调函数生命周期、不透明句柄、变参函数、可空性与线程安全契约校验。
 
 // ==================== 1. FFI 所有权契约类别常量 ====================
 
@@ -29,6 +29,34 @@ pub fn ffi_opaque_handle() -> i64:
 
 pub fn ffi_raw_unmanaged() -> i64:
     return 6
+
+// Stage 2: 回调生命周期、可空性与线程安全契约常量
+pub fn cb_none() -> i64:
+    return 0
+
+pub fn cb_sync_scoped() -> i64:
+    return 1
+
+pub fn cb_escaping() -> i64:
+    return 2
+
+pub fn cb_foreign_thread() -> i64:
+    return 3
+
+pub fn null_non_null() -> i64:
+    return 1
+
+pub fn null_nullable() -> i64:
+    return 2
+
+pub fn thread_unsync() -> i64:
+    return 0
+
+pub fn thread_send() -> i64:
+    return 1
+
+pub fn thread_sync() -> i64:
+    return 2
 
 pub fn parse_ownership_kind(ptr: *const u8, length: u64) -> i64:
     let s1 = "owned_transfer"
@@ -54,6 +82,42 @@ pub fn parse_ownership_kind(ptr: *const u8, length: u64) -> i64:
         return ffi_unknown()
     return -1
 
+pub fn parse_callback_lifetime(ptr: *const u8, length: u64) -> i64:
+    let s0 = "none"
+    if utf8::bytes_equal(ptr, length, s0.as_bytes().as_ptr(), s0.len() as u64):
+        return cb_none()
+    let s1 = "sync_scoped"
+    if utf8::bytes_equal(ptr, length, s1.as_bytes().as_ptr(), s1.len() as u64):
+        return cb_sync_scoped()
+    let s2 = "escaping"
+    if utf8::bytes_equal(ptr, length, s2.as_bytes().as_ptr(), s2.len() as u64):
+        return cb_escaping()
+    let s3 = "foreign_thread"
+    if utf8::bytes_equal(ptr, length, s3.as_bytes().as_ptr(), s3.len() as u64):
+        return cb_foreign_thread()
+    return -1
+
+pub fn parse_nullability(ptr: *const u8, length: u64) -> i64:
+    let s1 = "non_null"
+    if utf8::bytes_equal(ptr, length, s1.as_bytes().as_ptr(), s1.len() as u64):
+        return null_non_null()
+    let s2 = "nullable"
+    if utf8::bytes_equal(ptr, length, s2.as_bytes().as_ptr(), s2.len() as u64):
+        return null_nullable()
+    return -1
+
+pub fn parse_thread_safety(ptr: *const u8, length: u64) -> i64:
+    let s0 = "unsync"
+    if utf8::bytes_equal(ptr, length, s0.as_bytes().as_ptr(), s0.len() as u64):
+        return thread_unsync()
+    let s1 = "send"
+    if utf8::bytes_equal(ptr, length, s1.as_bytes().as_ptr(), s1.len() as u64):
+        return thread_send()
+    let s2 = "sync"
+    if utf8::bytes_equal(ptr, length, s2.as_bytes().as_ptr(), s2.len() as u64):
+        return thread_sync()
+    return -1
+
 // ==================== 2. 头文件内容指纹与契约目录 ====================
 
 pub fn header_fingerprint(ptr: *const u8, length: u64) -> u64:
@@ -62,11 +126,16 @@ pub fn header_fingerprint(ptr: *const u8, length: u64) -> u64:
 // FFIContractCatalog:
 // funcs: 每条 6 个 i64 [fn_name_hash, ret_ownership, has_release_fn, borrows_param, param_start, param_count]
 // params: 每条 3 个 i64 [param_index, ownership_kind, has_release_fn]
+// stage2_meta: 每条 4 个 i64 [fn_idx, is_variadic, thread_safety, nullable_ret]
+// callbacks: 每条 4 个 i64 [fn_idx, param_index, cb_lifetime, requires_unsafe]
 pub struct FFIContractCatalog:
     pub var funcs: vec::I64Buf
     pub var fn_count: i64
     pub var params: vec::I64Buf
     pub var param_count: i64
+    pub var stage2_meta: vec::I64Buf
+    pub var callbacks: vec::I64Buf
+    pub var callback_count: i64
     pub var header_hash: u64
     pub var verified: bool
 
@@ -76,6 +145,9 @@ pub fn catalog_new(header_hash: u64) -> FFIContractCatalog:
         fn_count: 0,
         params: vec::i64buf_new(),
         param_count: 0,
+        stage2_meta: vec::i64buf_new(),
+        callbacks: vec::i64buf_new(),
+        callback_count: 0,
         header_hash: header_hash,
         verified: false,
     }
@@ -83,8 +155,11 @@ pub fn catalog_new(header_hash: u64) -> FFIContractCatalog:
 pub fn catalog_free(cat: &mut FFIContractCatalog):
     vec::i64buf_free(&mut (cat.funcs))
     vec::i64buf_free(&mut (cat.params))
+    vec::i64buf_free(&mut (cat.stage2_meta))
+    vec::i64buf_free(&mut (cat.callbacks))
     cat.fn_count = 0
     cat.param_count = 0
+    cat.callback_count = 0
     cat.verified = false
 
 fn emit_ffi_err(rep: &mut diag::DiagReport, code: &str, msg: &str):
@@ -113,8 +188,75 @@ pub fn catalog_add_fn(cat: &mut FFIContractCatalog, fn_name: &str, ret_ownership
     vec::i64buf_push(&mut (cat.funcs), borrows_param)
     vec::i64buf_push(&mut (cat.funcs), cat.param_count)
     vec::i64buf_push(&mut (cat.funcs), 0)
+    vec::i64buf_push(&mut (cat.stage2_meta), fidx)
+    vec::i64buf_push(&mut (cat.stage2_meta), 0)
+    vec::i64buf_push(&mut (cat.stage2_meta), thread_unsync())
+    vec::i64buf_push(&mut (cat.stage2_meta), null_nullable())
     cat.fn_count = cat.fn_count + 1
     return fidx
+
+// Stage 2: 注册带变参/可空性/线程安全约束的 C 函数声明 (Fail-Closed)
+pub fn catalog_add_stage2_fn(
+    cat: &mut FFIContractCatalog,
+    fn_name: &str,
+    ret_ownership: i64,
+    release_fn: &str,
+    borrows_param: i64,
+    is_variadic: bool,
+    nullable_ret: i64,
+    thread_safety: i64,
+    requires_unsafe: bool,
+    rep: &mut diag::DiagReport
+) -> i64:
+    if is_variadic and not requires_unsafe:
+        emit_ffi_err(&mut (*rep), "WON-FFI-006", "variadic C function contract must declare requires_unsafe=true")
+        return -1
+    if nullable_ret != null_non_null() and nullable_ret != null_nullable():
+        emit_ffi_err(&mut (*rep), "WON-FFI-007", "invalid FFI nullability contract value")
+        return -1
+    if thread_safety < thread_unsync() or thread_safety > thread_sync():
+        emit_ffi_err(&mut (*rep), "WON-FFI-007", "invalid FFI thread_safety contract value")
+        return -1
+    let fidx = catalog_add_fn(&mut (*cat), fn_name, ret_ownership, release_fn, borrows_param, &mut (*rep))
+    if fidx < 0:
+        return -1
+    var vflag: i64 = 0
+    if is_variadic:
+        vflag = 1
+    vec::i64buf_set(&mut (cat.stage2_meta), (fidx * 4 + 1) as u64, vflag)
+    vec::i64buf_set(&mut (cat.stage2_meta), (fidx * 4 + 2) as u64, thread_safety)
+    vec::i64buf_set(&mut (cat.stage2_meta), (fidx * 4 + 3) as u64, nullable_ret)
+    return fidx
+
+// Stage 2: 为已注册函数添加回调参数契约 (逃逸或跨线程回调必须显式标记 requires_unsafe)
+pub fn catalog_add_callback(
+    cat: &mut FFIContractCatalog,
+    fidx: i64,
+    param_index: i64,
+    cb_lifetime: i64,
+    requires_unsafe: bool,
+    rep: &mut diag::DiagReport
+) -> bool:
+    if fidx < 0 or fidx >= cat.fn_count:
+        return false
+    if param_index < 0:
+        emit_ffi_err(&mut (*rep), "WON-FFI-003", "FFI callback param_index must be >= 0")
+        return false
+    if cb_lifetime < cb_sync_scoped() or cb_lifetime > cb_foreign_thread():
+        emit_ffi_err(&mut (*rep), "WON-FFI-005", "invalid FFI callback_lifetime value")
+        return false
+    if (cb_lifetime == cb_escaping() or cb_lifetime == cb_foreign_thread()) and not requires_unsafe:
+        emit_ffi_err(&mut (*rep), "WON-FFI-005", "escaping or foreign_thread C callback requires explicit requires_unsafe=true")
+        return false
+    var uflag: i64 = 0
+    if requires_unsafe:
+        uflag = 1
+    vec::i64buf_push(&mut (cat.callbacks), fidx)
+    vec::i64buf_push(&mut (cat.callbacks), param_index)
+    vec::i64buf_push(&mut (cat.callbacks), cb_lifetime)
+    vec::i64buf_push(&mut (cat.callbacks), uflag)
+    cat.callback_count = cat.callback_count + 1
+    return true
 
 // 为已注册的 C 函数追加参数契约 (拒绝负数或重复 param_index)
 pub fn catalog_add_param(cat: &mut FFIContractCatalog, fidx: i64, param_index: i64, ownership: i64, release_fn: &str, rep: &mut diag::DiagReport) -> bool:
@@ -154,6 +296,15 @@ pub fn catalog_lookup_return_ownership(cat: &FFIContractCatalog, fn_name: &str) 
         i = i + 1
     return ffi_unknown()
 
+pub fn catalog_lookup_thread_safety(cat: &FFIContractCatalog, fn_name: &str) -> i64:
+    let h = utf8::fnv1a_64(fn_name.as_bytes().as_ptr(), fn_name.len() as u64) as i64
+    var i: i64 = 0
+    while i < cat.fn_count:
+        if vec::i64buf_get(&(cat.funcs), (i * 6) as u64) == h:
+            return vec::i64buf_get(&(cat.stage2_meta), (i * 4 + 2) as u64)
+        i = i + 1
+    return thread_unsync()
+
 // ==================== 3. JSON 旁路契约扫描校验 (支持 wonc bindings <file.json>) ====================
 
 fn byte_at(src: *const u8, idx: u64) -> u8:
@@ -171,16 +322,13 @@ fn match_at(src: *const u8, slen: u64, pos: u64, pat: &str) -> bool:
         p = won_rt::won_rt_ptr_add(src as *mut unit, pos) as *const u8
     return utf8::bytes_equal(p, plen, pat.as_bytes().as_ptr(), plen)
 
-// 校验绑定 JSON 文件中的 "ownership": "..." 字段全部属于合法契约枚举值
-pub fn validate_contract_json(src: *const u8, slen: u64, rep: &mut diag::DiagReport) -> i64:
-    var checked_count: i64 = 0
+fn validate_json_string_field(src: *const u8, slen: u64, key: &str, mode: i32, rep: &mut diag::DiagReport) -> i64:
+    var checked: i64 = 0
     var pos: u64 = 0
-    let key = "\"ownership\""
     let klen = key.len() as u64
     while pos + klen < slen:
         if match_at(src, slen, pos, key):
             pos = pos + klen
-            // 跳过空白与冒号，找到值字符串引号
             while pos < slen and (byte_at(src, pos) == 32 or byte_at(src, pos) == 9 or byte_at(src, pos) == 10 or byte_at(src, pos) == 13 or byte_at(src, pos) == 58):
                 pos = pos + 1
             if pos < slen and byte_at(src, pos) == 34:
@@ -192,10 +340,47 @@ pub fn validate_contract_json(src: *const u8, slen: u64, rep: &mut diag::DiagRep
                 var vp: *const u8 = src
                 unsafe:
                     vp = won_rt::won_rt_ptr_add(src as *mut unit, vst) as *const u8
-                let okind = parse_ownership_kind(vp, vlen)
-                if okind < 0:
-                    emit_ffi_err(&mut (*rep), "WON-FFI-001", "unknown ownership value in binding JSON contract")
-                    return -1
-                checked_count = checked_count + 1
+                var v: i64 = -1
+                if mode == 0:
+                    v = parse_ownership_kind(vp, vlen)
+                    if v < 0:
+                        emit_ffi_err(&mut (*rep), "WON-FFI-001", "unknown ownership value in binding JSON contract")
+                        return -1
+                elif mode == 1:
+                    v = parse_callback_lifetime(vp, vlen)
+                    if v < 0:
+                        emit_ffi_err(&mut (*rep), "WON-FFI-005", "unknown callback_lifetime value in binding JSON contract")
+                        return -1
+                elif mode == 2:
+                    v = parse_thread_safety(vp, vlen)
+                    if v < 0:
+                        emit_ffi_err(&mut (*rep), "WON-FFI-007", "unknown thread_safety value in binding JSON contract")
+                        return -1
+                elif mode == 3:
+                    v = parse_nullability(vp, vlen)
+                    if v < 0:
+                        emit_ffi_err(&mut (*rep), "WON-FFI-007", "unknown nullability value in binding JSON contract")
+                        return -1
+                checked = checked + 1
         pos = pos + 1
-    return checked_count
+    return checked
+
+// 校验绑定 JSON 文件中的 "ownership": "..." 字段全部属于合法契约枚举值
+pub fn validate_contract_json(src: *const u8, slen: u64, rep: &mut diag::DiagReport) -> i64:
+    return validate_json_string_field(src, slen, "\"ownership\"", 0, &mut (*rep))
+
+// Stage 2: 全面校验所有权、回调生命周期、线程安全与可空性字段
+pub fn validate_stage2_contract_json(src: *const u8, slen: u64, rep: &mut diag::DiagReport) -> i64:
+    let c0 = validate_json_string_field(src, slen, "\"ownership\"", 0, &mut (*rep))
+    if c0 < 0:
+        return -1
+    let c1 = validate_json_string_field(src, slen, "\"callback_lifetime\"", 1, &mut (*rep))
+    if c1 < 0:
+        return -1
+    let c2 = validate_json_string_field(src, slen, "\"thread_safety\"", 2, &mut (*rep))
+    if c2 < 0:
+        return -1
+    let c3 = validate_json_string_field(src, slen, "\"nullability\"", 3, &mut (*rep))
+    if c3 < 0:
+        return -1
+    return c0 + c1 + c2 + c3

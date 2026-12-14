@@ -1,6 +1,6 @@
 # WON Post-v1.0 Desirability & Adoption Roadmap (`v1.1` → `v2.0`)
 
-> **Status**: `ACTIVE` (`v1.0.0-selfhosted`, `v1.1`, and `v1.2` `IMPLEMENTED`; `v1.3`–`v2.0` `PLANNED`)
+> **Status**: `ACTIVE` (`v1.0.0-selfhosted`, `v1.1`, `v1.2`, and `v1.3` `IMPLEMENTED`; `v1.4`–`v2.0` `PLANNED`)
 > **Date**: 2026-12-14
 > **Parent Blueprint**: [Roadmap Overview](../roadmap.md)
 
@@ -21,7 +21,7 @@ Every release preserves the non-negotiable Go-free self-hosted bootstrap converg
 | **v1.0.0** | Self-Hosted & Go-Free Core | Independent compiler, ownership/NLL, Drop, Zero-GIL sync, OS sandbox, zero-IPC CPython | `IMPLEMENTED` |
 | **v1.1** | Developer Joy & Ergonomics | Writing WON feels like Python, not C (`String`, `f"{x}"`, polymorphic `print`/`println`, `..`/`..=` ranges, `not`, `_` discards, `Option`/`Result` helpers) | `IMPLEMENTED` |
 | **v1.2** | Real Generics & Auto-Memory | Monomorphized `Vec[T]`, `HashMap[K, V]`, `Mutex[T]`, `Channel[T]`, `Shared[T]`/`Arc[T]` with automatic LIFO `Drop`, closures, and `scope s:` / `s.spawn:` | `IMPLEMENTED` |
-| **v1.3** | Batteries-Included Stdlib & C Interop | Real `std::json`, `std::net::http`, `std::time`, CLI args + official **SQLite** & **libcurl** bindings | `PLANNED` |
+| **v1.3** | Batteries-Included Stdlib & C Interop | Real `std::json`, `std::net::http`, `std::time`, `std::rand`, `std::fs`, C Interop Stage 2 + official **SQLite** & **libcurl** bindings | `IMPLEMENTED` |
 | **v1.4** | Native `won` CLI, Live `won query` & AI Loop | Single native `won` binary, live TIR semantic queries for LSP/AI agents, rich caret diagnostics | `PLANNED` |
 | **v1.5** | Public Proof & Multi-Platform | Public Rust/Zig/C++/Go/Python benchmark suite, Linux `aarch64` + Windows, 3 flagship showcase apps | `PLANNED` |
 | **v2.0** | Ecosystem & WON Bridge | Package manager (`won add` + lockfile), `.pyi`/Arrow Python interop, first native C++/Rust adapters | `PLANNED` |
@@ -52,7 +52,7 @@ Every release preserves the non-negotiable Go-free self-hosted bootstrap converg
 
 **Exit Gate**: A multi-threaded in-memory key-value store written in safe WON (0 `unsafe`, 0 manual `free`) passes ASan (0 leaks) and TSan (0 races).
 
-## v1.3 — Batteries-Included Stdlib & Flagship C Libraries
+## v1.3 — Batteries-Included Stdlib & Flagship C Libraries (`IMPLEMENTED`)
 
 **Goal**: Enable real CLI tools, HTTP/JSON services, and SQLite apps without raw C wrappers.
 

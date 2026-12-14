@@ -1068,12 +1068,60 @@ fn try_emit_generic_intrinsic(out: &mut vec::ByteBuf, src: *const u8, ar: &ast::
         return true
     return false
 
+fn int_span_gt_i64_max(src: *const u8, off: u64, len: u64) -> bool:
+    // 仅处理纯十进制整数字面量（非 0x/0b/0o），比较是否大于 9223372036854775807
+    if len < 19:
+        return false
+    var p = off
+    var n = len
+    var b0: u8 = 0
+    var b1: u8 = 0
+    unsafe:
+        b0 = won_rt::won_rt_byte_at(src, p)
+        b1 = won_rt::won_rt_byte_at(src, p + 1)
+    if n >= 2 and b0 == 48 and (b1 == 120 or b1 == 88 or b1 == 98 or b1 == 66 or b1 == 111 or b1 == 79):
+        return false
+    while n > 0:
+        var c: u8 = 0
+        unsafe:
+            c = won_rt::won_rt_byte_at(src, p)
+        if c != 48:
+            break
+        p = p + 1
+        n = n - 1
+    if n < 19:
+        return false
+    if n > 19:
+        return true
+    let lim = "9223372036854775807"
+    let lptr = lim.as_bytes().as_ptr()
+    var i: u64 = 0
+    while i < 19:
+        var a: u8 = 0
+        var b: u8 = 0
+        unsafe:
+            a = won_rt::won_rt_byte_at(src, p + i)
+            b = won_rt::won_rt_byte_at(lptr, i)
+        if a > b:
+            return true
+        if a < b:
+            return false
+        i = i + 1
+    return false
+
 fn emit_expr(out: &mut vec::ByteBuf, src: *const u8, ar: &ast::AstArena, prog_id: i64, eid: i64, ret_ty: i64, ptr_vars: &hashmap::HashMapI64, ctx: &mut EmitCtx):
     if eid < 0:
         emit_str(&mut (*out), "0")
         return
     let nk = ast::node_kind(ar, eid)
-    if nk == ast::nk_int() or nk == ast::nk_float():
+    if nk == ast::nk_int():
+        let ioff = ast::node_off(ar, eid)
+        let ilen = ast::node_len(ar, eid)
+        emit_span(&mut (*out), src, ioff, ilen)
+        if ilen >= 19 and int_span_gt_i64_max(src, ioff, ilen):
+            emit_str(&mut (*out), "ULL")
+        return
+    if nk == ast::nk_float():
         emit_span(&mut (*out), src, ast::node_off(ar, eid), ast::node_len(ar, eid))
         return
     if nk == ast::nk_bool():
@@ -1557,7 +1605,7 @@ fn emit_expr(out: &mut vec::ByteBuf, src: *const u8, ar: &ast::AstArena, prog_id
                     ai = ai + 1
                 emit_str(&mut (*out), ")")
                 return
-            if span_eq(src, boff, blen, "won_py_rt") or span_eq(src, boff, blen, "won_sec_rt"):
+            if span_eq(src, boff, blen, "won_py_rt") or span_eq(src, boff, blen, "won_sec_rt") or span_eq(src, boff, blen, "won_sqlite_rt") or span_eq(src, boff, blen, "won_curl_rt"):
                 emit_span(&mut (*out), src, moff, mlen)
                 emit_str(&mut (*out), "(")
                 var ai: u64 = 0
@@ -1718,9 +1766,9 @@ fn emit_expr(out: &mut vec::ByteBuf, src: *const u8, ar: &ast::AstArena, prog_id
             vec::bytebuf_push(&mut (*out), 123 as u8)
             emit_str(&mut (*out), " (const uint8_t*)(")
             emit_expr(&mut (*out), src, ar, prog_id, recv, ret_ty, ptr_vars, &mut (*ctx))
-            emit_str(&mut (*out), ").buf.ptr, (size_t)(")
+            emit_str(&mut (*out), ").ptr, (size_t)(")
             emit_expr(&mut (*out), src, ar, prog_id, recv, ret_ty, ptr_vars, &mut (*ctx))
-            emit_str(&mut (*out), ").buf.len ")
+            emit_str(&mut (*out), ").len ")
             vec::bytebuf_push(&mut (*out), 125 as u8)
             emit_str(&mut (*out), ")")
             return

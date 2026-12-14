@@ -1,0 +1,42 @@
+#import <won_rt.h>
+
+// v1.3 标准时间库 (std::time::time)
+// 提供挂钟时间戳、高精度单调时钟与睡眠原语
+
+pub struct Instant:
+    pub var nanos: i64
+
+pub fn now_unix_ms() -> i64:
+    var ms: i64 = 0
+    unsafe:
+        ms = won_rt::won_rt_time_unix_ms()
+    return ms
+
+pub fn now_unix_ns() -> i64:
+    var ns: i64 = 0
+    unsafe:
+        ns = won_rt::won_rt_time_unix_ns()
+    return ns
+
+pub fn monotonic_ns() -> i64:
+    var ns: i64 = 0
+    unsafe:
+        ns = won_rt::won_rt_time_monotonic_ns()
+    return ns
+
+pub fn instant_now() -> Instant:
+    return Instant { nanos: monotonic_ns() }
+
+pub fn elapsed_ns(start: &Instant) -> i64:
+    let cur = monotonic_ns()
+    if cur < start.nanos:
+        return 0
+    return cur - start.nanos
+
+pub fn elapsed_ms(start: &Instant) -> i64:
+    return elapsed_ns(start) / 1000000
+
+pub fn sleep_ms(ms: u64):
+    unsafe:
+        won_rt::won_rt_time_sleep_ms(ms)
+    return

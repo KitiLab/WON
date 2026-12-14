@@ -27,6 +27,9 @@
 #include <sys/socket.h>
 #include <netinet/in.h>
 #include <arpa/inet.h>
+#include <dirent.h>
+#include <netdb.h>
+#include <sys/time.h>
 #include <sys/resource.h>
 #ifdef __linux__
 #include <sys/prctl.h>
@@ -973,6 +976,385 @@ static inline uint64_t won_rt_arc_dec(uint64_t *rc) {
 
 static inline uint64_t won_rt_arc_load(const uint64_t *rc) {
     return __atomic_load_n(rc, __ATOMIC_ACQUIRE);
+}
+
+
+/* ============================================================================
+ * v1.3 Runtime: Time, Rand (CSPRNG), Extended Filesystem, DNS/TCP/UDP Sockets
+ * ============================================================================ */
+
+static inline int64_t won_rt_time_unix_ms(void) {
+    struct timespec ts;
+    if (clock_gettime(CLOCK_REALTIME, &ts) != 0) return 0;
+    return (int64_t)ts.tv_sec * INT64_C(1000) + (int64_t)(ts.tv_nsec / 1000000L);
+}
+
+static inline int64_t won_rt_time_unix_ns(void) {
+    struct timespec ts;
+    if (clock_gettime(CLOCK_REALTIME, &ts) != 0) return 0;
+    return (int64_t)ts.tv_sec * INT64_C(1000000000) + (int64_t)ts.tv_nsec;
+}
+
+static inline int64_t won_rt_time_monotonic_ns(void) {
+    struct timespec ts;
+    if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0) return 0;
+    return (int64_t)ts.tv_sec * INT64_C(1000000000) + (int64_t)ts.tv_nsec;
+}
+
+static inline void won_rt_time_sleep_ms(uint64_t ms) {
+    struct timespec req;
+    req.tv_sec = (time_t)(ms / 1000ULL);
+    req.tv_nsec = (long)((ms % 1000ULL) * 1000000ULL);
+    while (nanosleep(&req, &req) == -1 && errno == EINTR) {}
+}
+
+static inline bool won_rt_rand_os_bytes(uint8_t *buf, uint64_t len) {
+    if (!buf && len > 0) return false;
+    if (len == 0) return true;
+    int fd = open("/dev/urandom", O_RDONLY);
+    if (fd < 0) return false;
+    uint64_t got = 0;
+    while (got < len) {
+        ssize_t n = read(fd, buf + got, (size_t)(len - got));
+        if (n <= 0) {
+            if (n < 0 && errno == EINTR) continue;
+            close(fd);
+            return false;
+        }
+        got += (uint64_t)n;
+    }
+    close(fd);
+    return true;
+}
+
+static inline bool won_rt_rand_os_u64(uint64_t *out) {
+    if (!out) return false;
+    uint64_t v = 0;
+    if (!won_rt_rand_os_bytes((uint8_t *)&v, sizeof(v))) return false;
+    *out = v;
+    return true;
+}
+
+static inline bool won_rt_fs_is_file(const uint8_t *path, uint64_t plen) {
+    char *cp = won_rt_cstr_dup(path, plen);
+    if (!cp) return false;
+    struct stat st;
+    bool ok = (stat(cp, &st) == 0) && S_ISREG(st.st_mode);
+    free(cp);
+    return ok;
+}
+
+static inline bool won_rt_fs_is_dir(const uint8_t *path, uint64_t plen) {
+    char *cp = won_rt_cstr_dup(path, plen);
+    if (!cp) return false;
+    struct stat st;
+    bool ok = (stat(cp, &st) == 0) && S_ISDIR(st.st_mode);
+    free(cp);
+    return ok;
+}
+
+static inline int64_t won_rt_fs_file_size(const uint8_t *path, uint64_t plen) {
+    char *cp = won_rt_cstr_dup(path, plen);
+    if (!cp) return -1;
+    struct stat st;
+    int64_t sz = (stat(cp, &st) == 0) ? (int64_t)st.st_size : -1;
+    free(cp);
+    return sz;
+}
+
+static inline int32_t won_rt_fs_remove(const uint8_t *path, uint64_t plen) {
+    char *cp = won_rt_cstr_dup(path, plen);
+    if (!cp) return -1;
+    int rc = unlink(cp);
+    if (rc != 0) rc = rmdir(cp);
+    free(cp);
+    return rc == 0 ? 0 : -1;
+}
+
+static inline int32_t won_rt_fs_rename(const uint8_t *oldp, uint64_t olen, const uint8_t *newp, uint64_t nlen) {
+    char *co = won_rt_cstr_dup(oldp, olen);
+    char *cn = won_rt_cstr_dup(newp, nlen);
+    if (!co || !cn) {
+        free(co);
+        free(cn);
+        return -1;
+    }
+    int rc = rename(co, cn);
+    free(co);
+    free(cn);
+    return rc == 0 ? 0 : -1;
+}
+
+static inline int32_t won_rt_fs_append(const uint8_t *path, uint64_t plen, const uint8_t *data, uint64_t dlen) {
+    char *cp = won_rt_cstr_dup(path, plen);
+    if (!cp) return -1;
+    FILE *fp = fopen(cp, "ab");
+    free(cp);
+    if (!fp) return -1;
+    size_t w = (dlen > 0 && data) ? fwrite(data, 1, (size_t)dlen, fp) : 0;
+    int rc = fclose(fp);
+    return (w == (size_t)dlen && rc == 0) ? 0 : -1;
+}
+
+static inline int won_rt_cstr_cmp(const void *a, const void *b) {
+    const char *sa = *(const char *const *)a;
+    const char *sb = *(const char *const *)b;
+    return strcmp(sa, sb);
+}
+
+static inline uint8_t *won_rt_fs_list_dir(const uint8_t *path, uint64_t plen, uint64_t *out_len) {
+    if (out_len) *out_len = 0;
+    char *cp = won_rt_cstr_dup(path, plen);
+    if (!cp) return NULL;
+    DIR *dir = opendir(cp);
+    free(cp);
+    if (!dir) return NULL;
+    char **names = NULL;
+    size_t count = 0, cap = 0;
+    struct dirent *ent = NULL;
+    while ((ent = readdir(dir)) != NULL) {
+        if (strcmp(ent->d_name, ".") == 0 || strcmp(ent->d_name, "..") == 0) continue;
+        if (count == cap) {
+            size_t ncap = cap == 0 ? 16 : cap * 2;
+            char **nn = (char **)realloc(names, ncap * sizeof(char *));
+            if (!nn) break;
+            names = nn;
+            cap = ncap;
+        }
+        size_t nl = strlen(ent->d_name);
+        char *dup = (char *)malloc(nl + 1);
+        if (!dup) break;
+        memcpy(dup, ent->d_name, nl + 1);
+        names[count++] = dup;
+    }
+    closedir(dir);
+    if (count > 1) qsort(names, count, sizeof(char *), won_rt_cstr_cmp);
+    size_t total = 0;
+    for (size_t i = 0; i < count; i++) total += strlen(names[i]) + (i + 1 < count ? 1 : 0);
+    uint8_t *buf = (uint8_t *)malloc(total + 1);
+    if (!buf) {
+        for (size_t i = 0; i < count; i++) free(names[i]);
+        free(names);
+        return NULL;
+    }
+    size_t pos = 0;
+    for (size_t i = 0; i < count; i++) {
+        size_t nl = strlen(names[i]);
+        memcpy(buf + pos, names[i], nl);
+        pos += nl;
+        if (i + 1 < count) buf[pos++] = '\n';
+        free(names[i]);
+    }
+    free(names);
+    buf[pos] = '\0';
+    if (out_len) *out_len = (uint64_t)pos;
+    return buf;
+}
+
+static inline uint8_t *won_rt_fs_temp_path(const uint8_t *prefix, uint64_t plen, uint64_t *out_len) {
+    if (out_len) *out_len = 0;
+    uint64_t r = 0;
+    if (!won_rt_rand_os_u64(&r)) r = (uint64_t)won_rt_time_monotonic_ns();
+    char *cp = won_rt_cstr_dup(prefix, plen);
+    const char *pfx = (cp && cp[0]) ? cp : "won_tmp";
+    char tmp[512];
+    int n = snprintf(tmp, sizeof(tmp), "/tmp/%s_%ld_%016llx", pfx, (long)getpid(), (unsigned long long)r);
+    free(cp);
+    if (n <= 0) return NULL;
+    size_t slen = (size_t)n >= sizeof(tmp) ? sizeof(tmp) - 1 : (size_t)n;
+    uint8_t *buf = (uint8_t *)malloc(slen + 1);
+    if (!buf) return NULL;
+    memcpy(buf, tmp, slen);
+    buf[slen] = '\0';
+    if (out_len) *out_len = (uint64_t)slen;
+    return buf;
+}
+
+static inline int32_t won_rt_tcp_set_timeout(int32_t fd, int32_t read_ms, int32_t write_ms) {
+    if (fd < 0) return -1;
+    if (read_ms >= 0) {
+        struct timeval tv;
+        tv.tv_sec = read_ms / 1000;
+        tv.tv_usec = (read_ms % 1000) * 1000;
+        if (setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv)) != 0) return -1;
+    }
+    if (write_ms >= 0) {
+        struct timeval tv;
+        tv.tv_sec = write_ms / 1000;
+        tv.tv_usec = (write_ms % 1000) * 1000;
+        if (setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv)) != 0) return -1;
+    }
+    return 0;
+}
+
+static inline uint8_t *won_rt_dns_resolve(const uint8_t *host, uint64_t hlen, uint64_t *out_len) {
+    if (out_len) *out_len = 0;
+    char *ch = won_rt_cstr_dup(host, hlen);
+    if (!ch) return NULL;
+    struct addrinfo hints;
+    memset(&hints, 0, sizeof(hints));
+    hints.ai_family = AF_UNSPEC;
+    hints.ai_socktype = SOCK_STREAM;
+    struct addrinfo *res = NULL;
+    int rc = getaddrinfo(ch, NULL, &hints, &res);
+    free(ch);
+    if (rc != 0 || !res) return NULL;
+    char ip[INET6_ADDRSTRLEN];
+    ip[0] = '\0';
+    for (struct addrinfo *p = res; p != NULL; p = p->ai_next) {
+        if (p->ai_family == AF_INET) {
+            struct sockaddr_in *s4 = (struct sockaddr_in *)p->ai_addr;
+            if (inet_ntop(AF_INET, &s4->sin_addr, ip, sizeof(ip))) break;
+        }
+    }
+    if (ip[0] == '\0') {
+        for (struct addrinfo *p = res; p != NULL; p = p->ai_next) {
+            if (p->ai_family == AF_INET6) {
+                struct sockaddr_in6 *s6 = (struct sockaddr_in6 *)p->ai_addr;
+                if (inet_ntop(AF_INET6, &s6->sin6_addr, ip, sizeof(ip))) break;
+            }
+        }
+    }
+    freeaddrinfo(res);
+    if (ip[0] == '\0') return NULL;
+    size_t n = strlen(ip);
+    uint8_t *buf = (uint8_t *)malloc(n + 1);
+    if (!buf) return NULL;
+    memcpy(buf, ip, n + 1);
+    if (out_len) *out_len = (uint64_t)n;
+    return buf;
+}
+
+static inline int32_t won_rt_tcp_listen_host(const uint8_t *host, uint64_t hlen, int32_t port, int32_t *out_port) {
+    char *ch = won_rt_cstr_dup(host, hlen);
+    if (!ch) return -1;
+    char pstr[16];
+    snprintf(pstr, sizeof(pstr), "%d", port);
+    struct addrinfo hints;
+    memset(&hints, 0, sizeof(hints));
+    hints.ai_family = AF_INET;
+    hints.ai_socktype = SOCK_STREAM;
+    hints.ai_flags = AI_PASSIVE;
+    struct addrinfo *res = NULL;
+    int rc = getaddrinfo(ch[0] ? ch : NULL, pstr, &hints, &res);
+    free(ch);
+    if (rc != 0 || !res) return -1;
+    int fd = -1;
+    for (struct addrinfo *p = res; p != NULL; p = p->ai_next) {
+        fd = socket(p->ai_family, p->ai_socktype, p->ai_protocol);
+        if (fd < 0) continue;
+        int opt = 1;
+        setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &opt, sizeof(opt));
+        if (bind(fd, p->ai_addr, p->ai_addrlen) == 0 && listen(fd, 64) == 0) {
+            if (out_port) {
+                struct sockaddr_in addr;
+                socklen_t alen = sizeof(addr);
+                if (getsockname(fd, (struct sockaddr *)&addr, &alen) == 0) {
+                    *out_port = (int32_t)ntohs(addr.sin_port);
+                }
+            }
+            break;
+        }
+        close(fd);
+        fd = -1;
+    }
+    freeaddrinfo(res);
+    return fd;
+}
+
+static inline int32_t won_rt_tcp_connect_host(const uint8_t *host, uint64_t hlen, int32_t port, int32_t timeout_ms) {
+    char *ch = won_rt_cstr_dup(host, hlen);
+    if (!ch) return -1;
+    char pstr[16];
+    snprintf(pstr, sizeof(pstr), "%d", port);
+    struct addrinfo hints;
+    memset(&hints, 0, sizeof(hints));
+    hints.ai_family = AF_UNSPEC;
+    hints.ai_socktype = SOCK_STREAM;
+    struct addrinfo *res = NULL;
+    int rc = getaddrinfo(ch, pstr, &hints, &res);
+    free(ch);
+    if (rc != 0 || !res) return -1;
+    int fd = -1;
+    for (struct addrinfo *p = res; p != NULL; p = p->ai_next) {
+        fd = socket(p->ai_family, p->ai_socktype, p->ai_protocol);
+        if (fd < 0) continue;
+        if (timeout_ms > 0) won_rt_tcp_set_timeout(fd, timeout_ms, timeout_ms);
+        if (connect(fd, p->ai_addr, p->ai_addrlen) == 0) break;
+        close(fd);
+        fd = -1;
+    }
+    freeaddrinfo(res);
+    return fd;
+}
+
+static inline int32_t won_rt_udp_bind(const uint8_t *host, uint64_t hlen, int32_t port, int32_t *out_port) {
+    char *ch = won_rt_cstr_dup(host, hlen);
+    if (!ch) return -1;
+    char pstr[16];
+    snprintf(pstr, sizeof(pstr), "%d", port);
+    struct addrinfo hints;
+    memset(&hints, 0, sizeof(hints));
+    hints.ai_family = AF_INET;
+    hints.ai_socktype = SOCK_DGRAM;
+    hints.ai_flags = AI_PASSIVE;
+    struct addrinfo *res = NULL;
+    int rc = getaddrinfo(ch[0] ? ch : NULL, pstr, &hints, &res);
+    free(ch);
+    if (rc != 0 || !res) return -1;
+    int fd = -1;
+    for (struct addrinfo *p = res; p != NULL; p = p->ai_next) {
+        fd = socket(p->ai_family, p->ai_socktype, p->ai_protocol);
+        if (fd < 0) continue;
+        if (bind(fd, p->ai_addr, p->ai_addrlen) == 0) {
+            if (out_port) {
+                struct sockaddr_in addr;
+                socklen_t alen = sizeof(addr);
+                if (getsockname(fd, (struct sockaddr *)&addr, &alen) == 0) {
+                    *out_port = (int32_t)ntohs(addr.sin_port);
+                }
+            }
+            break;
+        }
+        close(fd);
+        fd = -1;
+    }
+    freeaddrinfo(res);
+    return fd;
+}
+
+static inline int64_t won_rt_udp_send_to(int32_t fd, const uint8_t *host, uint64_t hlen, int32_t port, const uint8_t *buf, uint64_t len) {
+    if (fd < 0 || !buf) return -1;
+    char *ch = won_rt_cstr_dup(host, hlen);
+    if (!ch) return -1;
+    struct sockaddr_in addr;
+    memset(&addr, 0, sizeof(addr));
+    addr.sin_family = AF_INET;
+    addr.sin_port = htons((uint16_t)port);
+    if (inet_pton(AF_INET, ch, &addr.sin_addr) != 1) {
+        struct addrinfo hints;
+        memset(&hints, 0, sizeof(hints));
+        hints.ai_family = AF_INET;
+        hints.ai_socktype = SOCK_DGRAM;
+        struct addrinfo *res = NULL;
+        if (getaddrinfo(ch, NULL, &hints, &res) != 0 || !res) {
+            free(ch);
+            return -1;
+        }
+        memcpy(&addr.sin_addr, &((struct sockaddr_in *)res->ai_addr)->sin_addr, sizeof(addr.sin_addr));
+        freeaddrinfo(res);
+    }
+    free(ch);
+    return (int64_t)sendto(fd, buf, (size_t)len, 0, (struct sockaddr *)&addr, sizeof(addr));
+}
+
+static inline int64_t won_rt_udp_recv_from(int32_t fd, uint8_t *buf, uint64_t cap, int32_t *out_port) {
+    if (fd < 0 || !buf || cap == 0) return -1;
+    struct sockaddr_in addr;
+    socklen_t alen = sizeof(addr);
+    ssize_t n = recvfrom(fd, buf, (size_t)cap, 0, (struct sockaddr *)&addr, &alen);
+    if (n >= 0 && out_port) *out_port = (int32_t)ntohs(addr.sin_port);
+    return (int64_t)n;
 }
 
 #endif

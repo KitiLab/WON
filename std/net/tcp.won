@@ -1,16 +1,44 @@
 #import <won_rt.h>
+import std::core::memory
+import std::strings::string
 
-// Phase 3 标准网络库（POSIX TCP 套接字基础）
+// v1.3 标准网络库 (std::net::tcp)
+// 支持 DNS 解析、主机/IP TCP 客户端与服务端、读写超时以及 UDP 套接字
 
 pub struct TcpListener:
     pub var fd: i32
     pub var port: i32
+
+pub struct UdpSocket:
+    pub var fd: i32
+    pub var port: i32
+
+pub fn dns_resolve(host: &str) -> string::String:
+    var out_len: u64 = 0
+    var out_ptr: *mut u8 = 0 as *mut u8
+    var is_null: bool = true
+    unsafe:
+        out_ptr = won_rt::won_rt_dns_resolve(host.as_bytes().as_ptr(), host.len() as u64, &mut out_len)
+        is_null = won_rt::won_rt_ptr_is_null(out_ptr as *const unit)
+    if is_null:
+        return string::string_new()
+    let s = string::string_from_bytes(out_ptr as *const u8, out_len)
+    unsafe:
+        won_rt::won_rt_free(out_ptr as *mut unit)
+    return s
 
 pub fn tcp_listen(port: i32) -> TcpListener:
     var actual_port: i32 = port
     var fd: i32 = -1
     unsafe:
         fd = won_rt::won_rt_tcp_listen(port, &mut actual_port)
+    return TcpListener { fd: fd, port: actual_port }
+
+pub fn tcp_listen_host(host: &str, port: i32) -> TcpListener:
+    var actual_port: i32 = port
+    var fd: i32 = -1
+    unsafe:
+        fd = won_rt::won_rt_tcp_listen_host(host.as_bytes().as_ptr(), host.len() as u64, port, &mut actual_port)
     return TcpListener { fd: fd, port: actual_port }
 
 pub fn tcp_accept(l: &TcpListener) -> i32:
@@ -25,11 +53,38 @@ pub fn tcp_connect(port: i32) -> i32:
         fd = won_rt::won_rt_tcp_connect(port)
     return fd
 
+pub fn tcp_connect_host(host: &str, port: i32, timeout_ms: i32) -> i32:
+    var fd: i32 = -1
+    unsafe:
+        fd = won_rt::won_rt_tcp_connect_host(host.as_bytes().as_ptr(), host.len() as u64, port, timeout_ms)
+    return fd
+
+pub fn tcp_set_timeout(fd: i32, read_ms: i32, write_ms: i32) -> bool:
+    var rc: i32 = -1
+    unsafe:
+        rc = won_rt::won_rt_tcp_set_timeout(fd, read_ms, write_ms)
+    return rc == 0
+
 pub fn tcp_send(fd: i32, buf: *const u8, len: u64) -> i64:
     var n: i64 = -1
     unsafe:
         n = won_rt::won_rt_tcp_send(fd, buf, len)
     return n
+
+pub fn tcp_send_all(fd: i32, buf: *const u8, len: u64) -> bool:
+    var sent: u64 = 0
+    while sent < len:
+        var cur: *const u8 = buf
+        unsafe:
+            cur = won_rt::won_rt_ptr_add(buf as *mut unit, sent) as *const u8
+        let n = tcp_send(fd, cur, len - sent)
+        if n <= 0:
+            return false
+        sent = sent + (n as u64)
+    return true
+
+pub fn tcp_send_str(fd: i32, text: &str) -> bool:
+    return tcp_send_all(fd, text.as_bytes().as_ptr(), text.len() as u64)
 
 pub fn tcp_recv(fd: i32, buf: *mut u8, cap: u64) -> i64:
     var n: i64 = -1
@@ -37,7 +92,56 @@ pub fn tcp_recv(fd: i32, buf: *mut u8, cap: u64) -> i64:
         n = won_rt::won_rt_tcp_recv(fd, buf, cap)
     return n
 
+pub fn tcp_recv_all(fd: i32, max_bytes: u64) -> string::String:
+    var out = string::string_new()
+    let chunk_cap: u64 = 4096
+    let tmp = memory::alloc_bytes(chunk_cap)
+    if memory::is_null_ptr(tmp as *const u8):
+        return out
+    while out.len < max_bytes:
+        var want = chunk_cap
+        if max_bytes - out.len < want:
+            want = max_bytes - out.len
+        let n = tcp_recv(fd, tmp, want)
+        if n <= 0:
+            break
+        let _ = string::string_push_bytes(&mut out, tmp as *const u8, n as u64)
+    memory::free_bytes(tmp)
+    return out
+
 pub fn tcp_close(fd: i32):
     unsafe:
         won_rt::won_rt_tcp_close(fd)
+    return
+
+pub fn udp_bind(host: &str, port: i32) -> UdpSocket:
+    var actual_port: i32 = port
+    var fd: i32 = -1
+    unsafe:
+        fd = won_rt::won_rt_udp_bind(host.as_bytes().as_ptr(), host.len() as u64, port, &mut actual_port)
+    return UdpSocket { fd: fd, port: actual_port }
+
+pub fn udp_send_to(sock: &UdpSocket, host: &str, port: i32, text: &str) -> i64:
+    var n: i64 = -1
+    unsafe:
+        n = won_rt::won_rt_udp_send_to(sock.fd, host.as_bytes().as_ptr(), host.len() as u64, port, text.as_bytes().as_ptr(), text.len() as u64)
+    return n
+
+pub fn udp_recv_from(sock: &UdpSocket, max_bytes: u64, out_port: &mut i32) -> string::String:
+    let tmp = memory::alloc_bytes(max_bytes)
+    if memory::is_null_ptr(tmp as *const u8):
+        return string::string_new()
+    var n: i64 = -1
+    unsafe:
+        n = won_rt::won_rt_udp_recv_from(sock.fd, tmp, max_bytes, &mut (*out_port))
+    var out = string::string_new()
+    if n > 0:
+        let _ = string::string_push_bytes(&mut out, tmp as *const u8, n as u64)
+    memory::free_bytes(tmp)
+    return out
+
+pub fn udp_close(sock: &mut UdpSocket):
+    if sock.fd >= 0:
+        tcp_close(sock.fd)
+        sock.fd = -1
     return
