@@ -133,6 +133,8 @@ else
 fi
 
 echo ""
+(cd "${REPO_ROOT}" && python3 tools/test_v2_0_ecosystem.py --wonc "${TMP_DIR}/wonc2")
+
 echo "============================================================"
 echo "VERIFY_ALL: ALL 8 GO-FREE GATES PASSED (stage2==3 sha256=${STAGE_SHA})"
 echo "============================================================"

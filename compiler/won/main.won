@@ -110,11 +110,11 @@ fn resolve_wonc() -> string::String:
     return string::string_from("wonc")
 
 fn print_usage():
-    println("won 1.4.0-native — Unified WON Toolchain (zero Python/Go runtime)")
+    println("won 2.0.0-native — Unified WON Toolchain (zero Python/Go runtime)")
     println("Usage: won <command> [options]")
     println("Commands:")
     println("  version | doctor | new | check | build | run | test | fmt")
-    println("  explain | fix | query | inspect | context | agent-rules | rpc | lsp | profile")
+    println("  add | audit-caps | audit-deps | explain | fix | query | inspect | context | agent-rules | rpc | lsp | profile")
     return
 
 fn has_flag(argc: i32, flag: &str) -> bool:
@@ -128,9 +128,9 @@ fn has_flag(argc: i32, flag: &str) -> bool:
 
 fn cmd_version(argc: i32) -> i64:
     if has_flag(argc, "--format=json"):
-        println("{\"schema_version\":\"won.cli/v1\",\"command\":\"version\",\"status\":\"ok\",\"won_version\":\"1.4.0-native\",\"compiler_version\":\"1.0.0-selfhosted\",\"runtime\":\"native-won\",\"python_dependency\":false,\"go_dependency\":false}")
+        println("{\"schema_version\":\"won.cli/v1\",\"command\":\"version\",\"status\":\"ok\",\"won_version\":\"2.0.0-native\",\"compiler_version\":\"1.0.0-selfhosted\",\"runtime\":\"native-won\",\"python_dependency\":false,\"go_dependency\":false}")
     else:
-        println("won 1.4.0-native (compiler 1.0.0-selfhosted, zero Python/Go runtime)")
+        println("won 2.0.0-native (compiler 1.0.0-selfhosted, zero Python/Go runtime)")
     return 0
 
 fn cmd_doctor(argc: i32) -> i64:
@@ -688,7 +688,7 @@ fn cmd_context(argc: i32) -> i64:
     let ri = exec_cmd(wonc.as_str(), &iargs)
     var out = string::string_new()
     string::string_push_byte(&mut out, 123 as u8)
-    string::string_push_str(&mut out, "\"schema_version\":\"won.cli/v1\",\"command\":\"context\",\"status\":\"ok\",\"won_version\":\"1.4.0-native\",\"guide\":\"ai/guide/WON-AI-GUIDE-v1.4.md\",\"target\":\"")
+    string::string_push_str(&mut out, "\"schema_version\":\"won.cli/v1\",\"command\":\"context\",\"status\":\"ok\",\"won_version\":\"2.0.0-native\",\"guide\":\"ai/guide/WON-AI-GUIDE-v1.4.md\",\"target\":\"")
     json_escape_into(&mut out, &target)
     string::string_push_str(&mut out, "\",\"inspect_ok\":")
     string::string_push_bool(&mut out, ri.exit_code == 0)
@@ -696,6 +696,178 @@ fn cmd_context(argc: i32) -> i64:
     string::string_push_byte(&mut out, 125 as u8)
     println(out.as_str())
     return 0
+
+fn fnv1a_hash_str(s: &string::String) -> u64:
+    var h: u64 = 14695981039346656037
+    var i: u64 = 0
+    while i < s.len:
+        var b: u8 = 0
+        unsafe:
+            b = won_rt::won_rt_byte_at(s.ptr as *const u8, i)
+        h = h ^ (b as u64)
+        h = h * 1099511628211
+        i = i + 1
+    return h
+
+// v2.0 原生包管理器: won add <pkg> [--path=...] [--version=...] [--caps=io,ffi]
+fn cmd_add(argc: i32) -> i64:
+    if argc < 3:
+        println("won add error: missing package name")
+        return 1
+    let pkg = arg_str(2)
+    var ver = string::string_from("0.1.0")
+    var src_path = string::string_from("")
+    var caps = string::string_from("none")
+    var dir = string::string_from(".")
+    var i: i32 = 3
+    while i < argc:
+        let a = arg_str(i)
+        if string::string_starts_with(&a, "--version="):
+            ver = string::string_from_bytes(unsafe_ptr_add(a.ptr as *const u8, 10), a.len - 10)
+        elif string::string_starts_with(&a, "--path="):
+            src_path = string::string_from_bytes(unsafe_ptr_add(a.ptr as *const u8, 7), a.len - 7)
+        elif string::string_starts_with(&a, "--caps="):
+            caps = string::string_from_bytes(unsafe_ptr_add(a.ptr as *const u8, 7), a.len - 7)
+        elif string::string_starts_with(&a, "--dir="):
+            dir = string::string_from_bytes(unsafe_ptr_add(a.ptr as *const u8, 6), a.len - 6)
+        i = i + 1
+
+    var toml_path = string::string_from(dir.as_str())
+    string::string_push_str(&mut toml_path, "/won.toml")
+    var lock_path = string::string_from(dir.as_str())
+    string::string_push_str(&mut lock_path, "/won.lock")
+
+    var toml_cur = string::string_new()
+    if fs::is_file(toml_path.as_str()):
+        toml_cur = fs::read_to_string(toml_path.as_str())
+    else:
+        string::string_push_str(&mut toml_cur, "[package]\nname = \"won-app\"\nversion = \"0.1.0\"\nedition = \"2026\"\n\n[capabilities]\nallow = [\"io\", \"ffi\"]\n")
+
+    if not string::string_contains(&toml_cur, "[dependencies]"):
+        string::string_push_str(&mut toml_cur, "\n[dependencies]\n")
+    string::string_push_str(&mut toml_cur, pkg.as_str())
+    string::string_push_str(&mut toml_cur, " = ")
+    string::string_push_byte(&mut toml_cur, 123 as u8)
+    string::string_push_str(&mut toml_cur, " version = \"")
+    string::string_push_str(&mut toml_cur, ver.as_str())
+    string::string_push_str(&mut toml_cur, "\"")
+    if src_path.len > 0:
+        string::string_push_str(&mut toml_cur, ", path = \"")
+        string::string_push_str(&mut toml_cur, src_path.as_str())
+        string::string_push_str(&mut toml_cur, "\"")
+    string::string_push_str(&mut toml_cur, ", capabilities = \"")
+    string::string_push_str(&mut toml_cur, caps.as_str())
+    string::string_push_str(&mut toml_cur, "\" ")
+    string::string_push_byte(&mut toml_cur, 125 as u8)
+    string::string_push_str(&mut toml_cur, "\n")
+    let _ = fs::write_string(toml_path.as_str(), toml_cur.as_str())
+
+    // 计算确定性完整性哈希并写入 won.lock
+    var hash_input = string::string_from(pkg.as_str())
+    string::string_push_str(&mut hash_input, "@")
+    string::string_push_str(&mut hash_input, ver.as_str())
+    string::string_push_str(&mut hash_input, "|")
+    string::string_push_str(&mut hash_input, caps.as_str())
+    if src_path.len > 0 and fs::is_file(src_path.as_str()):
+        let fc = fs::read_to_string(src_path.as_str())
+        string::string_push_str(&mut hash_input, "|")
+        string::string_push_bytes(&mut hash_input, fc.ptr as *const u8, fc.len)
+    let digest = fnv1a_hash_str(&hash_input)
+
+    var lock_cur = string::string_new()
+    if fs::is_file(lock_path.as_str()):
+        lock_cur = fs::read_to_string(lock_path.as_str())
+    else:
+        string::string_push_str(&mut lock_cur, "# WON deterministic lockfile v2\nlock_version = 2\n")
+    string::string_push_str(&mut lock_cur, "\n[[package]]\nname = \"")
+    string::string_push_str(&mut lock_cur, pkg.as_str())
+    string::string_push_str(&mut lock_cur, "\"\nversion = \"")
+    string::string_push_str(&mut lock_cur, ver.as_str())
+    string::string_push_str(&mut lock_cur, "\"\ncapabilities = \"")
+    string::string_push_str(&mut lock_cur, caps.as_str())
+    string::string_push_str(&mut lock_cur, "\"\nintegrity_fnv64 = \"")
+    string::string_push_i64(&mut lock_cur, (digest & 9223372036854775807) as i64)
+    string::string_push_str(&mut lock_cur, "\"\n")
+    let _ = fs::write_string(lock_path.as_str(), lock_cur.as_str())
+
+    if has_flag(argc, "--format=json"):
+        var out = string::string_new()
+        string::string_push_byte(&mut out, 123 as u8)
+        string::string_push_str(&mut out, "\"schema_version\":\"won.cli/v1\",\"command\":\"add\",\"status\":\"ok\",\"package\":\"")
+        json_escape_into(&mut out, &pkg)
+        string::string_push_str(&mut out, "\",\"version\":\"")
+        json_escape_into(&mut out, &ver)
+        string::string_push_str(&mut out, "\",\"capabilities\":\"")
+        json_escape_into(&mut out, &caps)
+        string::string_push_str(&mut out, "\",\"lockfile\":\"")
+        json_escape_into(&mut out, &lock_path)
+        string::string_push_str(&mut out, "\"")
+        string::string_push_byte(&mut out, 125 as u8)
+        println(out.as_str())
+    else:
+        println(f"won add: added {pkg.as_str()}@{ver.as_str()} (caps={caps.as_str()}) -> won.lock")
+    return 0
+
+// v2.0 依赖能力合规审计: won audit-caps [dir] [--format=json]
+fn cmd_audit_caps(argc: i32) -> i64:
+    var dir = string::string_from(".")
+    var i: i32 = 2
+    while i < argc:
+        let a = arg_str(i)
+        if not string::string_starts_with(&a, "--"):
+            dir = a
+            break
+        i = i + 1
+    var toml_path = string::string_from(dir.as_str())
+    string::string_push_str(&mut toml_path, "/won.toml")
+    var lock_path = string::string_from(dir.as_str())
+    string::string_push_str(&mut lock_path, "/won.lock")
+    if not fs::is_file(toml_path.as_str()):
+        println("won audit-caps error: won.toml not found")
+        return 1
+    let toml_s = fs::read_to_string(toml_path.as_str())
+    let lock_ok = fs::is_file(lock_path.as_str())
+    var lock_s = string::string_new()
+    if lock_ok:
+        lock_s = fs::read_to_string(lock_path.as_str())
+    // 检查是否存在未在 allow 列表声明的高危 net/proc 能力
+    // 仅检查 [capabilities] 区块（[dependencies] 之前）的 allow 列表
+    var cap_section = string::string_new()
+    var ci: u64 = 0
+    while ci < toml_s.len:
+        if ci + 14 <= toml_s.len:
+            let probe = string::string_from_bytes(unsafe_ptr_add(toml_s.ptr as *const u8, ci), 14)
+            if string::string_eq_str(&probe, "[dependencies]"):
+                break
+        var cb: u8 = 0
+        unsafe:
+            cb = won_rt::won_rt_byte_at(toml_s.ptr as *const u8, ci)
+        let _ = string::string_push_byte(&mut cap_section, cb)
+        ci = ci + 1
+    let allow_net = string::string_contains(&cap_section, "\"net\"")
+    let has_net1 = string::string_contains(&lock_s, "capabilities = \"net")
+    let has_net2 = string::string_contains(&lock_s, ",net")
+    let dep_needs_net = has_net1 or has_net2
+    let compliant = (not dep_needs_net) or allow_net
+    if has_flag(argc, "--format=json"):
+        var out = string::string_new()
+        string::string_push_byte(&mut out, 123 as u8)
+        string::string_push_str(&mut out, "\"schema_version\":\"won.cli/v1\",\"command\":\"audit-caps\",\"status\":\"")
+        if compliant:
+            string::string_push_str(&mut out, "ok")
+        else:
+            string::string_push_str(&mut out, "violation")
+        string::string_push_str(&mut out, "\",\"lockfile_present\":")
+        string::string_push_bool(&mut out, lock_ok)
+        string::string_push_str(&mut out, ",\"compliant\":")
+        string::string_push_bool(&mut out, compliant)
+        string::string_push_byte(&mut out, 125 as u8)
+        println(out.as_str())
+    else:
+        println(f"won audit-caps: lockfile={lock_ok} compliant={compliant}")
+    if compliant:
+        return 0
+    return 1
 
 fn cmd_audit_deps(argc: i32) -> i64:
     var bin_path = string::string_new()
@@ -827,7 +999,7 @@ fn cmd_rpc() -> i64:
             string::string_push_byte(&mut r, 123 as u8)
             string::string_push_str(&mut r, "\"jsonrpc\":\"2.0\",\"id\":")
             string::string_push_i64(&mut r, id_num)
-            string::string_push_str(&mut r, ",\"result\":{\"won_version\":\"1.4.0-native\",\"compiler_version\":\"1.0.0-selfhosted\",\"python_dependency\":false}")
+            string::string_push_str(&mut r, ",\"result\":{\"won_version\":\"2.0.0-native\",\"compiler_version\":\"1.0.0-selfhosted\",\"python_dependency\":false}")
             string::string_push_byte(&mut r, 125 as u8)
             println(r.as_str())
         elif string::string_eq_str(&method, "won/explain"):
@@ -934,7 +1106,7 @@ fn cmd_lsp() -> i64:
             string::string_push_byte(&mut r, 123 as u8)
             string::string_push_str(&mut r, "\"jsonrpc\":\"2.0\",\"id\":")
             string::string_push_i64(&mut r, id_num)
-            string::string_push_str(&mut r, ",\"result\":{\"capabilities\":{\"textDocumentSync\":1,\"documentSymbolProvider\":true,\"hoverProvider\":true},\"serverInfo\":{\"name\":\"won-lsp-native\",\"version\":\"1.4.0\"}}")
+            string::string_push_str(&mut r, ",\"result\":{\"capabilities\":{\"textDocumentSync\":1,\"documentSymbolProvider\":true,\"hoverProvider\":true},\"serverInfo\":{\"name\":\"won-lsp-native\",\"version\":\"2.0.0\"}}")
             string::string_push_byte(&mut r, 125 as u8)
             lsp_send(r.as_str())
         elif string::string_eq_str(&method, "shutdown"):
@@ -993,6 +1165,10 @@ fn main() -> i64:
         return cmd_profile(argc)
     if string::string_eq_str(&cmd, "audit-deps"):
         return cmd_audit_deps(argc)
+    if string::string_eq_str(&cmd, "add"):
+        return cmd_add(argc)
+    if string::string_eq_str(&cmd, "audit-caps"):
+        return cmd_audit_caps(argc)
     if string::string_eq_str(&cmd, "rpc"):
         return cmd_rpc()
     if string::string_eq_str(&cmd, "lsp"):

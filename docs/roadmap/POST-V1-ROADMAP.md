@@ -1,6 +1,6 @@
 # WON Post-v1.0 Desirability & Adoption Roadmap (`v1.1` → `v2.0`)
 
-> **Status**: `ACTIVE` (`v1.0.0-selfhosted` through `v1.5` `IMPLEMENTED`; `v2.0` `PLANNED`)
+> **Status**: `ACTIVE` (`v1.0.0-selfhosted` through `v2.0` ALL `IMPLEMENTED`)
 > **Date**: 2026-12-14
 > **Parent Blueprint**: [Roadmap Overview](../roadmap.md)
 
@@ -24,7 +24,7 @@ Every release preserves the non-negotiable Go-free self-hosted bootstrap converg
 | **v1.3** | Batteries-Included Stdlib & C Interop | Real `std::json`, `std::net::http`, `std::time`, `std::rand`, `std::fs`, C Interop Stage 2 + official **SQLite** & **libcurl** bindings | `IMPLEMENTED` |
 | **v1.4** | Native `won` CLI, Live `won query` & AI Loop | Single native `won` binary, live TIR semantic queries for LSP/AI agents, rich caret diagnostics | `IMPLEMENTED` |
 | **v1.5** | Public Proof & Multi-Platform | Public Rust/Zig/C++/Go/Python benchmark suite, Linux `aarch64` + Windows, 3 flagship showcase apps | `IMPLEMENTED` |
-| **v2.0** | Ecosystem & WON Bridge | Package manager (`won add` + lockfile), `.pyi`/Arrow Python interop, first native C++/Rust adapters | `PLANNED` |
+| **v2.0** | Ecosystem & WON Bridge | Package manager (`won add` + lockfile), `.pyi`/Arrow Python interop, first native C++/Rust adapters | `IMPLEMENTED` |
 
 ## v1.1 — Developer Joy & Ergonomics
 
@@ -85,7 +85,7 @@ Every release preserves the non-negotiable Go-free self-hosted bootstrap converg
 
 **Exit Gate**: Reproducible 7-language benchmark report published; green CI across Linux (`x86_64`, `aarch64`), macOS (`arm64`, `x86_64`), and Windows.
 
-## v2.0 — Package Ecosystem & WON Bridge
+## v2.0 — Package Ecosystem & WON Bridge (`IMPLEMENTED`)
 
 **Goal**: Scale into a polyglot native ecosystem.
 

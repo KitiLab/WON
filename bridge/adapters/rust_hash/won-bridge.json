@@ -1,0 +1,11 @@
+{
+  "bridge_version": "1.0",
+  "name": "rust_hash",
+  "version": "1.0.0",
+  "language": "rust",
+  "abi": "c11",
+  "header": "std/runtime/won_bridge_rust_hash.h",
+  "won_wrapper": "bridge/adapters/rust_hash/rust_hash.won",
+  "capabilities": ["ffi"],
+  "ownership": "borrow-only"
+}

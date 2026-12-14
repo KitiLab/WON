@@ -1,0 +1,11 @@
+{
+  "bridge_version": "1.0",
+  "name": "cpp_math",
+  "version": "1.0.0",
+  "language": "cpp",
+  "abi": "c11",
+  "header": "std/runtime/won_bridge_cpp_math.h",
+  "won_wrapper": "bridge/adapters/cpp_math/cpp_math.won",
+  "capabilities": ["ffi"],
+  "ownership": "borrow-only"
+}

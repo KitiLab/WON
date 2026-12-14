@@ -1,0 +1,19 @@
+#import <won_bridge_cpp_math.h>
+import std::collections::vec
+
+// WON Bridge v1 安全包装层：调用原生 C++17 数学库 (0 unsafe 暴露给调用方)
+
+pub fn weighted_sum(n: i64) -> i64:
+    var out: i64 = 0
+    unsafe:
+        out = won_bridge_cpp_math::won_bridge_cpp_weighted_sum(n)
+    return out
+
+pub fn dot_product(a: &vec::I64Buf, b: &vec::I64Buf) -> i64:
+    var n = a.len
+    if b.len < n:
+        n = b.len
+    var out: i64 = 0
+    unsafe:
+        out = won_bridge_cpp_math::won_bridge_cpp_dot_product(a.raw.ptr as *const i64, b.raw.ptr as *const i64, n as i64)
+    return out

@@ -1,0 +1,55 @@
+#import <won_arrow_rt.h>
+import std::collections::vec
+
+// v2.0 嵌入式 Python v2：Apache Arrow C Data Interface 零拷贝列式数据交换
+
+pub struct ArrowI64Batch:
+    pub var handle: *mut unit
+    pub var ok: bool
+
+pub fn export_i64buf(buf: &vec::I64Buf) -> ArrowI64Batch:
+    var h: *mut unit = 0 as *mut unit
+    unsafe:
+        h = won_arrow_rt::won_arrow_export_i64(buf.raw.ptr as *const i64, buf.len as i64)
+    var valid = (h as i64) != 0
+    return ArrowI64Batch { handle: h, ok: valid }
+
+pub fn len(b: &ArrowI64Batch) -> i64:
+    if not b.ok:
+        return 0
+    var n: i64 = 0
+    unsafe:
+        n = won_arrow_rt::won_arrow_batch_len(b.handle as *const unit)
+    return n
+
+pub fn schema_ptr_addr(b: &ArrowI64Batch) -> i64:
+    if not b.ok:
+        return 0
+    var addr: i64 = 0
+    unsafe:
+        addr = won_arrow_rt::won_arrow_batch_schema_addr(b.handle as *const unit)
+    return addr
+
+pub fn array_ptr_addr(b: &ArrowI64Batch) -> i64:
+    if not b.ok:
+        return 0
+    var addr: i64 = 0
+    unsafe:
+        addr = won_arrow_rt::won_arrow_batch_array_addr(b.handle as *const unit)
+    return addr
+
+pub fn sum_i64(b: &ArrowI64Batch) -> i64:
+    if not b.ok:
+        return 0
+    var s: i64 = 0
+    unsafe:
+        s = won_arrow_rt::won_arrow_import_i64_sum(b.handle as *const unit)
+    return s
+
+pub fn release(b: &mut ArrowI64Batch):
+    if b.ok:
+        unsafe:
+            won_arrow_rt::won_arrow_release_batch(b.handle)
+        b.handle = 0 as *mut unit
+        b.ok = false
+    return

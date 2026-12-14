@@ -1,0 +1,9 @@
+#import <won_bridge_rust_hash.h>
+
+// WON Bridge v1 安全包装层：调用原生 Rust cdylib 哈希库 (0 unsafe 暴露给调用方)
+
+pub fn fnv1a64(text: &str) -> u64:
+    var out: u64 = 0
+    unsafe:
+        out = won_bridge_rust_hash::won_bridge_rust_fnv1a64(text.as_bytes().as_ptr(), text.len() as u64)
+    return out

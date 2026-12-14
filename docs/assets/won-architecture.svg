@@ -1,112 +1,104 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 460" width="960" height="460" role="img" aria-label="WON v1.0 Self-Hosted Compiler Architecture">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 470" width="920" height="470" role="img" aria-label="WON v2.0 Compiler and Runtime Architecture">
   <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#0b1020"/>
-      <stop offset="100%" stop-color="#111827"/>
-    </linearGradient>
-    <linearGradient id="accentBlue" x1="0" y1="0" x2="1" y2="0">
-      <stop offset="0%" stop-color="#38bdf8"/>
-      <stop offset="100%" stop-color="#6366f1"/>
-    </linearGradient>
-    <linearGradient id="accentEmerald" x1="0" y1="0" x2="1" y2="0">
-      <stop offset="0%" stop-color="#10b981"/>
-      <stop offset="100%" stop-color="#06b6d4"/>
-    </linearGradient>
-    <linearGradient id="accentAmber" x1="0" y1="0" x2="1" y2="0">
-      <stop offset="0%" stop-color="#f59e0b"/>
-      <stop offset="100%" stop-color="#ec4899"/>
-    </linearGradient>
-    <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-      <path d="M 0 1 L 10 5 L 0 9 z" fill="#64748b"/>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#64748B"/>
     </marker>
-    <style>
-      .title { font: 700 18px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; fill: #f8fafc; }
-      .subtitle { font: 500 12px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; fill: #94a3b8; }
-      .box-title { font: 700 13px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; fill: #f1f5f9; }
-      .box-sub { font: 400 11px ui-monospace, SFMono-Regular, Menlo, monospace; fill: #94a3b8; }
-      .pill { font: 600 11px ui-monospace, SFMono-Regular, Menlo, monospace; fill: #e2e8f0; }
-      .sec-label { font: 700 10px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; fill: #64748b; letter-spacing: 1.4px; }
-    </style>
   </defs>
 
-  <rect width="960" height="460" rx="16" fill="url(#bg)" stroke="#1e293b" stroke-width="1.5"/>
+  <!-- Minimal clean white canvas -->
+  <rect x="1" y="1" width="918" height="468" rx="14" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1.5"/>
 
   <!-- Header -->
-  <text x="32" y="38" class="title">WON v1.0 Self-Hosted Compiler &amp; Runtime Architecture</text>
-  <text x="32" y="57" class="subtitle">Zero-GC Systems Language • C11 Cold Bootstrap (Go Retired) • Zero-IPC Embedded CPython</text>
-  <rect x="758" y="22" width="170" height="28" rx="14" fill="#1e293b" stroke="#38bdf8" stroke-width="1"/>
-  <text x="843" y="40" text-anchor="middle" class="pill">EDITION 2026 • v1.0.0</text>
+  <text x="32" y="42" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="20" font-weight="700" fill="#0F172A">WON v2.0 Self-Hosted Compiler &amp; Ecosystem Architecture</text>
+  <text x="32" y="64" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="12.5" fill="#64748B">Zero-GC Systems Language  •  100% Go-Free C11 Cold Bootstrap  •  Native Zero-Python CLI  •  WON Bridge &amp; Arrow</text>
+  <rect x="758" y="24" width="130" height="28" rx="14" fill="#EFF6FF" stroke="#BFDBFE" stroke-width="1"/>
+  <text x="823" y="42" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="600" fill="#1D4ED8">EDITION 2026 • v2.0</text>
 
-  <!-- Section 1: Frontend & Verification -->
-  <text x="32" y="92" class="sec-label">1. SELF-HOSTED FRONTEND &amp; STATIC SAFETY (compiler/wonc/*.won)</text>
+  <!-- Section 1 label -->
+  <text x="32" y="100" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="11" font-weight="700" letter-spacing="0.8" fill="#64748B">1. SELF-HOSTED COMPILER PIPELINE (compiler/wonc/*.won)</text>
 
-  <rect x="32" y="104" width="196" height="72" rx="10" fill="#131c31" stroke="#334155" stroke-width="1.2"/>
-  <rect x="32" y="104" width="196" height="4" rx="2" fill="url(#accentBlue)"/>
-  <text x="48" y="130" class="box-title">Lexer &amp; Parser</text>
-  <text x="48" y="148" class="box-sub">Pythonic indentation</text>
-  <text x="48" y="164" class="box-sub">Arena AST &amp; module loader</text>
+  <!-- Card 1: Lexer & Parser (Cobalt Blue) -->
+  <rect x="32" y="112" width="196" height="82" rx="10" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1.2"/>
+  <rect x="32" y="112" width="196" height="5" rx="2.5" fill="#2563EB"/>
+  <text x="46" y="138" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="13.5" font-weight="700" fill="#0F172A">Lexer &amp; Parser</text>
+  <text x="46" y="158" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="11.5" fill="#475569">Pythonic indentation</text>
+  <text x="46" y="176" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="11.5" fill="#475569">Arena AST &amp; module loader</text>
 
-  <line x1="228" y1="140" x2="258" y2="140" stroke="#64748b" stroke-width="1.8" marker-end="url(#arrow)"/>
+  <line x1="228" y1="153" x2="250" y2="153" stroke="#64748B" stroke-width="1.6" marker-end="url(#arrow)"/>
 
-  <rect x="262" y="104" width="212" height="72" rx="10" fill="#131c31" stroke="#334155" stroke-width="1.2"/>
-  <rect x="262" y="104" width="212" height="4" rx="2" fill="url(#accentBlue)"/>
-  <text x="278" y="130" class="box-title">Type &amp; Ownership NLL</text>
-  <text x="278" y="148" class="box-sub">Affine moves &amp; borrows</text>
-  <text x="278" y="164" class="box-sub">CFG &amp; Drop elaboration</text>
+  <!-- Card 2: Ownership & Generics (Emerald) -->
+  <rect x="252" y="112" width="196" height="82" rx="10" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1.2"/>
+  <rect x="252" y="112" width="196" height="5" rx="2.5" fill="#10B981"/>
+  <text x="266" y="138" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="13.5" font-weight="700" fill="#0F172A">Ownership &amp; Generics</text>
+  <text x="266" y="158" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="11.5" fill="#475569">Affine NLL borrow check</text>
+  <text x="266" y="176" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="11.5" fill="#475569">Monomorphization &amp; Drop</text>
 
-  <line x1="474" y1="140" x2="504" y2="140" stroke="#64748b" stroke-width="1.8" marker-end="url(#arrow)"/>
+  <line x1="448" y1="153" x2="470" y2="153" stroke="#64748B" stroke-width="1.6" marker-end="url(#arrow)"/>
 
-  <rect x="508" y="104" width="196" height="72" rx="10" fill="#131c31" stroke="#334155" stroke-width="1.2"/>
-  <rect x="508" y="104" width="196" height="4" rx="2" fill="url(#accentAmber)"/>
-  <text x="524" y="130" class="box-title">Capability Audit</text>
-  <text x="524" y="148" class="box-sub">WON-SEC-001 static scan</text>
-  <text x="524" y="164" class="box-sub">FFI / FS / Net / Proc</text>
+  <!-- Card 3: Capability Audit (Amber) -->
+  <rect x="472" y="112" width="196" height="82" rx="10" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1.2"/>
+  <rect x="472" y="112" width="196" height="5" rx="2.5" fill="#F59E0B"/>
+  <text x="486" y="138" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="13.5" font-weight="700" fill="#0F172A">Capability Audit</text>
+  <text x="486" y="158" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="11.5" fill="#475569">WON-SEC-001 static scan</text>
+  <text x="486" y="176" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="11.5" fill="#475569">FFI / FS / Net / Proc gates</text>
 
-  <line x1="704" y1="140" x2="734" y2="140" stroke="#64748b" stroke-width="1.8" marker-end="url(#arrow)"/>
+  <line x1="668" y1="153" x2="690" y2="153" stroke="#64748B" stroke-width="1.6" marker-end="url(#arrow)"/>
 
-  <rect x="738" y="104" width="190" height="72" rx="10" fill="#131c31" stroke="#334155" stroke-width="1.2"/>
-  <rect x="738" y="104" width="190" height="4" rx="2" fill="url(#accentEmerald)"/>
-  <text x="754" y="130" class="box-title">TIR &amp; C11 Backend</text>
-  <text x="754" y="148" class="box-sub">LP64 ABI _Static_assert</text>
-  <text x="754" y="164" class="box-sub">GCC / Clang -O3 / --hardened</text>
+  <!-- Card 4: TIR & C11 Backend (Indigo) -->
+  <rect x="692" y="112" width="196" height="82" rx="10" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1.2"/>
+  <rect x="692" y="112" width="196" height="5" rx="2.5" fill="#6366F1"/>
+  <text x="706" y="138" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="13.5" font-weight="700" fill="#0F172A">TIR &amp; C11 Backend</text>
+  <text x="706" y="158" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="11.5" fill="#475569">LP64 ABI &amp; #line DWARF</text>
+  <text x="706" y="176" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="11.5" fill="#475569">Clang / GCC -O3 &amp; --hardened</text>
 
   <!-- Vertical connector -->
-  <line x1="833" y1="176" x2="833" y2="210" stroke="#64748b" stroke-width="1.8" marker-end="url(#arrow)"/>
+  <line x1="790" y1="194" x2="790" y2="230" stroke="#64748B" stroke-width="1.6" marker-end="url(#arrow)"/>
 
-  <!-- Section 2: Native Output & Convergence -->
-  <text x="32" y="210" class="sec-label">2. GO-FREE BOOTSTRAP &amp; NATIVE EXECUTION</text>
+  <!-- Section 2 label -->
+  <text x="32" y="224" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="11" font-weight="700" letter-spacing="0.8" fill="#64748B">2. GO-FREE BOOTSTRAP &amp; NATIVE MACHINE CODE</text>
 
-  <rect x="32" y="220" width="584" height="66" rx="10" fill="#0f172a" stroke="#1e3a5f" stroke-width="1.2"/>
-  <text x="48" y="245" class="box-title">Plain-Text C11 Bootstrap Chain (ADR-010 Criterion 10)</text>
-  <text x="48" y="267" class="box-sub">bootstrap/seed/wonc.won.c  --[cc -std=c11]--&gt;  wonc_seed  --&gt;  Stage 2  ==  Stage 3 (bit-identical C11)</text>
+  <!-- Bootstrap Box (Teal) -->
+  <rect x="32" y="236" width="528" height="70" rx="10" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1.2"/>
+  <rect x="32" y="236" width="6" height="70" rx="3" fill="#0EA5E9"/>
+  <text x="50" y="262" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="13.5" font-weight="700" fill="#0F172A">Plain-Text C11 Bootstrap Chain (ADR-010 Criterion 10)</text>
+  <text x="50" y="286" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11" fill="#334155">bootstrap/seed/wonc.won.c  -&gt;  wonc_seed  -&gt;  Stage 2 == Stage 3 (bit-identical)</text>
 
-  <rect x="634" y="220" width="294" height="66" rx="10" fill="#0f2922" stroke="#10b981" stroke-width="1.2"/>
-  <text x="650" y="245" class="box-title">Native Machine Code</text>
-  <text x="650" y="267" class="box-sub">ELF64 (Linux) • Mach-O (macOS) • ~14.5 KB</text>
+  <line x1="560" y1="271" x2="582" y2="271" stroke="#64748B" stroke-width="1.6" marker-end="url(#arrow)"/>
 
-  <!-- Section 3: Runtime & Ecosystem Pillars -->
-  <text x="32" y="316" class="sec-label">3. ZERO-OVERHEAD RUNTIME, INTEROP &amp; AI TOOLING</text>
+  <!-- Native Binary Box (Green) -->
+  <rect x="584" y="236" width="304" height="70" rx="10" fill="#ECFDF5" stroke="#A7F3D0" stroke-width="1.2"/>
+  <rect x="584" y="236" width="6" height="70" rx="3" fill="#10B981"/>
+  <text x="602" y="262" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="13.5" font-weight="700" fill="#065F46">Native Machine Code</text>
+  <text x="602" y="286" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="11.5" fill="#047857">ELF64 (Linux) • Mach-O (macOS) • ~14.5 KB</text>
 
-  <rect x="32" y="328" width="212" height="74" rx="10" fill="#131c31" stroke="#334155" stroke-width="1.2"/>
-  <text x="48" y="352" class="box-title">Zero-GIL Concurrency</text>
-  <text x="48" y="370" class="box-sub">std::sync (POSIX pthread)</text>
-  <text x="48" y="386" class="box-sub">Scope, AtomicI64, ChanI64</text>
+  <!-- Section 3 label -->
+  <text x="32" y="334" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="11" font-weight="700" letter-spacing="0.8" fill="#64748B">3. RUNTIME, POLYGLOT INTEROP &amp; AI-NATIVE TOOLCHAIN</text>
 
-  <rect x="260" y="328" width="212" height="74" rx="10" fill="#131c31" stroke="#334155" stroke-width="1.2"/>
-  <text x="276" y="352" class="box-title">Embedded CPython</text>
-  <text x="276" y="370" class="box-sub">std::python::cpython</text>
-  <text x="276" y="386" class="box-sub">Zero-IPC + PyMemoryView</text>
+  <!-- Bottom 4 cards -->
+  <rect x="32" y="346" width="196" height="82" rx="10" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1.2"/>
+  <rect x="32" y="346" width="196" height="5" rx="2.5" fill="#0EA5E9"/>
+  <text x="46" y="372" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="13" font-weight="700" fill="#0F172A">Batteries-Included Stdlib</text>
+  <text x="46" y="392" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="11.5" fill="#475569">Vec/HashMap/Mutex/Chan</text>
+  <text x="46" y="410" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="11.5" fill="#475569">JSON • HTTP • SQLite • Curl</text>
 
-  <rect x="488" y="328" width="212" height="74" rx="10" fill="#131c31" stroke="#334155" stroke-width="1.2"/>
-  <text x="504" y="352" class="box-title">Security &amp; Sandboxing</text>
-  <text x="504" y="370" class="box-sub">std::security::sandbox</text>
-  <text x="504" y="386" class="box-sub">ASan+UBSan, TSan, Fuzzing</text>
+  <rect x="252" y="346" width="196" height="82" rx="10" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1.2"/>
+  <rect x="252" y="346" width="196" height="5" rx="2.5" fill="#8B5CF6"/>
+  <text x="266" y="372" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="13" font-weight="700" fill="#0F172A">Python v2 &amp; Arrow</text>
+  <text x="266" y="392" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="11.5" fill="#475569">Zero-IPC PyMemoryView</text>
+  <text x="266" y="410" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="11.5" fill="#475569">Arrow C Data + .pyi stubs</text>
 
-  <rect x="716" y="328" width="212" height="74" rx="10" fill="#131c31" stroke="#334155" stroke-width="1.2"/>
-  <text x="732" y="352" class="box-title">AI-Native Toolchain</text>
-  <text x="732" y="370" class="box-sub">won CLI • --format=json</text>
-  <text x="732" y="386" class="box-sub">--explain • --suggest-fix • LSP</text>
+  <rect x="472" y="346" width="196" height="82" rx="10" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1.2"/>
+  <rect x="472" y="346" width="196" height="5" rx="2.5" fill="#EF4444"/>
+  <text x="486" y="372" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="13" font-weight="700" fill="#0F172A">WON Bridge &amp; Sandbox</text>
+  <text x="486" y="392" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="11.5" fill="#475569">Native C++17 &amp; Rust ABI</text>
+  <text x="486" y="410" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="11.5" fill="#475569">Landlock • Seatbelt • TSan</text>
 
-  <!-- Footer Strip -->
-  <text x="32" y="436" class="subtitle">Verified Gates: 18/18 Golden Suites (210 Assertions, ASan+UBSan) • 0 TSan Data Races • 0 Go Compiler Dependencies</text>
+  <rect x="692" y="346" width="196" height="82" rx="10" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1.2"/>
+  <rect x="692" y="346" width="196" height="5" rx="2.5" fill="#10B981"/>
+  <text x="706" y="372" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="13" font-weight="700" fill="#0F172A">Native Zero-Python CLI</text>
+  <text x="706" y="392" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="11.5" fill="#475569">won add / lock / audit-caps</text>
+  <text x="706" y="410" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="11.5" fill="#475569">Live query • fix • RPC • LSP</text>
+
+  <!-- Footer -->
+  <text x="32" y="452" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="11" fill="#64748B">Verified Gates: 8/8 Go-Free CI Gates  •  23/23 Golden Suites (253 Assertions, Native + ASan+UBSan)  •  0 TSan Data Races  •  0 Go Dependencies</text>
 </svg>

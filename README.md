@@ -8,7 +8,7 @@
 
 **Pythonic clarity. C-class native speed. Zero garbage collector. Zero GIL. Zero-IPC embedded Python.**
 
-[![Version](https://img.shields.io/badge/version-v1.0.0--selfhosted-0ea5e9?style=for-the-badge)](docs/phase-5/v1.0-release-notes.md)
+[![Version](https://img.shields.io/badge/version-v2.0.0--selfhosted-0ea5e9?style=for-the-badge)](docs/phase-5/v1.0-release-notes.md)
 [![Edition](https://img.shields.io/badge/edition-2026-6366f1?style=for-the-badge)](docs/phase-5/v1.0-stability-guarantee.md)
 [![Bootstrap](https://img.shields.io/badge/bootstrap-100%25%20Go--Free%20C11%20Seed-10b981?style=for-the-badge)](docs/self-hosting/GO-RETIREMENT-RECORD.md)
 [![Safety](https://img.shields.io/badge/safety-ASan%2BUBSan%20%7C%20TSan%200%20Races-f59e0b?style=for-the-badge)](docs/phase-4/acceptance-report.md)
@@ -29,17 +29,18 @@ WON is a **self-hosted, natively compiled systems programming language** designe
 - **True Zero-GIL Concurrency**: Structured `pthread` scoped parallelism (`std::sync::Scope`), lock-free `AtomicI64`, `MutexI64`, and bounded `ChanI64` verified with ThreadSanitizer (0 data races).
 - **Zero-IPC Embedded CPython**: Embed CPython directly inside native WON binaries (`std::python::cpython`) and share `vec::I64Buf` / `f64` buffers with Python, NumPy, and PyTorch via `PyMemoryView_FromMemory` with zero serialization copy overhead.
 - **100% Self-Hosted (Go Retired)**: Bootstraps cold from a single plain-text C11 seed ([`bootstrap/seed/wonc.won.c`](bootstrap/seed/wonc.won.c)) with zero checked-in binaries and zero Go dependency; Stage 2 and Stage 3 converge bit-for-bit.
-- **AI-Native Toolchain**: Unified `won` CLI with structured `--format=json` diagnostics, `--explain`, `--suggest-fix`, capability `audit`, and built-in LSP server.
+- **AI-Native Zero-Python Toolchain**: Standalone native `won` CLI (`compiler/won/main.won`) with live `won query`, `won fix`, `won add` + `won.lock`, `won audit-caps`, JSON-RPC 2.0, LSP, and CI-tested [AI Guide](ai/guide/WON-AI-GUIDE-v1.4.md).
+- **Polyglot Interop (WON Bridge v1 & Arrow)**: Call native C++17 & Rust libraries via [WON Bridge](bridge/README.md) and exchange zero-copy columnar buffers via Apache Arrow C Data Interface (`std::python::arrow`).
 
 ## Architecture
 
 <p align="center">
-  <img src="docs/assets/won-architecture.svg" alt="WON v1.0 Self-Hosted Compiler Architecture" width="100%" />
+  <img src="docs/assets/won-architecture.svg" alt="WON v2.0 Self-Hosted Compiler & Ecosystem Architecture" width="100%" />
 </p>
 
 ## Quickstart
 
-WON requires **only a standard C11 compiler (`clang` or `gcc`) and Python 3** — no Go toolchain, no LLVM download, and no prebuilt binaries.
+WON requires **only a standard C11 compiler (`clang` or `gcc`)** — zero Go toolchain, zero Python runtime dependency for `won`, zero LLVM download, and zero checked-in binaries. Install in ~15 seconds with `sh install.sh --verify`.
 
 ### 1. Cold Bootstrap & Install (`wonc`)
 
