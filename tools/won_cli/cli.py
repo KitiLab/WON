@@ -7,6 +7,7 @@ import os
 import shutil
 import subprocess
 import sys
+import sysconfig
 import tempfile
 import time
 from pathlib import Path
@@ -229,6 +230,29 @@ def cmd_check_or_build(cmd_name: str, args: list[str], json_mode: bool) -> int:
     return res.returncode
 
 
+def _host_libpython() -> str:
+    """探测宿主 libpython 绝对路径，供嵌入式 CPython 运行时通过 WON_LIBPYTHON 加载。"""
+    configured = os.environ.get("WON_LIBPYTHON", "").strip()
+    if configured and Path(configured).exists():
+        return configured
+    libdir = sysconfig.get_config_var("LIBDIR") or ""
+    ldlib = sysconfig.get_config_var("LDLIBRARY") or ""
+    framework = sysconfig.get_config_var("PYTHONFRAMEWORKPREFIX") or ""
+    candidates: list[Path] = []
+    if libdir and ldlib:
+        candidates.append(Path(libdir) / ldlib)
+    if framework and ldlib:
+        candidates.append(Path(framework) / ldlib)
+    if libdir:
+        ver = f"{sys.version_info.major}.{sys.version_info.minor}"
+        for name in (f"libpython{ver}.so", f"libpython{ver}.so.1.0", f"libpython{ver}.dylib"):
+            candidates.append(Path(libdir) / name)
+    for cand in candidates:
+        if cand.exists():
+            return str(cand)
+    return ""
+
+
 def cmd_run(args: list[str], json_mode: bool) -> int:
     cwd = Path.cwd()
     entry_arg = next((a for a in args if not a.startswith("-")), None)
@@ -238,7 +262,11 @@ def cmd_run(args: list[str], json_mode: bool) -> int:
         b_rc = cmd_check_or_build("build", ["-o", str(bin_path), str(entry)], json_mode=False)
         if b_rc != 0:
             return b_rc
-        r = subprocess.run([str(bin_path)], capture_output=True, text=True)
+        env = os.environ.copy()
+        libpython = _host_libpython()
+        if libpython and not env.get("WON_LIBPYTHON"):
+            env["WON_LIBPYTHON"] = libpython
+        r = subprocess.run([str(bin_path)], capture_output=True, text=True, env=env)
         if json_mode:
             print(json.dumps({
                 "schema_version": SCHEMA_VERSION,
