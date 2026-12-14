@@ -1133,6 +1133,7 @@ fn emit_fn_sig(out: &mut vec::ByteBuf, src: *const u8, ar: &ast::AstArena, fn_id
     if is_main:
         emit_str(&mut (*out), "int main(void)")
         return
+    emit_str(&mut (*out), "static ")
     emit_c_type(&mut (*out), src, ar, ret_ty)
     emit_str(&mut (*out), " ")
     emit_span(&mut (*out), src, noff, nlen)
@@ -1522,7 +1523,7 @@ pub fn emit_c11(tgt: driver::TargetID, src: *const u8, ar: &ast::AstArena, prog_
     while i < cnt:
         let decl_id = vec::i64buf_get(&(ar.extra), st + i)
         if ast::node_kind(ar, decl_id) == ast::nk_impl_trait() and span_eq(src, ast::node_off(ar, decl_id), ast::node_len(ar, decl_id), "Drop"):
-            emit_str(&mut out, "void ")
+            emit_str(&mut out, "static void ")
             emit_span(&mut out, src, ast::node_a(ar, decl_id) as u64, ast::node_b(ar, decl_id) as u64)
             emit_str(&mut out, "__Drop__drop(")
             emit_span(&mut out, src, ast::node_a(ar, decl_id) as u64, ast::node_b(ar, decl_id) as u64)
@@ -1591,7 +1592,7 @@ pub fn emit_c11(tgt: driver::TargetID, src: *const u8, ar: &ast::AstArena, prog_
             let imcnt = ast::node_d(ar, decl_id) as u64
             if imcnt > 0:
                 let drop_fn_id = vec::i64buf_get(&(ar.extra), imst)
-                emit_str(&mut out, "void ")
+                emit_str(&mut out, "static void ")
                 emit_span(&mut out, src, ast::node_a(ar, decl_id) as u64, ast::node_b(ar, decl_id) as u64)
                 emit_str(&mut out, "__Drop__drop(")
                 emit_span(&mut out, src, ast::node_a(ar, decl_id) as u64, ast::node_b(ar, decl_id) as u64)

@@ -78,6 +78,16 @@ static inline void won_rt_set_byte(uint8_t *p, uint64_t idx, uint8_t v) {
     p[idx] = v;
 }
 
+static inline int64_t won_rt_load_i64(const uint8_t *p, uint64_t idx) {
+    int64_t v = 0;
+    memcpy(&v, p + (idx * 8u), sizeof(int64_t));
+    return v;
+}
+
+static inline void won_rt_store_i64(uint8_t *p, uint64_t idx, int64_t v) {
+    memcpy(p + (idx * 8u), &v, sizeof(int64_t));
+}
+
 static inline void *won_rt_ptr_add(void *p, uint64_t offset_bytes) {
     return (void *)(((uint8_t *)p) + offset_bytes);
 }

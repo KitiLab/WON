@@ -1,16 +1,13 @@
 #import <won_rt.h>
 
-// ByteBuf: 连续动态字节缓冲区（支持 ZST/空状态、倍增扩容、容量溢出检测与显式释放）
+// ByteBuf: 连续动态字节缓冲区（零分配空状态、倍增扩容、容量溢出检测与显式释放）
 pub struct ByteBuf:
     pub var ptr: *mut u8
     pub var len: u64
     pub var cap: u64
 
 pub fn bytebuf_new() -> ByteBuf:
-    var null_p: *mut unit
-    unsafe:
-        null_p = won_rt::won_rt_alloc(0)
-    return ByteBuf { ptr: null_p as *mut u8, len: 0, cap: 0 }
+    return ByteBuf { ptr: 0 as *mut u8, len: 0, cap: 0 }
 
 pub fn bytebuf_reserve(buf: &mut ByteBuf, extra: u64) -> bool:
     let needed = buf.len + extra
@@ -37,8 +34,9 @@ pub fn bytebuf_reserve(buf: &mut ByteBuf, extra: u64) -> bool:
     return true
 
 pub fn bytebuf_push(buf: &mut ByteBuf, b: u8) -> bool:
-    if !bytebuf_reserve(&mut (*buf), 1):
-        return false
+    if buf.len >= buf.cap:
+        if !bytebuf_reserve(&mut (*buf), 1):
+            return false
     unsafe:
         won_rt::won_rt_set_byte(buf.ptr, buf.len, b)
     buf.len = buf.len + 1
@@ -47,8 +45,9 @@ pub fn bytebuf_push(buf: &mut ByteBuf, b: u8) -> bool:
 pub fn bytebuf_append(buf: &mut ByteBuf, src: *const u8, n: u64) -> bool:
     if n == 0:
         return true
-    if !bytebuf_reserve(&mut (*buf), n):
-        return false
+    if buf.len + n > buf.cap:
+        if !bytebuf_reserve(&mut (*buf), n):
+            return false
     unsafe:
         let dst = won_rt::won_rt_ptr_add(buf.ptr as *mut unit, buf.len)
         won_rt::won_rt_memcpy(dst, src as *const unit, n)
@@ -73,9 +72,10 @@ pub fn bytebuf_pop(buf: &mut ByteBuf) -> Option[u8]:
     return Some(v)
 
 pub fn bytebuf_free(buf: &mut ByteBuf):
-    unsafe:
-        won_rt::won_rt_free(buf.ptr as *mut unit)
-        buf.ptr = won_rt::won_rt_alloc(0) as *mut u8
+    if buf.cap > 0:
+        unsafe:
+            won_rt::won_rt_free(buf.ptr as *mut unit)
+    buf.ptr = 0 as *mut u8
     buf.len = 0
     buf.cap = 0
 
@@ -88,7 +88,7 @@ pub struct VecHeader[T]:
 pub fn vec_header_new[T](elem_size: u64) -> VecHeader[T]:
     return VecHeader { raw: bytebuf_new(), elem_size: elem_size, count: 0 }
 
-// I64Buf: 基于 ByteBuf 的紧凑 i64 动态数组（用于 AST/TIR/Token 竞技场索引）
+// I64Buf: 基于 ByteBuf 的紧凑 i64 动态数组（原生 64 位读写，支持 SIMD 自动向量化）
 pub struct I64Buf:
     pub var raw: ByteBuf
     pub var len: u64
@@ -97,16 +97,11 @@ pub fn i64buf_new() -> I64Buf:
     return I64Buf { raw: bytebuf_new(), len: 0 }
 
 pub fn i64buf_push(b: &mut I64Buf, val: i64) -> bool:
-    if !bytebuf_reserve(&mut (b.raw), 8):
-        return false
-    var v: u64 = val as u64
-    var i: u64 = 0
-    while i < 8:
-        let byte_v = (v & 255) as u8
-        unsafe:
-            won_rt::won_rt_set_byte(b.raw.ptr, b.raw.len + i, byte_v)
-        v = v >> 8
-        i = i + 1
+    if b.raw.len + 8 > b.raw.cap:
+        if !bytebuf_reserve(&mut (b.raw), 8):
+            return false
+    unsafe:
+        won_rt::won_rt_store_i64(b.raw.ptr, b.len, val)
     b.raw.len = b.raw.len + 8
     b.len = b.len + 1
     return true
@@ -114,29 +109,16 @@ pub fn i64buf_push(b: &mut I64Buf, val: i64) -> bool:
 pub fn i64buf_get(b: &I64Buf, idx: u64) -> i64:
     if idx >= b.len:
         return 0
-    let off = idx * 8
-    var v: u64 = 0
-    var i: u64 = 0
-    while i < 8:
-        var byte_v: u64 = 0
-        unsafe:
-            byte_v = won_rt::won_rt_byte_at(b.raw.ptr as *const u8, off + i) as u64
-        v = v | (byte_v << (i * 8))
-        i = i + 1
-    return v as i64
+    var v: i64 = 0
+    unsafe:
+        v = won_rt::won_rt_load_i64(b.raw.ptr as *const u8, idx)
+    return v
 
 pub fn i64buf_set(b: &mut I64Buf, idx: u64, val: i64):
     if idx >= b.len:
         return
-    let off = idx * 8
-    var v: u64 = val as u64
-    var i: u64 = 0
-    while i < 8:
-        let byte_v = (v & 255) as u8
-        unsafe:
-            won_rt::won_rt_set_byte(b.raw.ptr, off + i, byte_v)
-        v = v >> 8
-        i = i + 1
+    unsafe:
+        won_rt::won_rt_store_i64(b.raw.ptr, idx, val)
 
 pub fn i64buf_free(b: &mut I64Buf):
     bytebuf_free(&mut (b.raw))
