@@ -1,0 +1,6 @@
+PASS: v2_3_str_slice_and_index
+PASS: v2_3_first_class_fstr
+PASS: v2_3_tagged_union_enum
+PASS: v2_3_arena_allocator
+PASS: v2_3_lockfree_spsc
+PASS: v2_3_crypto_sha256

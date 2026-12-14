@@ -8,13 +8,13 @@
 
 **Pythonic clarity. C-class native speed. Zero garbage collector. Zero GIL. Zero-IPC embedded Python.**
 
-[![Version](https://img.shields.io/badge/version-v2.0.0--selfhosted-0ea5e9?style=for-the-badge)](docs/phase-5/v1.0-release-notes.md)
+[![Version](https://img.shields.io/badge/version-v2.3.0--selfhosted-0ea5e9?style=for-the-badge)](docs/phase-5/v1.0-release-notes.md)
 [![Edition](https://img.shields.io/badge/edition-2026-6366f1?style=for-the-badge)](docs/phase-5/v1.0-stability-guarantee.md)
 [![Bootstrap](https://img.shields.io/badge/bootstrap-100%25%20Go--Free%20C11%20Seed-10b981?style=for-the-badge)](docs/self-hosting/GO-RETIREMENT-RECORD.md)
 [![Safety](https://img.shields.io/badge/safety-ASan%2BUBSan%20%7C%20TSan%200%20Races-f59e0b?style=for-the-badge)](docs/phase-4/acceptance-report.md)
 [![License](https://img.shields.io/badge/license-Apache--2.0%20%2F%20MIT-64748b?style=for-the-badge)](LICENSE)
 
-[Quickstart](#quickstart) • [Architecture](#architecture) • [Benchmarks](#verified-benchmarks) • [Embedded Python](#zero-ipc-embedded-python) • [Documentation](#documentation)
+[Quickstart](#quickstart) • [What's New in v2.3](#whats-new-in-v23) • [Architecture](#architecture) • [Benchmarks](#verified-benchmarks) • [Embedded Python](#zero-ipc-embedded-python) • [Documentation](#documentation)
 
 </div>
 
@@ -22,27 +22,43 @@
 
 ## Why WON?
 
-WON is a **self-hosted, natively compiled systems programming language** designed for teams and AI coding agents that want Python-level readability without paying interpreter, GC, or GIL overhead.
+WON is a **self-hosted, natively compiled systems programming language** designed for developers and AI coding agents that want Python-level readability without paying interpreter, GC, or GIL overhead.
 
-- **C-Class Native Performance**: Compiles through a verified Typed IR (TIR) to portable LP64 C11 (`GCC` / `Apple Clang -O3`), producing tiny standalone binaries (~14.5 KB stripped) with zero GC pauses.
-- **Compile-Time Ownership & Safety**: Non-lexical lifetimes (NLL), affine moves, deterministic `Drop` elaboration, compile-time capability auditing (`WON-SEC-001`), and `--hardened` security builds.
-- **True Zero-GIL Concurrency**: Structured `pthread` scoped parallelism (`std::sync::Scope`), lock-free `AtomicI64`, `MutexI64`, and bounded `ChanI64` verified with ThreadSanitizer (0 data races).
-- **Zero-IPC Embedded CPython**: Embed CPython directly inside native WON binaries (`std::python::cpython`) and share `vec::I64Buf` / `f64` buffers with Python, NumPy, and PyTorch via `PyMemoryView_FromMemory` with zero serialization copy overhead.
+- **C-Class Native Performance**: Compiles through a verified Typed IR (TIR) to portable LP64 C11 (`GCC` / `Apple Clang -O3` / `--lto`), producing tiny standalone binaries (~14.5 KB stripped) with zero GC pauses.
+- **Nanosecond Runtime Primitives**: Built-in O(1) bump `Arena` allocator (`std::mem::arena`) and lock-free cache-line-aligned C11 atomic `SpscI64` ring buffer (`std::sync::spsc`) for hot-path systems and AI workloads.
+- **Compile-Time Ownership & Security Hardening**: Affine moves, borrow escape checks (`WON-MEM-003`), deterministic `Drop` elaboration (including `break`/`continue` loop unwinding), `WON-MOD-002` import path-traversal guards, `WON-SEC-001` capability auditing, and `--hardened` builds.
+- **True Zero-GIL Concurrency**: Structured `pthread` scoped parallelism (`std::sync::Scope`), `AtomicI64`, `MutexI64`, bounded `ChanI64`, and lock-free `SpscI64` verified with ThreadSanitizer (0 data races).
+- **Zero-IPC Embedded CPython & Arrow**: Embed CPython directly inside native WON binaries (`std::python::cpython`) with `pthread_once` + GIL synchronization, and share `vec::I64Buf` / `f64` buffers with Python, NumPy, and PyTorch via `PyMemoryView_FromMemory` and Apache Arrow C Data Interface (`std::python::arrow`).
 - **100% Self-Hosted (Go Retired)**: Bootstraps cold from a single plain-text C11 seed ([`bootstrap/seed/wonc.won.c`](bootstrap/seed/wonc.won.c)) with zero checked-in binaries and zero Go dependency; Stage 2 and Stage 3 converge bit-for-bit.
-- **AI-Native Zero-Python Toolchain**: Standalone native `won` CLI (`compiler/won/main.won`) with live `won query`, `won fix`, `won add` + `won.lock`, `won audit-caps`, JSON-RPC 2.0, LSP, and CI-tested [AI Guide](ai/guide/WON-AI-GUIDE-v1.4.md).
-- **Polyglot Interop (WON Bridge v1 & Arrow)**: Call native C++17 & Rust libraries via [WON Bridge](bridge/README.md) and exchange zero-copy columnar buffers via Apache Arrow C Data Interface (`std::python::arrow`).
+- **AI-Native Zero-Python Toolchain**: Standalone native `won` CLI (`compiler/won/main.won`) with live `won query`, `won fix`, `won add` + SHA-256 `won.lock`, `won audit-caps`, `won test` auto-discovery, live `won lsp` (`publishDiagnostics`, `documentSymbol`, `hover`), JSON-RPC 2.0, and CI-tested [AI Guide](ai/guide/WON-AI-GUIDE-v1.4.md).
+- **Polyglot Interop (WON Bridge v1)**: Call native C++17 & Rust libraries via [WON Bridge](bridge/README.md).
+
+## What's New in v2.3
+
+- **Language & Compiler (`wonc`)**:
+  - **C11 Tagged-Union Enums**: Arbitrary struct payloads and multi-field variants (`Variant(BigStruct, &str, i64)` and `Variant { w: f64, h: f64 }`) compiled to native C11 tagged unions.
+  - **`&str` Slicing & Indexing**: Bounds-checked `s[a..b]`, `s[a..=b]`, and `s[i]` directly in expressions.
+  - **First-Class `f"..."` Strings**: Use `let s = f"..."` or `return f"..."` anywhere an expression is expected, backed by a thread-local ring buffer with zero heap leaks.
+  - **Full `--debug` `#line` Mapping & `--lto`**: Multi-function `#line` directives in `--debug` builds plus `-O3 -flto` support via `--lto`.
+- **Runtime, Security & Stdlib (`v2.2`–`v2.3`)**:
+  - **Nanosecond Primitives**: `std::mem::arena` (`Arena`) and `std::sync::spsc` (`SpscI64`).
+  - **Pure-WON Cryptography**: `std::crypto::sha256` (FIPS 180-4 SHA-256) wired into `won.lock` (`integrity_sha256`).
+  - **Security Hardening**: Checked integer overflow guards in `vec.won` & `std/runtime/*.h`, `pthread_once` + full GIL wrapping in `won_py_rt.h`, `0700` private temp directories, and `WON-MOD-002` path traversal rejection.
+- **IDE & CLI (`won`)**:
+  - **Live `won lsp`**: Real `textDocument/publishDiagnostics` (via `wonc check --format=json`), `textDocument/documentSymbol`, and `textDocument/hover`.
+  - **Auto-Discovery `won test`**: Automatically discovers and runs `fn test_*()` functions with `[PASS]` summaries.
 
 ## Architecture
 
 <p align="center">
-  <img src="docs/assets/won-architecture.svg" alt="WON v2.0 Self-Hosted Compiler & Ecosystem Architecture" width="100%" />
+  <img src="docs/assets/won-architecture.svg" alt="WON Self-Hosted Compiler & Ecosystem Architecture" width="100%" />
 </p>
 
 ## Quickstart
 
 WON requires **only a standard C11 compiler (`clang` or `gcc`)** — zero Go toolchain, zero Python runtime dependency for `won`, zero LLVM download, and zero checked-in binaries. Install in ~15 seconds with `sh install.sh --verify`.
 
-### 1. Cold Bootstrap & Install (`wonc`)
+### 1. Cold Bootstrap & Install (`wonc` & `won`)
 
 ```bash
 # Clone the repository
@@ -52,7 +68,7 @@ git clone https://github.com/KitiLab/WON.git && cd WON
 cc -std=c11 -O2 -Istd/runtime bootstrap/seed/wonc.won.c -o /tmp/wonc_seed -pthread -ldl
 /tmp/wonc_seed build --release -o /tmp/wonc compiler/wonc/main.won
 
-# Package a standalone distribution under ./dist/bin/wonc
+# Package a standalone distribution under ./dist/bin/
 python3 tools/package_release.py --wonc /tmp/wonc --out-dir ./dist --verify
 export PATH="$PWD/dist/bin:$PATH"
 ```
@@ -70,10 +86,9 @@ fn fib(n: i32) -> i32:
 
 fn main() -> i32:
     let clamped = math::clamp_i64(fib(10) as i64, 0 as i64, 100 as i64)
-    if clamped == (55 as i64):
-        println("Hello from WON v1.0!")
-        return 0
-    return 1
+    let msg = f"Hello from WON v2.3! fib(10)={clamped}"
+    println(msg)
+    return 0
 ```
 
 ```bash
@@ -88,13 +103,13 @@ bash tools/verify_all.sh
 
 Verifies in one command:
 1. Cold C11 seed bootstrap → Stage 2 == Stage 3 bit-identical C11 convergence
-2. **18/18** golden test suites (210 assertions) in both native and ASan+UBSan modes
+2. **24/24** golden test suites in both native and ASan+UBSan modes
 3. Self-hosted compiler regression suite under ASan+UBSan
-4. Unified `won` CLI, JSON diagnostics, AI interfaces, and LSP tests
+4. Unified `won` CLI, JSON diagnostics, AI interfaces, `won test`, and `won lsp` tests
 5. Relative Markdown link integrity (0 broken links)
 6. Phase 4 `WON-SEC-001` capability audit, `--hardened` build, ASan+UBSan frontend fuzzer, and TSan 0-race gate
-7. Phase 5 v1.0.0 standalone release bundle packaging & isolated off-repo build verification
-8. Phase 6 embedded Python zero-copy example (in-process `dlopen` + direct `<Python.h>`)
+7. Phase 5 / v1.5 standalone release bundle packaging & isolated off-repo build verification
+8. Phase 6 embedded Python zero-copy example (`dlopen` + direct `<Python.h>`) & v2.0 ecosystem suite
 
 ## Zero-IPC Embedded Python
 
@@ -146,13 +161,15 @@ All numbers below follow [ADR-005](docs/decisions/ADR-005-public-benchmark-metho
 | Module | Capabilities |
 |---|---|
 | `std::core` | `memory` (allocator primitives), `math` (`min`, `max`, `clamp`, `abs`, `gcd`, `pow`, `popcount`) |
-| `std::io` | `files` (read/write/exists/mkdir_p), `stdio` (stdout writers) |
-| `std::collections` | `vec` (`ByteBuf`, `I64Buf`), `hashmap` (`HashMapI64`) |
-| `std::sync` | Zero-GIL `pthread` `Scope`, `AtomicI64`, `MutexI64`, bounded `ChanI64` |
+| `std::mem` | `arena` (O(1) nanosecond bump allocator `Arena`, `arena_alloc`, `arena_reset`) |
+| `std::crypto` | `sha256` (pure-WON FIPS 180-4 SHA-256 `sha256_hex`, `sha256_str`) |
+| `std::io`, `std::fs` | `files`, `stdio`, `fs` (file/dir ops, secure temp paths) |
+| `std::collections` | `vec` (`ByteBuf`, `I64Buf` with overflow guards), `hashmap` (`HashMapI64`) |
+| `std::sync` | Zero-GIL `pthread` `Scope`, `AtomicI64`, `MutexI64`, `ChanI64`, lock-free `SpscI64` |
 | `std::net` | `tcp` (loopback POSIX TCP listener & client) |
-| `std::python` | `cpython` (zero-IPC embedded CPython, primitive ↔ `PyObject*`, zero-copy `PyMemoryView`) |
+| `std::python` | `cpython` (GIL-safe embedded CPython & `PyMemoryView`), `arrow` (Apache Arrow C Data Interface) |
 | `std::security` | `sandbox` (OS process hardening `PR_SET_NO_NEW_PRIVS` / `rlimit` / `umask`) |
-| `std::strings`, `std::json`, `std::path`, `std::env`, `std::process`, `std::test` | UTF-8 & FNV-1a, JSON helpers, path manipulation, env/process execution, assertions |
+| `std::strings`, `std::json`, `std::path`, `std::env`, `std::time`, `std::process`, `std::test` | `String`, UTF-8, FNV-1a, JSON helpers, paths, env, monotonic clock, `posix_spawnp`, assertions |
 
 ## Roadmap Status
 
@@ -164,7 +181,8 @@ All numbers below follow [ADR-005](docs/decisions/ADR-005-public-benchmark-metho
 | Phase 4 | Capability Audit (`WON-SEC-001`), `--hardened`, Fuzzing & TSan | `IMPLEMENTED` | [`docs/phase-4/acceptance-report.md`](docs/phase-4/acceptance-report.md) |
 | Phase 5 | **WON v1.0.0 Public Release** (Edition `2026`, Packager, Benchmarks) | `IMPLEMENTED` | [`docs/phase-5/v1.0-release-notes.md`](docs/phase-5/v1.0-release-notes.md) |
 | Phase 6 | **Embedded Python Integration** (Zero-IPC C-API & `PyMemoryView`) | `IMPLEMENTED` | [`docs/phase-6/acceptance-report.md`](docs/phase-6/acceptance-report.md) |
-| Phase 7 | Direct LLVM/QBE Backend, Package Manager & Ecosystem Crates | `PLANNED` | [`docs/roadmap.md`](docs/roadmap.md) |
+| v2.0–v2.3 | **Security Hardening, Tagged Unions, Arena/SPSC, SHA-256 & Live LSP** | `IMPLEMENTED` | [`std/README.md`](std/README.md) |
+| Phase 7 | Direct LLVM/QBE Backend, Online Registry & `wasm32` / `win64` | `PLANNED` | [`docs/roadmap.md`](docs/roadmap.md) |
 
 ## Documentation
 

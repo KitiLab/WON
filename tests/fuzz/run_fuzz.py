@@ -184,17 +184,19 @@ def run_tsan_checks(wonc: Path, tmp_dir: Path) -> None:
         print("[SKIP] ThreadSanitizer unavailable in host clang toolchain")
         return
     run_prefix: list[str] = []
-    p_run = subprocess.run([str(probe_bin)], capture_output=True, text=True)
-    if p_run.returncode != 0:
-        setarch = shutil.which("setarch")
-        if setarch:
-            p_run2 = subprocess.run([setarch, platform.machine(), "-R", str(probe_bin)], capture_output=True, text=True)
-            if p_run2.returncode == 0:
-                run_prefix = [setarch, platform.machine(), "-R"]
-            else:
+    setarch = shutil.which("setarch") if platform.system() == "Linux" else None
+    if setarch:
+        p_run2 = subprocess.run([setarch, platform.machine(), "-R", str(probe_bin)], capture_output=True, text=True)
+        if p_run2.returncode == 0:
+            run_prefix = [setarch, platform.machine(), "-R"]
+        else:
+            p_run = subprocess.run([str(probe_bin)], capture_output=True, text=True)
+            if p_run.returncode != 0:
                 print("[SKIP] ThreadSanitizer runtime blocked by kernel ASLR mapping")
                 return
-        else:
+    else:
+        p_run = subprocess.run([str(probe_bin)], capture_output=True, text=True)
+        if p_run.returncode != 0:
             print("[SKIP] ThreadSanitizer runtime unavailable on host")
             return
 

@@ -1,0 +1,81 @@
+import std::mem::arena
+import std::sync::spsc
+import std::crypto::sha256
+import std::strings::string
+
+// v2.3 黄金测试：tagged-union 枚举、&str 切片/索引、一等公民 f-string、Arena、SPSC、SHA-256
+
+struct BigPayload:
+    a: i64
+    b: i64
+    c: i64
+    d: i64
+
+enum Event:
+    Ping(i64)
+    Data(BigPayload, &str, i64)
+
+fn describe(ev: Event) -> i64:
+    match ev:
+        Event::Ping(v) => v
+        Event::Data(p, label, extra) => p.a + p.b + p.c + p.d + extra + (label.len() as i64)
+
+fn make_greeting(name: &str, code: i64) -> &str:
+    let s = f"hello {name} #{code}"
+    return s
+
+fn main() -> i32:
+    let raw = "WON-v2.3"
+    let sl = raw[0..3]
+    let sl_inc = raw[0..=2]
+    let ch0 = raw[0]
+    if bytes_equal(sl.as_bytes().as_ptr(), "WON".as_bytes().as_ptr(), 3) and bytes_equal(sl_inc.as_bytes().as_ptr(), "WON".as_bytes().as_ptr(), 3) and ch0 == (87 as u8):
+        println("PASS: v2_3_str_slice_and_index")
+    else:
+        return 1
+
+    let g = make_greeting(sl_inc, 23)
+    if bytes_equal(g.as_bytes().as_ptr(), "hello WON #23".as_bytes().as_ptr(), 13):
+        println("PASS: v2_3_first_class_fstr")
+    else:
+        return 2
+
+    let bp = BigPayload { a: 10, b: 20, c: 30, d: 40 }
+    let ev = Event::Data(bp, "ok", 5)
+    if describe(ev) == 107:
+        println("PASS: v2_3_tagged_union_enum")
+    else:
+        return 3
+
+    var ar = arena::arena_new(65536)
+    let _p = arena::arena_alloc(&mut ar, 64, 8)
+    let used1 = arena::arena_used(&ar)
+    arena::arena_reset(&mut ar)
+    let used2 = arena::arena_used(&ar)
+    arena::arena_free(&mut ar)
+    if used1 == 64 and used2 == 0:
+        println("PASS: v2_3_arena_allocator")
+    else:
+        return 4
+
+    var q = spsc::spsc_new(64)
+    let _ok1 = spsc::spsc_try_push(&q, 11)
+    let _ok2 = spsc::spsc_try_push(&q, 31)
+    var v1: i64 = 0
+    var v2: i64 = 0
+    let _p1 = spsc::spsc_try_pop(&q, &mut v1)
+    let _p2 = spsc::spsc_try_pop(&q, &mut v2)
+    spsc::spsc_free(&mut q)
+    if v1 + v2 == 42:
+        println("PASS: v2_3_lockfree_spsc")
+    else:
+        return 5
+
+    let h = sha256::sha256_str("abc")
+    let exp = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+    if h.len == 64 and bytes_equal(h.ptr as *const u8, exp.as_bytes().as_ptr(), 64):
+        println("PASS: v2_3_crypto_sha256")
+    else:
+        return 6
+
+    return 0
