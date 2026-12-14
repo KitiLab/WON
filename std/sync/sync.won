@@ -108,3 +108,254 @@ pub fn scope_join_all(s: &mut Scope) -> i64:
         total = won_rt::won_rt_scope_join_all(s.handle)
     s.handle = 0 as *mut unit
     return total
+
+
+// ==================== v1.2 单态化泛型同步与智能指针 ====================
+
+// Mutex[T]: 泛型互斥锁（配合 mtx.with_lock(|v: &mut T|: ...) 实现零样板安全访问与自动 Drop）
+pub struct Mutex[T]:
+    pub var mtx: *mut unit
+    pub var data: *mut unit
+
+impl[T] Mutex[T]:
+    pub fn new(val: T) -> Mutex[T]:
+        var m: *mut unit = 0 as *mut unit
+        var d: *mut unit = 0 as *mut unit
+        unsafe:
+            m = won_rt::won_rt_raw_mutex_new()
+            d = won_alloc_array[T](1)
+            won_ptr_write[T](d, 0, val)
+        return Mutex[T] { mtx: m, data: d }
+
+    pub fn lock_raw(&self) -> *mut unit:
+        unsafe:
+            won_rt::won_rt_raw_mutex_lock(self.mtx)
+        return self.data
+
+    pub fn unlock_raw(&self):
+        unsafe:
+            won_rt::won_rt_raw_mutex_unlock(self.mtx)
+
+impl[T] Drop for Mutex[T]:
+    fn drop(&mut self):
+        if self.data != (0 as *mut unit):
+            unsafe:
+                won_drop_val[T](self.data)
+                won_rt::won_rt_free(self.data)
+        if self.mtx != (0 as *mut unit):
+            unsafe:
+                won_rt::won_rt_raw_mutex_free(self.mtx)
+        self.data = 0 as *mut unit
+        self.mtx = 0 as *mut unit
+
+// Shared[T]: 单线程引用计数智能指针（自动 LIFO Drop，无原子开销）
+pub struct Shared[T]:
+    pub var data: *mut unit
+    pub var count: *mut unit
+
+impl[T] Shared[T]:
+    pub fn new(val: T) -> Shared[T]:
+        var d: *mut unit = 0 as *mut unit
+        var c: *mut unit = 0 as *mut unit
+        unsafe:
+            d = won_alloc_array[T](1)
+            won_ptr_write[T](d, 0, val)
+            c = won_alloc_array[i64](1)
+            won_ptr_write[i64](c, 0, 1)
+        return Shared[T] { data: d, count: c }
+
+    pub fn clone(&self) -> Shared[T]:
+        unsafe:
+            let cur = won_ptr_read[i64](self.count, 0)
+            won_ptr_write[i64](self.count, 0, cur + 1)
+        return Shared[T] { data: self.data, count: self.count }
+
+    pub fn get(&self) -> &T:
+        unsafe:
+            return won_ptr_addr[T](self.data, 0)
+
+    pub fn strong_count(&self) -> i64:
+        unsafe:
+            return won_ptr_read[i64](self.count, 0)
+
+impl[T] Drop for Shared[T]:
+    fn drop(&mut self):
+        if self.count != (0 as *mut unit):
+            var cur: i64 = 0
+            unsafe:
+                cur = won_ptr_read[i64](self.count, 0)
+                won_ptr_write[i64](self.count, 0, cur - 1)
+            if cur == 1:
+                unsafe:
+                    won_drop_val[T](self.data)
+                    won_rt::won_rt_free(self.data)
+                    won_rt::won_rt_free(self.count)
+        self.data = 0 as *mut unit
+        self.count = 0 as *mut unit
+
+// Arc[T]: 线程安全原子引用计数智能指针（TSan 0 竞态 + ASan 0 泄漏）
+pub struct Arc[T]:
+    pub var data: *mut unit
+    pub var count: *mut unit
+
+impl[T] Arc[T]:
+    pub fn new(val: T) -> Arc[T]:
+        var d: *mut unit = 0 as *mut unit
+        var c: *mut unit = 0 as *mut unit
+        unsafe:
+            d = won_alloc_array[T](1)
+            won_ptr_write[T](d, 0, val)
+            c = won_alloc_array[i64](1)
+            won_ptr_write[i64](c, 0, 1)
+        return Arc[T] { data: d, count: c }
+
+    pub fn clone(&self) -> Arc[T]:
+        unsafe:
+            let _prev = won_rt::won_rt_arc_inc(self.count)
+        return Arc[T] { data: self.data, count: self.count }
+
+    pub fn get(&self) -> &T:
+        unsafe:
+            return won_ptr_addr[T](self.data, 0)
+
+    pub fn strong_count(&self) -> i64:
+        unsafe:
+            return won_rt::won_rt_arc_load(self.count)
+
+impl[T] Drop for Arc[T]:
+    fn drop(&mut self):
+        if self.count != (0 as *mut unit):
+            var prev: i64 = 0
+            unsafe:
+                prev = won_rt::won_rt_arc_dec(self.count)
+            if prev == 1:
+                unsafe:
+                    won_drop_val[T](self.data)
+                    won_rt::won_rt_free(self.data)
+                    won_rt::won_rt_free(self.count)
+        self.data = 0 as *mut unit
+        self.count = 0 as *mut unit
+
+// Channel[T]: 线程安全泛型多生产者多消费者通道（支持 clone、阻塞 recv、close 与自动 Drop）
+// meta 布局 (6 * i64): [0]=head, [1]=tail, [2]=len, [3]=cap, [4]=closed, [5]=refcount
+pub struct Channel[T]:
+    pub var mtx: *mut unit
+    pub var cond: *mut unit
+    pub var buf_slot: *mut unit
+    pub var meta: *mut unit
+
+impl[T] Channel[T]:
+    pub fn new() -> Channel[T]:
+        var m: *mut unit = 0 as *mut unit
+        var c: *mut unit = 0 as *mut unit
+        var bs: *mut unit = 0 as *mut unit
+        var mt: *mut unit = 0 as *mut unit
+        unsafe:
+            m = won_rt::won_rt_raw_mutex_new()
+            c = won_rt::won_rt_raw_cond_new()
+            let init_buf = won_alloc_array[T](16)
+            bs = won_alloc_array[*mut unit](1)
+            won_ptr_write[*mut unit](bs, 0, init_buf)
+            mt = won_alloc_array[i64](6)
+            won_ptr_write[i64](mt, 0, 0)
+            won_ptr_write[i64](mt, 1, 0)
+            won_ptr_write[i64](mt, 2, 0)
+            won_ptr_write[i64](mt, 3, 16)
+            won_ptr_write[i64](mt, 4, 0)
+            won_ptr_write[i64](mt, 5, 1)
+        return Channel[T] { mtx: m, cond: c, buf_slot: bs, meta: mt }
+
+    pub fn clone(&self) -> Channel[T]:
+        unsafe:
+            let rc_ptr = won_ptr_addr[i64](self.meta, 5) as *mut unit
+            let _prev = won_rt::won_rt_arc_inc(rc_ptr)
+        return Channel[T] { mtx: self.mtx, cond: self.cond, buf_slot: self.buf_slot, meta: self.meta }
+
+    pub fn send(&self, val: T) -> bool:
+        unsafe:
+            won_rt::won_rt_raw_mutex_lock(self.mtx)
+            let closed = won_ptr_read[i64](self.meta, 4)
+            if closed != 0:
+                won_rt::won_rt_raw_mutex_unlock(self.mtx)
+                return false
+            var head = won_ptr_read[i64](self.meta, 0)
+            var tail = won_ptr_read[i64](self.meta, 1)
+            var length = won_ptr_read[i64](self.meta, 2)
+            var cap = won_ptr_read[i64](self.meta, 3)
+            var buf = won_ptr_read[*mut unit](self.buf_slot, 0)
+            if length == cap:
+                let new_cap = cap * 2
+                let new_buf = won_alloc_array[T](new_cap as u64)
+                var i: i64 = 0
+                while i < length:
+                    let elem = won_ptr_read[T](buf, ((head + i) % cap) as u64)
+                    won_ptr_write[T](new_buf, i as u64, elem)
+                    i = i + 1
+                won_rt::won_rt_free(buf)
+                buf = new_buf
+                won_ptr_write[*mut unit](self.buf_slot, 0, new_buf)
+                head = 0
+                tail = length
+                cap = new_cap
+                won_ptr_write[i64](self.meta, 0, head)
+                won_ptr_write[i64](self.meta, 3, cap)
+            won_ptr_write[T](buf, tail as u64, val)
+            tail = (tail + 1) % cap
+            length = length + 1
+            won_ptr_write[i64](self.meta, 1, tail)
+            won_ptr_write[i64](self.meta, 2, length)
+            won_rt::won_rt_raw_cond_signal(self.cond)
+            won_rt::won_rt_raw_mutex_unlock(self.mtx)
+        return true
+
+    pub fn recv(&self) -> Option[T]:
+        unsafe:
+            won_rt::won_rt_raw_mutex_lock(self.mtx)
+            while won_ptr_read[i64](self.meta, 2) == 0 and won_ptr_read[i64](self.meta, 4) == 0:
+                won_rt::won_rt_raw_cond_wait(self.cond, self.mtx)
+            let length = won_ptr_read[i64](self.meta, 2)
+            if length == 0:
+                won_rt::won_rt_raw_mutex_unlock(self.mtx)
+                return None
+            let head = won_ptr_read[i64](self.meta, 0)
+            let cap = won_ptr_read[i64](self.meta, 3)
+            let buf = won_ptr_read[*mut unit](self.buf_slot, 0)
+            let val = won_ptr_read[T](buf, head as u64)
+            won_ptr_write[i64](self.meta, 0, (head + 1) % cap)
+            won_ptr_write[i64](self.meta, 2, length - 1)
+            won_rt::won_rt_raw_mutex_unlock(self.mtx)
+            return Some(val)
+
+    pub fn close(&self):
+        unsafe:
+            won_rt::won_rt_raw_mutex_lock(self.mtx)
+            won_ptr_write[i64](self.meta, 4, 1)
+            won_rt::won_rt_raw_cond_broadcast(self.cond)
+            won_rt::won_rt_raw_mutex_unlock(self.mtx)
+
+impl[T] Drop for Channel[T]:
+    fn drop(&mut self):
+        if self.meta != (0 as *mut unit):
+            var prev: i64 = 0
+            unsafe:
+                let rc_ptr = won_ptr_addr[i64](self.meta, 5) as *mut unit
+                prev = won_rt::won_rt_arc_dec(rc_ptr)
+            if prev == 1:
+                unsafe:
+                    let head = won_ptr_read[i64](self.meta, 0)
+                    let length = won_ptr_read[i64](self.meta, 2)
+                    let cap = won_ptr_read[i64](self.meta, 3)
+                    let buf = won_ptr_read[*mut unit](self.buf_slot, 0)
+                    var i: i64 = 0
+                    while i < length:
+                        won_drop_val[T](won_ptr_addr[T](buf, ((head + i) % cap) as u64))
+                        i = i + 1
+                    won_rt::won_rt_free(buf)
+                    won_rt::won_rt_free(self.buf_slot)
+                    won_rt::won_rt_free(self.meta)
+                    won_rt::won_rt_raw_cond_free(self.cond)
+                    won_rt::won_rt_raw_mutex_free(self.mtx)
+        self.mtx = 0 as *mut unit
+        self.cond = 0 as *mut unit
+        self.buf_slot = 0 as *mut unit
+        self.meta = 0 as *mut unit

@@ -575,18 +575,38 @@ static inline void won_rt_chan_free(void *p) {
 }
 
 typedef int64_t (*won_rt_worker_fn)(int64_t);
+typedef void (*won_rt_ptr_worker_fn)(void *);
 
 typedef struct {
     pthread_t tid;
     won_rt_worker_fn fn;
+    won_rt_ptr_worker_fn ptr_fn;
+    void *ptr_arg;
     int64_t arg;
     int64_t result;
 } won_rt_task_t;
 
 static inline void *won_rt_task_trampoline(void *raw) {
     won_rt_task_t *t = (won_rt_task_t *)raw;
-    t->result = t->fn(t->arg);
+    if (t->ptr_fn) {
+        t->ptr_fn(t->ptr_arg);
+        t->result = 0;
+    } else {
+        t->result = t->fn(t->arg);
+    }
     return NULL;
+}
+
+static inline void *won_rt_spawn_ptr(won_rt_ptr_worker_fn fn, void *arg) {
+    won_rt_task_t *t = (won_rt_task_t *)calloc(1, sizeof(won_rt_task_t));
+    if (!t) return NULL;
+    t->ptr_fn = fn;
+    t->ptr_arg = arg;
+    if (pthread_create(&t->tid, NULL, won_rt_task_trampoline, t) != 0) {
+        free(t);
+        return NULL;
+    }
+    return (void *)t;
 }
 
 static inline void *won_rt_spawn(won_rt_worker_fn fn, int64_t arg) {
@@ -624,6 +644,25 @@ static inline bool won_rt_scope_spawn(void *raw, won_rt_worker_fn fn, int64_t ar
     if (!raw) return false;
     won_rt_scope_t *s = (won_rt_scope_t *)raw;
     won_rt_task_t *t = (won_rt_task_t *)won_rt_spawn(fn, arg);
+    if (!t) return false;
+    if (s->len == s->cap) {
+        uint64_t ncap = s->cap == 0 ? 8 : s->cap * 2;
+        won_rt_task_t **nt = (won_rt_task_t **)realloc(s->tasks, (size_t)ncap * sizeof(won_rt_task_t *));
+        if (!nt) {
+            won_rt_join(t);
+            return false;
+        }
+        s->tasks = nt;
+        s->cap = ncap;
+    }
+    s->tasks[s->len++] = t;
+    return true;
+}
+
+static inline bool won_rt_scope_spawn_ptr(void *raw, won_rt_ptr_worker_fn fn, void *arg) {
+    if (!raw) return false;
+    won_rt_scope_t *s = (won_rt_scope_t *)raw;
+    won_rt_task_t *t = (won_rt_task_t *)won_rt_spawn_ptr(fn, arg);
     if (!t) return false;
     if (s->len == s->cap) {
         uint64_t ncap = s->cap == 0 ? 8 : s->cap * 2;
@@ -859,6 +898,81 @@ static inline bool won_rt_parse_f64(const uint8_t *p, uint64_t len, double *out)
     if (errno != 0 || end == tmp || *end != '\0') return false;
     *out = v;
     return true;
+}
+
+
+/* v1.2 Generics Runtime: Raw Mutex/Condvar, Atomic Arc Refcount, Generic Hashing */
+static inline uint64_t won_rt_hash_u64(uint64_t x) {
+    x = (x ^ (x >> 30)) * UINT64_C(0xbf58476d1ce4e5b9);
+    x = (x ^ (x >> 27)) * UINT64_C(0x94d049bb133111eb);
+    return x ^ (x >> 31);
+}
+
+static inline uint64_t won_rt_hash_bytes(const uint8_t *p, uint64_t len) {
+    uint64_t h = UINT64_C(14695981039346656037);
+    for (uint64_t i = 0; i < len; i++) {
+        h ^= (uint64_t)p[i];
+        h *= UINT64_C(1099511628211);
+    }
+    return h;
+}
+
+static inline void *won_rt_raw_mutex_new(void) {
+    pthread_mutex_t *m = (pthread_mutex_t *)calloc(1, sizeof(pthread_mutex_t));
+    if (!m) return NULL;
+    pthread_mutex_init(m, NULL);
+    return (void *)m;
+}
+
+static inline void won_rt_raw_mutex_lock(void *raw) {
+    if (raw) pthread_mutex_lock((pthread_mutex_t *)raw);
+}
+
+static inline void won_rt_raw_mutex_unlock(void *raw) {
+    if (raw) pthread_mutex_unlock((pthread_mutex_t *)raw);
+}
+
+static inline void won_rt_raw_mutex_free(void *raw) {
+    if (!raw) return;
+    pthread_mutex_destroy((pthread_mutex_t *)raw);
+    free(raw);
+}
+
+static inline void *won_rt_raw_cond_new(void) {
+    pthread_cond_t *c = (pthread_cond_t *)calloc(1, sizeof(pthread_cond_t));
+    if (!c) return NULL;
+    pthread_cond_init(c, NULL);
+    return (void *)c;
+}
+
+static inline void won_rt_raw_cond_wait(void *c, void *m) {
+    if (c && m) pthread_cond_wait((pthread_cond_t *)c, (pthread_mutex_t *)m);
+}
+
+static inline void won_rt_raw_cond_signal(void *c) {
+    if (c) pthread_cond_signal((pthread_cond_t *)c);
+}
+
+static inline void won_rt_raw_cond_broadcast(void *c) {
+    if (c) pthread_cond_broadcast((pthread_cond_t *)c);
+}
+
+static inline void won_rt_raw_cond_free(void *c) {
+    if (!c) return;
+    pthread_cond_destroy((pthread_cond_t *)c);
+    free(c);
+}
+
+static inline uint64_t won_rt_arc_inc(uint64_t *rc) {
+    return __atomic_fetch_add(rc, UINT64_C(1), __ATOMIC_RELAXED);
+}
+
+static inline uint64_t won_rt_arc_dec(uint64_t *rc) {
+    return __atomic_fetch_sub(rc, UINT64_C(1), __ATOMIC_ACQ_REL);
+}
+
+static inline uint64_t won_rt_arc_load(const uint64_t *rc) {
+    return __atomic_load_n(rc, __ATOMIC_ACQUIRE);
 }
 
 #endif

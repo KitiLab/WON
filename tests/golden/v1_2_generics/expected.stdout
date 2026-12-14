@@ -1,0 +1,12 @@
+user_gen: a=42 b=true p=(7,false)
+vec_i64: len=9 v0=99 popped=100
+vec_str: len=3 empty=false
+hm_i64: len=31 g5=555 g31=961 rem=555 has5=false
+hm_str: len=3 won=2026 miss=-9
+hm_owned: len=2 has1=true
+shared: count=2 val=123
+arc: count=2 val=456
+mutex_closure: sum=42 final=52
+chan_scope: count=5 total=150
+mt_kv: len=40 k0=1 k309=928 rc=1
+V1_2_GENERICS_OK

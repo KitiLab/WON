@@ -146,6 +146,22 @@ fn resolve_import_path(l: &ModLoader, imp: *const u8, imp_len: u64, out_path: &m
     append_slice(&mut (*out_alias), imp, last_seg_start, imp_len - last_seg_start)
     return
 
+fn is_generic_fn_bracket(src: *const u8, pos: u64, line_end: u64) -> bool:
+    if pos >= line_end or b_at(src, pos) != 91:
+        return false
+    var depth: i64 = 0
+    var i = pos
+    while i < line_end:
+        let ch = b_at(src, i)
+        if ch == 91:
+            depth = depth + 1
+        elif ch == 93:
+            depth = depth - 1
+            if depth == 0:
+                return i + 1 < line_end and b_at(src, i + 1) == 40
+        i = i + 1
+    return false
+
 fn load_mod_recursive(l: &mut ModLoader, path: *const u8, plen: u64, mod_key: *const u8, key_len: u64, is_entry: bool, rep: &mut diag::DiagReport):
     let existing = find_visited_idx(&(*l), path, plen)
     if existing >= 0:
@@ -328,8 +344,8 @@ fn load_mod_recursive(l: &mut ModLoader, path: *const u8, plen: u64, mod_key: *c
                             var me = ie + 2
                             while me < line_end and is_ident_ch(b_at(src, me)):
                                 me = me + 1
-                            // 若后随 `(` 则为跨模块函数调用；否则为类型引用 `alias::Type`（若后随 `::` 则是 Enum::Var）
-                            if me < line_end and b_at(src, me) == 40:
+                            // 若后随 `(` 或 `[T](` 则为跨模块函数调用；否则为类型引用 `alias::Type`（若后随 `::` 则是 Enum::Var）
+                            if me < line_end and (b_at(src, me) == 40 or is_generic_fn_bracket(src, me, line_end)):
                                 append_str(&mut (l.merged), "__won_mod_")
                                 append_slice(&mut (l.merged), alias_buf.ptr as *const u8, ko, kl)
                                 append_str(&mut (l.merged), "__")
@@ -342,8 +358,8 @@ fn load_mod_recursive(l: &mut ModLoader, path: *const u8, plen: u64, mod_key: *c
                         ai = ai + 1
                     if matched_alias:
                         continue
-                // 检查局部函数定义/调用 `ident(`
-                if !is_entry and ie < line_end and b_at(src, ie) == 40:
+                // 检查局部函数定义/调用 `ident(` 或泛型函数 `ident[T](`
+                if !is_entry and ie < line_end and (b_at(src, ie) == 40 or is_generic_fn_bracket(src, ie, line_end)):
                     var fi: u64 = 0
                     var matched_fn: bool = false
                     while fi < fn_cnt:

@@ -247,6 +247,11 @@ pub fn sym_decl(st: &SymbolTable, sid: i64) -> i64:
         return -1
     return vec::i64buf_get(&(st.syms), (sid * 8 + 4) as u64)
 
+pub fn sym_scope(st: &SymbolTable, sid: i64) -> i64:
+    if sid <= 0 or sid >= st.sym_count:
+        return -1
+    return vec::i64buf_get(&(st.syms), (sid * 8 + 6) as u64)
+
 pub fn sym_ret_type(st: &SymbolTable, sid: i64) -> i64:
     if sid <= 0 or sid >= st.sym_count:
         return types::ty_invalid()

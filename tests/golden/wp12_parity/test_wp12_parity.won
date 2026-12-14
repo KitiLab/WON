@@ -111,8 +111,8 @@ fn main() -> i32:
         println("FAIL 9: implicit_coercion")
         failed = failed + 1
 
-    // 10. 结构化并发 scope 显式拒止 WON-SEM-010
-    if check_case("fn main():\n    scope s:\n        let x = 1\n", true, "WON-SEM-010", 2, 5):
+    // 10. 结构化并发 scope + spawn 静态数据竞争检测 WON-CON-001 (v1.2)
+    if check_case("fn main():\n    var c: i64 = 0\n    scope s:\n        s.spawn:\n            c = c + 1\n", true, "WON-CON-001", 5, 13):
         passed = passed + 1
         println("PASS wp12.case_10")
     else:

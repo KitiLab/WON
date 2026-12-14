@@ -123,3 +123,78 @@ pub fn i64buf_set(b: &mut I64Buf, idx: u64, val: i64):
 pub fn i64buf_free(b: &mut I64Buf):
     bytebuf_free(&mut (b.raw))
     b.len = 0
+
+
+// ==================== v1.2 单态化泛型动态数组 Vec[T] ====================
+// 自动 LIFO Drop，支持任意值类型与带 Drop 语义的拥有类型（如 Vec[String]）。
+pub struct Vec[T]:
+    pub var ptr: *mut unit
+    pub var len: u64
+    pub var cap: u64
+
+impl[T] Vec[T]:
+    pub fn new() -> Vec[T]:
+        return Vec[T] { ptr: 0 as *mut unit, len: 0, cap: 0 }
+
+    pub fn len(&self) -> u64:
+        return self.len
+
+    pub fn is_empty(&self) -> bool:
+        return self.len == 0
+
+    pub fn push(&mut self, val: T):
+        if self.len >= self.cap:
+            var new_cap: u64 = self.cap * 2
+            if new_cap == 0:
+                new_cap = 8
+            unsafe:
+                if self.cap == 0:
+                    self.ptr = won_alloc_array[T](new_cap)
+                else:
+                    self.ptr = won_realloc_array[T](self.ptr, new_cap)
+            self.cap = new_cap
+        unsafe:
+            won_ptr_write[T](self.ptr, self.len, val)
+        self.len = self.len + 1
+
+    pub fn get(&self, idx: u64) -> Option[T]:
+        if idx >= self.len:
+            return None
+        unsafe:
+            return Some(won_ptr_read[T](self.ptr, idx))
+
+    pub fn set(&mut self, idx: u64, val: T):
+        if idx >= self.len:
+            return
+        unsafe:
+            won_drop_val[T](won_ptr_addr[T](self.ptr, idx))
+            won_ptr_write[T](self.ptr, idx, val)
+
+    pub fn pop(&mut self) -> Option[T]:
+        if self.len == 0:
+            return None
+        self.len = self.len - 1
+        unsafe:
+            return Some(won_ptr_read[T](self.ptr, self.len))
+
+    pub fn clear(&mut self):
+        var i: u64 = 0
+        while i < self.len:
+            unsafe:
+                won_drop_val[T](won_ptr_addr[T](self.ptr, i))
+            i = i + 1
+        self.len = 0
+
+impl[T] Drop for Vec[T]:
+    fn drop(&mut self):
+        if self.ptr != (0 as *mut unit):
+            var i: u64 = 0
+            while i < self.len:
+                unsafe:
+                    won_drop_val[T](won_ptr_addr[T](self.ptr, i))
+                i = i + 1
+            unsafe:
+                won_rt::won_rt_free(self.ptr)
+        self.ptr = 0 as *mut unit
+        self.len = 0
+        self.cap = 0

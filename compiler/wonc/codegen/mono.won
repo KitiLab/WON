@@ -1,0 +1,701 @@
+#import <won_rt.h>
+import std::collections::vec
+import std::collections::hashmap
+import std::strings::utf8
+import compiler::wonc::ast::ast
+
+// v1.2 单态化引擎 (Monomorphization Engine)
+// 负责在 C11 代码生成前收集全部泛型结构体/函数/Option 的具体实例化，
+// 生成确定性的规范类型名、C11 类型名及拓扑依赖顺序，保证 Stage 2 == Stage 3 逐字节一致。
+
+pub struct TypeSubst:
+    pub var cnt: i64
+    pub var p0_off: u64
+    pub var p0_len: u64
+    pub var v0_off: u64
+    pub var v0_len: u64
+    pub var p1_off: u64
+    pub var p1_len: u64
+    pub var v1_off: u64
+    pub var v1_len: u64
+
+pub fn subst_empty() -> TypeSubst:
+    return TypeSubst {
+        cnt: 0,
+        p0_off: 0, p0_len: 0, v0_off: 0, v0_len: 0,
+        p1_off: 0, p1_len: 0, v1_off: 0, v1_len: 0,
+    }
+
+// MonoTable 维护全部具体单态化实例的工作表与字符串池
+// structs (8 * i64): [decl_id, mangled_off, mangled_len, arg_cnt, a0_off, a0_len, a1_off, a1_len]
+// funcs   (8 * i64): [decl_id, mangled_off, mangled_len, arg_cnt, a0_off, a0_len, a1_off, a1_len]
+// options (4 * i64): [mangled_off, mangled_len, inner_off, inner_len]
+pub struct MonoTable:
+    pub var pool: vec::ByteBuf
+    pub var structs: vec::I64Buf
+    pub var struct_count: i64
+    pub var funcs: vec::I64Buf
+    pub var func_count: i64
+    pub var options: vec::I64Buf
+    pub var option_count: i64
+    pub var seen_structs: hashmap::HashMapI64
+    pub var seen_funcs: hashmap::HashMapI64
+    pub var seen_options: hashmap::HashMapI64
+
+pub fn mono_new() -> MonoTable:
+    return MonoTable {
+        pool: vec::bytebuf_new(),
+        structs: vec::i64buf_new(),
+        struct_count: 0,
+        funcs: vec::i64buf_new(),
+        func_count: 0,
+        options: vec::i64buf_new(),
+        option_count: 0,
+        seen_structs: hashmap::hashmap_i64_new(),
+        seen_funcs: hashmap::hashmap_i64_new(),
+        seen_options: hashmap::hashmap_i64_new(),
+    }
+
+pub fn mono_free(mt: &mut MonoTable):
+    vec::bytebuf_free(&mut (mt.pool))
+    vec::i64buf_free(&mut (mt.structs))
+    vec::i64buf_free(&mut (mt.funcs))
+    vec::i64buf_free(&mut (mt.options))
+    hashmap::hashmap_i64_free(&mut (mt.seen_structs))
+    hashmap::hashmap_i64_free(&mut (mt.seen_funcs))
+    hashmap::hashmap_i64_free(&mut (mt.seen_options))
+    mt.struct_count = 0
+    mt.func_count = 0
+    mt.option_count = 0
+
+pub fn pool_append_str(pool: &mut vec::ByteBuf, s: &str):
+    let _ok = vec::bytebuf_append(&mut (*pool), s.as_bytes().as_ptr(), s.len() as u64)
+
+pub fn pool_append_span(pool: &mut vec::ByteBuf, src: *const u8, off: u64, length: u64):
+    if length == 0:
+        return
+    unsafe:
+        let p = won_rt::won_rt_ptr_add(src as *mut unit, off) as *const u8
+        let _ok = vec::bytebuf_append(&mut (*pool), p, length)
+
+pub fn pool_append_self(pool: &mut vec::ByteBuf, off: u64, length: u64):
+    if length == 0:
+        return
+    var i: u64 = 0
+    while i < length:
+        var b: u8 = 0
+        unsafe:
+            b = won_rt::won_rt_byte_at(pool.ptr as *const u8, off + i)
+        let _ok = vec::bytebuf_push(&mut (*pool), b)
+        i = i + 1
+
+pub fn span_eq_str(base: *const u8, off: u64, length: u64, s: &str) -> bool:
+    let slen = s.len() as u64
+    if length != slen:
+        return false
+    if length == 0:
+        return true
+    unsafe:
+        let p = won_rt::won_rt_ptr_add(base as *mut unit, off) as *const u8
+        return utf8::bytes_equal(p, length, s.as_bytes().as_ptr(), slen)
+
+pub fn span_starts_with(base: *const u8, off: u64, length: u64, prefix: &str) -> bool:
+    let plen = prefix.len() as u64
+    if length < plen:
+        return false
+    if plen == 0:
+        return true
+    unsafe:
+        let p = won_rt::won_rt_ptr_add(base as *mut unit, off) as *const u8
+        return utf8::bytes_equal(p, plen, prefix.as_bytes().as_ptr(), plen)
+
+pub fn spans_eq_buf(b1: *const u8, o1: u64, l1: u64, b2: *const u8, o2: u64, l2: u64) -> bool:
+    if l1 != l2:
+        return false
+    if l1 == 0:
+        return true
+    unsafe:
+        let p1 = won_rt::won_rt_ptr_add(b1 as *mut unit, o1) as *const u8
+        let p2 = won_rt::won_rt_ptr_add(b2 as *mut unit, o2) as *const u8
+        return utf8::bytes_equal(p1, l1, p2, l2)
+
+pub fn hash_buf_span(base: *const u8, off: u64, length: u64) -> i64:
+    unsafe:
+        let p = won_rt::won_rt_ptr_add(base as *mut unit, off) as *const u8
+        return utf8::fnv1a_64(p, length) as i64
+
+// 判断规范类型名是否为内置 64 位整数/布尔（可复用 _won_opt_i64_t 保持兼容）
+pub fn is_int_like_canon(pool: *const u8, off: u64, length: u64) -> bool:
+    if span_eq_str(pool, off, length, "i8") or span_eq_str(pool, off, length, "i16") or span_eq_str(pool, off, length, "i32") or span_eq_str(pool, off, length, "i64"):
+        return true
+    if span_eq_str(pool, off, length, "u8") or span_eq_str(pool, off, length, "u16") or span_eq_str(pool, off, length, "u32") or span_eq_str(pool, off, length, "u64"):
+        return true
+    if span_eq_str(pool, off, length, "isize") or span_eq_str(pool, off, length, "usize") or span_eq_str(pool, off, length, "bool"):
+        return true
+    return false
+
+pub fn is_str_like_canon(pool: *const u8, off: u64, length: u64) -> bool:
+    return span_eq_str(pool, off, length, "str") or span_eq_str(pool, off, length, "String")
+
+// 将规范类型名转换为对应的 C11 类型文本并写入 out
+pub fn emit_c_type_from_canon(out: &mut vec::ByteBuf, pool: *const u8, off: u64, length: u64):
+    if length == 0:
+        pool_append_str(&mut (*out), "void")
+        return
+    if span_starts_with(pool, off, length, "cptr_"):
+        pool_append_str(&mut (*out), "const ")
+        emit_c_type_from_canon(&mut (*out), pool, off + 5, length - 5)
+        pool_append_str(&mut (*out), "*")
+        return
+    if span_starts_with(pool, off, length, "mptr_"):
+        emit_c_type_from_canon(&mut (*out), pool, off + 5, length - 5)
+        pool_append_str(&mut (*out), "*")
+        return
+    if span_starts_with(pool, off, length, "ref_"):
+        emit_c_type_from_canon(&mut (*out), pool, off + 4, length - 4)
+        pool_append_str(&mut (*out), "*")
+        return
+    if span_starts_with(pool, off, length, "mref_"):
+        emit_c_type_from_canon(&mut (*out), pool, off + 5, length - 5)
+        pool_append_str(&mut (*out), "*")
+        return
+    if span_eq_str(pool, off, length, "i8"):
+        pool_append_str(&mut (*out), "int8_t")
+    elif span_eq_str(pool, off, length, "i16"):
+        pool_append_str(&mut (*out), "int16_t")
+    elif span_eq_str(pool, off, length, "i32"):
+        pool_append_str(&mut (*out), "int32_t")
+    elif span_eq_str(pool, off, length, "i64"):
+        pool_append_str(&mut (*out), "int64_t")
+    elif span_eq_str(pool, off, length, "u8"):
+        pool_append_str(&mut (*out), "uint8_t")
+    elif span_eq_str(pool, off, length, "u16"):
+        pool_append_str(&mut (*out), "uint16_t")
+    elif span_eq_str(pool, off, length, "u32"):
+        pool_append_str(&mut (*out), "uint32_t")
+    elif span_eq_str(pool, off, length, "u64"):
+        pool_append_str(&mut (*out), "uint64_t")
+    elif span_eq_str(pool, off, length, "usize"):
+        pool_append_str(&mut (*out), "size_t")
+    elif span_eq_str(pool, off, length, "isize"):
+        pool_append_str(&mut (*out), "ptrdiff_t")
+    elif span_eq_str(pool, off, length, "f32"):
+        pool_append_str(&mut (*out), "float")
+    elif span_eq_str(pool, off, length, "f64"):
+        pool_append_str(&mut (*out), "double")
+    elif span_eq_str(pool, off, length, "bool"):
+        pool_append_str(&mut (*out), "bool")
+    elif span_eq_str(pool, off, length, "unit"):
+        pool_append_str(&mut (*out), "void")
+    elif span_eq_str(pool, off, length, "str"):
+        pool_append_str(&mut (*out), "_won_str_t")
+    elif span_eq_str(pool, off, length, "slice_i32"):
+        pool_append_str(&mut (*out), "_won_slice_i32_t")
+    elif span_eq_str(pool, off, length, "Option"):
+        pool_append_str(&mut (*out), "_won_opt_i64_t")
+    elif span_eq_str(pool, off, length, "Result"):
+        pool_append_str(&mut (*out), "_won_res_i64_str_t")
+    elif span_starts_with(pool, off, length, "Option__"):
+        if is_int_like_canon(pool, off + 8, length - 8):
+            pool_append_str(&mut (*out), "_won_opt_i64_t")
+        else:
+            pool_append_span(&mut (*out), pool, off, length)
+    elif span_starts_with(pool, off, length, "Result__"):
+        pool_append_str(&mut (*out), "_won_res_i64_str_t")
+    else:
+        pool_append_span(&mut (*out), pool, off, length)
+
+// 将 AST 类型节点在 subst 替换下解析为规范类型名，存入 mt.pool 并返回 (off << 32) | len
+pub fn resolve_canon_type(src: *const u8, ar: &ast::AstArena, tid: i64, subst: &TypeSubst, mt: &mut MonoTable) -> i64:
+    let st_off = mt.pool.len
+    if tid < 0:
+        pool_append_str(&mut (mt.pool), "unit")
+        return ((st_off as i64) << 32) | ((mt.pool.len - st_off) as i64)
+    let nk = ast::node_kind(ar, tid)
+    if nk == ast::nk_type_ref():
+        let inner = ast::node_a(ar, tid)
+        if inner >= 0 and ast::node_kind(ar, inner) == ast::nk_type_array():
+            pool_append_str(&mut (mt.pool), "slice_i32")
+            return ((st_off as i64) << 32) | ((mt.pool.len - st_off) as i64)
+        if ast::node_flags(ar, tid) == 0 and inner >= 0 and ast::node_kind(ar, inner) == ast::nk_type_named() and span_eq_str(src, ast::node_off(ar, inner), ast::node_len(ar, inner), "str"):
+            pool_append_str(&mut (mt.pool), "str")
+            return ((st_off as i64) << 32) | ((mt.pool.len - st_off) as i64)
+        let inner_r = resolve_canon_type(src, ar, inner, subst, &mut (*mt))
+        let io = (inner_r >> 32) as u64
+        let il = (inner_r & 4294967295) as u64
+        let res_off = mt.pool.len
+        if ast::node_flags(ar, tid) != 0:
+            pool_append_str(&mut (mt.pool), "mref_")
+        else:
+            pool_append_str(&mut (mt.pool), "ref_")
+        pool_append_self(&mut (mt.pool), io, il)
+        return ((res_off as i64) << 32) | ((mt.pool.len - res_off) as i64)
+    if nk == ast::nk_type_ptr():
+        let inner = ast::node_a(ar, tid)
+        let inner_r = resolve_canon_type(src, ar, inner, subst, &mut (*mt))
+        let io = (inner_r >> 32) as u64
+        let il = (inner_r & 4294967295) as u64
+        let res_off = mt.pool.len
+        if ast::node_flags(ar, tid) != 0:
+            pool_append_str(&mut (mt.pool), "mptr_")
+        else:
+            pool_append_str(&mut (mt.pool), "cptr_")
+        pool_append_self(&mut (mt.pool), io, il)
+        return ((res_off as i64) << 32) | ((mt.pool.len - res_off) as i64)
+    if nk == ast::nk_type_named():
+        let off = ast::node_off(ar, tid)
+        let length = ast::node_len(ar, tid)
+        // 检查是否为泛型形参替换
+        if subst.cnt >= 1 and spans_eq_buf(src, off, length, src, subst.p0_off, subst.p0_len):
+            return ((subst.v0_off as i64) << 32) | (subst.v0_len as i64)
+        if subst.cnt >= 2 and spans_eq_buf(src, off, length, src, subst.p1_off, subst.p1_len):
+            return ((subst.v1_off as i64) << 32) | (subst.v1_len as i64)
+        let ga = ast::node_a(ar, tid)
+        let gb = ast::node_b(ar, tid)
+        if ga < 0 and gb < 0:
+            pool_append_span(&mut (mt.pool), src, off, length)
+            return ((st_off as i64) << 32) | ((mt.pool.len - st_off) as i64)
+        let ra = resolve_canon_type(src, ar, ga, subst, &mut (*mt))
+        let ao = (ra >> 32) as u64
+        let al = (ra & 4294967295) as u64
+        var bo: u64 = 0
+        var bl: u64 = 0
+        if gb >= 0:
+            let rb = resolve_canon_type(src, ar, gb, subst, &mut (*mt))
+            bo = (rb >> 32) as u64
+            bl = (rb & 4294967295) as u64
+        let res_off = mt.pool.len
+        pool_append_span(&mut (mt.pool), src, off, length)
+        pool_append_str(&mut (mt.pool), "__")
+        pool_append_self(&mut (mt.pool), ao, al)
+        if gb >= 0:
+            pool_append_str(&mut (mt.pool), "__")
+            pool_append_self(&mut (mt.pool), bo, bl)
+        return ((res_off as i64) << 32) | ((mt.pool.len - res_off) as i64)
+    pool_append_str(&mut (mt.pool), "i64")
+    return ((st_off as i64) << 32) | ((mt.pool.len - st_off) as i64)
+
+pub fn find_generic_struct_decl(src: *const u8, ar: &ast::AstArena, prog_id: i64, noff: u64, nlen: u64) -> i64:
+    let st = ast::node_a(ar, prog_id) as u64
+    let cnt = ast::node_b(ar, prog_id) as u64
+    var i: u64 = 0
+    while i < cnt:
+        let d = vec::i64buf_get(&(ar.extra), st + i)
+        if ast::node_kind(ar, d) == ast::nk_struct_decl() and ast::node_d(ar, d) > 0:
+            if spans_eq_buf(src, ast::node_off(ar, d), ast::node_len(ar, d), src, noff, nlen):
+                return d
+        i = i + 1
+    return -1
+
+pub fn find_generic_fn_decl(src: *const u8, ar: &ast::AstArena, prog_id: i64, noff: u64, nlen: u64) -> i64:
+    let st = ast::node_a(ar, prog_id) as u64
+    let cnt = ast::node_b(ar, prog_id) as u64
+    var i: u64 = 0
+    while i < cnt:
+        let d = vec::i64buf_get(&(ar.extra), st + i)
+        if ast::node_kind(ar, d) == ast::nk_fn_decl() and ast::unpack_gen_cnt(ast::node_flags(ar, d)) > 0:
+            if spans_eq_buf(src, ast::node_off(ar, d), ast::node_len(ar, d), src, noff, nlen):
+                return d
+        i = i + 1
+    return -1
+
+pub fn make_subst_for_struct(ar: &ast::AstArena, decl_id: i64, arg_cnt: i64, a0_off: u64, a0_len: u64, a1_off: u64, a1_len: u64) -> TypeSubst:
+    var s = subst_empty()
+    let gp_st = ast::node_c(ar, decl_id) as u64
+    let gp_cnt = ast::node_d(ar, decl_id)
+    s.cnt = gp_cnt
+    if gp_cnt >= 1 and arg_cnt >= 1:
+        let tp0 = vec::i64buf_get(&(ar.extra), gp_st)
+        s.p0_off = ast::node_off(ar, tp0)
+        s.p0_len = ast::node_len(ar, tp0)
+        s.v0_off = a0_off
+        s.v0_len = a0_len
+    if gp_cnt >= 2 and arg_cnt >= 2:
+        let tp1 = vec::i64buf_get(&(ar.extra), gp_st + 1)
+        s.p1_off = ast::node_off(ar, tp1)
+        s.p1_len = ast::node_len(ar, tp1)
+        s.v1_off = a1_off
+        s.v1_len = a1_len
+    return s
+
+pub fn make_subst_from_flags(ar: &ast::AstArena, gflags: i64, arg_cnt: i64, a0_off: u64, a0_len: u64, a1_off: u64, a1_len: u64) -> TypeSubst:
+    var s = subst_empty()
+    let gp_st = ast::unpack_gen_st(gflags) as u64
+    let gp_cnt = ast::unpack_gen_cnt(gflags)
+    s.cnt = gp_cnt
+    if gp_cnt >= 1 and arg_cnt >= 1:
+        let tp0 = vec::i64buf_get(&(ar.extra), gp_st)
+        s.p0_off = ast::node_off(ar, tp0)
+        s.p0_len = ast::node_len(ar, tp0)
+        s.v0_off = a0_off
+        s.v0_len = a0_len
+    if gp_cnt >= 2 and arg_cnt >= 2:
+        let tp1 = vec::i64buf_get(&(ar.extra), gp_st + 1)
+        s.p1_off = ast::node_off(ar, tp1)
+        s.p1_len = ast::node_len(ar, tp1)
+        s.v1_off = a1_off
+        s.v1_len = a1_len
+    return s
+
+// 注册一个具体泛型结构体实例（幂等去重）
+pub fn register_struct_inst(src: *const u8, ar: &ast::AstArena, decl_id: i64, arg_cnt: i64, a0_off: u64, a0_len: u64, a1_off: u64, a1_len: u64, mt: &mut MonoTable):
+    if decl_id < 0 or arg_cnt <= 0:
+        return
+    let moff = mt.pool.len
+    pool_append_span(&mut (mt.pool), src, ast::node_off(ar, decl_id), ast::node_len(ar, decl_id))
+    pool_append_str(&mut (mt.pool), "__")
+    pool_append_self(&mut (mt.pool), a0_off, a0_len)
+    if arg_cnt >= 2:
+        pool_append_str(&mut (mt.pool), "__")
+        pool_append_self(&mut (mt.pool), a1_off, a1_len)
+    let mlen = mt.pool.len - moff
+    let h = hash_buf_span(mt.pool.ptr as *const u8, moff, mlen)
+    let ex = hashmap::hashmap_i64_get(&(mt.seen_structs), h)
+    let already = match ex:
+        Some(_) => true
+        None => false
+    if already:
+        return
+    let _ok = hashmap::hashmap_i64_insert(&mut (mt.seen_structs), h, mt.struct_count)
+    vec::i64buf_push(&mut (mt.structs), decl_id)
+    vec::i64buf_push(&mut (mt.structs), moff as i64)
+    vec::i64buf_push(&mut (mt.structs), mlen as i64)
+    vec::i64buf_push(&mut (mt.structs), arg_cnt)
+    vec::i64buf_push(&mut (mt.structs), a0_off as i64)
+    vec::i64buf_push(&mut (mt.structs), a0_len as i64)
+    vec::i64buf_push(&mut (mt.structs), a1_off as i64)
+    vec::i64buf_push(&mut (mt.structs), a1_len as i64)
+    mt.struct_count = mt.struct_count + 1
+
+// 注册一个非整数 Option[T] 实例（幂等去重）
+pub fn register_option_inst(inner_off: u64, inner_len: u64, mt: &mut MonoTable):
+    if inner_len == 0 or is_int_like_canon(mt.pool.ptr as *const u8, inner_off, inner_len):
+        return
+    let moff = mt.pool.len
+    pool_append_str(&mut (mt.pool), "Option__")
+    pool_append_self(&mut (mt.pool), inner_off, inner_len)
+    let mlen = mt.pool.len - moff
+    let h = hash_buf_span(mt.pool.ptr as *const u8, moff, mlen)
+    let ex = hashmap::hashmap_i64_get(&(mt.seen_options), h)
+    let already = match ex:
+        Some(_) => true
+        None => false
+    if already:
+        return
+    let _ok = hashmap::hashmap_i64_insert(&mut (mt.seen_options), h, mt.option_count)
+    vec::i64buf_push(&mut (mt.options), moff as i64)
+    vec::i64buf_push(&mut (mt.options), mlen as i64)
+    vec::i64buf_push(&mut (mt.options), inner_off as i64)
+    vec::i64buf_push(&mut (mt.options), inner_len as i64)
+    mt.option_count = mt.option_count + 1
+
+// 注册一个具体泛型函数实例（幂等去重）
+pub fn register_fn_inst(src: *const u8, ar: &ast::AstArena, decl_id: i64, arg_cnt: i64, a0_off: u64, a0_len: u64, a1_off: u64, a1_len: u64, mt: &mut MonoTable):
+    if decl_id < 0 or arg_cnt <= 0:
+        return
+    let moff = mt.pool.len
+    pool_append_span(&mut (mt.pool), src, ast::node_off(ar, decl_id), ast::node_len(ar, decl_id))
+    pool_append_str(&mut (mt.pool), "__")
+    pool_append_self(&mut (mt.pool), a0_off, a0_len)
+    if arg_cnt >= 2:
+        pool_append_str(&mut (mt.pool), "__")
+        pool_append_self(&mut (mt.pool), a1_off, a1_len)
+    let mlen = mt.pool.len - moff
+    let h = hash_buf_span(mt.pool.ptr as *const u8, moff, mlen)
+    let ex = hashmap::hashmap_i64_get(&(mt.seen_funcs), h)
+    let already = match ex:
+        Some(_) => true
+        None => false
+    if already:
+        return
+    let _ok = hashmap::hashmap_i64_insert(&mut (mt.seen_funcs), h, mt.func_count)
+    vec::i64buf_push(&mut (mt.funcs), decl_id)
+    vec::i64buf_push(&mut (mt.funcs), moff as i64)
+    vec::i64buf_push(&mut (mt.funcs), mlen as i64)
+    vec::i64buf_push(&mut (mt.funcs), arg_cnt)
+    vec::i64buf_push(&mut (mt.funcs), a0_off as i64)
+    vec::i64buf_push(&mut (mt.funcs), a0_len as i64)
+    vec::i64buf_push(&mut (mt.funcs), a1_off as i64)
+    vec::i64buf_push(&mut (mt.funcs), a1_len as i64)
+    mt.func_count = mt.func_count + 1
+
+// 递归扫描类型节点并登记其中出现的所有泛型实例
+fn scan_type_node(src: *const u8, ar: &ast::AstArena, prog_id: i64, tid: i64, subst: &TypeSubst, mt: &mut MonoTable):
+    if tid < 0:
+        return
+    let nk = ast::node_kind(ar, tid)
+    if nk == ast::nk_type_ref() or nk == ast::nk_type_ptr() or nk == ast::nk_type_array():
+        scan_type_node(src, ar, prog_id, ast::node_a(ar, tid), subst, &mut (*mt))
+        return
+    if nk == ast::nk_type_named():
+        let ga = ast::node_a(ar, tid)
+        let gb = ast::node_b(ar, tid)
+        if ga >= 0:
+            scan_type_node(src, ar, prog_id, ga, subst, &mut (*mt))
+        if gb >= 0:
+            scan_type_node(src, ar, prog_id, gb, subst, &mut (*mt))
+        if ga >= 0:
+            let noff = ast::node_off(ar, tid)
+            let nlen = ast::node_len(ar, tid)
+            let ra = resolve_canon_type(src, ar, ga, subst, &mut (*mt))
+            let ao = (ra >> 32) as u64
+            let al = (ra & 4294967295) as u64
+            var bo: u64 = 0
+            var bl: u64 = 0
+            var acnt: i64 = 1
+            if gb >= 0:
+                let rb = resolve_canon_type(src, ar, gb, subst, &mut (*mt))
+                bo = (rb >> 32) as u64
+                bl = (rb & 4294967295) as u64
+                acnt = 2
+            if span_eq_str(src, noff, nlen, "Option"):
+                register_option_inst(ao, al, &mut (*mt))
+            else:
+                let sdecl = find_generic_struct_decl(src, ar, prog_id, noff, nlen)
+                if sdecl >= 0:
+                    register_struct_inst(src, ar, sdecl, acnt, ao, al, bo, bl, &mut (*mt))
+
+// 扫描 packed generic args（如 Vec[i64]::new() 或 identity[i64](42)）
+fn scan_gen_arg_list(src: *const u8, ar: &ast::AstArena, prog_id: i64, gflags: i64, subst: &TypeSubst, mt: &mut MonoTable):
+    let cnt = ast::unpack_gen_cnt(gflags)
+    if cnt <= 0:
+        return
+    let st = ast::unpack_gen_st(gflags) as u64
+    var i: i64 = 0
+    while i < cnt:
+        let tn = vec::i64buf_get(&(ar.extra), st + (i as u64))
+        scan_type_node(src, ar, prog_id, tn, subst, &mut (*mt))
+        i = i + 1
+
+// 递归扫描 AST 表达式/语句，收集所有泛型调用与结构体实例化
+fn scan_ast_node(src: *const u8, ar: &ast::AstArena, prog_id: i64, nid: i64, subst: &TypeSubst, mt: &mut MonoTable):
+    if nid < 0:
+        return
+    let nk = ast::node_kind(ar, nid)
+    if nk == ast::nk_block():
+        let st = ast::node_a(ar, nid) as u64
+        let cnt = ast::node_b(ar, nid) as u64
+        var i: u64 = 0
+        while i < cnt:
+            scan_ast_node(src, ar, prog_id, vec::i64buf_get(&(ar.extra), st + i), subst, &mut (*mt))
+            i = i + 1
+    elif nk == ast::nk_let() or nk == ast::nk_var():
+        scan_type_node(src, ar, prog_id, ast::node_a(ar, nid), subst, &mut (*mt))
+        scan_ast_node(src, ar, prog_id, ast::node_b(ar, nid), subst, &mut (*mt))
+    elif nk == ast::nk_assign() or nk == ast::nk_binary() or nk == ast::nk_index():
+        scan_ast_node(src, ar, prog_id, ast::node_a(ar, nid), subst, &mut (*mt))
+        scan_ast_node(src, ar, prog_id, ast::node_b(ar, nid), subst, &mut (*mt))
+    elif nk == ast::nk_return() or nk == ast::nk_expr_stmt() or nk == ast::nk_unsafe() or nk == ast::nk_borrow() or nk == ast::nk_unary() or nk == ast::nk_try() or nk == ast::nk_field_access():
+        scan_ast_node(src, ar, prog_id, ast::node_a(ar, nid), subst, &mut (*mt))
+    elif nk == ast::nk_cast():
+        scan_ast_node(src, ar, prog_id, ast::node_a(ar, nid), subst, &mut (*mt))
+        scan_type_node(src, ar, prog_id, ast::node_b(ar, nid), subst, &mut (*mt))
+    elif nk == ast::nk_if():
+        scan_ast_node(src, ar, prog_id, ast::node_a(ar, nid), subst, &mut (*mt))
+        scan_ast_node(src, ar, prog_id, ast::node_b(ar, nid), subst, &mut (*mt))
+        scan_ast_node(src, ar, prog_id, ast::node_c(ar, nid), subst, &mut (*mt))
+    elif nk == ast::nk_while() or nk == ast::nk_for() or nk == ast::nk_spawn():
+        scan_ast_node(src, ar, prog_id, ast::node_a(ar, nid), subst, &mut (*mt))
+        scan_ast_node(src, ar, prog_id, ast::node_b(ar, nid), subst, &mut (*mt))
+    elif nk == ast::nk_scope():
+        scan_ast_node(src, ar, prog_id, ast::node_a(ar, nid), subst, &mut (*mt))
+    elif nk == ast::nk_closure():
+        let pst = ast::node_a(ar, nid) as u64
+        let pcnt = ast::node_b(ar, nid) as u64
+        var pi: u64 = 0
+        while pi < pcnt:
+            let pn = vec::i64buf_get(&(ar.extra), pst + pi)
+            scan_type_node(src, ar, prog_id, ast::node_a(ar, pn), subst, &mut (*mt))
+            pi = pi + 1
+        scan_type_node(src, ar, prog_id, ast::node_c(ar, nid), subst, &mut (*mt))
+        scan_ast_node(src, ar, prog_id, ast::node_d(ar, nid), subst, &mut (*mt))
+    elif nk == ast::nk_ident():
+        let gf = ast::node_flags(ar, nid)
+        let gcnt = ast::unpack_gen_cnt(gf)
+        if gcnt > 0:
+            scan_gen_arg_list(src, ar, prog_id, gf, subst, &mut (*mt))
+            let sdecl = find_generic_struct_decl(src, ar, prog_id, ast::node_off(ar, nid), ast::node_len(ar, nid))
+            if sdecl >= 0:
+                let gst = ast::unpack_gen_st(gf) as u64
+                let r0 = resolve_canon_type(src, ar, vec::i64buf_get(&(ar.extra), gst), subst, &mut (*mt))
+                let a0o = (r0 >> 32) as u64
+                let a0l = (r0 & 4294967295) as u64
+                var a1o: u64 = 0
+                var a1l: u64 = 0
+                if gcnt >= 2:
+                    let r1 = resolve_canon_type(src, ar, vec::i64buf_get(&(ar.extra), gst + 1), subst, &mut (*mt))
+                    a1o = (r1 >> 32) as u64
+                    a1l = (r1 & 4294967295) as u64
+                register_struct_inst(src, ar, sdecl, gcnt, a0o, a0l, a1o, a1l, &mut (*mt))
+    elif nk == ast::nk_struct_lit():
+        let gf = ast::node_flags(ar, nid)
+        let gcnt = ast::unpack_gen_cnt(gf)
+        if gcnt > 0:
+            scan_gen_arg_list(src, ar, prog_id, gf, subst, &mut (*mt))
+            let sdecl = find_generic_struct_decl(src, ar, prog_id, ast::node_off(ar, nid), ast::node_len(ar, nid))
+            if sdecl >= 0:
+                let gst = ast::unpack_gen_st(gf) as u64
+                let r0 = resolve_canon_type(src, ar, vec::i64buf_get(&(ar.extra), gst), subst, &mut (*mt))
+                let a0o = (r0 >> 32) as u64
+                let a0l = (r0 & 4294967295) as u64
+                var a1o: u64 = 0
+                var a1l: u64 = 0
+                if gcnt >= 2:
+                    let r1 = resolve_canon_type(src, ar, vec::i64buf_get(&(ar.extra), gst + 1), subst, &mut (*mt))
+                    a1o = (r1 >> 32) as u64
+                    a1l = (r1 & 4294967295) as u64
+                register_struct_inst(src, ar, sdecl, gcnt, a0o, a0l, a1o, a1l, &mut (*mt))
+        let fst = ast::node_a(ar, nid) as u64
+        let fcnt = ast::node_b(ar, nid) as u64
+        var fi: u64 = 0
+        while fi < fcnt:
+            let finit = vec::i64buf_get(&(ar.extra), fst + fi)
+            scan_ast_node(src, ar, prog_id, ast::node_a(ar, finit), subst, &mut (*mt))
+            fi = fi + 1
+    elif nk == ast::nk_call() or nk == ast::nk_ns_call() or nk == ast::nk_method_call():
+        let gf = ast::node_flags(ar, nid)
+        let gcnt = ast::unpack_gen_cnt(gf)
+        if gcnt > 0:
+            scan_gen_arg_list(src, ar, prog_id, gf, subst, &mut (*mt))
+            let fdecl = find_generic_fn_decl(src, ar, prog_id, ast::node_off(ar, nid), ast::node_len(ar, nid))
+            if fdecl >= 0:
+                let gst = ast::unpack_gen_st(gf) as u64
+                let r0 = resolve_canon_type(src, ar, vec::i64buf_get(&(ar.extra), gst), subst, &mut (*mt))
+                let a0o = (r0 >> 32) as u64
+                let a0l = (r0 & 4294967295) as u64
+                var a1o: u64 = 0
+                var a1l: u64 = 0
+                if gcnt >= 2:
+                    let r1 = resolve_canon_type(src, ar, vec::i64buf_get(&(ar.extra), gst + 1), subst, &mut (*mt))
+                    a1o = (r1 >> 32) as u64
+                    a1l = (r1 & 4294967295) as u64
+                register_fn_inst(src, ar, fdecl, gcnt, a0o, a0l, a1o, a1l, &mut (*mt))
+        scan_ast_node(src, ar, prog_id, ast::node_a(ar, nid), subst, &mut (*mt))
+        let ast_st = ast::node_b(ar, nid) as u64
+        let acnt = ast::node_c(ar, nid) as u64
+        var ai: u64 = 0
+        while ai < acnt:
+            scan_ast_node(src, ar, prog_id, vec::i64buf_get(&(ar.extra), ast_st + ai), subst, &mut (*mt))
+            ai = ai + 1
+    elif nk == ast::nk_match():
+        scan_ast_node(src, ar, prog_id, ast::node_a(ar, nid), subst, &mut (*mt))
+        let ast_st = ast::node_b(ar, nid) as u64
+        let acnt = ast::node_c(ar, nid) as u64
+        var ai: u64 = 0
+        while ai < acnt:
+            let arm = vec::i64buf_get(&(ar.extra), ast_st + ai)
+            scan_ast_node(src, ar, prog_id, ast::node_b(ar, arm), subst, &mut (*mt))
+            ai = ai + 1
+    elif nk == ast::nk_array_lit():
+        let est = ast::node_a(ar, nid) as u64
+        let ecnt = ast::node_b(ar, nid) as u64
+        var ei: u64 = 0
+        while ei < ecnt:
+            scan_ast_node(src, ar, prog_id, vec::i64buf_get(&(ar.extra), est + ei), subst, &mut (*mt))
+            ei = ei + 1
+
+fn scan_fn_decl(src: *const u8, ar: &ast::AstArena, prog_id: i64, fn_id: i64, subst: &TypeSubst, mt: &mut MonoTable):
+    let pst = ast::node_a(ar, fn_id) as u64
+    let pcnt = ast::node_b(ar, fn_id) as u64
+    var pi: u64 = 0
+    while pi < pcnt:
+        let pid = vec::i64buf_get(&(ar.extra), pst + pi)
+        scan_type_node(src, ar, prog_id, ast::node_a(ar, pid), subst, &mut (*mt))
+        pi = pi + 1
+    scan_type_node(src, ar, prog_id, ast::node_c(ar, fn_id), subst, &mut (*mt))
+    scan_ast_node(src, ar, prog_id, ast::node_d(ar, fn_id), subst, &mut (*mt))
+
+// 执行工作表驱动的单态化发现算法，返回完整的 MonoTable
+pub fn collect_monomorphizations(src: *const u8, ar: &ast::AstArena, prog_id: i64) -> MonoTable:
+    var mt = mono_new()
+    if prog_id < 0:
+        return mt
+    let empty_s = subst_empty()
+    let st = ast::node_a(ar, prog_id) as u64
+    let cnt = ast::node_b(ar, prog_id) as u64
+
+    // 1. 扫描所有非泛型顶层声明作为工作表种子
+    var i: u64 = 0
+    while i < cnt:
+        let d = vec::i64buf_get(&(ar.extra), st + i)
+        let dk = ast::node_kind(ar, d)
+        if dk == ast::nk_struct_decl() and ast::node_d(ar, d) == 0:
+            let fst = ast::node_a(ar, d) as u64
+            let fcnt = ast::node_b(ar, d) as u64
+            var fi: u64 = 0
+            while fi < fcnt:
+                let fid = vec::i64buf_get(&(ar.extra), fst + fi)
+                scan_type_node(src, ar, prog_id, ast::node_a(ar, fid), &empty_s, &mut mt)
+                fi = fi + 1
+        elif dk == ast::nk_fn_decl() and ast::unpack_gen_cnt(ast::node_flags(ar, d)) == 0:
+            scan_fn_decl(src, ar, prog_id, d, &empty_s, &mut mt)
+        elif dk == ast::nk_impl_trait() and ast::unpack_gen_cnt(ast::node_flags(ar, d)) == 0:
+            let imst = ast::node_c(ar, d) as u64
+            let imcnt = ast::node_d(ar, d) as u64
+            var ii: u64 = 0
+            while ii < imcnt:
+                scan_fn_decl(src, ar, prog_id, vec::i64buf_get(&(ar.extra), imst + ii), &empty_s, &mut mt)
+                ii = ii + 1
+        i = i + 1
+
+    // 2. 不动点工作表扩展：展开所有已发现泛型结构体（及其 impl/Drop）与泛型函数中的传递实例化
+    var s_cur: i64 = 0
+    var f_cur: i64 = 0
+    while s_cur < mt.struct_count or f_cur < mt.func_count:
+        while s_cur < mt.struct_count:
+            let base = (s_cur * 8) as u64
+            let decl_id = vec::i64buf_get(&(mt.structs), base)
+            let acnt = vec::i64buf_get(&(mt.structs), base + 3)
+            let a0o = vec::i64buf_get(&(mt.structs), base + 4) as u64
+            let a0l = vec::i64buf_get(&(mt.structs), base + 5) as u64
+            let a1o = vec::i64buf_get(&(mt.structs), base + 6) as u64
+            let a1l = vec::i64buf_get(&(mt.structs), base + 7) as u64
+            let sub = make_subst_for_struct(ar, decl_id, acnt, a0o, a0l, a1o, a1l)
+            // 扫描结构体字段
+            let fst = ast::node_a(ar, decl_id) as u64
+            let fcnt = ast::node_b(ar, decl_id) as u64
+            var fi: u64 = 0
+            while fi < fcnt:
+                let fid = vec::i64buf_get(&(ar.extra), fst + fi)
+                scan_type_node(src, ar, prog_id, ast::node_a(ar, fid), &sub, &mut mt)
+                fi = fi + 1
+            // 扫描对应的泛型 inherent impl 与 impl Drop
+            let s_off = ast::node_off(ar, decl_id)
+            let s_len = ast::node_len(ar, decl_id)
+            var di: u64 = 0
+            while di < cnt:
+                let d2 = vec::i64buf_get(&(ar.extra), st + di)
+                let dk2 = ast::node_kind(ar, d2)
+                if dk2 == ast::nk_impl_inherent() and ast::unpack_gen_cnt(ast::node_flags(ar, d2)) > 0:
+                    if spans_eq_buf(src, ast::node_off(ar, d2), ast::node_len(ar, d2), src, s_off, s_len):
+                        let isub = make_subst_from_flags(ar, ast::node_flags(ar, d2), acnt, a0o, a0l, a1o, a1l)
+                        let imst = ast::node_a(ar, d2) as u64
+                        let imcnt = ast::node_b(ar, d2) as u64
+                        var mi: u64 = 0
+                        while mi < imcnt:
+                            scan_fn_decl(src, ar, prog_id, vec::i64buf_get(&(ar.extra), imst + mi), &isub, &mut mt)
+                            mi = mi + 1
+                elif dk2 == ast::nk_impl_trait() and ast::unpack_gen_cnt(ast::node_flags(ar, d2)) > 0:
+                    if spans_eq_buf(src, ast::node_a(ar, d2) as u64, ast::node_b(ar, d2) as u64, src, s_off, s_len):
+                        let dsub = make_subst_from_flags(ar, ast::node_flags(ar, d2), acnt, a0o, a0l, a1o, a1l)
+                        let imst2 = ast::node_c(ar, d2) as u64
+                        let imcnt2 = ast::node_d(ar, d2) as u64
+                        var mi2: u64 = 0
+                        while mi2 < imcnt2:
+                            scan_fn_decl(src, ar, prog_id, vec::i64buf_get(&(ar.extra), imst2 + mi2), &dsub, &mut mt)
+                            mi2 = mi2 + 1
+                di = di + 1
+            s_cur = s_cur + 1
+        while f_cur < mt.func_count:
+            let fbase = (f_cur * 8) as u64
+            let fdecl = vec::i64buf_get(&(mt.funcs), fbase)
+            let facnt = vec::i64buf_get(&(mt.funcs), fbase + 3)
+            let fa0o = vec::i64buf_get(&(mt.funcs), fbase + 4) as u64
+            let fa0l = vec::i64buf_get(&(mt.funcs), fbase + 5) as u64
+            let fa1o = vec::i64buf_get(&(mt.funcs), fbase + 6) as u64
+            let fa1l = vec::i64buf_get(&(mt.funcs), fbase + 7) as u64
+            let fsub = make_subst_from_flags(ar, ast::node_flags(ar, fdecl), facnt, fa0o, fa0l, fa1o, fa1l)
+            scan_fn_decl(src, ar, prog_id, fdecl, &fsub, &mut mt)
+            f_cur = f_cur + 1
+
+    return mt

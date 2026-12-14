@@ -1,0 +1,30 @@
+import std::collections::hashmap
+import std::sync::sync
+
+// v1.2 旗舰示例：100% 安全的多线程内存键值存储（Arc[Mutex[HashMap[i64, i64]]]）
+// 特点：0 unsafe、0 手动 free、自动 LIFO Drop、ASan 0 泄漏、TSan 0 数据竞态。
+
+fn main() -> i32:
+    let store = Arc[Mutex[HashMap[i64, i64]]]::new(
+        Mutex[HashMap[i64, i64]]::new(HashMap[i64, i64]::new())
+    )
+
+    // 4 个并发工作线程各自写入 25 个键值（共 100 条记录）
+    scope s:
+        for worker in 0..4:
+            s.spawn:
+                let mtx = store.get()
+                for i in 0..25:
+                    let key = worker * 100 + i
+                    let val = key * 10 + 7
+                    mtx.with_lock(|m: &mut HashMap[i64, i64]|:
+                        m.insert(key, val)
+                    )
+
+    let mtx = store.get()
+    let total = mtx.with_lock(|m: &mut HashMap[i64, i64]| m.len())
+    let v0 = mtx.with_lock(|m: &mut HashMap[i64, i64]| m.get(0).unwrap_or(-1))
+    let v324 = mtx.with_lock(|m: &mut HashMap[i64, i64]| m.get(324).unwrap_or(-1))
+    let rc = store.strong_count()
+    println(f"kv_store: entries={total} k[0]={v0} k[324]={v324} arc_rc={rc}")
+    return 0

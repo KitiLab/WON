@@ -58,6 +58,53 @@ fn emit_err(rep: &mut diag::DiagReport, src: *const u8, off: u64, code: &str, ms
     diag::report_add_error(&mut (*rep), code.as_bytes().as_ptr(), code.len() as u64, msg.as_bytes().as_ptr(), msg.len() as u64, line as i32, col as i32)
 
 // 解析 AST 类型节点为规范 TypeID；若遇到未知类型名则报告 WON-NAM-003
+fn push_gen_params_scope(src: *const u8, ar: &ast::AstArena, gp_st: i64, gp_cnt: i64, res: &mut SemanticResult):
+    var gi: i64 = 0
+    while gi < gp_cnt:
+        let tp = vec::i64buf_get(&(ar.extra), (gp_st + gi) as u64)
+        let kh = symbols::hash_span(src, ast::node_off(ar, tp), ast::node_len(ar, tp))
+        let _s = symbols::scope_insert(&mut (res.symtab), symbols::sym_type_param(), kh, types::ty_invalid(), symbols::flag_defined(), tp)
+        gi = gi + 1
+
+fn is_gen_intrinsic_name(src: *const u8, off: u64, length: u64) -> bool:
+    if kw_eq(src, off, length, "sizeof") or kw_eq(src, off, length, "won_drop_val") or kw_eq(src, off, length, "won_hash_val"):
+        return true
+    if kw_eq(src, off, length, "won_eq_val") or kw_eq(src, off, length, "won_zero_val"):
+        return true
+    if kw_eq(src, off, length, "won_ptr_read") or kw_eq(src, off, length, "won_ptr_write") or kw_eq(src, off, length, "won_ptr_addr"):
+        return true
+    if kw_eq(src, off, length, "won_alloc_array") or kw_eq(src, off, length, "won_realloc_array"):
+        return true
+    return false
+
+fn check_spawn_races(src: *const u8, ar: &ast::AstArena, sid: i64, spawn_scope_depth: i64, res: &mut SemanticResult, rep: &mut diag::DiagReport):
+    if sid < 0:
+        return
+    let nk = ast::node_kind(ar, sid)
+    if nk == ast::nk_block():
+        let st = ast::node_a(ar, sid) as u64
+        let cnt = ast::node_b(ar, sid) as u64
+        var i: u64 = 0
+        while i < cnt:
+            check_spawn_races(src, ar, vec::i64buf_get(&(ar.extra), st + i), spawn_scope_depth, &mut (*res), &mut (*rep))
+            i = i + 1
+    elif nk == ast::nk_if():
+        check_spawn_races(src, ar, ast::node_b(ar, sid), spawn_scope_depth, &mut (*res), &mut (*rep))
+        check_spawn_races(src, ar, ast::node_c(ar, sid), spawn_scope_depth, &mut (*res), &mut (*rep))
+    elif nk == ast::nk_while() or nk == ast::nk_for():
+        check_spawn_races(src, ar, ast::node_b(ar, sid), spawn_scope_depth, &mut (*res), &mut (*rep))
+    elif nk == ast::nk_assign():
+        let lhs = ast::node_a(ar, sid)
+        if lhs >= 0 and ast::node_kind(ar, lhs) == ast::nk_ident():
+            let loff = ast::node_off(ar, lhs)
+            let llen = ast::node_len(ar, lhs)
+            let lkh = symbols::hash_span(src, loff, llen)
+            let lsid = symbols::scope_lookup(&(res.symtab), lkh)
+            if lsid > 0 and symbols::sym_kind(&(res.symtab), lsid) == symbols::sym_var() and symbols::sym_is_mut(&(res.symtab), lsid):
+                // 若被赋值的 var 声明在 spawn 外部作用域，则报告 WON-CON-001 数据竞争风险
+                if symbols::sym_scope(&(res.symtab), lsid) < spawn_scope_depth:
+                    emit_err(&mut (*rep), src, loff, "WON-CON-001", "cannot mutate outer variable across spawn concurrency boundary; use Arc[Mutex[T]]")
+
 fn resolve_type_node(src: *const u8, ar: &ast::AstArena, tid: i64, res: &mut SemanticResult, rep: &mut diag::DiagReport) -> i64:
     if tid < 0:
         return types::ty_invalid()
@@ -134,6 +181,38 @@ fn infer_expr(src: *const u8, ar: &ast::AstArena, eid: i64, expected_ty: i64, cu
 
     if nk == ast::nk_float():
         return res.tctx.ty_f64
+    if nk == ast::nk_closure():
+        let cpst = ast::node_a(ar, eid) as u64
+        let cpcnt = ast::node_b(ar, eid) as u64
+        let cret_n = ast::node_c(ar, eid)
+        let cbody = ast::node_d(ar, eid)
+        var cret_ty = types::ty_invalid()
+        if cret_n >= 0:
+            cret_ty = resolve_type_node(src, ar, cret_n, &mut (*res), &mut (*rep))
+        let _csc = symbols::scope_push(&mut (res.symtab), symbols::scope_block(), 0)
+        var cpi: u64 = 0
+        while cpi < cpcnt:
+            let cpn = vec::i64buf_get(&(ar.extra), cpst + cpi)
+            let cpty_n = ast::node_a(ar, cpn)
+            var cpty = types::ty_invalid()
+            if cpty_n >= 0:
+                cpty = resolve_type_node(src, ar, cpty_n, &mut (*res), &mut (*rep))
+            let cpkh = symbols::hash_span(src, ast::node_off(ar, cpn), ast::node_len(ar, cpn))
+            let _cps = symbols::scope_insert(&mut (res.symtab), symbols::sym_param(), cpkh, cpty, symbols::flag_defined(), cpn)
+            cpi = cpi + 1
+        if ast::node_flags(ar, eid) != 0:
+            check_stmt(src, ar, cbody, cret_ty, in_unsafe, false, &mut (*res), &mut (*rep))
+        else:
+            let _ct = infer_expr(src, ar, cbody, cret_ty, cret_ty, in_unsafe, &mut (*res), &mut (*rep))
+        symbols::scope_pop(&mut (res.symtab))
+        return types::ty_invalid()
+    if nk == ast::nk_spawn():
+        let sp_blk = ast::node_b(ar, eid)
+        let sp_sc = symbols::scope_push(&mut (res.symtab), symbols::scope_block(), 0)
+        check_spawn_races(src, ar, sp_blk, sp_sc, &mut (*res), &mut (*rep))
+        check_stmt(src, ar, sp_blk, types::ty_invalid(), in_unsafe, false, &mut (*res), &mut (*rep))
+        symbols::scope_pop(&mut (res.symtab))
+        return types::ty_invalid()
     if nk == ast::nk_array_lit():
         let est = ast::node_a(ar, eid) as u64
         let ecnt = ast::node_b(ar, eid) as u64
@@ -175,6 +254,8 @@ fn infer_expr(src: *const u8, ar: &ast::AstArena, eid: i64, expected_ty: i64, cu
         let kh = symbols::hash_span(src, off, length)
         let sid = symbols::scope_lookup(&(res.symtab), kh)
         if sid <= 0:
+            if is_gen_intrinsic_name(src, off, length):
+                return types::ty_invalid()
             emit_err(&mut (*rep), src, off, "WON-NAM-001", "undefined identifier")
             return types::ty_invalid()
         return symbols::sym_type(&(res.symtab), sid)
@@ -487,7 +568,14 @@ fn check_stmt(src: *const u8, ar: &ast::AstArena, sid: i64, cur_fn_ret: i64, in_
             emit_err(&mut (*rep), src, coff, "WON-TYP-002", "while condition must have type bool")
         check_stmt(src, ar, ast::node_b(ar, sid), cur_fn_ret, in_unsafe, true, &mut (*res), &mut (*rep))
     elif nk == ast::nk_scope():
-        emit_err(&mut (*rep), src, ast::node_off(ar, sid), "WON-SEM-010", "structured concurrency scope is not yet implemented")
+        let _ssc = symbols::scope_push(&mut (res.symtab), symbols::scope_block(), 0)
+        let sv_off = ast::node_b(ar, sid) as u64
+        let sv_len = ast::node_c(ar, sid) as u64
+        if sv_len > 0:
+            let sv_kh = symbols::hash_span(src, sv_off, sv_len)
+            let _svs = symbols::scope_insert(&mut (res.symtab), symbols::sym_var(), sv_kh, types::ty_invalid(), symbols::flag_defined(), sid)
+        check_stmt(src, ar, ast::node_a(ar, sid), cur_fn_ret, in_unsafe, false, &mut (*res), &mut (*rep))
+        symbols::scope_pop(&mut (res.symtab))
     elif nk == ast::nk_for():
         let iter_e = ast::node_a(ar, sid)
         let _it = infer_expr(src, ar, iter_e, types::ty_invalid(), cur_fn_ret, in_unsafe, &mut (*res), &mut (*rep))
@@ -603,7 +691,13 @@ pub fn check_program(src: *const u8, ar: &ast::AstArena, prog_id: i64, rep: &mut
                 sk = symbols::sym_enum()
             let sid = symbols::scope_insert(&mut (res.symtab), sk, kh, types::ty_invalid(), symbols::flag_defined(), decl_id)
             if sid == 0:
-                emit_err(&mut (*rep), src, off, "WON-NAM-002", "duplicate top-level declaration")
+                let ex_sid = symbols::scope_lookup_local(&(res.symtab), res.symtab.module_scope, kh)
+                if ex_sid > 0 and symbols::sym_decl(&(res.symtab), ex_sid) < 0:
+                    if dk == ast::nk_struct_decl():
+                        let sty2 = types::type_struct(&mut (res.tctx), ex_sid)
+                        symbols::sym_set_type(&mut (res.symtab), ex_sid, sty2)
+                else:
+                    emit_err(&mut (*rep), src, off, "WON-NAM-002", "duplicate top-level declaration")
             else:
                 if dk == ast::nk_struct_decl():
                     let sty = types::type_struct(&mut (res.tctx), sid)
@@ -633,6 +727,11 @@ pub fn check_program(src: *const u8, ar: &ast::AstArena, prog_id: i64, rep: &mut
         let decl_id = vec::i64buf_get(&(ar.extra), st + k)
         let dk = ast::node_kind(ar, decl_id)
         if dk == ast::nk_struct_decl():
+            let sg_st = ast::node_c(ar, decl_id)
+            let sg_cnt = ast::node_d(ar, decl_id)
+            if sg_cnt > 0:
+                let _gsc = symbols::scope_push(&mut (res.symtab), symbols::scope_block(), 0)
+                push_gen_params_scope(src, ar, sg_st, sg_cnt, &mut res)
             let off = ast::node_off(ar, decl_id)
             let length = ast::node_len(ar, decl_id)
             let kh = symbols::hash_span(src, off, length)
@@ -651,7 +750,15 @@ pub fn check_program(src: *const u8, ar: &ast::AstArena, prog_id: i64, rep: &mut
                     let _mi = symbols::sym_add_member(&mut (res.symtab), s_sid, fkh, fty, is_fvar)
                     let _ig = 0
                 fi = fi + 1
+            if sg_cnt > 0:
+                symbols::scope_pop(&mut (res.symtab))
         elif dk == ast::nk_fn_decl():
+            let fg_flags = ast::node_flags(ar, decl_id)
+            let fg_st = ast::unpack_gen_st(fg_flags)
+            let fg_cnt = ast::unpack_gen_cnt(fg_flags)
+            if fg_cnt > 0:
+                let _gfsc = symbols::scope_push(&mut (res.symtab), symbols::scope_block(), 0)
+                push_gen_params_scope(src, ar, fg_st, fg_cnt, &mut res)
             let off = ast::node_off(ar, decl_id)
             let length = ast::node_len(ar, decl_id)
             let kh = symbols::hash_span(src, off, length)
@@ -662,6 +769,8 @@ pub fn check_program(src: *const u8, ar: &ast::AstArena, prog_id: i64, rep: &mut
                 check_sized_value_type(src, ar, ret_node, rty, &res, &mut (*rep))
                 if f_sid > 0:
                     symbols::sym_set_ret_type(&mut (res.symtab), f_sid, rty)
+            if fg_cnt > 0:
+                symbols::scope_pop(&mut (res.symtab))
         k = k + 1
 
     // 第三遍：检查每个函数签名与函数体语句/表达式语义
@@ -680,6 +789,10 @@ pub fn check_program(src: *const u8, ar: &ast::AstArena, prog_id: i64, rep: &mut
             if kw_eq(src, off, length, "main") and pcnt != 0:
                 emit_err(&mut (*rep), src, off, "WON-GEN-002", "main function cannot take parameters")
             let _fsc = symbols::scope_push(&mut (res.symtab), symbols::scope_function(), f_sid)
+            let fg3_flags = ast::node_flags(ar, decl_id)
+            let fg3_cnt = ast::unpack_gen_cnt(fg3_flags)
+            if fg3_cnt > 0:
+                push_gen_params_scope(src, ar, ast::unpack_gen_st(fg3_flags), fg3_cnt, &mut res)
             var pi: u64 = 0
             while pi < pcnt:
                 let pn = vec::i64buf_get(&(ar.extra), pst + pi)

@@ -1,6 +1,6 @@
 # WON Post-v1.0 Desirability & Adoption Roadmap (`v1.1` → `v2.0`)
 
-> **Status**: `ACTIVE` (`v1.0.0-selfhosted` baseline `IMPLEMENTED`; `v1.1` in active implementation; `v1.2`–`v2.0` `PLANNED`)
+> **Status**: `ACTIVE` (`v1.0.0-selfhosted`, `v1.1`, and `v1.2` `IMPLEMENTED`; `v1.3`–`v2.0` `PLANNED`)
 > **Date**: 2026-12-14
 > **Parent Blueprint**: [Roadmap Overview](../roadmap.md)
 
@@ -20,7 +20,7 @@ Every release preserves the non-negotiable Go-free self-hosted bootstrap converg
 |---|---|---|---|
 | **v1.0.0** | Self-Hosted & Go-Free Core | Independent compiler, ownership/NLL, Drop, Zero-GIL sync, OS sandbox, zero-IPC CPython | `IMPLEMENTED` |
 | **v1.1** | Developer Joy & Ergonomics | Writing WON feels like Python, not C (`String`, `f"{x}"`, polymorphic `print`/`println`, `..`/`..=` ranges, `not`, `_` discards, `Option`/`Result` helpers) | `IMPLEMENTED` |
-| **v1.2** | Real Generics & Auto-Memory | Monomorphized `Vec[T]`, `HashMap[K, V]`, `Mutex[T]`, `Shared[T]`/`Arc[T]` with automatic `Drop` and closures | `PLANNED` |
+| **v1.2** | Real Generics & Auto-Memory | Monomorphized `Vec[T]`, `HashMap[K, V]`, `Mutex[T]`, `Channel[T]`, `Shared[T]`/`Arc[T]` with automatic LIFO `Drop`, closures, and `scope s:` / `s.spawn:` | `IMPLEMENTED` |
 | **v1.3** | Batteries-Included Stdlib & C Interop | Real `std::json`, `std::net::http`, `std::time`, CLI args + official **SQLite** & **libcurl** bindings | `PLANNED` |
 | **v1.4** | Native `won` CLI, Live `won query` & AI Loop | Single native `won` binary, live TIR semantic queries for LSP/AI agents, rich caret diagnostics | `PLANNED` |
 | **v1.5** | Public Proof & Multi-Platform | Public Rust/Zig/C++/Go/Python benchmark suite, Linux `aarch64` + Windows, 3 flagship showcase apps | `PLANNED` |
@@ -41,7 +41,7 @@ Every release preserves the non-negotiable Go-free self-hosted bootstrap converg
 
 **Exit Gate**: Master Plan §4-style code compiles and runs natively; new `tests/golden/v1_1_ergonomics` passes in native + ASan+UBSan; Stage 2 == Stage 3 bit-identical C11; all 8/8 Go-free verification gates pass.
 
-## v1.2 — Real Generics & Zero-Boilerplate Memory
+## v1.2 — Real Generics & Zero-Boilerplate Memory (`IMPLEMENTED`)
 
 **Goal**: Eliminate manual `*_free()` calls and concrete-type duplication while keeping compile-time safety without lifetime annotations.
 

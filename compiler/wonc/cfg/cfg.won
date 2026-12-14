@@ -1181,7 +1181,7 @@ pub fn build_program_cfg(src: *const u8, ar: &ast::AstArena, prog_id: i64, tctx:
     var i: u64 = 0
     while i < cnt:
         let decl = vec::i64buf_get(&(ar.extra), start + i)
-        if ast::node_kind(ar, decl) == ast::nk_fn_decl():
+        if ast::node_kind(ar, decl) == ast::nk_fn_decl() and ast::unpack_gen_cnt(ast::node_flags(ar, decl)) == 0:
             let fidx = pc.func_count
             let foff = ast::node_off(ar, decl)
             let flen = ast::node_len(ar, decl)

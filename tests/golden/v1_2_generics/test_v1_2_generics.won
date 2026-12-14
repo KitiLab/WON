@@ -1,0 +1,141 @@
+import std::collections::vec
+import std::collections::hashmap
+import std::strings::string
+import std::sync::sync
+
+// v1.2 泛型与自动内存管理黄金测试（0 unsafe，0 手动 free）
+
+struct Pair[A, B]:
+    var first: A
+    var second: B
+
+impl[A, B] Pair[A, B]:
+    fn new(a: A, b: B) -> Pair[A, B]:
+        return Pair[A, B] { first: a, second: b }
+
+fn identity[T](x: T) -> T:
+    return x
+
+fn test_user_generics():
+    let a = identity[i64](42)
+    let b = identity[bool](true)
+    let p = Pair[i64, bool]::new(7, false)
+    println(f"user_gen: a={a} b={b} p=({p.first},{p.second})")
+
+fn test_vec_i64_and_string():
+    var vi = Vec[i64]::new()
+    for i in 1..=10:
+        vi.push(i * 10)
+    vi.set(0, 99)
+    let v0 = vi.get(0).unwrap_or(-1)
+    let popped = vi.pop().unwrap_or(-1)
+    println(f"vec_i64: len={vi.len()} v0={v0} popped={popped}")
+
+    // Vec[String] 自动递归 Drop 每个元素，ASan 下应 0 泄漏
+    var vs = Vec[String]::new()
+    vs.push(string::string_from("alpha"))
+    vs.push(string::string_from("beta"))
+    vs.push(string::string_from("gamma"))
+    let vs_emp = vs.is_empty()
+    println(f"vec_str: len={vs.len()} empty={vs_emp}")
+
+fn test_hashmap_generic():
+    // 1. HashMap[i64, i64] 扩容、更新与删除
+    var hm = HashMap[i64, i64]::new()
+    for i in 0..32:
+        hm.insert(i, i * i)
+    hm.insert(5, 555)
+    let g5 = hm.get(5).unwrap_or(-1)
+    let g31 = hm.get(31).unwrap_or(-1)
+    let rem = hm.remove(5).unwrap_or(-1)
+    let has5 = hm.contains(5)
+    println(f"hm_i64: len={hm.len()} g5={g5} g31={g31} rem={rem} has5={has5}")
+
+    // 2. HashMap[&str, i64] 字符串键哈希表
+    var sh = HashMap[&str, i64]::new()
+    sh.insert("won", 2026)
+    sh.insert("rust", 2015)
+    sh.insert("zig", 2016)
+    let v_won = sh.get("won").unwrap_or(-1)
+    let v_miss = sh.get("missing").unwrap_or(-9)
+    println(f"hm_str: len={sh.len()} won={v_won} miss={v_miss}")
+
+    // 3. HashMap[i64, String] 拥有型值自动 Drop
+    var owned_hm = HashMap[i64, String]::new()
+    owned_hm.insert(1, string::string_from("one"))
+    owned_hm.insert(2, string::string_from("two"))
+    owned_hm.insert(1, string::string_from("ONE"))
+    let has1 = owned_hm.contains(1)
+    println(f"hm_owned: len={owned_hm.len()} has1={has1}")
+
+fn test_shared_arc_mutex_closures():
+    let s1 = Shared[i64]::new(123)
+    let s2 = s1.clone()
+    let sc = s1.strong_count()
+    let sv = *(s2.get())
+    println(f"shared: count={sc} val={sv}")
+
+    let a1 = Arc[i64]::new(456)
+    let a2 = a1.clone()
+    let ac = a1.strong_count()
+    let av = *(a2.get())
+    println(f"arc: count={ac} val={av}")
+
+    // 闭包测试
+    let add = |x: i64, y: i64| x + y
+    let sum = add(19, 23)
+    let mtx = Mutex[i64]::new(10)
+    mtx.with_lock(|v: &mut i64|:
+        *v = *v + sum
+    )
+    let final_v = mtx.with_lock(|v: &mut i64| *v)
+    println(f"mutex_closure: sum={sum} final={final_v}")
+
+fn test_channel_and_scope():
+    let ch = Channel[i64]::new()
+    let tx = ch.clone()
+    scope s:
+        s.spawn:
+            for i in 1..=5:
+                let _ok = tx.send(i * 10)
+            tx.close()
+    var total: i64 = 0
+    var count: i64 = 0
+    while true:
+        let item = ch.recv()
+        if item.is_none():
+            break
+        total = total + item.unwrap_or(0)
+        count = count + 1
+    println(f"chan_scope: count={count} total={total}")
+
+fn test_multithreaded_kv_store():
+    // v1.2 核心验收：100% 安全的多线程键值存储 Arc[Mutex[HashMap[i64, i64]]]
+    // 0 unsafe，0 手动 free，ASan 0 泄漏，TSan 0 数据竞态
+    let store = Arc[Mutex[HashMap[i64, i64]]]::new(Mutex[HashMap[i64, i64]]::new(HashMap[i64, i64]::new()))
+    scope s:
+        for w in 0..4:
+            s.spawn:
+                let mtx_ref = store.get()
+                for k in 0..10:
+                    let key = w * 100 + k
+                    let val = key * 3 + 1
+                    mtx_ref.with_lock(|m: &mut HashMap[i64, i64]|:
+                        m.insert(key, val)
+                    )
+    let final_mtx = store.get()
+    let total_len = final_mtx.with_lock(|m: &mut HashMap[i64, i64]| m.len())
+    let sample_a = final_mtx.with_lock(|m: &mut HashMap[i64, i64]| m.get(0).unwrap_or(-1))
+    let sample_b = final_mtx.with_lock(|m: &mut HashMap[i64, i64]| m.get(309).unwrap_or(-1))
+    let final_rc = store.strong_count()
+    println(f"mt_kv: len={total_len} k0={sample_a} k309={sample_b} rc={final_rc}")
+
+fn main() -> i32:
+    test_user_generics()
+    test_vec_i64_and_string()
+    test_hashmap_generic()
+    test_shared_arc_mutex_closures()
+    test_channel_and_scope()
+    test_multithreaded_kv_store()
+    println("V1_2_GENERICS_OK")
+    return 0
