@@ -1,0 +1,62 @@
+import std::core::math
+import std::io::stdio
+import std::collections::vec
+import std::collections::hashmap
+import std::sync::sync
+
+// Phase 5 v1.0 核心标准库综合黄金测试 (std::core, std::io, std::collections, std::sync)
+
+fn hm_get_or(m: &hashmap::HashMapI64, k: i64, def: i64) -> i64:
+    let got = hashmap::hashmap_i64_get(m, k)
+    return match got:
+        Some(v) => v
+        None => def
+
+fn main() -> i32:
+    var fail: i32 = 0
+
+    if math::min_i64(7, -3) == -3 and math::max_i64(7, -3) == 7 and math::clamp_i64(50, 0, 10) == 10 and math::abs_i64(-42) == 42:
+        stdio::write_line("PASS: core_math_basic")
+    else:
+        stdio::write_line("FAIL: core_math_basic")
+        fail = fail + 1
+
+    if math::gcd_u64(48, 18) == 6 and math::pow_u64(2, 10) == 1024 and math::popcount_u64(255) == 8:
+        stdio::write_line("PASS: core_math_algo")
+    else:
+        stdio::write_line("FAIL: core_math_algo")
+        fail = fail + 1
+
+    var vb = vec::i64buf_new()
+    vec::i64buf_push(&mut vb, 10)
+    vec::i64buf_push(&mut vb, 20)
+    vec::i64buf_push(&mut vb, 30)
+    let vsum = vec::i64buf_get(&vb, 0) + vec::i64buf_get(&vb, 1) + vec::i64buf_get(&vb, 2)
+    vec::i64buf_free(&mut vb)
+    if vsum == 60:
+        stdio::write_line("PASS: collections_vec")
+    else:
+        stdio::write_line("FAIL: collections_vec")
+        fail = fail + 1
+
+    var hm = hashmap::hashmap_i64_new()
+    hashmap::hashmap_i64_insert(&mut hm, 101, 9001)
+    let got = hm_get_or(&hm, 101, -1)
+    hashmap::hashmap_i64_free(&mut hm)
+    if got == 9001:
+        stdio::write_line("PASS: collections_hashmap")
+    else:
+        stdio::write_line("FAIL: collections_hashmap")
+        fail = fail + 1
+
+    var a = sync::atomic_new(10)
+    let _prev = sync::atomic_fetch_add(&a, 32)
+    let cur = sync::atomic_load(&a)
+    sync::atomic_free(&mut a)
+    if cur == 42:
+        stdio::write_line("PASS: sync_atomic")
+    else:
+        stdio::write_line("FAIL: sync_atomic")
+        fail = fail + 1
+
+    return fail

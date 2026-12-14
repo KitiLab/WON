@@ -10,7 +10,7 @@ from typing import Any
 
 from .manifest import SCHEMA_VERSION, TOOL_VERSION, find_wonc, host_target, load_manifest
 
-AGENT_RULES_VERSION = "0.3.0-phase3"
+AGENT_RULES_VERSION = "1.0.0"
 
 
 def wonc_inspect_file(file_path: Path) -> dict[str, Any]:

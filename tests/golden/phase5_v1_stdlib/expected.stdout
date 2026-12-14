@@ -1,0 +1,5 @@
+PASS: core_math_basic
+PASS: core_math_algo
+PASS: collections_vec
+PASS: collections_hashmap
+PASS: sync_atomic

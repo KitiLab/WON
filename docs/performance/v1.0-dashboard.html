@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WON v1.0.0 Public Benchmark Dashboard (ADR-005)</title>
+<style>
+  :root { --bg:#0d1117; --card:#161b22; --border:#30363d; --text:#e6edf3; --muted:#8b949e; --won:#2f81f7; --c:#3fb950; --go:#d29922; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; background:var(--bg); color:var(--text); line-height:1.5; }
+  main { max-width:960px; margin:0 auto; padding:32px 20px 64px; }
+  header { border-bottom:1px solid var(--border); padding-bottom:20px; margin-bottom:28px; }
+  h1 { margin:0 0 8px; font-size:28px; }
+  .meta { color:var(--muted); font-size:14px; display:flex; flex-wrap:wrap; gap:14px; }
+  .grid { display:grid; gap:18px; }
+  .card { background:var(--card); border:1px solid var(--border); border-radius:10px; padding:18px 20px; }
+  .card-head { display:flex; justify-content:space-between; align-items:flex-start; gap:12px; margin-bottom:14px; }
+  .cat { font-size:12px; text-transform:uppercase; letter-spacing:0.06em; color:var(--muted); }
+  h2 { margin:2px 0 0; font-size:18px; }
+  .badge { background:#1f2937; border:1px solid var(--border); border-radius:999px; padding:4px 10px; font-size:13px; white-space:nowrap; }
+  .bars { display:grid; gap:10px; }
+  .bar-row { display:grid; grid-template-columns:84px 1fr 220px; align-items:center; gap:12px; font-size:13px; }
+  .lbl { font-weight:600; }
+  .track { height:12px; background:#21262d; border-radius:6px; overflow:hidden; }
+  .fill { height:100%; border-radius:6px; }
+  .fill.won { background:var(--won); }
+  .fill.c { background:var(--c); }
+  .fill.go { background:var(--go); }
+  .val { text-align:right; color:var(--muted); font-variant-numeric:tabular-nums; }
+  @media (max-width:680px) { .bar-row { grid-template-columns:72px 1fr; } .val { grid-column:1 / -1; text-align:left; } }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>WON v1.0.0 Public Benchmark Dashboard</h1>
+    <div class="meta">
+      <span>Protocol: ADR-005 (5 warmups / 30 runs)</span>
+      <span>OS: Linux 6.12.105+ (x86_64)</span>
+      <span>WON: wonc version 1.0.0-selfhosted (WON Stage 1/2)</span>
+      <span>C: gcc (Debian 12.2.0-14+deb12u1) 12.2.0</span>
+    </div>
+  </header>
+  <section class="grid">
+    
+            <article class="card">
+              <div class="card-head">
+                <div>
+                  <span class="cat">CPU &amp; Algorithmic Compute</span>
+                  <h2>CPU Compute: Recursive fib(30)</h2>
+                </div>
+                <span class="badge">0.99x vs C -O3</span>
+              </div>
+              <div class="bars">
+                <div class="bar-row"><span class="lbl">WON v1.0</span><div class="track"><div class="fill won" style="width:40.2%"></div></div><span class="val">1.6486 ms (IQR 0.0593, 14 KiB)</span></div>
+                <div class="bar-row"><span class="lbl">C -O3</span><div class="track"><div class="fill c" style="width:40.8%"></div></div><span class="val">1.6708 ms (IQR 0.1090, 14 KiB)</span></div>
+                <div class="bar-row"><span class="lbl">Go</span><div class="track"><div class="fill go" style="width:100.0%"></div></div><span class="val">4.0961 ms (1207 KiB)</span></div>
+              </div>
+            </article>
+            
+            <article class="card">
+              <div class="card-head">
+                <div>
+                  <span class="cat">CPU &amp; Algorithmic Compute</span>
+                  <h2>Crypto/Hash Kernel: 5M-step FNV-1a</h2>
+                </div>
+                <span class="badge">1.02x vs C -O3</span>
+              </div>
+              <div class="bars">
+                <div class="bar-row"><span class="lbl">WON v1.0</span><div class="track"><div class="fill won" style="width:90.7%"></div></div><span class="val">5.7119 ms (IQR 0.1107, 14 KiB)</span></div>
+                <div class="bar-row"><span class="lbl">C -O3</span><div class="track"><div class="fill c" style="width:89.3%"></div></div><span class="val">5.6229 ms (IQR 0.0535, 14 KiB)</span></div>
+                <div class="bar-row"><span class="lbl">Go</span><div class="track"><div class="fill go" style="width:100.0%"></div></div><span class="val">6.2966 ms (1207 KiB)</span></div>
+              </div>
+            </article>
+            
+            <article class="card">
+              <div class="card-head">
+                <div>
+                  <span class="cat">Memory Allocation &amp; Access</span>
+                  <h2>Memory Stride: 2M-element Dense Buffer</h2>
+                </div>
+                <span class="badge">2.53x vs C -O3</span>
+              </div>
+              <div class="bars">
+                <div class="bar-row"><span class="lbl">WON v1.0</span><div class="track"><div class="fill won" style="width:35.7%"></div></div><span class="val">18.0552 ms (IQR 1.6483, 14 KiB)</span></div>
+                <div class="bar-row"><span class="lbl">C -O3</span><div class="track"><div class="fill c" style="width:14.1%"></div></div><span class="val">7.1288 ms (IQR 0.2527, 14 KiB)</span></div>
+                <div class="bar-row"><span class="lbl">Go</span><div class="track"><div class="fill go" style="width:100.0%"></div></div><span class="val">50.5628 ms (1207 KiB)</span></div>
+              </div>
+            </article>
+            
+            <article class="card">
+              <div class="card-head">
+                <div>
+                  <span class="cat">Startup &amp; Footprint</span>
+                  <h2>Startup &amp; Binary Footprint: Hello World</h2>
+                </div>
+                <span class="badge">1.05x vs C -O3</span>
+              </div>
+              <div class="bars">
+                <div class="bar-row"><span class="lbl">WON v1.0</span><div class="track"><div class="fill won" style="width:35.0%"></div></div><span class="val">0.3406 ms (IQR 0.0331, 14 KiB)</span></div>
+                <div class="bar-row"><span class="lbl">C -O3</span><div class="track"><div class="fill c" style="width:33.4%"></div></div><span class="val">0.3258 ms (IQR 0.0250, 14 KiB)</span></div>
+                <div class="bar-row"><span class="lbl">Go</span><div class="track"><div class="fill go" style="width:100.0%"></div></div><span class="val">0.9743 ms (1207 KiB)</span></div>
+              </div>
+            </article>
+            
+  </section>
+</main>
+</body>
+</html>

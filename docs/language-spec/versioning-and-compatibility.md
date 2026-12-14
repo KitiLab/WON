@@ -1,9 +1,9 @@
 # WON Language Specification: Versioning and Compatibility
 
-> **Specification Version**: Draft 0.1  
-> **Status**: `SPECIFIED` (Under Architectural Review)  
-> **Module**: Evolutive Governance, Stability & Editions  
-> **Date**: November 2026
+> **Specification Version**: `1.0.0` (Edition `2026`)
+> **Status**: `IMPLEMENTED`
+> **Module**: Evolutive Governance, Stability & Editions
+> **Date**: 2026-12-14
 
 ---
 

@@ -1,8 +1,8 @@
 # WON Public Benchmarking Protocol & Integrity Rules
 
-> **Document Status**: `SPECIFIED`  
-> **Author**: KitiLab Engineering  
-> **Last Updated**: Phase 0A
+> **Document Status**: `IMPLEMENTED` ([v1.0.0 Benchmarks](performance/V1.0-BENCHMARKS.md))
+> **Author**: KitiLab Engineering
+> **Last Updated**: 2026-12-14 (Phase 5 v1.0.0)
 
 ---
 

@@ -186,6 +186,7 @@ The implementation roadmap adheres to strict technical dependency ordering acros
   - Single-binary distribution for Linux (x86_64, aarch64), macOS (Apple Silicon, Intel), and Windows.
   - Public reproducible benchmark repository and dashboard.
 - **Acceptance Criteria**: Production language stability guarantee; benchmark results independently verifiable by third parties.
+- **Status**: `IMPLEMENTED` ([v1.0.0 Release Notes](phase-5/v1.0-release-notes.md), [Stability Guarantee](phase-5/v1.0-stability-guarantee.md), [Public Benchmarks](performance/V1.0-BENCHMARKS.md); Linux aarch64 & Windows CI release builds `PLANNED`).
 
 ### Phase 6: Embedded Python Integration
 - **Objective**: Integrate zero-cost native CPython C-API embedding directly into WON programs.

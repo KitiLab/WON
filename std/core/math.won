@@ -1,0 +1,51 @@
+// Phase 5 v1.0 核心标准库：整数安全数学与位运算原语 (std::core::math)
+
+pub fn min_i64(a: i64, b: i64) -> i64:
+    if a < b:
+        return a
+    return b
+
+pub fn max_i64(a: i64, b: i64) -> i64:
+    if a > b:
+        return a
+    return b
+
+pub fn clamp_i64(v: i64, lo: i64, hi: i64) -> i64:
+    if v < lo:
+        return lo
+    if v > hi:
+        return hi
+    return v
+
+pub fn abs_i64(v: i64) -> i64:
+    if v < 0:
+        return 0 - v
+    return v
+
+pub fn gcd_u64(a: u64, b: u64) -> u64:
+    var x: u64 = a
+    var y: u64 = b
+    while y != 0:
+        let t = x % y
+        x = y
+        y = t
+    return x
+
+pub fn pow_u64(base: u64, exp: u64) -> u64:
+    var res: u64 = 1
+    var b: u64 = base
+    var e: u64 = exp
+    while e > 0:
+        if (e & 1) != 0:
+            res = res * b
+        b = b * b
+        e = e >> 1
+    return res
+
+pub fn popcount_u64(v: u64) -> i64:
+    var x: u64 = v
+    var cnt: i64 = 0
+    while x != 0:
+        x = x & (x - 1)
+        cnt = cnt + 1
+    return cnt

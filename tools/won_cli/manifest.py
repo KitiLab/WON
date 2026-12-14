@@ -14,7 +14,7 @@ try:
 except ModuleNotFoundError:  # pragma: no cover
     tomllib = None  # type: ignore[assignment]
 
-TOOL_VERSION = "0.3.0-phase3"
+TOOL_VERSION = "1.0.0"
 SCHEMA_VERSION = "won.cli/v1"
 
 
@@ -105,7 +105,7 @@ def render_manifest(name: str, template: str, deps: dict[str, str] | None = None
         "[package]",
         f'name = "{name}"',
         'version = "0.1.0"',
-        'won_compat = ">=0.3.0"',
+        'won_compat = ">=1.0.0"',
         f'entry = "src/main.won"',
         f'template = "{template}"',
         "",
