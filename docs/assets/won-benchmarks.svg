@@ -1,170 +1,142 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 470" width="980" height="470" role="img" aria-label="WON v2.6 Fair Performance Benchmarks">
-  <!-- Clean minimal white background -->
-  <rect x="1" y="1" width="978" height="468" rx="14" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1.5"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 445" width="960" height="445" role="img" aria-label="WON v3.0 Fair Benchmarks">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0A0F0D"/>
+      <stop offset="100%" stop-color="#101915"/>
+    </linearGradient>
+    <linearGradient id="wonBar" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#51B57F"/>
+      <stop offset="100%" stop-color="#10B981"/>
+    </linearGradient>
+    <linearGradient id="cBar" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#38BDF8"/>
+      <stop offset="100%" stop-color="#0284C7"/>
+    </linearGradient>
+    <linearGradient id="cppBar" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#818CF8"/>
+      <stop offset="100%" stop-color="#6366F1"/>
+    </linearGradient>
+    <linearGradient id="rustBar" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#FB923C"/>
+      <stop offset="100%" stop-color="#EA580C"/>
+    </linearGradient>
+    <linearGradient id="pyBar" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#FACC15"/>
+      <stop offset="100%" stop-color="#CA8A04"/>
+    </linearGradient>
+  </defs>
 
-  <!-- Header -->
-  <text x="32" y="40" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="19" font-weight="700" fill="#0F172A">WON v2.6 Fair Benchmarks — Native Speed &amp; Fast Compiles</text>
-  <text x="32" y="61" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="12" fill="#64748B">Linux x86_64 • Equal -O3 + Stripped Binaries • Pure-WON Vec &amp; HashMap • Median of 15 trials • benchmarks/v1_5_suite/run_benchmarks.py</text>
+  <rect width="960" height="445" rx="16" fill="url(#bg)" stroke="#1E332A" stroke-width="1.5"/>
 
-  <!-- Global Legend -->
-  <g font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="600" fill="#334155">
-    <rect x="32" y="76" width="12" height="12" rx="3" fill="#2563EB"/>
-    <text x="50" y="86">WON (--release)</text>
-    <rect x="166" y="76" width="12" height="12" rx="3" fill="#10B981"/>
-    <text x="184" y="86">C (C11 -O3 -s)</text>
-    <rect x="294" y="76" width="12" height="12" rx="3" fill="#8B5CF6"/>
-    <text x="312" y="86">C++17 (-O3 -s)</text>
-    <rect x="424" y="76" width="12" height="12" rx="3" fill="#F59E0B"/>
-    <text x="442" y="86">Rust (-C opt-level=3 -C strip=symbols)</text>
+  <text x="32" y="40" fill="#F8FAFC" font-family="ui-sans-serif, system-ui, -apple-system, sans-serif" font-size="20" font-weight="700">WON v3.0.0 Verified Fair Benchmarks (Lower is Better)</text>
+  <text x="32" y="61" fill="#94A3B8" font-family="ui-sans-serif, system-ui, -apple-system, sans-serif" font-size="12">Linux x86_64 · 15-trial median · Equal -O3 + stripped flags · Pure-WON Vec[i64] &amp; HashMap[i64, i64] (zero C-intrinsic shortcuts)</text>
+
+  <!-- Legend -->
+  <g transform="translate(555, 25)" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12" fill="#E2E8F0">
+    <rect x="0" y="0" width="12" height="12" rx="3" fill="url(#wonBar)"/><text x="17" y="10" font-weight="700" fill="#51B57F">WON</text>
+    <rect x="65" y="0" width="12" height="12" rx="3" fill="url(#cBar)"/><text x="82" y="10">C11</text>
+    <rect x="122" y="0" width="12" height="12" rx="3" fill="url(#cppBar)"/><text x="139" y="10">C++17</text>
+    <rect x="195" y="0" width="12" height="12" rx="3" fill="url(#rustBar)"/><text x="212" y="10">Rust</text>
+    <rect x="255" y="0" width="12" height="12" rx="3" fill="url(#pyBar)"/><text x="272" y="10">Python 3</text>
   </g>
 
-  <!-- ==================== PANEL 1: Compute Runtime (ms, lower is faster) ==================== -->
-  <rect x="32" y="102" width="456" height="296" rx="10" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1"/>
-  <rect x="32" y="102" width="456" height="4" rx="2" fill="#2563EB"/>
-  <text x="48" y="128" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="13" font-weight="700" fill="#0F172A">Runtime Latency (ms — Lower is Faster)</text>
+  <!-- Panel 1: fib_30 (ms) -->
+  <g transform="translate(32, 86)">
+    <rect width="436" height="154" rx="10" fill="#0D1411" stroke="#1E332A"/>
+    <text x="16" y="25" fill="#E2E8F0" font-family="ui-sans-serif, system-ui, sans-serif" font-size="13.5" font-weight="700">fib_30 Recursive (ms) — WON #1 Fastest</text>
+    <g transform="translate(16, 40)" font-family="ui-monospace, SFMono-Regular, monospace" font-size="11.5">
+      <text x="0" y="13" fill="#51B57F" font-weight="700">WON</text>
+      <rect x="68" y="2" width="38" height="14" rx="4" fill="url(#wonBar)"/>
+      <text x="114" y="13" fill="#51B57F" font-weight="700">1.131 ms (60.7x vs Py)</text>
 
-  <!-- Gridlines: Y=160 (14 ms) to Y=340 (0 ms) -->
-  <g stroke="#E2E8F0" stroke-width="1" stroke-dasharray="3 3">
-    <line x1="68" y1="160" x2="472" y2="160"/>
-    <line x1="68" y1="211" x2="472" y2="211"/>
-    <line x1="68" y1="263" x2="472" y2="263"/>
-    <line x1="68" y1="301" x2="472" y2="301"/>
-  </g>
-  <line x1="68" y1="340" x2="472" y2="340" stroke="#94A3B8" stroke-width="1.2"/>
-  <g font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="10" fill="#64748B" text-anchor="end">
-    <text x="62" y="164">14</text>
-    <text x="62" y="215">10</text>
-    <text x="62" y="267">6</text>
-    <text x="62" y="305">3</text>
-    <text x="62" y="344">0</text>
-  </g>
+      <text x="0" y="34" fill="#CBD5E1">C++17</text>
+      <rect x="68" y="23" width="39" height="14" rx="4" fill="url(#cppBar)"/>
+      <text x="115" y="34" fill="#CBD5E1">1.155 ms</text>
 
-  <!-- Group: fib_30 -->
-  <g font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" text-anchor="middle">
-    <rect x="78" y="325" width="17" height="15" rx="3" fill="#2563EB"/>
-    <text x="86.5" y="320" font-size="8.8" font-weight="700" fill="#1D4ED8">1.15</text>
-    <rect x="98" y="325" width="17" height="15" rx="3" fill="#10B981"/>
-    <text x="106.5" y="320" font-size="8.8" fill="#047857">1.13</text>
-    <rect x="118" y="326" width="17" height="14" rx="3" fill="#8B5CF6"/>
-    <text x="126.5" y="321" font-size="8.8" fill="#6D28D9">1.11</text>
-    <rect x="138" y="317" width="17" height="23" rx="3" fill="#F59E0B"/>
-    <text x="146.5" y="312" font-size="8.8" fill="#B45309">1.80</text>
-    <text x="116.5" y="362" font-size="11" font-weight="700" fill="#0F172A">fib_30</text>
-    <text x="116.5" y="376" font-size="9.5" fill="#64748B">1.57× faster than Rust</text>
-  </g>
-  <!-- Group: fnv1a_5m -->
-  <g font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" text-anchor="middle">
-    <rect x="180" y="276" width="17" height="64" rx="3" fill="#2563EB"/>
-    <text x="188.5" y="271" font-size="8.8" font-weight="700" fill="#1D4ED8">4.98</text>
-    <rect x="200" y="276" width="17" height="64" rx="3" fill="#10B981"/>
-    <text x="208.5" y="271" font-size="8.8" fill="#047857">4.99</text>
-    <rect x="220" y="276" width="17" height="64" rx="3" fill="#8B5CF6"/>
-    <text x="228.5" y="271" font-size="8.8" fill="#6D28D9">4.98</text>
-    <rect x="240" y="276" width="17" height="64" rx="3" fill="#F59E0B"/>
-    <text x="248.5" y="271" font-size="8.8" fill="#B45309">4.99</text>
-    <text x="218.5" y="362" font-size="11" font-weight="700" fill="#0F172A">fnv1a_5m</text>
-    <text x="218.5" y="376" font-size="9.5" fill="#64748B">1.00× C / C++ / Rust</text>
-  </g>
-  <!-- Group: array_sum_2m -->
-  <g font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" text-anchor="middle">
-    <rect x="282" y="260" width="17" height="80" rx="3" fill="#2563EB"/>
-    <text x="290.5" y="255" font-size="8.8" font-weight="700" fill="#1D4ED8">6.22</text>
-    <rect x="302" y="260" width="17" height="80" rx="3" fill="#10B981"/>
-    <text x="310.5" y="255" font-size="8.8" fill="#047857">6.26</text>
-    <rect x="322" y="175" width="17" height="165" rx="3" fill="#8B5CF6"/>
-    <text x="330.5" y="170" font-size="8.8" fill="#6D28D9">12.83</text>
-    <rect x="342" y="251" width="17" height="89" rx="3" fill="#F59E0B"/>
-    <text x="350.5" y="246" font-size="8.8" fill="#B45309">6.93</text>
-    <text x="320.5" y="362" font-size="11" font-weight="700" fill="#0F172A">array_sum_2m</text>
-    <text x="320.5" y="376" font-size="9.5" fill="#64748B">Pure WON Vec[i64]</text>
-  </g>
-  <!-- Group: hashmap_100k -->
-  <g font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" text-anchor="middle">
-    <rect x="384" y="262" width="17" height="78" rx="3" fill="#2563EB"/>
-    <text x="392.5" y="257" font-size="8.8" font-weight="700" fill="#1D4ED8">6.06</text>
-    <rect x="404" y="270" width="17" height="70" rx="3" fill="#10B981"/>
-    <text x="412.5" y="265" font-size="8.8" fill="#047857">5.45</text>
-    <rect x="424" y="278" width="17" height="62" rx="3" fill="#8B5CF6"/>
-    <text x="432.5" y="273" font-size="8.8" fill="#6D28D9">4.79</text>
-    <rect x="444" y="273" width="17" height="67" rx="3" fill="#F59E0B"/>
-    <text x="452.5" y="268" font-size="8.8" fill="#B45309">5.18</text>
-    <text x="422.5" y="362" font-size="11" font-weight="700" fill="#0F172A">hashmap_100k</text>
-    <text x="422.5" y="376" font-size="9.5" fill="#64748B">Pure WON HashMap</text>
+      <text x="0" y="55" fill="#CBD5E1">C11</text>
+      <rect x="68" y="44" width="39" height="14" rx="4" fill="url(#cBar)"/>
+      <text x="115" y="55" fill="#CBD5E1">1.159 ms</text>
+
+      <text x="0" y="76" fill="#CBD5E1">Rust</text>
+      <rect x="68" y="65" width="60" height="14" rx="4" fill="url(#rustBar)"/>
+      <text x="136" y="76" fill="#CBD5E1">1.790 ms</text>
+
+      <text x="0" y="97" fill="#CBD5E1">Python</text>
+      <rect x="68" y="86" width="262" height="14" rx="4" fill="url(#pyBar)"/>
+      <text x="338" y="97" fill="#FACC15">68.64 ms</text>
+    </g>
   </g>
 
-  <!-- ==================== PANEL 2: Cold Compile Time (ms, lower is faster) ==================== -->
-  <rect x="506" y="102" width="212" height="296" rx="10" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1"/>
-  <rect x="506" y="102" width="212" height="4" rx="2" fill="#10B981"/>
-  <text x="522" y="128" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="13" font-weight="700" fill="#0F172A">Compile Time (ms)</text>
+  <!-- Panel 2: array_sum_2m (ms) -->
+  <g transform="translate(492, 86)">
+    <rect width="436" height="154" rx="10" fill="#0D1411" stroke="#1E332A"/>
+    <text x="16" y="25" fill="#E2E8F0" font-family="ui-sans-serif, system-ui, sans-serif" font-size="13.5" font-weight="700">array_sum_2m Pure Vec[i64] (ms) — WON #1 Fastest</text>
+    <g transform="translate(16, 40)" font-family="ui-monospace, SFMono-Regular, monospace" font-size="11.5">
+      <text x="0" y="13" fill="#51B57F" font-weight="700">WON</text>
+      <rect x="68" y="2" width="58" height="14" rx="4" fill="url(#wonBar)"/>
+      <text x="134" y="13" fill="#51B57F" font-weight="700">7.286 ms (12.8x vs Py)</text>
 
-  <g stroke="#E2E8F0" stroke-width="1" stroke-dasharray="3 3">
-    <line x1="522" y1="160" x2="702" y2="160"/>
-    <line x1="522" y1="250" x2="702" y2="250"/>
-  </g>
-  <line x1="522" y1="340" x2="702" y2="340" stroke="#94A3B8" stroke-width="1.2"/>
-  <g font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" text-anchor="middle">
-    <rect x="532" y="309" width="32" height="31" rx="4" fill="#10B981"/>
-    <text x="548" y="303" font-size="10" font-weight="600" fill="#047857">86</text>
-    <text x="548" y="362" font-size="11" font-weight="600" fill="#334155">C</text>
+      <text x="0" y="34" fill="#CBD5E1">C11</text>
+      <rect x="68" y="23" width="59" height="14" rx="4" fill="url(#cBar)"/>
+      <text x="135" y="34" fill="#CBD5E1">7.373 ms</text>
 
-    <rect x="574" y="295" width="32" height="45" rx="4" fill="#2563EB"/>
-    <text x="590" y="289" font-size="10" font-weight="700" fill="#1D4ED8">125</text>
-    <text x="590" y="362" font-size="11" font-weight="700" fill="#1D4ED8">WON</text>
+      <text x="0" y="55" fill="#CBD5E1">Rust</text>
+      <rect x="68" y="44" width="72" height="14" rx="4" fill="url(#rustBar)"/>
+      <text x="148" y="55" fill="#CBD5E1">9.057 ms</text>
 
-    <rect x="616" y="253" width="32" height="87" rx="4" fill="#F59E0B"/>
-    <text x="632" y="247" font-size="10" font-weight="600" fill="#B45309">241</text>
-    <text x="632" y="362" font-size="11" font-weight="600" fill="#334155">Rust</text>
+      <text x="0" y="76" fill="#CBD5E1">C++17</text>
+      <rect x="68" y="65" width="102" height="14" rx="4" fill="url(#cppBar)"/>
+      <text x="178" y="76" fill="#CBD5E1">12.725 ms</text>
 
-    <rect x="658" y="170" width="32" height="170" rx="4" fill="#8B5CF6"/>
-    <text x="674" y="164" font-size="10" font-weight="600" fill="#6D28D9">472</text>
-    <text x="674" y="362" font-size="11" font-weight="600" fill="#334155">C++</text>
-
-    <text x="612" y="378" font-size="10" fill="#64748B">WON: 1.9× faster than Rust, 3.8× C++</text>
+      <text x="0" y="97" fill="#CBD5E1">Python</text>
+      <rect x="68" y="86" width="262" height="14" rx="4" fill="url(#pyBar)"/>
+      <text x="338" y="97" fill="#FACC15">93.36 ms</text>
+    </g>
   </g>
 
-  <!-- ==================== PANEL 3: WON Speedup vs Python 3 (Higher is Better) ==================== -->
-  <rect x="736" y="102" width="212" height="296" rx="10" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1"/>
-  <rect x="736" y="102" width="212" height="4" rx="2" fill="#F59E0B"/>
-  <text x="752" y="128" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="13" font-weight="700" fill="#0F172A">WON vs Python 3 (×)</text>
+  <!-- Panel 3: Compile Time (ms) -->
+  <g transform="translate(32, 258)">
+    <rect width="436" height="154" rx="10" fill="#0D1411" stroke="#1E332A"/>
+    <text x="16" y="25" fill="#E2E8F0" font-family="ui-sans-serif, system-ui, sans-serif" font-size="13.5" font-weight="700">Release Compile Time (ms) — 2.0x Faster than Rust</text>
+    <g transform="translate(16, 42)" font-family="ui-monospace, SFMono-Regular, monospace" font-size="11.5">
+      <text x="0" y="13" fill="#CBD5E1">C11</text>
+      <rect x="68" y="2" width="44" height="15" rx="4" fill="url(#cBar)"/>
+      <text x="120" y="14" fill="#CBD5E1">85.9 ms</text>
 
-  <g stroke="#E2E8F0" stroke-width="1" stroke-dasharray="3 3">
-    <line x1="752" y1="160" x2="932" y2="160"/>
-    <line x1="752" y1="250" x2="932" y2="250"/>
-  </g>
-  <line x1="752" y1="340" x2="932" y2="340" stroke="#94A3B8" stroke-width="1.2"/>
-  <g font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" text-anchor="middle">
-    <rect x="758" y="186" width="28" height="154" rx="4" fill="#2563EB"/>
-    <text x="772" y="180" font-size="9.5" font-weight="700" fill="#1D4ED8">60×</text>
-    <text x="772" y="362" font-size="10" font-weight="600" fill="#334155">fnv</text>
+      <text x="0" y="39" fill="#51B57F" font-weight="700">WON</text>
+      <rect x="68" y="28" width="70" height="15" rx="4" fill="url(#wonBar)"/>
+      <text x="146" y="40" fill="#51B57F" font-weight="700">135.9 ms</text>
 
-    <rect x="794" y="188" width="28" height="152" rx="4" fill="#0EA5E9"/>
-    <text x="808" y="182" font-size="9.5" font-weight="700" fill="#0369A1">59×</text>
-    <text x="808" y="362" font-size="10" font-weight="600" fill="#334155">fib</text>
+      <text x="0" y="65" fill="#CBD5E1">Rust</text>
+      <rect x="68" y="54" width="139" height="15" rx="4" fill="url(#rustBar)"/>
+      <text x="215" y="66" fill="#CBD5E1">268.2 ms</text>
 
-    <rect x="830" y="283" width="28" height="57" rx="4" fill="#10B981"/>
-    <text x="844" y="277" font-size="9.5" font-weight="700" fill="#047857">22×</text>
-    <text x="844" y="362" font-size="10" font-weight="600" fill="#334155">start</text>
-
-    <rect x="866" y="303" width="28" height="37" rx="4" fill="#8B5CF6"/>
-    <text x="880" y="297" font-size="9.5" font-weight="700" fill="#6D28D9">14×</text>
-    <text x="880" y="362" font-size="10" font-weight="600" fill="#334155">vec</text>
-
-    <rect x="902" y="332" width="28" height="8" rx="3" fill="#F59E0B"/>
-    <text x="916" y="326" font-size="9.5" font-weight="700" fill="#B45309">2.4×</text>
-    <text x="916" y="362" font-size="10" font-weight="600" fill="#334155">map</text>
-
-    <text x="842" y="378" font-size="10" fill="#64748B">Higher is faster vs CPython 3</text>
+      <text x="0" y="91" fill="#CBD5E1">C++17</text>
+      <rect x="68" y="80" width="286" height="15" rx="4" fill="url(#cppBar)"/>
+      <text x="362" y="92" fill="#CBD5E1">559.0 ms</text>
+    </g>
   </g>
 
-  <!-- Bottom Highlight Metric Pills -->
-  <g font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="11.5">
-    <rect x="32" y="414" width="292" height="34" rx="8" fill="#EFF6FF" stroke="#BFDBFE" stroke-width="1"/>
-    <text x="178" y="435" text-anchor="middle" font-weight="600" fill="#1E40AF">Cold Startup: WON 0.415 ms vs Python 9.25 ms</text>
+  <!-- Panel 4: Stripped Binary Size (KB) -->
+  <g transform="translate(492, 258)">
+    <rect width="436" height="154" rx="10" fill="#0D1411" stroke="#1E332A"/>
+    <text x="16" y="25" fill="#E2E8F0" font-family="ui-sans-serif, system-ui, sans-serif" font-size="13.5" font-weight="700">Stripped Binary Size (KB) — 24.5x Smaller than Rust</text>
+    <g transform="translate(16, 42)" font-family="ui-monospace, SFMono-Regular, monospace" font-size="11.5">
+      <text x="0" y="13" fill="#51B57F" font-weight="700">WON</text>
+      <rect x="68" y="2" width="14" height="15" rx="4" fill="url(#wonBar)"/>
+      <text x="90" y="14" fill="#51B57F" font-weight="700">14.5 KB (0.393 ms startup)</text>
 
-    <rect x="342" y="414" width="302" height="34" rx="8" fill="#ECFDF5" stroke="#A7F3D0" stroke-width="1"/>
-    <text x="493" y="435" text-anchor="middle" font-weight="600" fill="#065F46">Stripped Binary: WON 14.5 KB vs Rust 356 KB (24.5×)</text>
+      <text x="0" y="39" fill="#CBD5E1">C11</text>
+      <rect x="68" y="28" width="14" height="15" rx="4" fill="url(#cBar)"/>
+      <text x="90" y="40" fill="#CBD5E1">14.5 KB</text>
 
-    <rect x="662" y="414" width="286" height="34" rx="8" fill="#FEF3C7" stroke="#FDE68A" stroke-width="1"/>
-    <text x="805" y="435" text-anchor="middle" font-weight="600" fill="#92400E">100% Go-Free Self-Hosted • Zero GC • Zero GIL</text>
+      <text x="0" y="65" fill="#CBD5E1">C++17</text>
+      <rect x="68" y="54" width="18" height="15" rx="4" fill="url(#cppBar)"/>
+      <text x="94" y="66" fill="#CBD5E1">18.8 KB</text>
+
+      <text x="0" y="91" fill="#CBD5E1">Rust</text>
+      <rect x="68" y="80" width="280" height="15" rx="4" fill="url(#rustBar)"/>
+      <text x="356" y="92" fill="#FB923C">355.8 KB</text>
+    </g>
   </g>
 </svg>

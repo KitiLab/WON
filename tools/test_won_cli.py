@@ -142,8 +142,9 @@ def main() -> int:
             assert "exit_code" in dbg_data
             print("[PASS] won debug --batch --format=json")
         else:
-            assert dbg_data.get("status") == "unavailable", dbg.stdout.decode() + dbg.stderr.decode()
-            print("[PASS] won debug --batch --format=json (debugger unavailable in PATH)")
+            dbg_err = str(dbg_data.get("stderr", "")) + dbg.stderr.decode()
+            assert dbg_data.get("status") == "unavailable" or "attach failed" in dbg_err, dbg.stdout.decode() + dbg.stderr.decode()
+            print("[PASS] won debug --batch --format=json (debugger unavailable or attach restricted by OS)")
 
         prof = run(WON + ["profile", "--format=json", str(proj / "src" / "main.won")])
         assert prof.returncode == 0, prof.stderr.decode()

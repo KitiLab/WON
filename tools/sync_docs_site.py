@@ -21,7 +21,7 @@ def main() -> int:
         "<!-- Auto-synced from benchmarks/v1_5_suite/REPORT.md by tools/sync_docs_site.py -->\n\n"
         + bench_src
         + "\n## Visual Comparison\n\n"
-        + "![WON v2.6 Fair Benchmarks](assets/won-benchmarks.svg)\n\n"
+        + "![WON v3.0 Fair Benchmarks](assets/won-benchmarks.svg)\n\n"
         + "## Multi-Core HPC Suite\n\n"
         + "Run the fair multi-core HPC comparison (`--native` + `std::sync::par` vs equal-thread C11 `-O3 -march=native -pthread` and 1-thread C11) locally:\n\n"
         + "```bash\n"

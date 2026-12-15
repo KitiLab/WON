@@ -100,7 +100,7 @@ def bench_language(
 
 def render_markdown(meta: dict, rows: list[dict]) -> str:
     lines = [
-        "# WON v2.6 7-Language Fair Benchmark Report",
+        "# WON v3.0 7-Language Fair Benchmark Report",
         "",
         f"> **Host**: `{meta['system']} {meta['machine']}` | **Trials**: `{meta['trials']}` (median) | **Generated**: `{meta['timestamp']}`",
         "> **Fairness rules**: Equal optimization & symbol-stripping flags across all compiled languages (`-O3` + dead-strip/strip for WON/C/C++, `-C opt-level=3 -C strip=symbols` for Rust, `-OReleaseFast -fstrip` for Zig, `-ldflags=\"-s -w\"` for Go). Pure-WON `Vec[i64]` and `HashMap[i64, i64]` loops (no C-intrinsic shortcuts).",

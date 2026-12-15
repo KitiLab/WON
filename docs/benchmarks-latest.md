@@ -1,6 +1,6 @@
 <!-- Auto-synced from benchmarks/v1_5_suite/REPORT.md by tools/sync_docs_site.py -->
 
-# WON v2.6 7-Language Fair Benchmark Report
+# WON v3.0 7-Language Fair Benchmark Report
 
 > **Host**: `Linux x86_64` | **Trials**: `15` (median) | **Generated**: `2026-12-15T11:28:58Z`
 > **Fairness rules**: Equal optimization & symbol-stripping flags across all compiled languages (`-O3` + dead-strip/strip for WON/C/C++, `-C opt-level=3 -C strip=symbols` for Rust, `-OReleaseFast -fstrip` for Zig, `-ldflags="-s -w"` for Go). Pure-WON `Vec[i64]` and `HashMap[i64, i64]` loops (no C-intrinsic shortcuts).
@@ -19,7 +19,7 @@ All `MEASURED` languages verified identical checksums (`fib(30)=832040`, `array_
 
 ## Visual Comparison
 
-![WON v2.6 Fair Benchmarks](assets/won-benchmarks.svg)
+![WON v3.0 Fair Benchmarks](assets/won-benchmarks.svg)
 
 ## Multi-Core HPC Suite
 

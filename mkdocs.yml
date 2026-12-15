@@ -78,7 +78,7 @@ nav:
       - Go Retirement Record: self-hosting/GO-RETIREMENT-RECORD.md
       - Roadmap: roadmap.md
   - Benchmarks:
-      - Fair v2.6 Benchmarks: benchmarks-latest.md
+      - Fair v3.0 Benchmarks: benchmarks-latest.md
       - Methodology: benchmarking.md
       - Performance Principles: performance-principles.md
       - Historical v1.0 Archive: performance/V1.0-BENCHMARKS.md
