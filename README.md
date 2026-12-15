@@ -6,14 +6,14 @@
 
 **Pythonic clarity. C-class native speed. Zero garbage collector. Zero GIL. Zero-IPC embedded Python.**
 
-[![Version](https://img.shields.io/badge/version-v2.6.0--selfhosted-51B57F?style=for-the-badge)](docs/phase-5/v1.0-release-notes.md)
+[![Version](https://img.shields.io/badge/version-v3.0.0--selfhosted-51B57F?style=for-the-badge)](docs/phase-5/v1.0-release-notes.md)
 [![Edition](https://img.shields.io/badge/edition-2026-0A0F0D?style=for-the-badge)](docs/phase-5/v1.0-stability-guarantee.md)
 [![Bootstrap](https://img.shields.io/badge/bootstrap-100%25%20Go--Free%20C11%20Seed-10b981?style=for-the-badge)](docs/self-hosting/GO-RETIREMENT-RECORD.md)
 [![Safety](https://img.shields.io/badge/safety-ASan%2BUBSan%20%7C%20TSan%200%20Races-f59e0b?style=for-the-badge)](docs/phase-4/acceptance-report.md)
 [![Docs](https://img.shields.io/badge/docs-kitilab.github.io%2FWON-3A9464?style=for-the-badge)](https://kitilab.github.io/WON/)
 [![License](https://img.shields.io/badge/license-Apache--2.0%20%2F%20MIT-64748b?style=for-the-badge)](LICENSE)
 
-[Quickstart](#quickstart) • [What's New in v2.6](#whats-new-in-v26) • [Architecture](#architecture) • [Benchmarks](#verified-benchmarks) • [Embedded Python](#zero-ipc-embedded-python) • [Docs Site](https://kitilab.github.io/WON/) • [Documentation](#documentation)
+[Quickstart](#quickstart) • [What's New in v3.0](#whats-new-in-v30) • [Architecture](#architecture) • [Benchmarks](#verified-benchmarks) • [Embedded Python](#zero-ipc-embedded-python) • [Docs Site](https://kitilab.github.io/WON/) • [Documentation](#documentation)
 
 </div>
 
@@ -32,7 +32,18 @@ WON is a **self-hosted, natively compiled systems programming language** designe
 - **AI-Native Zero-Python Toolchain**: Standalone native `won` CLI (`compiler/won/main.won`) with live `won query`, `won fix`, `won add` + SHA-256 `won.lock`, `won audit-caps`, `won test` auto-discovery, live `won lsp` (`publishDiagnostics`, `documentSymbol`, `hover`), JSON-RPC 2.0, and CI-tested [AI Guide](ai/guide/WON-AI-GUIDE-v1.4.md).
 - **Polyglot Interop (WON Bridge v1)**: Call native C++17 & Rust libraries via [WON Bridge](bridge/README.md).
 
-## What's New in v2.6
+## What's New in v3.0 (Phase 7 Complete)
+
+- **Multi-Backend Native Compiler (`--backend=c11 | llvm | qbe`)**:
+  - **Direct LLVM IR Backend (`--backend=llvm`, `--emit-llvm`)**: Pure-WON emitter (`compiler/wonc/codegen/llvm.won`) emits textual LLVM IR directly from verified TIR with borrow-checker `noalias` / `readonly` pointer attributes, `nsw` integer arithmetic, multi-target triples, and `!won.line` source metadata—zero C++ LLVM SDK bloat.
+  - **Fast QBE IL Backend (`--backend=qbe`, `--emit-qbe`)**: Lightweight QBE SSA emitter (`compiler/wonc/codegen/qbe.won`) for ultra-fast dev compiles alongside portable C11.
+- **Hardware-Accelerated SIMD Tensor Kernels (`std::math::tensor`)**:
+  - Upgraded `dot_f64` and `cosine_sim_f64` and added `dot_f32`, `axpy_f64`, and cache-friendly `matmul_f64` backed by x86_64 AVX2/FMA, Apple Silicon ARM64 NEON, and 4× unrolled scalar paths.
+- **Zero-Server Sparse Package Registry & Editor LSP v3.0**:
+  - **`won publish`, `won add <pkg>@^1.0 --registry=...`, `won update`**: Cargo-style sparse JSON index with SemVer resolution and FIPS 180-4 SHA-256 lockfile pinning ([`docs/registry.md`](docs/registry.md)).
+  - **Upgraded Native `won lsp` + VS Code Extension (`editors/vscode/`)**: Added `textDocument/definition`, `textDocument/completion`, and `textDocument/codeAction` alongside a TextMate grammar and language configuration.
+
+### Previous Release (`v2.6`)
 
 - **Payload-Enum `match`, Exhaustiveness & `.unwrap()`**:
   - **Full `match` Lowering for `Option`, `Result` & Custom Payload Enums**: `match` expressions and statements now lower `Option::Some(v)` / `Option::None`, `Result::Ok(v)` / `Result::Err(e)`, and user payload enums (`Shape::Circle(r)`, etc.) cleanly to C11 `if/else if` tag dispatch with typed payload bindings, inline statement arms (`return`/`break`/`continue`), and indented multi-statement arm blocks.
@@ -105,7 +116,7 @@ bash tools/verify_all.sh
 
 Verifies in one command:
 1. Cold C11 seed bootstrap → Stage 2 == Stage 3 bit-identical C11 convergence
-2. **27/27** golden test suites in both native and ASan+UBSan modes
+2. **28/28** golden test suites in both native and ASan+UBSan modes
 3. Self-hosted compiler regression suite under ASan+UBSan
 4. Unified `won` CLI, JSON diagnostics, AI interfaces, `won test`, and `won lsp` tests
 5. Relative Markdown link integrity (0 broken links)
@@ -164,7 +175,7 @@ All numbers below are measured on `Linux x86_64` (15 trials median, equal `-O3` 
 | Module | Capabilities |
 |---|---|
 | `std::core` | `memory` (allocator primitives), `math` (`min`, `max`, `clamp`, `abs`, `gcd`, `pow`, `popcount`) |
-| `std::math` | `tensor` (IEEE-754 `bf16`/`f16` conversions, `dot_f64`, `cosine_sim_f64`) |
+| `std::math` | `tensor` (AVX2/NEON SIMD `dot_f64`, `dot_f32`, `cosine_sim_f64`, `axpy_f64`, `matmul_f64`, `bf16`/`f16`) |
 | `std::mem` | `arena` (O(1) nanosecond bump allocator `Arena`, `arena_alloc`, `arena_reset`) |
 | `std::crypto` | `sha256` (pure-WON FIPS 180-4 SHA-256 `sha256_hex`, `sha256_str`) |
 | `std::io`, `std::fs` | `files`, `stdio`, `fs` (file/dir ops, secure temp paths) |
@@ -186,7 +197,7 @@ All numbers below are measured on `Linux x86_64` (15 trials median, equal `-O3` 
 | Phase 5 | **WON v1.0.0 Public Release** (Edition `2026`, Packager, Benchmarks) | `IMPLEMENTED` | [`docs/phase-5/v1.0-release-notes.md`](docs/phase-5/v1.0-release-notes.md) |
 | Phase 6 | **Embedded Python Integration** (Zero-IPC C-API & `PyMemoryView`) | `IMPLEMENTED` | [`docs/phase-6/acceptance-report.md`](docs/phase-6/acceptance-report.md) |
 | v2.0–v2.6 | **Security Hardening, Tagged Unions, Payload-Enum `match`, Generic Ownership/Trait Bounds, AI CLI & Fair Benchmarks** | `IMPLEMENTED` | [`std/README.md`](std/README.md) |
-| Phase 7 | Direct LLVM/QBE Backend & Online Package Registry | `PLANNED` | [`docs/roadmap.md`](docs/roadmap.md) |
+| Phase 7 | **Direct LLVM/QBE Backends, SIMD Tensors, Sparse Package Registry & LSP v3.0** | `IMPLEMENTED` | [`docs/registry.md`](docs/registry.md) |
 
 ## Documentation
 

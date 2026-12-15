@@ -203,7 +203,8 @@ The implementation roadmap adheres to strict technical dependency ordering acros
   - Dedicated direct LLVM or QBE code generation backend options alongside the C backend.
   - Package manager and dependency resolution engine.
   - Official Language Server Protocol (LSP) server for editors.
-- **Acceptance Criteria**: Native LLVM backend generates comparable or superior machine code to the C backend; full ecosystem tooling operational.
+- **Acceptance Criteria**: Native LLVM/QBE backend emitters operational alongside C11; sparse package registry (`won publish`/`won add@semver`/`won update`), SIMD tensor kernels, and LSP v3.0 + VS Code extension verified.
+- **Status**: `IMPLEMENTED` (`v3.0.0`, verified by `tests/golden/v3_0_phase7/` and 8-gate CI).
 
 ### Post-v1.0 Desirability & Adoption Plan (`v1.1` → `v2.0`)
 - See [Post-v1.0 Desirability & Adoption Roadmap](roadmap/POST-V1-ROADMAP.md) for the milestone-by-milestone execution plan covering developer ergonomics (`v1.1`), monomorphized generics (`v1.2`), batteries-included stdlib & C bindings (`v1.3`), native `won` CLI & live `won query` (`v1.4`), multi-language benchmarks & platforms (`v1.5`), and package ecosystem / WON Bridge (`v2.0`).

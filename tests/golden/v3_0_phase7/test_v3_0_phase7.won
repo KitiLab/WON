@@ -1,0 +1,101 @@
+import std::math::tensor
+import std::collections::vec
+import compiler::wonc::diagnostics::diag
+import compiler::wonc::lexer::lexer
+import compiler::wonc::parser::parser
+import compiler::wonc::ast::ast
+import compiler::wonc::tir::tir
+import compiler::wonc::codegen::llvm
+import compiler::wonc::codegen::qbe
+import compiler::wonc::toolchain::driver
+
+// WON v3.0.0 Phase 7 黄金测试：SIMD 张量原语 + 直接 LLVM IR / QBE IL 后端代码生成验证
+
+fn buf_contains(buf: &vec::ByteBuf, pat: &str) -> bool:
+    let plen = pat.len() as u64
+    if plen == 0 or buf.len < plen:
+        return false
+    var i: u64 = 0
+    while i + plen <= buf.len:
+        var j: u64 = 0
+        var ok = true
+        while j < plen:
+            var a: u8 = 0
+            var b: u8 = 0
+            unsafe:
+                a = won_rt::won_rt_byte_at(buf.ptr as *const u8, i + j)
+                b = won_rt::won_rt_byte_at(pat.as_bytes().as_ptr(), j)
+            if a != b:
+                ok = false
+                break
+            j = j + 1
+        if ok:
+            return true
+        i = i + 1
+    return false
+
+fn main() -> i32:
+    // 1. SIMD dot_f64
+    var a: [f64; 4] = [1.0, 2.0, 3.0, 4.0]
+    var b: [f64; 4] = [5.0, 6.0, 7.0, 8.0]
+    let d = tensor::dot_f64((&a) as *const f64, (&b) as *const f64, 4 as u64)
+    if d > 69.9 and d < 70.1:
+        println("PASS: simd_dot_f64")
+    else:
+        return 1
+
+    // 2. SIMD axpy_f64
+    tensor::axpy_f64(2.0, (&a) as *const f64, (&mut b) as *mut f64, 4 as u64)
+    let d2 = tensor::dot_f64((&a) as *const f64, (&b) as *const f64, 4 as u64)
+    if d2 > 129.9 and d2 < 130.1:
+        println("PASS: simd_axpy_f64")
+    else:
+        return 2
+
+    // 3. SIMD matmul_f64
+    var m1: [f64; 4] = [1.0, 2.0, 3.0, 4.0]
+    var m2: [f64; 4] = [2.0, 0.0, 1.0, 2.0]
+    var mc: [f64; 4] = [0.0, 0.0, 0.0, 0.0]
+    tensor::matmul_f64((&m1) as *const f64, (&m2) as *const f64, (&mut mc) as *mut f64, 2 as u64, 2 as u64, 2 as u64)
+    if mc[0] > 3.9 and mc[0] < 4.1 and mc[3] > 7.9 and mc[3] < 8.1:
+        println("PASS: simd_matmul_f64")
+    else:
+        return 3
+
+    // 4. SIMD dot_f32
+    var f1: [f32; 4] = [1.0 as f32, 2.0 as f32, 3.0 as f32, 4.0 as f32]
+    var f2: [f32; 4] = [2.0 as f32, 2.0 as f32, 2.0 as f32, 2.0 as f32]
+    let df = tensor::dot_f32((&f1) as *const f32, (&f2) as *const f32, 4 as u64)
+    if (df as f64) > 19.9 and (df as f64) < 20.1:
+        println("PASS: simd_dot_f32")
+    else:
+        return 4
+
+    // 5. Direct LLVM IR & QBE IL backend emission with borrow-checker noalias attributes
+    let sample = "fn add_ref(x: &i64, y: &mut i64) -> i64:\n    return 42\nfn main() -> i32:\n    return 0\n"
+    var rep = diag::report_new()
+    var ts = lexer::tokenize(sample.as_bytes().as_ptr(), sample.len() as u64, &mut rep)
+    var p = parser::parser_new(sample.as_bytes().as_ptr(), sample.len() as u64, ts)
+    let prog = parser::parse_program(&mut p, &mut rep)
+    var tp = tir::tir_new(true, true)
+    tp.verified = true
+    tp.fn_count = 2
+    var ll_buf = llvm::emit_llvm(driver::TargetID::MacOSARM64, sample.as_bytes().as_ptr(), &(p.ar), prog, &tp)
+    if buf_contains(&ll_buf, "arm64-apple-macosx14.0.0") and buf_contains(&ll_buf, "ptr noalias readonly") and buf_contains(&ll_buf, "ptr noalias %arg_y"):
+        println("PASS: llvm_ir_noalias_and_triple")
+    else:
+        return 5
+
+    var qbe_buf = qbe::emit_qbe(driver::TargetID::LinuxX86_64GNU, sample.as_bytes().as_ptr(), &(p.ar), prog, &tp)
+    if buf_contains(&qbe_buf, "export function w $main"):
+        println("PASS: qbe_il_emission")
+    else:
+        return 6
+
+    vec::bytebuf_free(&mut ll_buf)
+    vec::bytebuf_free(&mut qbe_buf)
+    tir::tir_free(&mut tp)
+    ast::arena_free(&mut (p.ar))
+    lexer::ts_free(&mut (p.ts))
+    diag::report_free(&mut rep)
+    return 0

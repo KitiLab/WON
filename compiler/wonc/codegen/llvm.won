@@ -1,0 +1,664 @@
+#import <won_rt.h>
+import std::collections::vec
+import std::collections::hashmap
+import std::strings::utf8
+import compiler::wonc::lexer::lexer
+import compiler::wonc::ast::ast
+import compiler::wonc::tir::tir
+import compiler::wonc::toolchain::driver
+
+// WON v3.0.0 直接 LLVM IR (.ll) 代码生成后端（基于已验证 TIR + AST）
+// 特点：零 C++ LLVM SDK 依赖、纯 WON 自举实现、直接为 &T / &mut T 生成 noalias/readonly 属性与源行号注释
+
+struct LlvmCtx:
+    var next_tmp: i64
+    var next_lbl: i64
+    var loop_cond_lbl: i64
+    var loop_end_lbl: i64
+    var locals: hashmap::HashMapI64
+    var ret_is_void: bool
+    var ret_bits: i64
+
+fn emit_s(out: &mut vec::ByteBuf, s: &str):
+    let _ok = vec::bytebuf_append(&mut (*out), s.as_bytes().as_ptr(), s.len() as u64)
+
+fn emit_sp(out: &mut vec::ByteBuf, src: *const u8, off: u64, n: u64):
+    if n == 0:
+        return
+    unsafe:
+        let p = won_rt::won_rt_ptr_add(src as *mut unit, off) as *const u8
+        let _ok = vec::bytebuf_append(&mut (*out), p, n)
+
+fn emit_i64(out: &mut vec::ByteBuf, v: i64):
+    if v == 0:
+        vec::bytebuf_push(&mut (*out), 48 as u8)
+        return
+    var cur = v
+    if cur < 0:
+        vec::bytebuf_push(&mut (*out), 45 as u8)
+        cur = 0 - cur
+    var rev = vec::bytebuf_new()
+    while cur > 0:
+        vec::bytebuf_push(&mut rev, (48 + (cur % 10)) as u8)
+        cur = cur / 10
+    var i = rev.len
+    while i > 0:
+        i = i - 1
+        unsafe:
+            let ch = won_rt::won_rt_byte_at(rev.ptr as *const u8, i)
+            vec::bytebuf_push(&mut (*out), ch)
+    vec::bytebuf_free(&mut rev)
+
+fn sp_eq(src: *const u8, off: u64, n: u64, lit: &str) -> bool:
+    let ln = lit.len() as u64
+    if n != ln:
+        return false
+    unsafe:
+        let p = won_rt::won_rt_ptr_add(src as *mut unit, off) as *const u8
+        return utf8::bytes_equal(p, n, lit.as_bytes().as_ptr(), ln)
+
+fn hash_sp(src: *const u8, off: u64, n: u64) -> i64:
+    var h: u64 = 14695981039346656037
+    var i: u64 = 0
+    while i < n:
+        var b: u8 = 0
+        unsafe:
+            b = won_rt::won_rt_byte_at(src, off + i)
+        h = (h ^ (b as u64)) * 1099511628211
+        i = i + 1
+    return (h & 9223372036854775807) as i64
+
+fn off_to_line(src: *const u8, off: u64) -> i64:
+    var line: i64 = 1
+    var i: u64 = 0
+    while i < off:
+        var b: u8 = 0
+        unsafe:
+            b = won_rt::won_rt_byte_at(src, i)
+        if b == 10:
+            line = line + 1
+        i = i + 1
+    return line
+
+fn target_triple(t: driver::TargetID) -> &str:
+    return match t:
+        driver::TargetID::LinuxX86_64GNU => "x86_64-pc-linux-gnu"
+        driver::TargetID::MacOSX86_64 => "x86_64-apple-macosx14.0.0"
+        driver::TargetID::MacOSARM64 => "arm64-apple-macosx14.0.0"
+        driver::TargetID::LinuxARM64GNU => "aarch64-unknown-linux-gnu"
+        driver::TargetID::WindowsX86_64 => "x86_64-pc-windows-msvc"
+        driver::TargetID::Wasm32WASI => "wasm32-wasi"
+
+fn emit_llvm_type(out: &mut vec::ByteBuf, src: *const u8, ar: &ast::AstArena, tid: i64, with_borrow_attrs: bool):
+    if tid < 0:
+        emit_s(&mut (*out), "void")
+        return
+    let nk = ast::node_kind(ar, tid)
+    if nk == ast::nk_type_ref():
+        if with_borrow_attrs:
+            if ast::node_flags(ar, tid) != 0:
+                emit_s(&mut (*out), "ptr noalias")
+            else:
+                emit_s(&mut (*out), "ptr noalias readonly")
+        else:
+            emit_s(&mut (*out), "ptr")
+        return
+    if nk == ast::nk_type_ptr():
+        emit_s(&mut (*out), "ptr")
+        return
+    if nk == ast::nk_type_named():
+        let o = ast::node_off(ar, tid)
+        let n = ast::node_len(ar, tid)
+        if sp_eq(src, o, n, "i32") or sp_eq(src, o, n, "u32"):
+            emit_s(&mut (*out), "i32")
+            return
+        if sp_eq(src, o, n, "i64") or sp_eq(src, o, n, "u64") or sp_eq(src, o, n, "isize") or sp_eq(src, o, n, "usize"):
+            emit_s(&mut (*out), "i64")
+            return
+        if sp_eq(src, o, n, "i16") or sp_eq(src, o, n, "u16"):
+            emit_s(&mut (*out), "i16")
+            return
+        if sp_eq(src, o, n, "i8") or sp_eq(src, o, n, "u8"):
+            emit_s(&mut (*out), "i8")
+            return
+        if sp_eq(src, o, n, "bool"):
+            emit_s(&mut (*out), "i1")
+            return
+        if sp_eq(src, o, n, "f32"):
+            emit_s(&mut (*out), "float")
+            return
+        if sp_eq(src, o, n, "f64"):
+            emit_s(&mut (*out), "double")
+            return
+        if sp_eq(src, o, n, "unit") or sp_eq(src, o, n, "void"):
+            emit_s(&mut (*out), "void")
+            return
+    emit_s(&mut (*out), "i64")
+
+fn type_bits(src: *const u8, ar: &ast::AstArena, tid: i64) -> i64:
+    if tid < 0:
+        return 0
+    let nk = ast::node_kind(ar, tid)
+    if nk == ast::nk_type_named():
+        let o = ast::node_off(ar, tid)
+        let n = ast::node_len(ar, tid)
+        if sp_eq(src, o, n, "i32") or sp_eq(src, o, n, "u32"):
+            return 32
+        if sp_eq(src, o, n, "bool"):
+            return 1
+        if sp_eq(src, o, n, "unit") or sp_eq(src, o, n, "void"):
+            return 0
+    return 64
+
+fn new_tmp(ctx: &mut LlvmCtx) -> i64:
+    let t = ctx.next_tmp
+    ctx.next_tmp = ctx.next_tmp + 1
+    return t
+
+fn new_lbl(ctx: &mut LlvmCtx) -> i64:
+    let l = ctx.next_lbl
+    ctx.next_lbl = ctx.next_lbl + 1
+    return l
+
+fn emit_tmp(out: &mut vec::ByteBuf, t: i64):
+    emit_s(&mut (*out), "%t")
+    emit_i64(&mut (*out), t)
+
+// 降级标量表达式为 i64 SSA 临时寄存器
+fn emit_expr_i64(out: &mut vec::ByteBuf, src: *const u8, ar: &ast::AstArena, eid: i64, ctx: &mut LlvmCtx) -> i64:
+    if eid < 0:
+        let t0 = new_tmp(&mut (*ctx))
+        emit_s(&mut (*out), "  ")
+        emit_tmp(&mut (*out), t0)
+        emit_s(&mut (*out), " = add i64 0, 0\n")
+        return t0
+    let nk = ast::node_kind(ar, eid)
+    if nk == ast::nk_int():
+        let t = new_tmp(&mut (*ctx))
+        emit_s(&mut (*out), "  ")
+        emit_tmp(&mut (*out), t)
+        emit_s(&mut (*out), " = add i64 0, ")
+        emit_sp(&mut (*out), src, ast::node_off(ar, eid), ast::node_len(ar, eid))
+        emit_s(&mut (*out), "\n")
+        return t
+    if nk == ast::nk_bool():
+        let t = new_tmp(&mut (*ctx))
+        emit_s(&mut (*out), "  ")
+        emit_tmp(&mut (*out), t)
+        if sp_eq(src, ast::node_off(ar, eid), ast::node_len(ar, eid), "true"):
+            emit_s(&mut (*out), " = add i64 0, 1\n")
+        else:
+            emit_s(&mut (*out), " = add i64 0, 0\n")
+        return t
+    if nk == ast::nk_ident():
+        let h = hash_sp(src, ast::node_off(ar, eid), ast::node_len(ar, eid))
+        let slot = hashmap::hashmap_i64_get(&(ctx.locals), h)
+        let t = new_tmp(&mut (*ctx))
+        emit_s(&mut (*out), "  ")
+        emit_tmp(&mut (*out), t)
+        if slot.is_some():
+            emit_s(&mut (*out), " = load i64, ptr %local_")
+            emit_sp(&mut (*out), src, ast::node_off(ar, eid), ast::node_len(ar, eid))
+            emit_s(&mut (*out), "\n")
+        else:
+            emit_s(&mut (*out), " = add i64 0, 0\n")
+        return t
+    if nk == ast::nk_cast():
+        return emit_expr_i64(&mut (*out), src, ar, ast::node_a(ar, eid), &mut (*ctx))
+    if nk == ast::nk_unary():
+        let inner = emit_expr_i64(&mut (*out), src, ar, ast::node_a(ar, eid), &mut (*ctx))
+        let op = ast::node_flags(ar, eid)
+        let t = new_tmp(&mut (*ctx))
+        if op == lexer::tok_minus():
+            emit_s(&mut (*out), "  ")
+            emit_tmp(&mut (*out), t)
+            emit_s(&mut (*out), " = sub nsw i64 0, ")
+            emit_tmp(&mut (*out), inner)
+            emit_s(&mut (*out), "\n")
+            return t
+        if op == lexer::tok_bang() or op == lexer::tok_not():
+            let c = new_tmp(&mut (*ctx))
+            emit_s(&mut (*out), "  ")
+            emit_tmp(&mut (*out), c)
+            emit_s(&mut (*out), " = icmp eq i64 ")
+            emit_tmp(&mut (*out), inner)
+            emit_s(&mut (*out), ", 0\n  ")
+            emit_tmp(&mut (*out), t)
+            emit_s(&mut (*out), " = zext i1 ")
+            emit_tmp(&mut (*out), c)
+            emit_s(&mut (*out), " to i64\n")
+            return t
+        return inner
+    if nk == ast::nk_binary():
+        let lhs = emit_expr_i64(&mut (*out), src, ar, ast::node_a(ar, eid), &mut (*ctx))
+        let rhs = emit_expr_i64(&mut (*out), src, ar, ast::node_b(ar, eid), &mut (*ctx))
+        let op = ast::node_flags(ar, eid)
+        let t = new_tmp(&mut (*ctx))
+        if op == lexer::tok_plus():
+            emit_s(&mut (*out), "  ")
+            emit_tmp(&mut (*out), t)
+            emit_s(&mut (*out), " = add nsw i64 ")
+            emit_tmp(&mut (*out), lhs)
+            emit_s(&mut (*out), ", ")
+            emit_tmp(&mut (*out), rhs)
+            emit_s(&mut (*out), "\n")
+            return t
+        if op == lexer::tok_minus():
+            emit_s(&mut (*out), "  ")
+            emit_tmp(&mut (*out), t)
+            emit_s(&mut (*out), " = sub nsw i64 ")
+            emit_tmp(&mut (*out), lhs)
+            emit_s(&mut (*out), ", ")
+            emit_tmp(&mut (*out), rhs)
+            emit_s(&mut (*out), "\n")
+            return t
+        if op == lexer::tok_star():
+            emit_s(&mut (*out), "  ")
+            emit_tmp(&mut (*out), t)
+            emit_s(&mut (*out), " = mul nsw i64 ")
+            emit_tmp(&mut (*out), lhs)
+            emit_s(&mut (*out), ", ")
+            emit_tmp(&mut (*out), rhs)
+            emit_s(&mut (*out), "\n")
+            return t
+        if op == lexer::tok_slash():
+            emit_s(&mut (*out), "  ")
+            emit_tmp(&mut (*out), t)
+            emit_s(&mut (*out), " = sdiv i64 ")
+            emit_tmp(&mut (*out), lhs)
+            emit_s(&mut (*out), ", ")
+            emit_tmp(&mut (*out), rhs)
+            emit_s(&mut (*out), "\n")
+            return t
+        if op == lexer::tok_percent():
+            emit_s(&mut (*out), "  ")
+            emit_tmp(&mut (*out), t)
+            emit_s(&mut (*out), " = srem i64 ")
+            emit_tmp(&mut (*out), lhs)
+            emit_s(&mut (*out), ", ")
+            emit_tmp(&mut (*out), rhs)
+            emit_s(&mut (*out), "\n")
+            return t
+        if op == lexer::tok_amp():
+            emit_s(&mut (*out), "  ")
+            emit_tmp(&mut (*out), t)
+            emit_s(&mut (*out), " = and i64 ")
+            emit_tmp(&mut (*out), lhs)
+            emit_s(&mut (*out), ", ")
+            emit_tmp(&mut (*out), rhs)
+            emit_s(&mut (*out), "\n")
+            return t
+        if op == lexer::tok_pipe():
+            emit_s(&mut (*out), "  ")
+            emit_tmp(&mut (*out), t)
+            emit_s(&mut (*out), " = or i64 ")
+            emit_tmp(&mut (*out), lhs)
+            emit_s(&mut (*out), ", ")
+            emit_tmp(&mut (*out), rhs)
+            emit_s(&mut (*out), "\n")
+            return t
+        if op == lexer::tok_caret():
+            emit_s(&mut (*out), "  ")
+            emit_tmp(&mut (*out), t)
+            emit_s(&mut (*out), " = xor i64 ")
+            emit_tmp(&mut (*out), lhs)
+            emit_s(&mut (*out), ", ")
+            emit_tmp(&mut (*out), rhs)
+            emit_s(&mut (*out), "\n")
+            return t
+        // 比较运算
+        let cmp = new_tmp(&mut (*ctx))
+        emit_s(&mut (*out), "  ")
+        emit_tmp(&mut (*out), cmp)
+        if op == lexer::tok_eq():
+            emit_s(&mut (*out), " = icmp eq i64 ")
+        elif op == lexer::tok_ne():
+            emit_s(&mut (*out), " = icmp ne i64 ")
+        elif op == lexer::tok_lt():
+            emit_s(&mut (*out), " = icmp slt i64 ")
+        elif op == lexer::tok_le():
+            emit_s(&mut (*out), " = icmp sle i64 ")
+        elif op == lexer::tok_gt():
+            emit_s(&mut (*out), " = icmp sgt i64 ")
+        else:
+            emit_s(&mut (*out), " = icmp sge i64 ")
+        emit_tmp(&mut (*out), lhs)
+        emit_s(&mut (*out), ", ")
+        emit_tmp(&mut (*out), rhs)
+        emit_s(&mut (*out), "\n  ")
+        emit_tmp(&mut (*out), t)
+        emit_s(&mut (*out), " = zext i1 ")
+        emit_tmp(&mut (*out), cmp)
+        emit_s(&mut (*out), " to i64\n")
+        return t
+    if nk == ast::nk_call():
+        let ast_st = ast::node_a(ar, eid) as u64
+        let ast_cnt = ast::node_b(ar, eid) as u64
+        var arg_tmps = vec::i64buf_new()
+        var ai: u64 = 0
+        while ai < ast_cnt:
+            let arg_id = vec::i64buf_get(&(ar.extra), ast_st + ai)
+            let at = emit_expr_i64(&mut (*out), src, ar, arg_id, &mut (*ctx))
+            vec::i64buf_push(&mut arg_tmps, at)
+            ai = ai + 1
+        let t = new_tmp(&mut (*ctx))
+        emit_s(&mut (*out), "  ")
+        emit_tmp(&mut (*out), t)
+        emit_s(&mut (*out), " = call i64 @won_")
+        emit_sp(&mut (*out), src, ast::node_off(ar, eid), ast::node_len(ar, eid))
+        emit_s(&mut (*out), "(")
+        var aj: u64 = 0
+        while aj < ast_cnt:
+            if aj > 0:
+                emit_s(&mut (*out), ", ")
+            emit_s(&mut (*out), "i64 ")
+            emit_tmp(&mut (*out), vec::i64buf_get(&arg_tmps, aj))
+            aj = aj + 1
+        emit_s(&mut (*out), ")\n")
+        vec::i64buf_free(&mut arg_tmps)
+        return t
+    let tf = new_tmp(&mut (*ctx))
+    emit_s(&mut (*out), "  ")
+    emit_tmp(&mut (*out), tf)
+    emit_s(&mut (*out), " = add i64 0, 0\n")
+    return tf
+
+fn emit_stmt(out: &mut vec::ByteBuf, src: *const u8, ar: &ast::AstArena, sid: i64, ctx: &mut LlvmCtx) -> bool:
+    if sid < 0:
+        return false
+    let nk = ast::node_kind(ar, sid)
+    let ln = off_to_line(src, ast::node_off(ar, sid))
+    emit_s(&mut (*out), "  ; !won.line ")
+    emit_i64(&mut (*out), ln)
+    emit_s(&mut (*out), "\n")
+
+    if nk == ast::nk_let() or nk == ast::nk_var():
+        let val = emit_expr_i64(&mut (*out), src, ar, ast::node_b(ar, sid), &mut (*ctx))
+        let h = hash_sp(src, ast::node_off(ar, sid), ast::node_len(ar, sid))
+        if hashmap::hashmap_i64_get(&(ctx.locals), h).is_none():
+            emit_s(&mut (*out), "  %local_")
+            emit_sp(&mut (*out), src, ast::node_off(ar, sid), ast::node_len(ar, sid))
+            emit_s(&mut (*out), " = alloca i64, align 8\n")
+            let _ok = hashmap::hashmap_i64_insert(&mut (ctx.locals), h, 1)
+        emit_s(&mut (*out), "  store i64 ")
+        emit_tmp(&mut (*out), val)
+        emit_s(&mut (*out), ", ptr %local_")
+        emit_sp(&mut (*out), src, ast::node_off(ar, sid), ast::node_len(ar, sid))
+        emit_s(&mut (*out), ", align 8\n")
+        return false
+
+    if nk == ast::nk_assign():
+        let lhs = ast::node_a(ar, sid)
+        let val = emit_expr_i64(&mut (*out), src, ar, ast::node_b(ar, sid), &mut (*ctx))
+        if lhs >= 0 and ast::node_kind(ar, lhs) == ast::nk_ident():
+            emit_s(&mut (*out), "  store i64 ")
+            emit_tmp(&mut (*out), val)
+            emit_s(&mut (*out), ", ptr %local_")
+            emit_sp(&mut (*out), src, ast::node_off(ar, lhs), ast::node_len(ar, lhs))
+            emit_s(&mut (*out), ", align 8\n")
+        return false
+
+    if nk == ast::nk_return():
+        if ctx.ret_is_void:
+            emit_s(&mut (*out), "  ret void\n")
+            return true
+        let rv = emit_expr_i64(&mut (*out), src, ar, ast::node_a(ar, sid), &mut (*ctx))
+        if ctx.ret_bits == 32:
+            let tr = new_tmp(&mut (*ctx))
+            emit_s(&mut (*out), "  ")
+            emit_tmp(&mut (*out), tr)
+            emit_s(&mut (*out), " = trunc i64 ")
+            emit_tmp(&mut (*out), rv)
+            emit_s(&mut (*out), " to i32\n  ret i32 ")
+            emit_tmp(&mut (*out), tr)
+            emit_s(&mut (*out), "\n")
+        else:
+            emit_s(&mut (*out), "  ret i64 ")
+            emit_tmp(&mut (*out), rv)
+            emit_s(&mut (*out), "\n")
+        return true
+
+    if nk == ast::nk_if():
+        let cond_v = emit_expr_i64(&mut (*out), src, ar, ast::node_a(ar, sid), &mut (*ctx))
+        let cond_b = new_tmp(&mut (*ctx))
+        let l_then = new_lbl(&mut (*ctx))
+        let l_else = new_lbl(&mut (*ctx))
+        let l_end = new_lbl(&mut (*ctx))
+        emit_s(&mut (*out), "  ")
+        emit_tmp(&mut (*out), cond_b)
+        emit_s(&mut (*out), " = icmp ne i64 ")
+        emit_tmp(&mut (*out), cond_v)
+        emit_s(&mut (*out), ", 0\n  br i1 ")
+        emit_tmp(&mut (*out), cond_b)
+        emit_s(&mut (*out), ", label %L")
+        emit_i64(&mut (*out), l_then)
+        emit_s(&mut (*out), ", label %L")
+        emit_i64(&mut (*out), l_else)
+        emit_s(&mut (*out), "\nL")
+        emit_i64(&mut (*out), l_then)
+        emit_s(&mut (*out), ":\n")
+        let t_term = emit_block(&mut (*out), src, ar, ast::node_b(ar, sid), &mut (*ctx))
+        if !t_term:
+            emit_s(&mut (*out), "  br label %L")
+            emit_i64(&mut (*out), l_end)
+            emit_s(&mut (*out), "\n")
+        emit_s(&mut (*out), "L")
+        emit_i64(&mut (*out), l_else)
+        emit_s(&mut (*out), ":\n")
+        let else_b = ast::node_c(ar, sid)
+        var e_term = false
+        if else_b >= 0:
+            if ast::node_kind(ar, else_b) == ast::nk_block():
+                e_term = emit_block(&mut (*out), src, ar, else_b, &mut (*ctx))
+            else:
+                e_term = emit_stmt(&mut (*out), src, ar, else_b, &mut (*ctx))
+        if !e_term:
+            emit_s(&mut (*out), "  br label %L")
+            emit_i64(&mut (*out), l_end)
+            emit_s(&mut (*out), "\n")
+        if t_term and e_term:
+            return true
+        emit_s(&mut (*out), "L")
+        emit_i64(&mut (*out), l_end)
+        emit_s(&mut (*out), ":\n")
+        return false
+
+    if nk == ast::nk_while():
+        let l_cond = new_lbl(&mut (*ctx))
+        let l_body = new_lbl(&mut (*ctx))
+        let l_end = new_lbl(&mut (*ctx))
+        let prev_cond = ctx.loop_cond_lbl
+        let prev_end = ctx.loop_end_lbl
+        ctx.loop_cond_lbl = l_cond
+        ctx.loop_end_lbl = l_end
+        emit_s(&mut (*out), "  br label %L")
+        emit_i64(&mut (*out), l_cond)
+        emit_s(&mut (*out), "\nL")
+        emit_i64(&mut (*out), l_cond)
+        emit_s(&mut (*out), ":\n")
+        let cv = emit_expr_i64(&mut (*out), src, ar, ast::node_a(ar, sid), &mut (*ctx))
+        let cb = new_tmp(&mut (*ctx))
+        emit_s(&mut (*out), "  ")
+        emit_tmp(&mut (*out), cb)
+        emit_s(&mut (*out), " = icmp ne i64 ")
+        emit_tmp(&mut (*out), cv)
+        emit_s(&mut (*out), ", 0\n  br i1 ")
+        emit_tmp(&mut (*out), cb)
+        emit_s(&mut (*out), ", label %L")
+        emit_i64(&mut (*out), l_body)
+        emit_s(&mut (*out), ", label %L")
+        emit_i64(&mut (*out), l_end)
+        emit_s(&mut (*out), "\nL")
+        emit_i64(&mut (*out), l_body)
+        emit_s(&mut (*out), ":\n")
+        let b_term = emit_block(&mut (*out), src, ar, ast::node_b(ar, sid), &mut (*ctx))
+        if !b_term:
+            emit_s(&mut (*out), "  br label %L")
+            emit_i64(&mut (*out), l_cond)
+            emit_s(&mut (*out), "\n")
+        emit_s(&mut (*out), "L")
+        emit_i64(&mut (*out), l_end)
+        emit_s(&mut (*out), ":\n")
+        ctx.loop_cond_lbl = prev_cond
+        ctx.loop_end_lbl = prev_end
+        return false
+
+    if nk == ast::nk_break() and ctx.loop_end_lbl >= 0:
+        emit_s(&mut (*out), "  br label %L")
+        emit_i64(&mut (*out), ctx.loop_end_lbl)
+        emit_s(&mut (*out), "\n")
+        return true
+
+    if nk == ast::nk_continue() and ctx.loop_cond_lbl >= 0:
+        emit_s(&mut (*out), "  br label %L")
+        emit_i64(&mut (*out), ctx.loop_cond_lbl)
+        emit_s(&mut (*out), "\n")
+        return true
+
+    if nk == ast::nk_expr_stmt():
+        let _ = emit_expr_i64(&mut (*out), src, ar, ast::node_a(ar, sid), &mut (*ctx))
+        return false
+
+    if nk == ast::nk_block() or nk == ast::nk_unsafe():
+        return emit_block(&mut (*out), src, ar, ast::node_a(ar, sid), &mut (*ctx))
+
+    return false
+
+fn emit_block(out: &mut vec::ByteBuf, src: *const u8, ar: &ast::AstArena, blk_id: i64, ctx: &mut LlvmCtx) -> bool:
+    if blk_id < 0 or ast::node_kind(ar, blk_id) != ast::nk_block():
+        return false
+    let st = ast::node_a(ar, blk_id) as u64
+    let cnt = ast::node_b(ar, blk_id) as u64
+    var i: u64 = 0
+    while i < cnt:
+        let sid = vec::i64buf_get(&(ar.extra), st + i)
+        if emit_stmt(&mut (*out), src, ar, sid, &mut (*ctx)):
+            return true
+        i = i + 1
+    return false
+
+pub fn emit_llvm(tgt: driver::TargetID, src: *const u8, ar: &ast::AstArena, prog_id: i64, tp: &tir::TirProgram) -> vec::ByteBuf:
+    var out = vec::bytebuf_new()
+    emit_s(&mut out, "; WON v3.0.0 Direct LLVM IR Backend (TIR-verified=")
+    if tp.verified:
+        emit_s(&mut out, "true")
+    else:
+        emit_s(&mut out, "false")
+    emit_s(&mut out, ", fns=")
+    emit_i64(&mut out, tp.fn_count as i64)
+    emit_s(&mut out, ", blocks=")
+    emit_i64(&mut out, tp.block_count)
+    emit_s(&mut out, ")\n")
+    emit_s(&mut out, "source_filename = \"won_module.won\"\n")
+    emit_s(&mut out, "target triple = \"")
+    emit_s(&mut out, target_triple(tgt))
+    emit_s(&mut out, "\"\n\n")
+    emit_s(&mut out, "declare i32 @puts(ptr nocapture readonly)\n")
+    emit_s(&mut out, "declare i32 @printf(ptr nocapture readonly, ...)\n\n")
+
+    if prog_id < 0:
+        return out
+
+    let st = ast::node_a(ar, prog_id) as u64
+    let cnt = ast::node_b(ar, prog_id) as u64
+    var i: u64 = 0
+    while i < cnt:
+        let did = vec::i64buf_get(&(ar.extra), st + i)
+        if ast::node_kind(ar, did) == ast::nk_fn_decl():
+            let noff = ast::node_off(ar, did)
+            let nlen = ast::node_len(ar, did)
+            let is_main = sp_eq(src, noff, nlen, "main")
+            let ret_ty = ast::node_c(ar, did)
+            let rbits = type_bits(src, ar, ret_ty)
+
+            emit_s(&mut out, "define ")
+            if is_main:
+                emit_s(&mut out, "i32 @main(")
+            else:
+                emit_llvm_type(&mut out, src, ar, ret_ty, false)
+                emit_s(&mut out, " @won_")
+                emit_sp(&mut out, src, noff, nlen)
+                emit_s(&mut out, "(")
+
+            let pst = ast::node_a(ar, did) as u64
+            let pcnt = ast::node_b(ar, did) as u64
+            var pi: u64 = 0
+            while pi < pcnt:
+                let pid = vec::i64buf_get(&(ar.extra), pst + pi)
+                if pi > 0:
+                    emit_s(&mut out, ", ")
+                let ptid = ast::node_a(ar, pid)
+                emit_llvm_type(&mut out, src, ar, ptid, true)
+                emit_s(&mut out, " %arg_")
+                emit_sp(&mut out, src, ast::node_off(ar, pid), ast::node_len(ar, pid))
+                pi = pi + 1
+            emit_s(&mut out, ") ")
+            vec::bytebuf_push(&mut out, 123 as u8)
+            emit_s(&mut out, "\nentry:\n")
+
+            var ctx = LlvmCtx {
+                next_tmp: 1,
+                next_lbl: 1,
+                loop_cond_lbl: -1,
+                loop_end_lbl: -1,
+                locals: hashmap::hashmap_i64_new(),
+                ret_is_void: !is_main and rbits == 0,
+                ret_bits: 64,
+            }
+            if is_main or rbits == 32:
+                ctx.ret_bits = 32
+
+            // 将参数拷贝至本地 alloca 槽以支持统一可变/读取语义
+            var pj: u64 = 0
+            while pj < pcnt:
+                let pid = vec::i64buf_get(&(ar.extra), pst + pj)
+                let ptid = ast::node_a(ar, pid)
+                let pb = type_bits(src, ar, ptid)
+                let h = hash_sp(src, ast::node_off(ar, pid), ast::node_len(ar, pid))
+                let _ok = hashmap::hashmap_i64_insert(&mut (ctx.locals), h, 1)
+                emit_s(&mut out, "  %local_")
+                emit_sp(&mut out, src, ast::node_off(ar, pid), ast::node_len(ar, pid))
+                emit_s(&mut out, " = alloca i64, align 8\n")
+                if ast::node_kind(ar, ptid) == ast::nk_type_ref() or ast::node_kind(ar, ptid) == ast::nk_type_ptr():
+                    let pti = new_tmp(&mut ctx)
+                    emit_s(&mut out, "  ")
+                    emit_tmp(&mut out, pti)
+                    emit_s(&mut out, " = ptrtoint ptr %arg_")
+                    emit_sp(&mut out, src, ast::node_off(ar, pid), ast::node_len(ar, pid))
+                    emit_s(&mut out, " to i64\n  store i64 ")
+                    emit_tmp(&mut out, pti)
+                    emit_s(&mut out, ", ptr %local_")
+                    emit_sp(&mut out, src, ast::node_off(ar, pid), ast::node_len(ar, pid))
+                    emit_s(&mut out, ", align 8\n")
+                elif pb == 32:
+                    let ext = new_tmp(&mut ctx)
+                    emit_s(&mut out, "  ")
+                    emit_tmp(&mut out, ext)
+                    emit_s(&mut out, " = sext i32 %arg_")
+                    emit_sp(&mut out, src, ast::node_off(ar, pid), ast::node_len(ar, pid))
+                    emit_s(&mut out, " to i64\n  store i64 ")
+                    emit_tmp(&mut out, ext)
+                    emit_s(&mut out, ", ptr %local_")
+                    emit_sp(&mut out, src, ast::node_off(ar, pid), ast::node_len(ar, pid))
+                    emit_s(&mut out, ", align 8\n")
+                else:
+                    emit_s(&mut out, "  store i64 %arg_")
+                    emit_sp(&mut out, src, ast::node_off(ar, pid), ast::node_len(ar, pid))
+                    emit_s(&mut out, ", ptr %local_")
+                    emit_sp(&mut out, src, ast::node_off(ar, pid), ast::node_len(ar, pid))
+                    emit_s(&mut out, ", align 8\n")
+                pj = pj + 1
+
+            let term = emit_block(&mut out, src, ar, ast::node_d(ar, did), &mut ctx)
+            if !term:
+                if ctx.ret_is_void:
+                    emit_s(&mut out, "  ret void\n")
+                elif ctx.ret_bits == 32:
+                    emit_s(&mut out, "  ret i32 0\n")
+                else:
+                    emit_s(&mut out, "  ret i64 0\n")
+            vec::bytebuf_push(&mut out, 125 as u8)
+            emit_s(&mut out, "\n\n")
+            hashmap::hashmap_i64_free(&mut (ctx.locals))
+        i = i + 1
+    return out

@@ -1,0 +1,45 @@
+{
+  "name": "won-language",
+  "displayName": "WON Programming Language",
+  "description": "Syntax highlighting, indentation rules, and native LSP integration (won lsp) for the WON programming language (Edition 2026).",
+  "version": "3.0.0",
+  "publisher": "kitilab",
+  "license": "Apache-2.0",
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Programming Languages"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/KitiLab/WON"
+  },
+  "contributes": {
+    "languages": [
+      {
+        "id": "won",
+        "aliases": ["WON", "won"],
+        "extensions": [".won"],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "won",
+        "scopeName": "source.won",
+        "path": "./syntaxes/won.tmLanguage.json"
+      }
+    ],
+    "configuration": {
+      "title": "WON Language",
+      "properties": {
+        "won.lsp.path": {
+          "type": "string",
+          "default": "won",
+          "description": "Path to the native `won` CLI binary used to launch `won lsp`."
+        }
+      }
+    }
+  }
+}

@@ -1822,11 +1822,139 @@ static inline float won_rt_f16_to_f32(uint16_t h) {
     return f;
 }
 
+/* v3.0.0: Hardware-accelerated SIMD Tensor Kernels (AVX2/FMA, ARM64 NEON, 4x-unrolled) */
+#if defined(__AVX2__)
+#include <immintrin.h>
+#elif defined(__ARM_NEON)
+#include <arm_neon.h>
+#endif
+
 static inline double won_rt_f64_dot(const double *a, const double *b, uint64_t n) {
     if (!a || !b || n == 0) return 0.0;
+    uint64_t i = 0;
     double acc = 0.0;
-    for (uint64_t i = 0; i < n; i++) acc += a[i] * b[i];
+#if defined(__AVX2__)
+    __m256d vacc = _mm256_setzero_pd();
+    for (; i + 4 <= n; i += 4) {
+        __m256d va = _mm256_loadu_pd(a + i);
+        __m256d vb = _mm256_loadu_pd(b + i);
+#if defined(__FMA__)
+        vacc = _mm256_fmadd_pd(va, vb, vacc);
+#else
+        vacc = _mm256_add_pd(vacc, _mm256_mul_pd(va, vb));
+#endif
+    }
+    double tmp[4];
+    _mm256_storeu_pd(tmp, vacc);
+    acc = (tmp[0] + tmp[1]) + (tmp[2] + tmp[3]);
+#elif defined(__ARM_NEON) && defined(__aarch64__)
+    float64x2_t vacc = vdupq_n_f64(0.0);
+    for (; i + 2 <= n; i += 2) {
+        float64x2_t va = vld1q_f64(a + i);
+        float64x2_t vb = vld1q_f64(b + i);
+        vacc = vfmaq_f64(vacc, va, vb);
+    }
+    acc = vgetq_lane_f64(vacc, 0) + vgetq_lane_f64(vacc, 1);
+#else
+    double s0 = 0.0, s1 = 0.0, s2 = 0.0, s3 = 0.0;
+    for (; i + 4 <= n; i += 4) {
+        s0 += a[i] * b[i];
+        s1 += a[i + 1] * b[i + 1];
+        s2 += a[i + 2] * b[i + 2];
+        s3 += a[i + 3] * b[i + 3];
+    }
+    acc = (s0 + s1) + (s2 + s3);
+#endif
+    for (; i < n; i++) acc += a[i] * b[i];
     return acc;
+}
+
+static inline float won_rt_f32_dot(const float *a, const float *b, uint64_t n) {
+    if (!a || !b || n == 0) return 0.0f;
+    uint64_t i = 0;
+    float acc = 0.0f;
+#if defined(__AVX2__)
+    __m256 vacc = _mm256_setzero_ps();
+    for (; i + 8 <= n; i += 8) {
+        __m256 va = _mm256_loadu_ps(a + i);
+        __m256 vb = _mm256_loadu_ps(b + i);
+#if defined(__FMA__)
+        vacc = _mm256_fmadd_ps(va, vb, vacc);
+#else
+        vacc = _mm256_add_ps(vacc, _mm256_mul_ps(va, vb));
+#endif
+    }
+    float tmp[8];
+    _mm256_storeu_ps(tmp, vacc);
+    acc = ((tmp[0] + tmp[1]) + (tmp[2] + tmp[3])) + ((tmp[4] + tmp[5]) + (tmp[6] + tmp[7]));
+#elif defined(__ARM_NEON)
+    float32x4_t vacc = vdupq_n_f32(0.0f);
+    for (; i + 4 <= n; i += 4) {
+        float32x4_t va = vld1q_f32(a + i);
+        float32x4_t vb = vld1q_f32(b + i);
+        vacc = vmlaq_f32(vacc, va, vb);
+    }
+    float tmp[4];
+    vst1q_f32(tmp, vacc);
+    acc = (tmp[0] + tmp[1]) + (tmp[2] + tmp[3]);
+#else
+    float s0 = 0.0f, s1 = 0.0f, s2 = 0.0f, s3 = 0.0f;
+    for (; i + 4 <= n; i += 4) {
+        s0 += a[i] * b[i];
+        s1 += a[i + 1] * b[i + 1];
+        s2 += a[i + 2] * b[i + 2];
+        s3 += a[i + 3] * b[i + 3];
+    }
+    acc = (s0 + s1) + (s2 + s3);
+#endif
+    for (; i < n; i++) acc += a[i] * b[i];
+    return acc;
+}
+
+static inline void won_rt_f64_axpy(double alpha, const double *x, double *y, uint64_t n) {
+    if (!x || !y || n == 0) return;
+    uint64_t i = 0;
+#if defined(__AVX2__)
+    __m256d valpha = _mm256_set1_pd(alpha);
+    for (; i + 4 <= n; i += 4) {
+        __m256d vx = _mm256_loadu_pd(x + i);
+        __m256d vy = _mm256_loadu_pd(y + i);
+#if defined(__FMA__)
+        vy = _mm256_fmadd_pd(valpha, vx, vy);
+#else
+        vy = _mm256_add_pd(vy, _mm256_mul_pd(valpha, vx));
+#endif
+        _mm256_storeu_pd(y + i, vy);
+    }
+#elif defined(__ARM_NEON) && defined(__aarch64__)
+    float64x2_t valpha = vdupq_n_f64(alpha);
+    for (; i + 2 <= n; i += 2) {
+        float64x2_t vx = vld1q_f64(x + i);
+        float64x2_t vy = vld1q_f64(y + i);
+        vy = vfmaq_f64(vy, valpha, vx);
+        vst1q_f64(y + i, vy);
+    }
+#else
+    for (; i + 4 <= n; i += 4) {
+        y[i] += alpha * x[i];
+        y[i + 1] += alpha * x[i + 1];
+        y[i + 2] += alpha * x[i + 2];
+        y[i + 3] += alpha * x[i + 3];
+    }
+#endif
+    for (; i < n; i++) y[i] += alpha * x[i];
+}
+
+static inline void won_rt_f64_matmul(const double *a, const double *b, double *c, uint64_t m, uint64_t k, uint64_t n) {
+    if (!a || !b || !c || m == 0 || k == 0 || n == 0) return;
+    memset(c, 0, (size_t)(m * n) * sizeof(double));
+    for (uint64_t i = 0; i < m; i++) {
+        double *ci = c + i * n;
+        const double *ai = a + i * k;
+        for (uint64_t p = 0; p < k; p++) {
+            won_rt_f64_axpy(ai[p], b + p * n, ci, n);
+        }
+    }
 }
 
 static inline double won_rt_sqrt_f64(double x) {
@@ -1844,12 +1972,9 @@ static inline double won_rt_sqrt_f64(double x) {
 
 static inline double won_rt_f64_cosine_sim(const double *a, const double *b, uint64_t n) {
     if (!a || !b || n == 0) return 0.0;
-    double dot = 0.0, na = 0.0, nb = 0.0;
-    for (uint64_t i = 0; i < n; i++) {
-        dot += a[i] * b[i];
-        na += a[i] * a[i];
-        nb += b[i] * b[i];
-    }
+    double dot = won_rt_f64_dot(a, b, n);
+    double na = won_rt_f64_dot(a, a, n);
+    double nb = won_rt_f64_dot(b, b, n);
     double denom = won_rt_sqrt_f64(na) * won_rt_sqrt_f64(nb);
     if (denom <= 0.0) return 0.0;
     return dot / denom;

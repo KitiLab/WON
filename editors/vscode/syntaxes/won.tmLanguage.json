@@ -1,0 +1,69 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "WON",
+  "scopeName": "source.won",
+  "patterns": [
+    { "include": "#comments" },
+    { "include": "#directives" },
+    { "include": "#strings" },
+    { "include": "#keywords" },
+    { "include": "#types" },
+    { "include": "#numbers" },
+    { "include": "#functions" }
+  ],
+  "repository": {
+    "comments": {
+      "patterns": [
+        { "name": "comment.line.double-slash.won", "match": "//.*$" }
+      ]
+    },
+    "directives": {
+      "patterns": [
+        { "name": "keyword.control.directive.won", "match": "#import\\b" },
+        { "name": "entity.other.attribute-name.won", "match": "@[A-Za-z_][A-Za-z0-9_]*" }
+      ]
+    },
+    "strings": {
+      "patterns": [
+        {
+          "name": "string.quoted.double.won",
+          "begin": "f?\"",
+          "end": "\"",
+          "patterns": [
+            { "name": "constant.character.escape.won", "match": "\\\\." }
+          ]
+        }
+      ]
+    },
+    "keywords": {
+      "patterns": [
+        {
+          "name": "keyword.control.won",
+          "match": "\\b(if|elif|else|while|for|in|match|return|break|continue|unsafe|spawn|scope)\\b"
+        },
+        {
+          "name": "keyword.declaration.won",
+          "match": "\\b(fn|pub|struct|enum|trait|impl|let|var|mut|const|import|as|and|or|not|true|false)\\b"
+        }
+      ]
+    },
+    "types": {
+      "patterns": [
+        {
+          "name": "storage.type.primitive.won",
+          "match": "\\b(i8|i16|i32|i64|u8|u16|u32|u64|isize|usize|f32|f64|bool|str|unit|String|Vec|HashMap|Option|Result|Arena|Mutex|Scope|AtomicI64|SpscI64|ChanI64)\\b"
+        }
+      ]
+    },
+    "numbers": {
+      "patterns": [
+        { "name": "constant.numeric.won", "match": "\\b(0x[0-9a-fA-F_]+|[0-9][0-9_]*(\\.[0-9_]+)?)\\b" }
+      ]
+    },
+    "functions": {
+      "patterns": [
+        { "name": "entity.name.function.won", "match": "\\b([A-Za-z_][A-Za-z0-9_]*)\\s*(?=\\()" }
+      ]
+    }
+  }
+}

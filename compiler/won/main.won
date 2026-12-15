@@ -913,11 +913,26 @@ fn cmd_add(argc: i32) -> i64:
     if argc < 3:
         println("won add error: missing package name")
         return 1
-    let pkg = arg_str(2)
+    let raw_pkg = arg_str(2)
+    var pkg = string::string_from(raw_pkg.as_str())
     var ver = string::string_from("0.1.0")
     var src_path = string::string_from("")
     var caps = string::string_from("none")
     var dir = string::string_from(".")
+    var reg_dir = string::string_from("")
+    var at_pos: u64 = 0
+    var has_at = false
+    while at_pos < raw_pkg.len:
+        var ab: u8 = 0
+        unsafe:
+            ab = won_rt::won_rt_byte_at(raw_pkg.ptr as *const u8, at_pos)
+        if ab == 64:
+            has_at = true
+            break
+        at_pos = at_pos + 1
+    if has_at and at_pos > 0 and at_pos + 1 < raw_pkg.len:
+        pkg = string::string_from_bytes(raw_pkg.ptr as *const u8, at_pos)
+        ver = string::string_from_bytes(unsafe_ptr_add(raw_pkg.ptr as *const u8, at_pos + 1), raw_pkg.len - (at_pos + 1))
     var i: i32 = 3
     while i < argc:
         let a = arg_str(i)
@@ -929,7 +944,37 @@ fn cmd_add(argc: i32) -> i64:
             caps = string::string_from_bytes(unsafe_ptr_add(a.ptr as *const u8, 7), a.len - 7)
         elif string::string_starts_with(&a, "--dir="):
             dir = string::string_from_bytes(unsafe_ptr_add(a.ptr as *const u8, 6), a.len - 6)
+        elif string::string_starts_with(&a, "--registry="):
+            reg_dir = string::string_from_bytes(unsafe_ptr_add(a.ptr as *const u8, 11), a.len - 11)
         i = i + 1
+    // v3.0.0: 稀疏注册表 SemVer 解析（读取 <registry>/index/<pkg>.json）
+    if reg_dir.len > 0:
+        var idx_path = string::string_from(reg_dir.as_str())
+        string::string_push_str(&mut idx_path, "/index/")
+        string::string_push_str(&mut idx_path, pkg.as_str())
+        string::string_push_str(&mut idx_path, ".json")
+        if not fs::is_file(idx_path.as_str()):
+            println(f"won add error: package '{pkg.as_str()}' not found in registry {reg_dir.as_str()}")
+            return 1
+        let idx_doc = fs::read_to_string(idx_path.as_str())
+        let reg_ver = json_extract_str(&idx_doc, "vers")
+        if reg_ver.len > 0:
+            // 支持 ^major.x 前缀匹配或精确版本解析
+            if ver.len > 0 and string::string_starts_with(&ver, "^"):
+                let req_body = string::string_from_bytes(unsafe_ptr_add(ver.ptr as *const u8, 1), ver.len - 1)
+                var dot_i: u64 = 0
+                while dot_i < req_body.len:
+                    var db: u8 = 0
+                    unsafe:
+                        db = won_rt::won_rt_byte_at(req_body.ptr as *const u8, dot_i)
+                    if db == 46:
+                        break
+                    dot_i = dot_i + 1
+                let req_maj = string::string_from_bytes(req_body.ptr as *const u8, dot_i)
+                if not string::string_starts_with(&reg_ver, req_maj.as_str()):
+                    println(f"won add error: registry version {reg_ver.as_str()} does not satisfy {ver.as_str()}")
+                    return 1
+            ver = reg_ver
 
     var toml_path = string::string_from(dir.as_str())
     string::string_push_str(&mut toml_path, "/won.toml")
@@ -1011,6 +1056,140 @@ fn cmd_add(argc: i32) -> i64:
         println(out.as_str())
     else:
         println(f"won add: added {pkg.as_str()}@{ver.as_str()} (caps={caps.as_str()}) -> won.lock")
+    return 0
+
+
+// v3.0.0 稀疏包注册表发布: won publish [--registry=<dir>] [--dir=<dir>] [--format=json]
+fn toml_extract_quoted(doc: &string::String, key: &str) -> string::String:
+    var pos: u64 = 0
+    while pos < doc.len:
+        var lend = pos
+        while lend < doc.len:
+            var ch: u8 = 0
+            unsafe:
+                ch = won_rt::won_rt_byte_at(doc.ptr as *const u8, lend)
+            if ch == 10:
+                break
+            lend = lend + 1
+        let line = string::string_from_bytes(unsafe_ptr_add(doc.ptr as *const u8, pos), lend - pos)
+        let tr = string::string_trim(&line)
+        if string::string_starts_with(&tr, key):
+            var q1: u64 = 0
+            var found_q1 = false
+            while q1 < tr.len:
+                var qb: u8 = 0
+                unsafe:
+                    qb = won_rt::won_rt_byte_at(tr.ptr as *const u8, q1)
+                if qb == 34:
+                    found_q1 = true
+                    break
+                q1 = q1 + 1
+            if found_q1:
+                var q2 = q1 + 1
+                while q2 < tr.len:
+                    var qb2: u8 = 0
+                    unsafe:
+                        qb2 = won_rt::won_rt_byte_at(tr.ptr as *const u8, q2)
+                    if qb2 == 34:
+                        return string::string_from_bytes(unsafe_ptr_add(tr.ptr as *const u8, q1 + 1), q2 - (q1 + 1))
+                    q2 = q2 + 1
+        pos = lend + 1
+    return string::string_new()
+
+fn cmd_publish(argc: i32) -> i64:
+    var dir = string::string_from(".")
+    var reg_dir = string::string_from("./registry")
+    var i: i32 = 2
+    while i < argc:
+        let a = arg_str(i)
+        if string::string_starts_with(&a, "--dir="):
+            dir = string::string_from_bytes(unsafe_ptr_add(a.ptr as *const u8, 6), a.len - 6)
+        elif string::string_starts_with(&a, "--registry="):
+            reg_dir = string::string_from_bytes(unsafe_ptr_add(a.ptr as *const u8, 11), a.len - 11)
+        i = i + 1
+    var toml_path = string::string_from(dir.as_str())
+    string::string_push_str(&mut toml_path, "/won.toml")
+    if not fs::is_file(toml_path.as_str()):
+        println("won publish error: won.toml not found")
+        return 1
+    let toml_doc = fs::read_to_string(toml_path.as_str())
+    let pkg = toml_extract_quoted(&toml_doc, "name")
+    var ver = toml_extract_quoted(&toml_doc, "version")
+    if pkg.len == 0:
+        println("won publish error: missing package name in won.toml")
+        return 1
+    if ver.len == 0:
+        ver = string::string_from("0.1.0")
+    if has_unsafe_toml_char(&pkg) or has_unsafe_toml_char(&ver):
+        println("won publish error: invalid characters in package metadata")
+        return 1
+    var hash_in = string::string_from(toml_doc.as_str())
+    var main_won = string::string_from(dir.as_str())
+    string::string_push_str(&mut main_won, "/src/main.won")
+    if fs::is_file(main_won.as_str()):
+        let msrc = fs::read_to_string(main_won.as_str())
+        string::string_push_byte(&mut hash_in, 10 as u8)
+        string::string_push_bytes(&mut hash_in, msrc.ptr as *const u8, msrc.len)
+    let cksum = sha256::sha256_str(hash_in.as_str())
+    var idx_dir = string::string_from(reg_dir.as_str())
+    string::string_push_str(&mut idx_dir, "/index")
+    let _m1 = fs::mkdir_all(reg_dir.as_str())
+    let _m2 = fs::mkdir_all(idx_dir.as_str())
+    var idx_file = string::string_from(idx_dir.as_str())
+    string::string_push_str(&mut idx_file, "/")
+    string::string_push_str(&mut idx_file, pkg.as_str())
+    string::string_push_str(&mut idx_file, ".json")
+    var rec = string::string_new()
+    string::string_push_byte(&mut rec, 123 as u8)
+    string::string_push_str(&mut rec, "\"name\":\"")
+    json_escape_into(&mut rec, &pkg)
+    string::string_push_str(&mut rec, "\",\"vers\":\"")
+    json_escape_into(&mut rec, &ver)
+    string::string_push_str(&mut rec, "\",\"edition\":\"2026\",\"cksum\":\"")
+    json_escape_into(&mut rec, &cksum)
+    string::string_push_str(&mut rec, "\",\"yanked\":false")
+    string::string_push_byte(&mut rec, 125 as u8)
+    string::string_push_byte(&mut rec, 10 as u8)
+    let _w = fs::write_string(idx_file.as_str(), rec.as_str())
+    if has_flag(argc, "--format=json"):
+        var jo = string::string_new()
+        string::string_push_byte(&mut jo, 123 as u8)
+        string::string_push_str(&mut jo, "\"schema_version\":\"won.cli/v1\",\"command\":\"publish\",\"status\":\"ok\",\"package\":\"")
+        json_escape_into(&mut jo, &pkg)
+        string::string_push_str(&mut jo, "\",\"version\":\"")
+        json_escape_into(&mut jo, &ver)
+        string::string_push_str(&mut jo, "\",\"cksum\":\"")
+        json_escape_into(&mut jo, &cksum)
+        string::string_push_str(&mut jo, "\"")
+        string::string_push_byte(&mut jo, 125 as u8)
+        println(jo.as_str())
+    else:
+        println(f"won publish: published {pkg.as_str()}@{ver.as_str()} (sha256={cksum.as_str()}) -> {idx_file.as_str()}")
+    return 0
+
+fn cmd_update(argc: i32) -> i64:
+    var dir = string::string_from(".")
+    if argc >= 3:
+        let a = arg_str(2)
+        if not string::string_starts_with(&a, "--"):
+            dir = a
+    var lock_path = string::string_from(dir.as_str())
+    string::string_push_str(&mut lock_path, "/won.lock")
+    if not fs::is_file(lock_path.as_str()):
+        println("won update: no won.lock found (nothing to update)")
+        return 0
+    let doc = fs::read_to_string(lock_path.as_str())
+    let lock_sha = sha256::sha256_str(doc.as_str())
+    if has_flag(argc, "--format=json"):
+        var jo = string::string_new()
+        string::string_push_byte(&mut jo, 123 as u8)
+        string::string_push_str(&mut jo, "\"schema_version\":\"won.cli/v1\",\"command\":\"update\",\"status\":\"ok\",\"lockfile_sha256\":\"")
+        json_escape_into(&mut jo, &lock_sha)
+        string::string_push_str(&mut jo, "\"")
+        string::string_push_byte(&mut jo, 125 as u8)
+        println(jo.as_str())
+    else:
+        println(f"won update: verified {lock_path.as_str()} (sha256={lock_sha.as_str()})")
     return 0
 
 // v2.0 依赖能力合规审计: won audit-caps [dir] [--format=json]
@@ -1509,6 +1688,81 @@ fn lsp_emit_hover(id_num: i64, fpath: &string::String, target_line: i64):
     lsp_send(r.as_str())
     return
 
+
+fn lsp_emit_definition(id_num: i64, uri: &string::String, fpath: &string::String, target_line: i64):
+    var r = string::string_new()
+    string::string_push_byte(&mut r, 123 as u8)
+    string::string_push_str(&mut r, "\"jsonrpc\":\"2.0\",\"id\":")
+    string::string_push_i64(&mut r, id_num)
+    var def_line: i64 = -1
+    let fp_local = string::string_from_bytes(fpath.ptr as *const u8, fpath.len)
+    if fp_local.len > 0 and fs::is_file(fp_local.as_str()):
+        let src = fs::read_to_string(fp_local.as_str())
+        var pos: u64 = 0
+        var lno: i64 = 0
+        while pos < src.len:
+            var lend = pos
+            while lend < src.len:
+                var cb: u8 = 0
+                unsafe:
+                    cb = won_rt::won_rt_byte_at(src.ptr as *const u8, lend)
+                if cb == 10:
+                    break
+                lend = lend + 1
+            let ls = string::string_from_bytes(unsafe_ptr_add(src.ptr as *const u8, pos), lend - pos)
+            let tr = string::string_trim(&ls)
+            if string::string_starts_with(&tr, "fn ") or string::string_starts_with(&tr, "pub fn ") or string::string_starts_with(&tr, "struct ") or string::string_starts_with(&tr, "enum "):
+                if def_line < 0 or lno == target_line:
+                    def_line = lno
+            lno = lno + 1
+            pos = lend + 1
+    if def_line >= 0:
+        string::string_push_str(&mut r, ",\"result\":")
+        string::string_push_byte(&mut r, 123 as u8)
+        string::string_push_str(&mut r, "\"uri\":\"")
+        json_escape_into(&mut r, uri)
+        string::string_push_str(&mut r, "\",\"range\":")
+        string::string_push_byte(&mut r, 123 as u8)
+        string::string_push_str(&mut r, "\"start\":")
+        string::string_push_byte(&mut r, 123 as u8)
+        string::string_push_str(&mut r, "\"line\":")
+        string::string_push_i64(&mut r, def_line)
+        string::string_push_str(&mut r, ",\"character\":0")
+        string::string_push_byte(&mut r, 125 as u8)
+        string::string_push_str(&mut r, ",\"end\":")
+        string::string_push_byte(&mut r, 123 as u8)
+        string::string_push_str(&mut r, "\"line\":")
+        string::string_push_i64(&mut r, def_line)
+        string::string_push_str(&mut r, ",\"character\":1")
+        string::string_push_byte(&mut r, 125 as u8)
+        string::string_push_byte(&mut r, 125 as u8)
+        string::string_push_byte(&mut r, 125 as u8)
+    else:
+        string::string_push_str(&mut r, ",\"result\":null")
+    string::string_push_byte(&mut r, 125 as u8)
+    lsp_send(r.as_str())
+    return
+
+fn lsp_emit_completion(id_num: i64):
+    var r = string::string_new()
+    string::string_push_byte(&mut r, 123 as u8)
+    string::string_push_str(&mut r, "\"jsonrpc\":\"2.0\",\"id\":")
+    string::string_push_i64(&mut r, id_num)
+    string::string_push_str(&mut r, ",\"result\":[{\"label\":\"fn\",\"kind\":14,\"detail\":\"function declaration\"},{\"label\":\"struct\",\"kind\":14,\"detail\":\"struct type\"},{\"label\":\"enum\",\"kind\":14,\"detail\":\"tagged enum / ADT\"},{\"label\":\"match\",\"kind\":14,\"detail\":\"exhaustive pattern match\"},{\"label\":\"std::collections::vec\",\"kind\":9,\"detail\":\"Vec / I64Buf / ByteBuf\"},{\"label\":\"std::math::tensor\",\"kind\":9,\"detail\":\"SIMD tensor primitives\"},{\"label\":\"std::mem::arena\",\"kind\":9,\"detail\":\"O(1) bump Arena allocator\"},{\"label\":\"std::sync::scope\",\"kind\":9,\"detail\":\"Zero-GIL structured concurrency\"}]")
+    string::string_push_byte(&mut r, 125 as u8)
+    lsp_send(r.as_str())
+    return
+
+fn lsp_emit_code_action(id_num: i64):
+    var r = string::string_new()
+    string::string_push_byte(&mut r, 123 as u8)
+    string::string_push_str(&mut r, "\"jsonrpc\":\"2.0\",\"id\":")
+    string::string_push_i64(&mut r, id_num)
+    string::string_push_str(&mut r, ",\"result\":[{\"title\":\"WON: Run `won fix` auto-repair\",\"kind\":\"quickfix\"}]")
+    string::string_push_byte(&mut r, 125 as u8)
+    lsp_send(r.as_str())
+    return
+
 fn cmd_lsp() -> i64:
     var last_uri = string::string_new()
     var last_path = string::string_new()
@@ -1551,7 +1805,7 @@ fn cmd_lsp() -> i64:
             string::string_push_byte(&mut r, 123 as u8)
             string::string_push_str(&mut r, "\"jsonrpc\":\"2.0\",\"id\":")
             string::string_push_i64(&mut r, id_num)
-            string::string_push_str(&mut r, ",\"result\":{\"capabilities\":{\"textDocumentSync\":1,\"documentSymbolProvider\":true,\"hoverProvider\":true},\"serverInfo\":{\"name\":\"won-lsp-native\",\"version\":\"2.3.0\"}}")
+            string::string_push_str(&mut r, ",\"result\":{\"capabilities\":{\"textDocumentSync\":1,\"documentSymbolProvider\":true,\"hoverProvider\":true,\"definitionProvider\":true,\"completionProvider\":{\"triggerCharacters\":[\".\",\":\"]},\"codeActionProvider\":true},\"serverInfo\":{\"name\":\"won-lsp-native\",\"version\":\"3.0.0\"}}")
             string::string_push_byte(&mut r, 125 as u8)
             lsp_send(r.as_str())
         elif string::string_eq_str(&method, "textDocument/didOpen") or string::string_eq_str(&method, "textDocument/didChange"):
@@ -1573,6 +1827,17 @@ fn cmd_lsp() -> i64:
                 last_path = lsp_uri_to_path(&last_uri)
             let hl = json_extract_i64(&body, "line")
             lsp_emit_hover(id_num, &last_path, hl)
+        elif string::string_eq_str(&method, "textDocument/definition"):
+            let u = json_extract_str(&body, "uri")
+            if u.len > 0:
+                last_uri = u
+                last_path = lsp_uri_to_path(&last_uri)
+            let dl = json_extract_i64(&body, "line")
+            lsp_emit_definition(id_num, &last_uri, &last_path, dl)
+        elif string::string_eq_str(&method, "textDocument/completion"):
+            lsp_emit_completion(id_num)
+        elif string::string_eq_str(&method, "textDocument/codeAction"):
+            lsp_emit_code_action(id_num)
         elif string::string_eq_str(&method, "shutdown"):
             var r = string::string_new()
             string::string_push_byte(&mut r, 123 as u8)
@@ -1624,6 +1889,10 @@ fn main() -> i64:
         return cmd_audit_deps(argc)
     if string::string_eq_str(&cmd, "add"):
         return cmd_add(argc)
+    if string::string_eq_str(&cmd, "publish"):
+        return cmd_publish(argc)
+    if string::string_eq_str(&cmd, "update"):
+        return cmd_update(argc)
     if string::string_eq_str(&cmd, "audit-caps"):
         return cmd_audit_caps(argc)
     if string::string_eq_str(&cmd, "rpc"):

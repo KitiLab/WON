@@ -67,6 +67,7 @@ nav:
       - Embedded Python & Zero-Copy: phase-6/acceptance-report.md
   - Toolchain & AI:
       - CLI & Toolchain: toolchain/CLI-AND-TOOLCHAIN.md
+      - Sparse Registry & LSP: registry.md
       - AI Coding Guide: ai/WON-AI-GUIDE.md
       - AI-Native Design: ai-native-design.md
   - Architecture:

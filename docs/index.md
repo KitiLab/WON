@@ -6,7 +6,7 @@
 
 </div>
 
-WON (`v2.6.0`, Edition 2026) is a **100% self-hosted, Go-free systems programming language** that compiles `.won` source through a verified Typed IR (TIR) to portable C11 and native binaries.
+WON (`v3.0.0`, Edition 2026) is a **100% self-hosted, Go-free systems programming language** that compiles `.won` source through a verified Typed IR (TIR) to portable **C11**, direct **LLVM IR** (`--backend=llvm`), or fast **QBE IL** (`--backend=qbe`) native binaries.
 
 ## One-Line Install
 

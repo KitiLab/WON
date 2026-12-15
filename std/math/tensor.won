@@ -1,7 +1,7 @@
 #import <won_rt.h>
 
-// WON v2.4 AI 数值原语与向量计算 (std::math::tensor)
-// 提供 IEEE-754 bfloat16 (bf16)、float16 (f16) 精确转换与 f64 点积/余弦相似度
+// WON v3.0.0 硬件加速 SIMD 张量与 AI 数值原语 (std::math::tensor)
+// 自动使用 x86_64 AVX2/FMA、Apple Silicon ARM64 NEON 或 4 路展开标量路径
 
 pub fn f32_to_bf16(v: f32) -> u16:
     var h: u16 = 0 as u16
@@ -38,3 +38,19 @@ pub fn cosine_sim_f64(a: *const f64, b: *const f64, n: u64) -> f64:
     unsafe:
         r = won_rt::won_rt_f64_cosine_sim(a, b, n)
     return r
+
+pub fn dot_f32(a: *const f32, b: *const f32, n: u64) -> f32:
+    var r: f32 = 0.0 as f32
+    unsafe:
+        r = won_rt::won_rt_f32_dot(a, b, n)
+    return r
+
+pub fn axpy_f64(alpha: f64, x: *const f64, y: *mut f64, n: u64):
+    unsafe:
+        won_rt::won_rt_f64_axpy(alpha, x, y, n)
+    return
+
+pub fn matmul_f64(a: *const f64, b: *const f64, c: *mut f64, m: u64, k: u64, n: u64):
+    unsafe:
+        won_rt::won_rt_f64_matmul(a, b, c, m, k, n)
+    return
