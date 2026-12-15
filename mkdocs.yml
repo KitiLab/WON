@@ -7,18 +7,20 @@ edit_uri: edit/main/docs/
 
 theme:
   name: material
+  logo: assets/won-logo.svg
+  favicon: assets/won-favicon.svg
   palette:
     - media: "(prefers-color-scheme: light)"
       scheme: default
-      primary: indigo
-      accent: light blue
+      primary: black
+      accent: green
       toggle:
         icon: material/brightness-7
         name: Switch to dark mode
     - media: "(prefers-color-scheme: dark)"
       scheme: slate
-      primary: indigo
-      accent: light blue
+      primary: black
+      accent: green
       toggle:
         icon: material/brightness-4
         name: Switch to light mode
@@ -30,8 +32,12 @@ theme:
     - search.highlight
     - content.code.copy
 
+extra_css:
+  - stylesheets/won-brand.css
+
 markdown_extensions:
   - admonition
+  - md_in_html
   - pymdownx.details
   - pymdownx.superfences
   - pymdownx.highlight:
@@ -75,6 +81,7 @@ nav:
       - Methodology: benchmarking.md
       - Performance Principles: performance-principles.md
       - Historical v1.0 Archive: performance/V1.0-BENCHMARKS.md
+  - Brand & Mascot: brand.md
   - ADRs:
       - ADR-001 C Codegen Backend: decisions/ADR-001-c-codegen-backend.md
       - ADR-002 Implementation Language: decisions/ADR-002-compiler-implementation-language.md

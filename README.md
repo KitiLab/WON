@@ -1,21 +1,19 @@
 <div align="center">
 
-<!-- LOGO_SLOT: Insert custom WON logo SVG/PNG here once finalized
-<img src="docs/assets/won-logo.svg" alt="WON Language Logo" width="180" />
--->
+<img src="docs/assets/won-logo.svg" alt="WON Programming Language Logo" width="260" />
 
-# WON
+<br />
 
 **Pythonic clarity. C-class native speed. Zero garbage collector. Zero GIL. Zero-IPC embedded Python.**
 
-[![Version](https://img.shields.io/badge/version-v2.6.0--selfhosted-0ea5e9?style=for-the-badge)](docs/phase-5/v1.0-release-notes.md)
-[![Edition](https://img.shields.io/badge/edition-2026-6366f1?style=for-the-badge)](docs/phase-5/v1.0-stability-guarantee.md)
+[![Version](https://img.shields.io/badge/version-v2.6.0--selfhosted-51B57F?style=for-the-badge)](docs/phase-5/v1.0-release-notes.md)
+[![Edition](https://img.shields.io/badge/edition-2026-0A0F0D?style=for-the-badge)](docs/phase-5/v1.0-stability-guarantee.md)
 [![Bootstrap](https://img.shields.io/badge/bootstrap-100%25%20Go--Free%20C11%20Seed-10b981?style=for-the-badge)](docs/self-hosting/GO-RETIREMENT-RECORD.md)
 [![Safety](https://img.shields.io/badge/safety-ASan%2BUBSan%20%7C%20TSan%200%20Races-f59e0b?style=for-the-badge)](docs/phase-4/acceptance-report.md)
-[![Docs](https://img.shields.io/badge/docs-kitilab.github.io%2FWON-3b82f6?style=for-the-badge)](https://kitilab.github.io/WON/)
+[![Docs](https://img.shields.io/badge/docs-kitilab.github.io%2FWON-3A9464?style=for-the-badge)](https://kitilab.github.io/WON/)
 [![License](https://img.shields.io/badge/license-Apache--2.0%20%2F%20MIT-64748b?style=for-the-badge)](LICENSE)
 
-[Quickstart](#quickstart) • [What's New in v2.6](#whats-new-in-v26) • [Architecture](#architecture) • [Benchmarks](#verified-benchmarks) • [Embedded Python](#zero-ipc-embedded-python) • [Docs Site](https://kitilab.github.io/WON/) • [Documentation](#documentation)
+[Quickstart](#quickstart) • [What's New in v2.6](#whats-new-in-v26) • [Architecture](#architecture) • [Benchmarks](#verified-benchmarks) • [Embedded Python](#zero-ipc-embedded-python) • [Meet Wontis](#meet-wontis) • [Docs Site](https://kitilab.github.io/WON/) • [Documentation](#documentation)
 
 </div>
 
@@ -190,8 +188,30 @@ All numbers below are measured on `Linux x86_64` (15 trials median, equal `-O3` 
 | v2.0–v2.6 | **Security Hardening, Tagged Unions, Payload-Enum `match`, Generic Ownership/Trait Bounds, AI CLI & Fair Benchmarks** | `IMPLEMENTED` | [`std/README.md`](std/README.md) |
 | Phase 7 | Direct LLVM/QBE Backend & Online Package Registry | `PLANNED` | [`docs/roadmap.md`](docs/roadmap.md) |
 
+## Meet Wontis
+
+<table>
+  <tr>
+    <td width="230" align="center">
+      <img src="docs/assets/wontis.png" alt="Wontis — Official WON Mascot" width="200" />
+    </td>
+    <td>
+      <strong>Wontis</strong> (<em>WON + Mantis</em>) is the official mascot of the WON Programming Language.
+      <ul>
+        <li><strong>Species:</strong> Mantis</li>
+        <li><strong>Affiliation:</strong> WON Programming Language</li>
+        <li><strong>Personality:</strong> Intelligent, calculating, precise, slightly intimidating</li>
+        <li><strong>Visual Identity:</strong> Emerald green (<code>#51B57F</code>), obsidian black (<code>#0A0F0D</code>), sharp angular anatomy</li>
+      </ul>
+      See <a href="docs/brand.md">Brand &amp; Mascot Guidelines</a> for the official vector logos (<code>won-logo.svg</code>, <code>won-favicon.svg</code>) and color palette.
+    </td>
+  </tr>
+</table>
+
 ## Documentation
 
+- **Live Docs Site**: [`https://kitilab.github.io/WON/`](https://kitilab.github.io/WON/)
+- **Brand & Mascot**: [`docs/brand.md`](docs/brand.md)
 - **Architecture & Vision**: [`docs/vision.md`](docs/vision.md) • [`docs/compiler-architecture.md`](docs/compiler-architecture.md) • [`docs/memory-model.md`](docs/memory-model.md) • [`docs/security-model.md`](docs/security-model.md)
 - **Language Specification**: [`docs/language-spec/README.md`](docs/language-spec/README.md)
 - **Standard Library Reference**: [`std/README.md`](std/README.md)

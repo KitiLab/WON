@@ -1,0 +1,91 @@
+/* WON Programming Language — Official Brand Styling (Emerald & Obsidian) */
+
+:root,
+[data-md-color-scheme="default"] {
+  --md-primary-fg-color: #0a0f0d;
+  --md-primary-fg-color--light: #16221d;
+  --md-primary-fg-color--dark: #050807;
+  --md-primary-bg-color: #ffffff;
+  --md-accent-fg-color: #3a9464;
+  --md-typeset-a-color: #2f855a;
+}
+
+[data-md-color-scheme="slate"] {
+  --md-primary-fg-color: #0a0f0d;
+  --md-primary-fg-color--light: #16221d;
+  --md-primary-fg-color--dark: #050807;
+  --md-accent-fg-color: #51b57f;
+  --md-typeset-a-color: #51b57f;
+  --md-default-bg-color: #0d1117;
+}
+
+/* Crisp wordmark sizing in the MkDocs Material top header */
+.md-header__button.md-logo img,
+.md-header__button.md-logo svg {
+  height: 1.45rem;
+  width: auto;
+}
+
+/* Hero wordmark and Wontis mascot card */
+.won-hero {
+  text-align: center;
+  padding: 1.5rem 1rem 0.75rem;
+}
+
+.won-hero img {
+  max-width: 280px;
+  width: 65%;
+  height: auto;
+  margin-bottom: 0.75rem;
+}
+
+.won-mascot-card {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 1.5rem;
+  padding: 1.25rem 1.5rem;
+  margin: 1.25rem 0;
+  border-radius: 12px;
+  border: 1px solid rgba(81, 181, 127, 0.35);
+  background: linear-gradient(135deg, rgba(10, 15, 13, 0.04), rgba(81, 181, 127, 0.08));
+}
+
+[data-md-color-scheme="slate"] .won-mascot-card {
+  background: linear-gradient(135deg, rgba(10, 15, 13, 0.9), rgba(81, 181, 127, 0.12));
+}
+
+.won-mascot-card__art {
+  flex: 0 0 210px;
+  text-align: center;
+}
+
+.won-mascot-card__art img {
+  max-width: 210px;
+  width: 100%;
+  height: auto;
+}
+
+.won-mascot-card__body {
+  flex: 1 1 280px;
+}
+
+.won-swatch {
+  display: inline-block;
+  width: 0.9em;
+  height: 0.9em;
+  border-radius: 3px;
+  vertical-align: middle;
+  margin-right: 0.4em;
+  border: 1px solid rgba(128, 128, 128, 0.4);
+}
+
+.won-favicon {
+  text-align: center;
+  margin: 1rem 0;
+}
+
+.won-favicon img {
+  width: 96px;
+  height: 96px;
+}
