@@ -76,6 +76,38 @@ pub fn detect_repo_root() -> vec::ByteBuf:
     if files::file_exists(p1.as_bytes().as_ptr(), p1.len() as u64):
         append_str(&mut rr, "../../")
         return rr
+    // 尝试基于当前可执行文件路径 (argv[0]) 向上回溯 1~2 级目录定位 std/runtime/won_rt.h
+    let a0p = env::env_arg_ptr(0)
+    let a0n = env::env_arg_len(0)
+    if a0n > 0:
+        var s1: i64 = -1
+        var s2: i64 = -1
+        var s3: i64 = -1
+        var ai: u64 = 0
+        while ai < a0n:
+            if b_at(a0p, ai) == 47:
+                s3 = s2
+                s2 = s1
+                s1 = ai as i64
+            ai = ai + 1
+        if s2 >= 0:
+            var cand_a1 = vec::bytebuf_new()
+            append_slice(&mut cand_a1, a0p, 0, (s2 + 1) as u64)
+            append_str(&mut cand_a1, "std/runtime/won_rt.h")
+            let ex_a1 = files::file_exists(cand_a1.ptr as *const u8, cand_a1.len)
+            vec::bytebuf_free(&mut cand_a1)
+            if ex_a1:
+                append_slice(&mut rr, a0p, 0, (s2 + 1) as u64)
+                return rr
+        if s3 >= 0:
+            var cand_a2 = vec::bytebuf_new()
+            append_slice(&mut cand_a2, a0p, 0, (s3 + 1) as u64)
+            append_str(&mut cand_a2, "std/runtime/won_rt.h")
+            let ex_a2 = files::file_exists(cand_a2.ptr as *const u8, cand_a2.len)
+            vec::bytebuf_free(&mut cand_a2)
+            if ex_a2:
+                append_slice(&mut rr, a0p, 0, (s3 + 1) as u64)
+                return rr
     let wh_key = "WON_HOME"
     var wh = env::env_get(wh_key.as_bytes().as_ptr(), wh_key.len() as u64)
     if wh.found and wh.len > 0:

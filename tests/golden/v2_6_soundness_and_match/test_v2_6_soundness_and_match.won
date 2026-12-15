@@ -1,0 +1,127 @@
+import std::strings::string
+
+// v2.6 健全性与模式匹配黄金测试：
+// 1. Option / Result 载荷枚举 match（表达式与多语句块分支）
+// 2. 自定义载荷枚举 match（多字段载荷解构）
+// 3. Option.unwrap() / Result.unwrap()
+// 4. 部分移动后借用未移动的同级字段
+// 5. 泛型 trait 约束满足调用
+// 6. 循环 break 后不重复发射死 Drop
+
+enum Shape:
+    Circle(i64)
+    Rect(i64, i64)
+    Empty
+
+trait Scorable:
+    fn score(&self) -> i64
+
+struct Item:
+    pts: i64
+
+impl Scorable for Item:
+    fn score(&self) -> i64:
+        return self.pts
+
+fn score_twice[T: Scorable](x: T) -> i64:
+    return x.score() * 2
+
+struct OwnedPair:
+    a: string::String
+    b: string::String
+
+struct TrackedRes:
+    id: i64
+
+impl Drop for TrackedRes:
+    fn drop(self: &mut TrackedRes):
+        println(f"drop_once:{self.id}")
+
+fn match_result_ret(ok_flag: bool) -> i64:
+    var r: Result[i64, &str] = Result::Err("bad_val")
+    if ok_flag:
+        r = Result::Ok(100 as i64)
+    match r:
+        Result::Ok(v) => return v + 23
+        Result::Err(e) => return (e.len() as i64) * 10
+    return 0
+
+fn main() -> i32:
+    // 1. Option match（表达式 + 缩进多语句分支）
+    let o1: Option[i64] = Option::Some(41 as i64)
+    let o2: Option[i64] = Option::None
+    let v1 = match o1:
+        Option::Some(x) => x + 1
+        Option::None => 0
+    let v2 = match o2:
+        Option::Some(x) => x
+        Option::None => 99
+    var acc: i64 = 0
+    match o1:
+        Option::Some(x) =>
+            acc = x + 9
+        Option::None =>
+            acc = -1
+    if v1 != 42 or v2 != 99 or acc != 50:
+        return 1
+    println("PASS: v2_6_option_match")
+
+    // 2. Result match（含 return 分支）
+    if match_result_ret(true) != 123 or match_result_ret(false) != 70:
+        return 2
+    println("PASS: v2_6_result_match")
+
+    // 3. 自定义载荷枚举 match
+    let s1 = Shape::Circle(10 as i64)
+    let s2 = Shape::Rect(6 as i64, 7 as i64)
+    let s3 = Shape::Empty
+    let a1 = match s1:
+        Shape::Circle(r) => r * r
+        Shape::Rect(w, h) => w * h
+        Shape::Empty => 0
+    let a2 = match s2:
+        Shape::Circle(r) => r
+        Shape::Rect(w, h) => w * h
+        Shape::Empty => 0
+    let a3 = match s3:
+        Shape::Circle(r) => r
+        Shape::Rect(w, h) => w + h
+        Shape::Empty => 77
+    if a1 != 100 or a2 != 42 or a3 != 77:
+        return 3
+    println("PASS: v2_6_payload_enum_match")
+
+    // 4. Option.unwrap() 与 Result.unwrap()
+    let uo: Option[i64] = Option::Some(55 as i64)
+    let ur: Result[i64, &str] = Result::Ok(88 as i64)
+    if uo.unwrap() != 55 or ur.unwrap() != 88:
+        return 4
+    println("PASS: v2_6_unwrap")
+
+    // 5. 部分移动后借用未移动的同级字段
+    let p = OwnedPair {
+        a: string::string_from("moved"),
+        b: string::string_from("borrowed"),
+    }
+    let taken: string::String = p.a
+    let rb: &string::String = &(p.b)
+    if taken.len != 5 or rb.len != 8:
+        return 5
+    let kept: string::String = p.b
+    if kept.len != 8:
+        return 5
+    println("PASS: v2_6_partial_move_borrow")
+
+    // 6. 泛型 trait 约束满足调用
+    let it = Item { pts: 21 as i64 }
+    if score_twice[Item](it) != 42:
+        return 6
+    println("PASS: v2_6_generic_trait_bound")
+
+    // 7. 循环 break 后仅析构一次（无死 Drop）
+    var i: i64 = 0
+    while i < 3:
+        let res = TrackedRes { id: 7 as i64 }
+        break
+    println("ALL_V2_6_SOUNDNESS_AND_MATCH_TESTS_PASSED")
+    return 0

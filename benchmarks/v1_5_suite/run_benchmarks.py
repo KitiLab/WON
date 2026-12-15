@@ -1,11 +1,10 @@
 #!/usr/bin/env python3
-"""WON v1.5 公开 7 语言基准测试套件 (WON, C, C++, Rust, Zig, Go, Python)。"""
+"""WON v2.6 公开 7 语言公平基准测试套件 (WON, C, C++, Rust, Zig, Go, Python)。"""
 
 from __future__ import annotations
 
 import argparse
 import json
-import os
 import platform
 import shutil
 import statistics
@@ -43,7 +42,7 @@ def measure_cmd(cmd: list[str], cwd: Path, trials: int, warmup: int = 1) -> tupl
         if r.returncode != 0:
             raise RuntimeError(f"benchmark failed ({cmd}): {r.stdout}\n{r.stderr}")
         m = parse_metrics(r.stdout)
-        if m.get("fib") != 832040 or m.get("arr") != 1999999000000:
+        if m.get("fib") != 832040 or m.get("arr") != 1999999000000 or m.get("map") != 14999950000:
             raise RuntimeError(f"checksum mismatch ({cmd}): {m}")
         samples.append(m)
         wall_ms.append((t1 - t0) * 1000.0)
@@ -93,6 +92,7 @@ def bench_language(
         "fib_30_ms": round(statistics.median(s["fib_us"] for s in samples) / 1000.0, 3),
         "fnv1a_5m_ms": round(statistics.median(s["fnv_us"] for s in samples) / 1000.0, 3),
         "array_sum_2m_ms": round(statistics.median(s["arr_us"] for s in samples) / 1000.0, 3),
+        "hashmap_100k_ms": round(statistics.median(s["map_us"] for s in samples) / 1000.0, 3),
         "wall_total_ms": round(statistics.median(wall_ms), 3),
         "fnv_checksum": samples[0]["fnv"],
     }
@@ -100,30 +100,31 @@ def bench_language(
 
 def render_markdown(meta: dict, rows: list[dict]) -> str:
     lines = [
-        "# WON v1.5 7-Language Benchmark Report",
+        "# WON v2.6 7-Language Fair Benchmark Report",
         "",
         f"> **Host**: `{meta['system']} {meta['machine']}` | **Trials**: `{meta['trials']}` (median) | **Generated**: `{meta['timestamp']}`",
+        "> **Fairness rules**: Equal optimization & symbol-stripping flags across all compiled languages (`-O3` + dead-strip/strip for WON/C/C++, `-C opt-level=3 -C strip=symbols` for Rust, `-OReleaseFast -fstrip` for Zig, `-ldflags=\"-s -w\"` for Go). Pure-WON `Vec[i64]` and `HashMap[i64, i64]` loops (no C-intrinsic shortcuts).",
         "",
-        "| Language | Status | `fib_30` (ms) | `fnv1a_5m` (ms) | `array_sum_2m` (ms) | Startup (ms) | Compile (ms) | Binary (B) |",
-        "|---|---|---|---|---|---|---|---|",
+        "| Language | Status | `fib_30` (ms) | `fnv1a_5m` (ms) | `array_sum_2m` (ms) | `hashmap_100k` (ms) | Startup (ms) | Compile (ms) | Binary (B) |",
+        "|---|---|---:|---:|---:|---:|---:|---:|---:|",
     ]
     for r in rows:
         if r["status"] != "MEASURED":
-            lines.append(f"| **{r['language']}** | `{r['status']}` | — | — | — | — | — | — |")
+            lines.append(f"| **{r['language']}** | `{r['status']}` | — | — | — | — | — | — | — |")
         else:
             st = f"{r['startup_ms']:.3f}" if r["startup_ms"] is not None else "—"
             cm = f"{r['compile_ms']:.1f}" if r["compile_ms"] is not None else "—"
             bb = f"{r['binary_bytes']:,}" if r["binary_bytes"] is not None else "—"
             lines.append(
-                f"| **{r['language']}** | `MEASURED` | {r['fib_30_ms']:.3f} | {r['fnv1a_5m_ms']:.3f} | {r['array_sum_2m_ms']:.3f} | {st} | {cm} | {bb} |"
+                f"| **{r['language']}** | `MEASURED` | {r['fib_30_ms']:.3f} | {r['fnv1a_5m_ms']:.3f} | {r['array_sum_2m_ms']:.3f} | {r['hashmap_100k_ms']:.3f} | {st} | {cm} | {bb} |"
             )
     lines.append("")
-    lines.append("All `MEASURED` languages verified identical checksums (`fib(30)=832040`, `array_sum(2M)=1999999000000`, and matching 64-bit FNV-1a digest).")
+    lines.append("All `MEASURED` languages verified identical checksums (`fib(30)=832040`, `array_sum(2M)=1999999000000`, `hashmap_100k=14999950000`, and matching 64-bit FNV-1a digest).")
     return "\n".join(lines) + "\n"
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="Run WON v1.5 7-language benchmark suite")
+    ap = argparse.ArgumentParser(description="Run WON v2.6 7-language fair benchmark suite")
     ap.add_argument("--wonc", required=True, help="Path to wonc compiler binary")
     ap.add_argument("--trials", type=int, default=15, help="Number of measured trials per language")
     ap.add_argument("--quick", action="store_true", help="Quick CI mode (3 trials, skips slow Python 5M loop)")
@@ -133,8 +134,10 @@ def main() -> int:
     trials = 3 if args.quick else args.trials
     wonc_bin = Path(args.wonc).resolve()
     rows: list[dict] = []
+    is_macos = platform.system() == "Darwin"
+    c_strip_flags = ["-Wl,-dead_strip"] if is_macos else ["-ffunction-sections", "-fdata-sections", "-Wl,--gc-sections", "-s"]
 
-    with tempfile.TemporaryDirectory(prefix="won_v15_bench_") as td:
+    with tempfile.TemporaryDirectory(prefix="won_v26_bench_") as td:
         tdir = Path(td)
 
         # Tiny startup probe sources
@@ -142,6 +145,14 @@ def main() -> int:
         won_hi.write_text("fn main() -> i64:\n    return 0\n", encoding="utf-8")
         c_hi = tdir / "hi.c"
         c_hi.write_text("int main(void){return 0;}\n", encoding="utf-8")
+        cpp_hi = tdir / "hi.cpp"
+        cpp_hi.write_text("int main(){return 0;}\n", encoding="utf-8")
+        rs_hi = tdir / "hi.rs"
+        rs_hi.write_text("fn main(){}\n", encoding="utf-8")
+        zig_hi = tdir / "hi.zig"
+        zig_hi.write_text("pub fn main() void {}\n", encoding="utf-8")
+        go_hi = tdir / "hi.go"
+        go_hi.write_text("package main\nfunc main(){}\n", encoding="utf-8")
 
         # 1. WON
         won_bin = tdir / "bench_won"
@@ -162,10 +173,10 @@ def main() -> int:
         if cc:
             c_bin = tdir / "bench_c"
             c_hi_bin = tdir / "hi_c"
-            subprocess.run([cc, "-std=c11", "-O3", str(c_hi), "-o", str(c_hi_bin)], check=True, capture_output=True)
+            subprocess.run([cc, "-std=c11", "-O3", *c_strip_flags, str(c_hi), "-o", str(c_hi_bin)], check=True, capture_output=True)
             rows.append(bench_language(
                 "C (C11)",
-                [cc, "-std=c11", "-O3", str(SRC_DIR / "bench.c"), "-o", str(c_bin)],
+                [cc, "-std=c11", "-O3", *c_strip_flags, str(SRC_DIR / "bench.c"), "-o", str(c_bin)],
                 [str(c_bin)],
                 [str(c_hi_bin)],
                 c_bin,
@@ -179,11 +190,13 @@ def main() -> int:
         cxx = shutil.which("c++") or shutil.which("g++") or shutil.which("clang++")
         if cxx:
             cpp_bin = tdir / "bench_cpp"
+            cpp_hi_bin = tdir / "hi_cpp"
+            subprocess.run([cxx, "-std=c++17", "-O3", *c_strip_flags, str(cpp_hi), "-o", str(cpp_hi_bin)], check=True, capture_output=True)
             rows.append(bench_language(
                 "C++ (C++17)",
-                [cxx, "-std=c++17", "-O3", str(SRC_DIR / "bench.cpp"), "-o", str(cpp_bin)],
+                [cxx, "-std=c++17", "-O3", *c_strip_flags, str(SRC_DIR / "bench.cpp"), "-o", str(cpp_bin)],
                 [str(cpp_bin)],
-                None,
+                [str(cpp_hi_bin)],
                 cpp_bin,
                 REPO_ROOT,
                 trials,
@@ -195,11 +208,13 @@ def main() -> int:
         rustc = shutil.which("rustc")
         if rustc:
             rs_bin = tdir / "bench_rs"
+            rs_hi_bin = tdir / "hi_rs"
+            subprocess.run([rustc, "-C", "opt-level=3", "-C", "strip=symbols", str(rs_hi), "-o", str(rs_hi_bin)], check=True, capture_output=True)
             rows.append(bench_language(
                 "Rust",
-                [rustc, "-O", str(SRC_DIR / "bench.rs"), "-o", str(rs_bin)],
+                [rustc, "-C", "opt-level=3", "-C", "strip=symbols", str(SRC_DIR / "bench.rs"), "-o", str(rs_bin)],
                 [str(rs_bin)],
-                None,
+                [str(rs_hi_bin)],
                 rs_bin,
                 REPO_ROOT,
                 trials,
@@ -211,11 +226,13 @@ def main() -> int:
         zig = shutil.which("zig")
         if zig:
             zig_bin = tdir / "bench_zig"
+            zig_hi_bin = tdir / "hi_zig"
+            subprocess.run([zig, "build-exe", "-OReleaseFast", "-fstrip", f"-femit-bin={zig_hi_bin}", str(zig_hi)], check=True, capture_output=True)
             rows.append(bench_language(
                 "Zig",
-                [zig, "build-exe", "-OReleaseFast", f"-femit-bin={zig_bin}", str(SRC_DIR / "bench.zig")],
+                [zig, "build-exe", "-OReleaseFast", "-fstrip", "-lc", f"-femit-bin={zig_bin}", str(SRC_DIR / "bench.zig")],
                 [str(zig_bin)],
-                None,
+                [str(zig_hi_bin)],
                 zig_bin,
                 REPO_ROOT,
                 trials,
@@ -227,11 +244,13 @@ def main() -> int:
         go_bin_tool = shutil.which("go")
         if go_bin_tool:
             go_out = tdir / "bench_go"
+            go_hi_bin = tdir / "hi_go"
+            subprocess.run([go_bin_tool, "build", "-ldflags=-s -w", "-o", str(go_hi_bin), str(go_hi)], check=True, capture_output=True)
             rows.append(bench_language(
                 "Go",
-                [go_bin_tool, "build", "-o", str(go_out), str(SRC_DIR / "bench.go")],
+                [go_bin_tool, "build", "-ldflags=-s -w", "-o", str(go_out), str(SRC_DIR / "bench.go")],
                 [str(go_out)],
-                None,
+                [str(go_hi_bin)],
                 go_out,
                 REPO_ROOT,
                 trials,

@@ -927,6 +927,21 @@ fn lower_expr(src: *const u8, ar: &ast::AstArena, eid: i64, tctx: &mut types::Ty
             set_term_goto(&mut (*pc), fb.cur_bb, merge_bb, eoff)
             fb.cur_bb = merge_bb
             return invalid_value()
+        let is_cmp = op == lexer::tok_eq() or op == lexer::tok_ne() or op == lexer::tok_lt() or op == lexer::tok_le() or op == lexer::tok_gt() or op == lexer::tok_ge()
+        if is_cmp:
+            let lhs_e = ast::node_a(ar, eid)
+            let rhs_e = ast::node_b(ar, eid)
+            let lpid = lower_place(src, ar, lhs_e, &(*tctx), symtab, &(*fb), &mut (*pc))
+            if lpid >= 0:
+                emit_stmt(&mut (*pc), fb.cur_bb, op_read(), lpid, place_elem_type(&(*pc), lpid), fb_cur_scope(&(*fb)), ast::node_off(ar, lhs_e), 0, 0, invalid_place(), 0, 0)
+            else:
+                let _lt = lower_expr(src, ar, lhs_e, &mut (*tctx), symtab, &mut (*fb), &mut (*pc))
+            let rpid = lower_place(src, ar, rhs_e, &(*tctx), symtab, &(*fb), &mut (*pc))
+            if rpid >= 0:
+                emit_stmt(&mut (*pc), fb.cur_bb, op_read(), rpid, place_elem_type(&(*pc), rpid), fb_cur_scope(&(*fb)), ast::node_off(ar, rhs_e), 0, 0, invalid_place(), 0, 0)
+            else:
+                let _rt = lower_expr(src, ar, rhs_e, &mut (*tctx), symtab, &mut (*fb), &mut (*pc))
+            return invalid_value()
         let _lt = lower_expr(src, ar, ast::node_a(ar, eid), &mut (*tctx), symtab, &mut (*fb), &mut (*pc))
         let _rt = lower_expr(src, ar, ast::node_b(ar, eid), &mut (*tctx), symtab, &mut (*fb), &mut (*pc))
         return invalid_value()
@@ -1224,8 +1239,11 @@ pub fn build_program_cfg(src: *const u8, ar: &ast::AstArena, prog_id: i64, tctx:
     var i: u64 = 0
     while i < cnt:
         let decl = vec::i64buf_get(&(ar.extra), start + i)
-        if ast::node_kind(ar, decl) == ast::nk_fn_decl() and ast::unpack_gen_cnt(ast::node_flags(ar, decl)) == 0:
+        if ast::node_kind(ar, decl) == ast::nk_fn_decl():
             let fidx = pc.func_count
+            let fn_gflags = ast::node_flags(ar, decl)
+            let fn_gst = ast::unpack_gen_st(fn_gflags)
+            let fn_gcnt = ast::unpack_gen_cnt(fn_gflags)
             let foff = ast::node_off(ar, decl)
             let flen = ast::node_len(ar, decl)
             let fsym = symbols::scope_lookup(symtab, symbols::hash_span(src, foff, flen))
@@ -1249,7 +1267,19 @@ pub fn build_program_cfg(src: *const u8, ar: &ast::AstArena, prog_id: i64, tctx:
                 let pnode = vec::i64buf_get(&(ar.extra), pst + pi)
                 let poff = ast::node_off(ar, pnode)
                 let plen = ast::node_len(ar, pnode)
-                let pty = resolve_cfg_type(src, ar, ast::node_a(ar, pnode), &mut (*tctx), symtab)
+                var pty = resolve_cfg_type(src, ar, ast::node_a(ar, pnode), &mut (*tctx), symtab)
+                // 泛型类型参数按非 Copy 移动语义建槽，从而在泛型函数体内检测 use-after-move
+                if pty == types::ty_invalid() and fn_gcnt > 0:
+                    let pty_n = ast::node_a(ar, pnode)
+                    if pty_n >= 0 and ast::node_kind(ar, pty_n) == ast::nk_type_named():
+                        let ptn_h = symbols::hash_span(src, ast::node_off(ar, pty_n), ast::node_len(ar, pty_n))
+                        var gi: i64 = 0
+                        while gi < fn_gcnt:
+                            let gp_n = vec::i64buf_get(&(ar.extra), (fn_gst + gi) as u64)
+                            if symbols::hash_span(src, ast::node_off(ar, gp_n), ast::node_len(ar, gp_n)) == ptn_h:
+                                pty = types::type_param(&mut (*tctx), 10000 + gi)
+                                break
+                            gi = gi + 1
                 let pkh = symbols::hash_span(src, poff, plen)
                 let psym = fb_bind_local(&mut fb, &mut pc, pkh, pty, false, true, poff)
                 let ppid = place_new_root(&mut pc, psym, pty, false, true, poff)

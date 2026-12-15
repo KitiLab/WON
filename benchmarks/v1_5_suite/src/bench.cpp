@@ -1,6 +1,7 @@
 #include <chrono>
 #include <cstdint>
 #include <iostream>
+#include <unordered_map>
 #include <vector>
 
 static int64_t fib(int64_t n) {
@@ -19,11 +20,21 @@ static uint64_t fnv1a_5m() {
 
 static int64_t array_sum_2m() {
     std::vector<int64_t> a;
-    a.reserve(2000000);
     for (int64_t i = 0; i < 2000000; i++) a.push_back(i);
     int64_t sum = 0;
     for (int64_t v : a) sum += v;
     return sum;
+}
+
+static int64_t hashmap_100k() {
+    std::unordered_map<int64_t, int64_t> m;
+    for (int64_t i = 0; i < 100000; i++) m[i] = i * 3 + 1;
+    int64_t total = 0;
+    for (int64_t i = 0; i < 100000; i++) {
+        auto it = m.find(i);
+        if (it != m.end()) total += it->second;
+    }
+    return total;
 }
 
 int main() {
@@ -36,9 +47,12 @@ int main() {
     auto t2 = clk::now();
     int64_t s = array_sum_2m();
     auto t3 = clk::now();
-    if (f != 832040 || s != 1999999000000LL) return 1;
+    int64_t hm = hashmap_100k();
+    auto t4 = clk::now();
+    if (f != 832040 || s != 1999999000000LL || hm != 14999950000LL) return 1;
     auto us = [](auto d) { return std::chrono::duration_cast<std::chrono::microseconds>(d).count(); };
     std::cout << "fib_us=" << us(t1 - t0) << " fnv_us=" << us(t2 - t1)
-              << " arr_us=" << us(t3 - t2) << " fib=" << f << " fnv=" << h << " arr=" << s << "\n";
+              << " arr_us=" << us(t3 - t2) << " map_us=" << us(t4 - t3)
+              << " fib=" << f << " fnv=" << h << " arr=" << s << " map=" << hm << "\n";
     return 0;
 }

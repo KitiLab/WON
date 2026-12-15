@@ -350,8 +350,20 @@ fn check_func_borrow(src: *const u8, pc: &cfg::ProgramCFG, fidx: i64, summary: &
                             let st = vec::i64buf_get(&cur, lidx as u64)
                             if st == state_uninit():
                                 emit_borrow_err(&mut (*rep), src, soff, "WON-MEM-008", "cannot borrow uninitialized binding")
-                            elif st == state_moved() or st == state_maybe_moved():
+                            elif st == state_moved():
                                 emit_borrow_err(&mut (*rep), src, soff, "WON-MEM-001", "cannot borrow moved value")
+                            elif st == state_maybe_moved():
+                                if cfg::place_proj_count(pc, pid) == 0:
+                                    emit_borrow_err(&mut (*rep), src, soff, "WON-MEM-001", "cannot borrow moved value")
+                                else:
+                                    // 部分移动后允许借用未移动的独立字段，仅拦截已移动字段的重叠借用
+                                    var bfi: u64 = 0
+                                    while bfi < moved_fields.len:
+                                        let bf_pid = vec::i64buf_get(&moved_fields, bfi)
+                                        if bf_pid >= 0 and cfg::place_overlaps(pc, bf_pid, pid):
+                                            emit_borrow_err(&mut (*rep), src, soff, "WON-MEM-001", "cannot borrow moved value")
+                                            break
+                                        bfi = bfi + 1
                         // 检查与已有活跃借用的排他性冲突 (WON-MEM-004 / WON-MEM-005)
                         var lj2: i64 = 0
                         while lj2 < loan_cnt:

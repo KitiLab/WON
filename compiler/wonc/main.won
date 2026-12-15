@@ -236,6 +236,36 @@ fn code_hint(code_ptr: *const u8, code_len: u64) -> &str:
     let sy1 = "WON-SYN-001"
     if utf8::bytes_equal(code_ptr, code_len, sy1.as_bytes().as_ptr(), sy1.len() as u64):
         return "check indentation (4 spaces), missing colon `:`, or unmatched delimiters"
+    let t2 = "WON-TYP-002"
+    if utf8::bytes_equal(code_ptr, code_len, t2.as_bytes().as_ptr(), t2.len() as u64):
+        return "type does not support this operation (e.g., use `.get(i)` for Vec instead of `v[i]`)"
+    let t3 = "WON-TYP-003"
+    if utf8::bytes_equal(code_ptr, code_len, t3.as_bytes().as_ptr(), t3.len() as u64):
+        return "ensure every control-flow path in a non-unit function ends with `return`"
+    let t5 = "WON-TYP-005"
+    if utf8::bytes_equal(code_ptr, code_len, t5.as_bytes().as_ptr(), t5.len() as u64):
+        return "break the recursive value cycle by using a pointer or indirection"
+    let mat1 = "WON-MAT-001"
+    if utf8::bytes_equal(code_ptr, code_len, mat1.as_bytes().as_ptr(), mat1.len() as u64):
+        return "add arms for all enum variants or a wildcard `_ => ...` arm"
+    let trt3 = "WON-TRT-003"
+    if utf8::bytes_equal(code_ptr, code_len, trt3.as_bytes().as_ptr(), trt3.len() as u64):
+        return "implement the required trait for this type with `impl Trait for Type:`"
+    let mut2 = "WON-MUT-002"
+    if utf8::bytes_equal(code_ptr, code_len, mut2.as_bytes().as_ptr(), mut2.len() as u64):
+        return "use `&mut T` instead of `&T` when mutating through a reference"
+    let adt1 = "WON-ADT-001"
+    if utf8::bytes_equal(code_ptr, code_len, adt1.as_bytes().as_ptr(), adt1.len() as u64):
+        return "check the struct field or enum variant name against its definition"
+    let adt2 = "WON-ADT-002"
+    if utf8::bytes_equal(code_ptr, code_len, adt2.as_bytes().as_ptr(), adt2.len() as u64):
+        return "initialize all fields declared in the struct definition"
+    let adt3 = "WON-ADT-003"
+    if utf8::bytes_equal(code_ptr, code_len, adt3.as_bytes().as_ptr(), adt3.len() as u64):
+        return "remove the duplicate field initializer from the struct literal"
+    let adt4 = "WON-ADT-004"
+    if utf8::bytes_equal(code_ptr, code_len, adt4.as_bytes().as_ptr(), adt4.len() as u64):
+        return "declare the struct field with `var` to allow mutation"
     return ""
 
 // v1.4: 多行源码上下文 + 脱字符 (^) 诊断渲染
@@ -366,7 +396,7 @@ fn count_unsafe_blocks(ar: &ast::AstArena) -> u64:
         i = i + 1
     return cnt
 
-fn emit_json_result(cmd: &str, status: &str, tname: &str, src: *const u8, ar: &ast::AstArena, prog_id: i64, sem: &checker::SemanticResult, tp: &tir::TirProgram, rep: &diag::DiagReport, include_symbols: bool):
+fn emit_json_result(cmd: &str, status: &str, tname: &str, src: *const u8, ar: &ast::AstArena, prog_id: i64, sem: &checker::SemanticResult, tp: &tir::TirProgram, rep: &diag::DiagReport, include_symbols: bool, entry_line_off: i32):
     var out = vec::bytebuf_new()
     vec::bytebuf_push(&mut out, 123 as u8)
     jb_qstr(&mut out, "schema_version")
@@ -405,6 +435,50 @@ fn emit_json_result(cmd: &str, status: &str, tname: &str, src: *const u8, ar: &a
     jb_str(&mut out, ":")
     jb_qspan(&mut out, rep.pool.ptr as *const u8, rep.first_code_off, rep.first_code_len)
     jb_str(&mut out, ",")
+    jb_qstr(&mut out, "diagnostics")
+    jb_str(&mut out, ":[")
+    let dcnt = diag::report_entry_count(rep)
+    var di_j: u64 = 0
+    while di_j < dcnt:
+        if di_j > 0:
+            jb_str(&mut out, ",")
+        let d_coff = diag::report_entry_code_off(rep, di_j)
+        let d_clen = diag::report_entry_code_len(rep, di_j)
+        let d_moff = diag::report_entry_msg_off(rep, di_j)
+        let d_mlen = diag::report_entry_msg_len(rep, di_j)
+        var d_line = diag::report_entry_line(rep, di_j)
+        if entry_line_off > 0 and d_line > entry_line_off:
+            d_line = d_line - entry_line_off
+        let d_col = diag::report_entry_col(rep, di_j)
+        vec::bytebuf_push(&mut out, 123 as u8)
+        jb_qstr(&mut out, "code")
+        jb_str(&mut out, ":")
+        jb_qspan(&mut out, rep.pool.ptr as *const u8, d_coff, d_clen)
+        jb_str(&mut out, ",")
+        jb_qstr(&mut out, "message")
+        jb_str(&mut out, ":")
+        jb_qspan(&mut out, rep.pool.ptr as *const u8, d_moff, d_mlen)
+        jb_str(&mut out, ",")
+        jb_qstr(&mut out, "line")
+        jb_str(&mut out, ":")
+        jb_u64(&mut out, d_line as u64)
+        jb_str(&mut out, ",")
+        jb_qstr(&mut out, "col")
+        jb_str(&mut out, ":")
+        jb_u64(&mut out, d_col as u64)
+        var h_ptr: *const u8 = rep.pool.ptr as *const u8
+        if d_clen > 0:
+            unsafe:
+                h_ptr = won_rt::won_rt_ptr_add(rep.pool.ptr as *mut unit, d_coff) as *const u8
+        let h_str = code_hint(h_ptr, d_clen)
+        if (h_str.len() as u64) > 0:
+            jb_str(&mut out, ",")
+            jb_qstr(&mut out, "hint")
+            jb_str(&mut out, ":")
+            jb_qstr(&mut out, h_str)
+        vec::bytebuf_push(&mut out, 125 as u8)
+        di_j = di_j + 1
+    jb_str(&mut out, "],")
     jb_qstr(&mut out, "facts")
     jb_str(&mut out, ":")
     vec::bytebuf_push(&mut out, 123 as u8)
@@ -503,6 +577,13 @@ fn main() -> i32:
         if arg_eq(i_scan, "--format=json") or arg_eq(i_scan, "--json"):
             json_mode = true
         i_scan = i_scan + 1
+
+    if arg_eq(1, "--help") or arg_eq(1, "-h") or arg_eq(1, "help"):
+        println("wonc — WON Self-Hosted Compiler (Stage 1/2)")
+        println("Usage: wonc <command> [options] <file.won>")
+        println("Commands: version | check | build | inspect | parse | query | audit | bindings")
+        println("Options:  -o <out> | --emit-c | --release | --native | --lto | --debug | --hardened | --format=json | --target <triple> | --allow-caps=<csv>")
+        return 0
 
     if arg_eq(1, "version") or arg_eq(1, "--version"):
         print_version(json_mode)
@@ -708,7 +789,9 @@ fn main() -> i32:
     var allow_unverified = allow_unverified_ownership
     if (is_check or is_inspect or is_parse or is_query or is_audit) and !strict_ownership:
         allow_unverified = true
-    var tir_ok = tir::verify_tir(&mut tp, &mut rep, allow_unverified)
+    var tir_ok = false
+    if !diag::report_has_errors(&rep):
+        tir_ok = tir::verify_tir(&mut tp, &mut rep, allow_unverified)
     if tir_ok and !diag::report_has_errors(&rep):
         tir_ok = tir::check_non_unit_tail_if_return(merged_src.ptr as *const u8, &(p.ar), prog_id, entry_first_line + entry_line_off, &mut rep)
 
@@ -741,7 +824,7 @@ fn main() -> i32:
                 cmd_s = "check"
             elif is_inspect:
                 cmd_s = "inspect"
-            emit_json_result(cmd_s, "error", tname, merged_src.ptr as *const u8, &(p.ar), prog_id, &sem, &tp, &rep, is_inspect)
+            emit_json_result(cmd_s, "error", tname, merged_src.ptr as *const u8, &(p.ar), prog_id, &sem, &tp, &rep, is_inspect, entry_line_off)
         else:
             var eb = vec::bytebuf_new()
             jb_str(&mut eb, "[ERROR] ")
@@ -1022,6 +1105,41 @@ fn main() -> i32:
                             em = em + 1
                     ri = ri + 1
                 jb_str(&mut qb, "]")
+        else:
+            jb_str(&mut qb, ",")
+            jb_qstr(&mut qb, "symbols")
+            jb_str(&mut qb, ":[")
+            let st_qb = ast::node_a(&(p.ar), prog_id) as u64
+            let cnt_qb = ast::node_b(&(p.ar), prog_id) as u64
+            var qbi: u64 = 0
+            var qbem: u64 = 0
+            while qbi < cnt_qb:
+                let did = vec::i64buf_get(&(p.ar.extra), st_qb + qbi)
+                let dk = ast::node_kind(&(p.ar), did)
+                if dk == ast::nk_fn_decl() or dk == ast::nk_struct_decl() or dk == ast::nk_enum_decl():
+                    if qbem > 0:
+                        jb_str(&mut qb, ",")
+                    vec::bytebuf_push(&mut qb, 123 as u8)
+                    jb_qstr(&mut qb, "kind")
+                    jb_str(&mut qb, ":")
+                    if dk == ast::nk_fn_decl():
+                        jb_qstr(&mut qb, "fn")
+                    elif dk == ast::nk_struct_decl():
+                        jb_qstr(&mut qb, "struct")
+                    else:
+                        jb_qstr(&mut qb, "enum")
+                    jb_str(&mut qb, ",")
+                    jb_qstr(&mut qb, "name")
+                    jb_str(&mut qb, ":")
+                    jb_qspan(&mut qb, merged_src.ptr as *const u8, ast::node_off(&(p.ar), did), ast::node_len(&(p.ar), did))
+                    jb_str(&mut qb, ",")
+                    jb_qstr(&mut qb, "line")
+                    jb_str(&mut qb, ":")
+                    jb_u64(&mut qb, offset_to_user_line(merged_src.ptr as *const u8, ast::node_off(&(p.ar), did), entry_line_off) as u64)
+                    vec::bytebuf_push(&mut qb, 125 as u8)
+                    qbem = qbem + 1
+                qbi = qbi + 1
+            jb_str(&mut qb, "]")
         vec::bytebuf_push(&mut qb, 125 as u8)
         jb_str(&mut qb, "\n")
         write_stdout_buf(&qb)
@@ -1036,7 +1154,7 @@ fn main() -> i32:
         return 0
 
     if is_inspect:
-        emit_json_result("inspect", "ok", tname, merged_src.ptr as *const u8, &(p.ar), prog_id, &sem, &tp, &rep, true)
+        emit_json_result("inspect", "ok", tname, merged_src.ptr as *const u8, &(p.ar), prog_id, &sem, &tp, &rep, true, entry_line_off)
         tir::tir_free(&mut tp)
         checker::semantic_free(&mut sem)
         ast::arena_free(&mut (p.ar))
@@ -1047,7 +1165,7 @@ fn main() -> i32:
 
     if is_check:
         if json_mode:
-            emit_json_result("check", "ok", tname, merged_src.ptr as *const u8, &(p.ar), prog_id, &sem, &tp, &rep, false)
+            emit_json_result("check", "ok", tname, merged_src.ptr as *const u8, &(p.ar), prog_id, &sem, &tp, &rep, false, entry_line_off)
         else:
             println("wonc check: OK")
         tir::tir_free(&mut tp)
@@ -1081,7 +1199,7 @@ fn main() -> i32:
 
     if !c11::check_c11_lowerable(merged_src.ptr as *const u8, &(p.ar), prog_id, &mut rep):
         if json_mode:
-            emit_json_result("build", "error", tname, merged_src.ptr as *const u8, &(p.ar), prog_id, &sem, &tp, &rep, false)
+            emit_json_result("build", "error", tname, merged_src.ptr as *const u8, &(p.ar), prog_id, &sem, &tp, &rep, false, entry_line_off)
         else:
             println("[ERROR] WON-GEN-002: portable C11 backend does not support i128/u128 lowering")
         tir::tir_free(&mut tp)
@@ -1157,11 +1275,11 @@ fn main() -> i32:
 
     if rc != 0:
         if json_mode:
-            emit_json_result("build", "error", tname, merged_src.ptr as *const u8, &(p.ar), prog_id, &sem, &tp, &rep, false)
+            emit_json_result("build", "error", tname, merged_src.ptr as *const u8, &(p.ar), prog_id, &sem, &tp, &rep, false, entry_line_off)
         else:
             println("wonc error: native C compilation failed")
     elif json_mode:
-        emit_json_result("build", "ok", tname, merged_src.ptr as *const u8, &(p.ar), prog_id, &sem, &tp, &rep, false)
+        emit_json_result("build", "ok", tname, merged_src.ptr as *const u8, &(p.ar), prog_id, &sem, &tp, &rep, false, entry_line_off)
     else:
         println("wonc build: OK")
 

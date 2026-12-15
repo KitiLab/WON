@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::time::Instant;
 
 fn fib(n: i64) -> i64 {
@@ -15,9 +16,19 @@ fn fnv1a_5m() -> u64 {
 }
 
 fn array_sum_2m() -> i64 {
-    let mut a: Vec<i64> = Vec::with_capacity(2_000_000);
+    let mut a: Vec<i64> = Vec::new();
     for i in 0i64..2_000_000 { a.push(i); }
     a.iter().copied().sum()
+}
+
+fn hashmap_100k() -> i64 {
+    let mut m: HashMap<i64, i64> = HashMap::new();
+    for i in 0i64..100_000 { m.insert(i, i * 3 + 1); }
+    let mut total: i64 = 0;
+    for i in 0i64..100_000 {
+        total += m.get(&i).copied().unwrap_or(0);
+    }
+    total
 }
 
 fn main() {
@@ -30,6 +41,9 @@ fn main() {
     let t2 = Instant::now();
     let s = array_sum_2m();
     let d3 = t2.elapsed().as_micros();
-    assert!(f == 832040 && s == 1999999000000);
-    println!("fib_us={} fnv_us={} arr_us={} fib={} fnv={} arr={}", d1, d2, d3, f, h, s);
+    let t3 = Instant::now();
+    let hm = hashmap_100k();
+    let d4 = t3.elapsed().as_micros();
+    assert!(f == 832040 && s == 1999999000000 && hm == 14999950000);
+    println!("fib_us={} fnv_us={} arr_us={} map_us={} fib={} fnv={} arr={} map={}", d1, d2, d3, d4, f, h, s, hm);
 }

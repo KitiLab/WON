@@ -1,0 +1,8 @@
+PASS: v2_6_option_match
+PASS: v2_6_result_match
+PASS: v2_6_payload_enum_match
+PASS: v2_6_unwrap
+PASS: v2_6_partial_move_borrow
+PASS: v2_6_generic_trait_bound
+drop_once:7
+ALL_V2_6_SOUNDNESS_AND_MATCH_TESTS_PASSED

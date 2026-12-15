@@ -8,13 +8,13 @@
 
 **Pythonic clarity. C-class native speed. Zero garbage collector. Zero GIL. Zero-IPC embedded Python.**
 
-[![Version](https://img.shields.io/badge/version-v2.4.0--selfhosted-0ea5e9?style=for-the-badge)](docs/phase-5/v1.0-release-notes.md)
+[![Version](https://img.shields.io/badge/version-v2.6.0--selfhosted-0ea5e9?style=for-the-badge)](docs/phase-5/v1.0-release-notes.md)
 [![Edition](https://img.shields.io/badge/edition-2026-6366f1?style=for-the-badge)](docs/phase-5/v1.0-stability-guarantee.md)
 [![Bootstrap](https://img.shields.io/badge/bootstrap-100%25%20Go--Free%20C11%20Seed-10b981?style=for-the-badge)](docs/self-hosting/GO-RETIREMENT-RECORD.md)
 [![Safety](https://img.shields.io/badge/safety-ASan%2BUBSan%20%7C%20TSan%200%20Races-f59e0b?style=for-the-badge)](docs/phase-4/acceptance-report.md)
 [![License](https://img.shields.io/badge/license-Apache--2.0%20%2F%20MIT-64748b?style=for-the-badge)](LICENSE)
 
-[Quickstart](#quickstart) • [What's New in v2.4](#whats-new-in-v24) • [Architecture](#architecture) • [Benchmarks](#verified-benchmarks) • [Embedded Python](#zero-ipc-embedded-python) • [Documentation](#documentation)
+[Quickstart](#quickstart) • [What's New in v2.6](#whats-new-in-v26) • [Architecture](#architecture) • [Benchmarks](#verified-benchmarks) • [Embedded Python](#zero-ipc-embedded-python) • [Documentation](#documentation)
 
 </div>
 
@@ -33,19 +33,18 @@ WON is a **self-hosted, natively compiled systems programming language** designe
 - **AI-Native Zero-Python Toolchain**: Standalone native `won` CLI (`compiler/won/main.won`) with live `won query`, `won fix`, `won add` + SHA-256 `won.lock`, `won audit-caps`, `won test` auto-discovery, live `won lsp` (`publishDiagnostics`, `documentSymbol`, `hover`), JSON-RPC 2.0, and CI-tested [AI Guide](ai/guide/WON-AI-GUIDE-v1.4.md).
 - **Polyglot Interop (WON Bridge v1)**: Call native C++17 & Rust libraries via [WON Bridge](bridge/README.md).
 
-## What's New in v2.4
+## What's New in v2.6
 
-- **AI-Era & Platform Expansion**:
-  - **DLPack v1.0 Zero-Copy Tensor Interop (`std::python::dlpack`, `std/runtime/won_dlpack_rt.h`)**: Export 1D `i64` / `bf16` tensors as standard DLPack v1.0 `DLManagedTensor` handles for PyTorch, JAX, and NumPy with zero serialization.
-  - **AI Numeric Primitives (`std::math::tensor`)**: Portable IEEE-754 `bf16` and `f16` conversions (`f32_to_bf16`, `bf16_to_f32`, `f32_to_f16`, `f16_to_f32`) plus `dot_f64` and `cosine_sim_f64`.
-  - **Non-Blocking Event-Loop Poller (`std::net::poller`)**: Portable POSIX `poll(2)` multiplexer (`Poller`, `poller_add`, `poller_wait`) with non-blocking pipe helpers.
-  - **Expanded Cross-Targets**: Added `linux-arm64-gnu`, `windows-x86_64`, and `wasm32-wasi` to `wonc --target`.
-- **Language, Borrow Checker & Supply-Chain Polish**:
-  - **Nested Control Flow Inside Parenthesized Closures**: `if` / `for` / `while` blocks inside `Mutex.with_lock(|v|: ...)` now parse cleanly without `WON-SYN-004`.
-  - **Cross-Block NLL Loan Propagation**: Borrow checker tracks carrier references across CFG blocks so mutating a borrowed place before a later-block read is reliably rejected (`WON-MEM-006`).
-  - **Generic `Option[Struct]` Parity**: Qualified `Option::Some(struct_val)` and `Option::None` now lower directly to monomorphized `Option__<Struct>` C11 types.
-  - **Lockfile Integrity Enforcement**: `won audit-caps` verifies 64-character lowercase hex `integrity_sha256` digests in `won.lock`.
-- **End-to-End Showcase**: Run [`examples/v2_4_ai_pipeline/main.won`](examples/v2_4_ai_pipeline/main.won) for an end-to-end cosine retrieval, `bf16` quantization, DLPack export, `Mutex.with_lock`, non-blocking `Poller`, `Arena`, and SHA-256 pipeline.
+- **Payload-Enum `match`, Exhaustiveness & `.unwrap()`**:
+  - **Full `match` Lowering for `Option`, `Result` & Custom Payload Enums**: `match` expressions and statements now lower `Option::Some(v)` / `Option::None`, `Result::Ok(v)` / `Result::Err(e)`, and user payload enums (`Shape::Circle(r)`, etc.) cleanly to C11 `if/else if` tag dispatch with typed payload bindings, inline statement arms (`return`/`break`/`continue`), and indented multi-statement arm blocks.
+  - **Exhaustiveness & Variant Payload Checking**: Enforces `WON-MAT-001` exhaustiveness on builtin `Option`/`Result` matches, rejects unknown variants (`WON-ADT-001`), and checks variant payload arity & types (`WON-TYP-001`).
+  - **`.unwrap()` Built-in Method**: `Option[T].unwrap()` and `Result[T, E].unwrap()` lower to panic-on-empty runtime helpers alongside `.unwrap_or(default)`.
+- **Compiler Soundness & Ownership Hardening**:
+  - **Generic Body Ownership & Trait Bounds**: CFG/borrow analysis now runs inside generic function bodies (catching use-after-move `WON-MEM-001` inside `[T]` functions), and call sites enforce `[T: Trait]` bounds (`WON-TRT-003`).
+  - **Shared-Reference Mutation, Recursive Structs & Indexing Guards**: Blocks mutation through `&T` (`s.x = v` and `*r = v`, `WON-MUT-002`), rejects infinite-size value-recursive structs (`WON-TYP-005`), rejects undefined function calls (`WON-NAM-001`) and invalid indexing such as `Vec[i64][0]` (`WON-TYP-002`), allows borrowing unmoved sibling fields after partial moves (`&(p.b)`), and eliminates dead `Drop` calls after `return`/`break`/`continue`.
+- **AI-Agent CLI & Fair Benchmark Overhaul**:
+  - **Full `diagnostics[]` JSON Array & Richer `won explain`**: `wonc check --format=json` emits every error with `code`, `message`, `line`, `col`, and `hint` (with zero spurious secondary `WON-INT-001` errors); `wonc --help`, binary-relative `std/` discovery, bare `won query` symbol listing, and 20+ `won explain` codes.
+  - **Fair, Apples-to-Apples Benchmarks**: Replaced C-intrinsic `array_sum_2m` with pure-WON `Vec[i64]`, added pure-WON `HashMap[i64, i64]` (`hashmap_100k`), equalized `-O3` + symbol stripping across all compiled languages, and added equal-thread `-O3 -march=native -pthread` C11 baselines to the HPC suite.
 
 ## Architecture
 
@@ -90,7 +89,7 @@ fn fib(n: i32) -> i32:
 
 fn main() -> i32:
     let clamped = math::clamp_i64(fib(10) as i64, 0 as i64, 100 as i64)
-    let msg = f"Hello from WON v2.4! fib(10)={clamped}"
+    let msg = f"Hello from WON v2.6! fib(10)={clamped}"
     println(msg)
     return 0
 ```
@@ -107,7 +106,7 @@ bash tools/verify_all.sh
 
 Verifies in one command:
 1. Cold C11 seed bootstrap → Stage 2 == Stage 3 bit-identical C11 convergence
-2. **25/25** golden test suites in both native and ASan+UBSan modes
+2. **27/27** golden test suites in both native and ASan+UBSan modes
 3. Self-hosted compiler regression suite under ASan+UBSan
 4. Unified `won` CLI, JSON diagnostics, AI interfaces, `won test`, and `won lsp` tests
 5. Relative Markdown link integrity (0 broken links)
@@ -145,20 +144,17 @@ fn main() -> i32:
 
 ## Verified Benchmarks
 
-All numbers below follow [ADR-005](docs/decisions/ADR-005-public-benchmark-methodology.md) (5 warmup runs, 30 measured runs, median wall-clock time) and are reproducible with `python3 tools/bench_v1.py --wonc ./dist/bin/wonc`.
+All numbers below are measured on `Linux x86_64` (15 trials median, equal `-O3` + symbol stripping across all compiled languages, pure-WON `Vec[i64]` & `HashMap[i64, i64]` loops with zero C-intrinsic shortcuts) and are reproducible with `python3 benchmarks/v1_5_suite/run_benchmarks.py --wonc ./dist/bin/wonc --trials 15`.
 
-<p align="center">
-  <img src="docs/assets/won-benchmarks.svg" alt="WON v1.0 vs C (-O3) vs Go Benchmarks" width="100%" />
-</p>
+| Language | `fib_30` (ms) | `fnv1a_5m` (ms) | `array_sum_2m` (ms) | `hashmap_100k` (ms) | Startup (ms) | Compile (ms) | Binary (B) |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| **WON (`--release`)** | **1.147** | **4.980** | **6.219** | **6.063** | **0.415** | **124.5** | **14,512** |
+| **C (C11 `-O3 -s`)** | 1.127 | 4.989 | 6.257 | 5.446 | 0.433 | 86.0 | 14,504 |
+| **C++17 (`-O3 -s`)** | 1.114 | 4.982 | 12.826 | 4.794 | 0.408 | 471.9 | 18,792 |
+| **Rust (`-C opt-level=3 -C strip=symbols`)** | 1.798 | 4.985 | 6.931 | 5.175 | 0.596 | 240.8 | 355,768 |
+| **Python 3** | 67.941 | 297.375 | 89.225 | 14.305 | 9.246 | — | — |
 
-| Benchmark | macOS WON (`--release`) | macOS C (`-O3`) | macOS Go `1.22` | Linux WON (`--release`) | Linux C (`-O3`) | Linux Go `1.22` |
-|---|---:|---:|---:|---:|---:|---:|
-| `fib_30` | **7.04 ms** | 7.37 ms | 11.16 ms | **1.65 ms** | 1.67 ms | 4.10 ms |
-| `fnv1a_5m` | **10.68 ms** | 11.15 ms | 12.66 ms | **5.71 ms** | 5.62 ms | 6.30 ms |
-| `array_sum_2m` | **18.09 ms** | 16.06 ms | 41.34 ms | **18.06 ms** | 7.13 ms | 50.56 ms |
-| `hello_startup` | **4.71 ms** | 4.69 ms | 6.77 ms | **0.34 ms** | 0.33 ms | 0.97 ms |
-
-> Full data and interactive dashboard: [`docs/performance/V1.0-BENCHMARKS.md`](docs/performance/V1.0-BENCHMARKS.md)
+> Full report & JSON data: [`benchmarks/v1_5_suite/REPORT.md`](benchmarks/v1_5_suite/REPORT.md) • Fair multi-core HPC suite (`--native` vs equal-thread `-O3 -march=native -pthread` C11): [`benchmarks/v2_1_hpc/run_hpc_bench.py`](benchmarks/v2_1_hpc/run_hpc_bench.py) • Historical v1.0 archive: [`docs/performance/V1.0-BENCHMARKS.md`](docs/performance/V1.0-BENCHMARKS.md)
 
 ## Standard Library (`std/`)
 
@@ -186,7 +182,7 @@ All numbers below follow [ADR-005](docs/decisions/ADR-005-public-benchmark-metho
 | Phase 4 | Capability Audit (`WON-SEC-001`), `--hardened`, Fuzzing & TSan | `IMPLEMENTED` | [`docs/phase-4/acceptance-report.md`](docs/phase-4/acceptance-report.md) |
 | Phase 5 | **WON v1.0.0 Public Release** (Edition `2026`, Packager, Benchmarks) | `IMPLEMENTED` | [`docs/phase-5/v1.0-release-notes.md`](docs/phase-5/v1.0-release-notes.md) |
 | Phase 6 | **Embedded Python Integration** (Zero-IPC C-API & `PyMemoryView`) | `IMPLEMENTED` | [`docs/phase-6/acceptance-report.md`](docs/phase-6/acceptance-report.md) |
-| v2.0–v2.4 | **Security Hardening, Tagged Unions, Arena/SPSC, DLPack v1.0, `bf16`/`f16`, Poller & Cross-Block NLL** | `IMPLEMENTED` | [`std/README.md`](std/README.md) |
+| v2.0–v2.6 | **Security Hardening, Tagged Unions, Payload-Enum `match`, Generic Ownership/Trait Bounds, AI CLI & Fair Benchmarks** | `IMPLEMENTED` | [`std/README.md`](std/README.md) |
 | Phase 7 | Direct LLVM/QBE Backend & Online Package Registry | `PLANNED` | [`docs/roadmap.md`](docs/roadmap.md) |
 
 ## Documentation

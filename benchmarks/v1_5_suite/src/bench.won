@@ -1,8 +1,9 @@
 #import <won_rt.h>
 import std::collections::vec
+import std::collections::hashmap
 import std::time::time
 
-// WON v1.5 基准测试内核：fib_30, fnv1a_5m, array_sum_2m
+// WON v2.6 基准测试内核（纯 WON 实现，无 C 快捷路径）：fib_30, fnv1a_5m, array_sum_2m, hashmap_100k
 
 fn fib(n: i64) -> i64:
     if n <= 1:
@@ -19,10 +20,29 @@ fn fnv1a_5m() -> u64:
     return h
 
 fn array_sum_2m() -> i64:
-    var buf = vec::i64buf_with_len(2000000)
-    vec::i64buf_fill_iota(&mut buf)
-    let total = vec::i64buf_sum(&buf)
-    vec::i64buf_free(&mut buf)
+    var a = vec::Vec[i64]::new()
+    var i: i64 = 0
+    while i < 2000000:
+        a.push(i)
+        i = i + 1
+    var total: i64 = 0
+    var j: u64 = 0
+    while j < a.len:
+        total = total + a.get(j).unwrap_or(0)
+        j = j + 1
+    return total
+
+fn hashmap_100k() -> i64:
+    var m = hashmap::HashMap[i64, i64]::new()
+    var i: i64 = 0
+    while i < 100000:
+        m.insert(i, i * 3 + 1)
+        i = i + 1
+    var total: i64 = 0
+    var j: i64 = 0
+    while j < 100000:
+        total = total + m.get(j).unwrap_or(0)
+        j = j + 1
     return total
 
 fn main() -> i64:
@@ -33,10 +53,13 @@ fn main() -> i64:
     let t2 = time::monotonic_ns()
     let s = array_sum_2m()
     let t3 = time::monotonic_ns()
-    if f != 832040 or s != 1999999000000:
+    let hm = hashmap_100k()
+    let t4 = time::monotonic_ns()
+    if f != 832040 or s != 1999999000000 or hm != 14999950000:
         return 1
     let fib_us = (t1 - t0) / 1000
     let fnv_us = (t2 - t1) / 1000
     let arr_us = (t3 - t2) / 1000
-    println(f"fib_us={fib_us} fnv_us={fnv_us} arr_us={arr_us} fib={f} fnv={h} arr={s}")
+    let map_us = (t4 - t3) / 1000
+    println(f"fib_us={fib_us} fnv_us={fnv_us} arr_us={arr_us} map_us={map_us} fib={f} fnv={h} arr={s} map={hm}")
     return 0

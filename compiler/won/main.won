@@ -111,7 +111,7 @@ fn resolve_wonc() -> string::String:
     return string::string_from("wonc")
 
 fn print_usage():
-    println("won 2.0.0-native — Unified WON Toolchain (zero Python/Go runtime)")
+    println("won 2.6.0-native — Unified WON Toolchain (zero Python/Go runtime)")
     println("Usage: won <command> [options]")
     println("Commands:")
     println("  version | doctor | new | check | build | run | test | fmt")
@@ -129,9 +129,9 @@ fn has_flag(argc: i32, flag: &str) -> bool:
 
 fn cmd_version(argc: i32) -> i64:
     if has_flag(argc, "--format=json"):
-        println("{\"schema_version\":\"won.cli/v1\",\"command\":\"version\",\"status\":\"ok\",\"won_version\":\"2.0.0-native\",\"compiler_version\":\"1.0.0-selfhosted\",\"runtime\":\"native-won\",\"python_dependency\":false,\"go_dependency\":false}")
+        println("{\"schema_version\":\"won.cli/v1\",\"command\":\"version\",\"status\":\"ok\",\"won_version\":\"2.6.0-native\",\"compiler_version\":\"1.0.0-selfhosted\",\"runtime\":\"native-won\",\"python_dependency\":false,\"go_dependency\":false}")
     else:
-        println("won 2.0.0-native (compiler 1.0.0-selfhosted, zero Python/Go runtime)")
+        println("won 2.6.0-native (compiler 1.0.0-selfhosted, zero Python/Go runtime)")
     return 0
 
 fn cmd_doctor(argc: i32) -> i64:
@@ -193,7 +193,7 @@ fn cmd_doctor(argc: i32) -> i64:
     return 1
 
 fn default_agents_md() -> string::String:
-    var s = string::string_from("# WON Project AI Agent Rules (v1.4)\n\n")
+    var s = string::string_from("# WON Project AI Agent Rules (v2.6)\n\n")
     string::string_push_str(&mut s, "- Use `won check --format=json <file>` before editing or declaring success.\n")
     string::string_push_str(&mut s, "- Use `won query <file> --kind=symbol-def|type-at|references|call-graph|ownership-state|ffi-contracts|capabilities` for exact compiler facts.\n")
     string::string_push_str(&mut s, "- Wrap all foreign C calls in explicit `unsafe:` blocks (`WON-SEC-001`).\n")
@@ -237,7 +237,7 @@ fn cmd_new(argc: i32) -> i64:
     elif string::string_eq_str(&tmpl, "lib"):
         string::string_push_str(&mut code, "pub fn double_val(x: i64) -> i64:\n    return x * 2\n\nfn main() -> i64:\n    println(double_val(21))\n    return 0\n")
     else:
-        string::string_push_str(&mut code, "fn main() -> i64:\n    println(\"Hello from WON v1.4!\")\n    return 0\n")
+        string::string_push_str(&mut code, "fn main() -> i64:\n    println(\"Hello from WON v2.6!\")\n    return 0\n")
     let _ = fs::write_string(main_path.as_str(), code.as_str())
 
     var rules_path = string::string_from(name.as_str())
@@ -490,6 +490,40 @@ fn explain_title(code: &str) -> &str:
         return "Type mismatch in assignment, call, or return"
     if string::string_eq_str(&c, "WON-SYN-001"):
         return "Syntax or indentation error"
+    if string::string_eq_str(&c, "WON-NAM-002"):
+        return "Duplicate declaration in the same scope"
+    if string::string_eq_str(&c, "WON-NAM-003"):
+        return "Unresolved module or import path"
+    if string::string_eq_str(&c, "WON-TYP-002"):
+        return "Invalid operation, cast, or indexing on this type"
+    if string::string_eq_str(&c, "WON-TYP-003"):
+        return "Non-unit function may reach end without returning a value"
+    if string::string_eq_str(&c, "WON-TYP-005"):
+        return "Recursive value struct has infinite size"
+    if string::string_eq_str(&c, "WON-ADT-001"):
+        return "Unknown struct field or enum variant"
+    if string::string_eq_str(&c, "WON-ADT-002"):
+        return "Missing required field in struct literal"
+    if string::string_eq_str(&c, "WON-ADT-003"):
+        return "Duplicate field initializer in struct literal"
+    if string::string_eq_str(&c, "WON-ADT-004"):
+        return "Cannot mutate immutable struct field"
+    if string::string_eq_str(&c, "WON-MAT-001"):
+        return "Non-exhaustive match expression"
+    if string::string_eq_str(&c, "WON-MAT-003"):
+        return "Incompatible types across match arms"
+    if string::string_eq_str(&c, "WON-TRT-001"):
+        return "Duplicate trait implementation (coherence violation)"
+    if string::string_eq_str(&c, "WON-TRT-002"):
+        return "Missing required method in trait implementation"
+    if string::string_eq_str(&c, "WON-TRT-003"):
+        return "Type argument does not satisfy generic trait bound"
+    if string::string_eq_str(&c, "WON-MUT-001"):
+        return "Cannot assign to immutable let binding"
+    if string::string_eq_str(&c, "WON-MUT-002"):
+        return "Cannot mutate through shared reference &T"
+    if string::string_eq_str(&c, "WON-GEN-002"):
+        return "Unsupported lowering or invalid entry signature"
     return "Unknown diagnostic code"
 
 fn explain_fix(code: &str) -> &str:
@@ -510,6 +544,40 @@ fn explain_fix(code: &str) -> &str:
         return "Align expression types or cast explicitly using `as`."
     if string::string_eq_str(&c, "WON-SYN-001"):
         return "Check 4-space indentation, trailing `:` after headers, and balanced delimiters."
+    if string::string_eq_str(&c, "WON-NAM-002"):
+        return "Rename one of the conflicting bindings, parameters, or top-level declarations."
+    if string::string_eq_str(&c, "WON-NAM-003"):
+        return "Verify the module path exists under `std/` or your project directory."
+    if string::string_eq_str(&c, "WON-TYP-002"):
+        return "Use a compatible operator/cast, or `.get(i)` for `Vec[T]` instead of `v[i]`."
+    if string::string_eq_str(&c, "WON-TYP-003"):
+        return "Add an explicit `return <value>` on every branch of the function."
+    if string::string_eq_str(&c, "WON-TYP-005"):
+        return "Break the recursive value cycle using a raw pointer or heap indirection."
+    if string::string_eq_str(&c, "WON-ADT-001"):
+        return "Check the field or enum variant spelling against the struct/enum definition."
+    if string::string_eq_str(&c, "WON-ADT-002"):
+        return "Supply values for every field declared in the struct."
+    if string::string_eq_str(&c, "WON-ADT-003"):
+        return "Remove the duplicate field entry from the struct literal."
+    if string::string_eq_str(&c, "WON-ADT-004"):
+        return "Mark the struct field with `var` to permit in-place mutation."
+    if string::string_eq_str(&c, "WON-MAT-001"):
+        return "Cover every enum variant explicitly or add a wildcard `_ => ...` arm."
+    if string::string_eq_str(&c, "WON-MAT-003"):
+        return "Ensure all arms of a value-producing `match` evaluate to the same type."
+    if string::string_eq_str(&c, "WON-TRT-001"):
+        return "Remove the duplicate `impl Trait for Type` block."
+    if string::string_eq_str(&c, "WON-TRT-002"):
+        return "Implement every required method declared in the `trait` definition."
+    if string::string_eq_str(&c, "WON-TRT-003"):
+        return "Add `impl Trait for Type:` for the concrete type passed to the generic function."
+    if string::string_eq_str(&c, "WON-MUT-001"):
+        return "Change `let` to `var` if the binding needs to be reassigned."
+    if string::string_eq_str(&c, "WON-MUT-002"):
+        return "Accept `&mut T` instead of `&T` when mutating fields or dereferenced values."
+    if string::string_eq_str(&c, "WON-GEN-002"):
+        return "Ensure `fn main()` takes 0 parameters and uses portable C11-lowerable types."
     return "Run `won check --format=json` to inspect the full diagnostic."
 
 fn cmd_explain(argc: i32) -> i64:
@@ -808,7 +876,7 @@ fn cmd_context(argc: i32) -> i64:
     let ri = exec_cmd(wonc.as_str(), &iargs)
     var out = string::string_new()
     string::string_push_byte(&mut out, 123 as u8)
-    string::string_push_str(&mut out, "\"schema_version\":\"won.cli/v1\",\"command\":\"context\",\"status\":\"ok\",\"won_version\":\"2.0.0-native\",\"guide\":\"ai/guide/WON-AI-GUIDE-v1.4.md\",\"target\":\"")
+    string::string_push_str(&mut out, "\"schema_version\":\"won.cli/v1\",\"command\":\"context\",\"status\":\"ok\",\"won_version\":\"2.6.0-native\",\"guide\":\"ai/guide/WON-AI-GUIDE-v1.4.md\",\"target\":\"")
     json_escape_into(&mut out, &target)
     string::string_push_str(&mut out, "\",\"inspect_ok\":")
     string::string_push_bool(&mut out, ri.exit_code == 0)
@@ -1173,7 +1241,7 @@ fn cmd_rpc() -> i64:
             string::string_push_byte(&mut r, 123 as u8)
             string::string_push_str(&mut r, "\"jsonrpc\":\"2.0\",\"id\":")
             string::string_push_i64(&mut r, id_num)
-            string::string_push_str(&mut r, ",\"result\":{\"won_version\":\"2.0.0-native\",\"compiler_version\":\"1.0.0-selfhosted\",\"python_dependency\":false}")
+            string::string_push_str(&mut r, ",\"result\":{\"won_version\":\"2.6.0-native\",\"compiler_version\":\"1.0.0-selfhosted\",\"python_dependency\":false}")
             string::string_push_byte(&mut r, 125 as u8)
             println(r.as_str())
         elif string::string_eq_str(&method, "won/explain"):
