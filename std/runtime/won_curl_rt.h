@@ -192,11 +192,12 @@ static inline uint8_t *won_curl_perform(
     if (out_status) *out_status = 0;
     if (out_len) *out_len = 0;
     if (!handle || !url || ulen == 0) return NULL;
+    if (blen > (uint64_t)LONG_MAX) return NULL;
     char *cmethod = won_curl_dup_cstr(method, mlen);
     char *curl_url = won_curl_dup_cstr(url, ulen);
     char *cbody = blen > 0 ? won_curl_dup_cstr(body, blen) : NULL;
     char *cctype = clen > 0 ? won_curl_dup_cstr(ctype, clen) : NULL;
-    if (!cmethod || !curl_url) {
+    if (!cmethod || !curl_url || (blen > 0 && !cbody) || (clen > 0 && !cctype)) {
         free(cmethod); free(curl_url); free(cbody); free(cctype);
         return NULL;
     }
@@ -221,9 +222,11 @@ static inline uint8_t *won_curl_perform(
     curl_easy_setopt(c, CURLOPT_CUSTOMREQUEST, cmethod);
     curl_easy_setopt(c, CURLOPT_WRITEFUNCTION, won_curl_write_cb);
     curl_easy_setopt(c, CURLOPT_WRITEDATA, &rbuf);
-    curl_easy_setopt(c, CURLOPT_FOLLOWLOCATION, 1L);
-    curl_easy_setopt(c, CURLOPT_PROTOCOLS, (long)(CURLPROTO_HTTP | CURLPROTO_HTTPS));
-    curl_easy_setopt(c, CURLOPT_REDIR_PROTOCOLS, (long)(CURLPROTO_HTTP | CURLPROTO_HTTPS));
+    int set_ok = 1;
+    if (curl_easy_setopt(c, CURLOPT_FOLLOWLOCATION, 1L) != CURLE_OK) set_ok = 0;
+    if (curl_easy_setopt(c, CURLOPT_MAXREDIRS, 10L) != CURLE_OK) set_ok = 0;
+    if (curl_easy_setopt(c, CURLOPT_PROTOCOLS, (long)(CURLPROTO_HTTP | CURLPROTO_HTTPS)) != CURLE_OK) set_ok = 0;
+    if (curl_easy_setopt(c, CURLOPT_REDIR_PROTOCOLS, (long)(CURLPROTO_HTTP | CURLPROTO_HTTPS)) != CURLE_OK) set_ok = 0;
     curl_easy_setopt(c, CURLOPT_NOSIGNAL, 1L);
     if (timeout_ms > 0) curl_easy_setopt(c, CURLOPT_TIMEOUT_MS, (long)timeout_ms);
     struct curl_slist *hdrs = NULL;
@@ -241,7 +244,7 @@ static inline uint8_t *won_curl_perform(
         curl_easy_setopt(c, CURLOPT_POSTFIELDS, cbody);
         curl_easy_setopt(c, CURLOPT_POSTFIELDSIZE, (long)blen);
     }
-    rc = (int)curl_easy_perform(c);
+    rc = set_ok ? (int)curl_easy_perform(c) : -1;
     if (rc == 0) curl_easy_getinfo(c, CURLINFO_RESPONSE_CODE, &code);
     if (hdrs) curl_slist_free_all(hdrs);
 #else
@@ -255,9 +258,11 @@ static inline uint8_t *won_curl_perform(
     api->easy_setopt((won_curl_t *)handle, WON_CURLOPT_CUSTOMREQUEST, cmethod);
     api->easy_setopt((won_curl_t *)handle, WON_CURLOPT_WRITEFUNCTION, won_curl_write_cb);
     api->easy_setopt((won_curl_t *)handle, WON_CURLOPT_WRITEDATA, &rbuf);
-    api->easy_setopt((won_curl_t *)handle, WON_CURLOPT_FOLLOWLOCATION, 1L);
-    api->easy_setopt((won_curl_t *)handle, WON_CURLOPT_PROTOCOLS, WON_CURLPROTO_HTTP_HTTPS);
-    api->easy_setopt((won_curl_t *)handle, WON_CURLOPT_REDIR_PROTOCOLS, WON_CURLPROTO_HTTP_HTTPS);
+    int set_ok = 1;
+    if (api->easy_setopt((won_curl_t *)handle, WON_CURLOPT_FOLLOWLOCATION, 1L) != 0) set_ok = 0;
+    if (api->easy_setopt((won_curl_t *)handle, 68 /* CURLOPT_MAXREDIRS */, 10L) != 0) set_ok = 0;
+    if (api->easy_setopt((won_curl_t *)handle, WON_CURLOPT_PROTOCOLS, WON_CURLPROTO_HTTP_HTTPS) != 0) set_ok = 0;
+    if (api->easy_setopt((won_curl_t *)handle, WON_CURLOPT_REDIR_PROTOCOLS, WON_CURLPROTO_HTTP_HTTPS) != 0) set_ok = 0;
     api->easy_setopt((won_curl_t *)handle, WON_CURLOPT_NOSIGNAL, 1L);
     if (timeout_ms > 0) api->easy_setopt((won_curl_t *)handle, WON_CURLOPT_TIMEOUT_MS, (long)timeout_ms);
     won_curl_slist_t *hdrs = NULL;
@@ -275,7 +280,7 @@ static inline uint8_t *won_curl_perform(
         api->easy_setopt((won_curl_t *)handle, WON_CURLOPT_POSTFIELDS, cbody);
         api->easy_setopt((won_curl_t *)handle, WON_CURLOPT_POSTFIELDSIZE, (long)blen);
     }
-    rc = api->easy_perform((won_curl_t *)handle);
+    rc = set_ok ? api->easy_perform((won_curl_t *)handle) : -1;
     if (rc == 0) api->easy_getinfo((won_curl_t *)handle, WON_CURLINFO_RESPONSE_CODE, &code);
     if (hdrs && api->slist_free_all) api->slist_free_all(hdrs);
 #endif

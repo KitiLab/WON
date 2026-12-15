@@ -121,7 +121,9 @@ static inline void *won_dlpack_data_ptr(void *mt_ptr) {
 static inline void won_dlpack_release(void *mt_ptr) {
     if (!mt_ptr) return;
     won_dl_managed_tensor_t *mt = (won_dl_managed_tensor_t *)mt_ptr;
-    if (mt->deleter) mt->deleter(mt);
+    void (*del)(won_dl_managed_tensor_t *) = mt->deleter;
+    mt->deleter = NULL;
+    if (del) del(mt);
 }
 
 #endif

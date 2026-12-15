@@ -412,6 +412,8 @@ fn format_won_source(src: &string::String) -> string::String:
                     string::string_push_bytes(&mut out, line.ptr as *const u8, trimmed_len)
                 string::string_push_byte(&mut out, 10 as u8)
             string::string_clear(&mut line)
+        elif b == 9:
+            string::string_push_str(&mut line, "    ")
         else:
             string::string_push_byte(&mut line, b)
         i = i + 1
@@ -887,13 +889,33 @@ fn fnv1a_hash_str(s: &string::String) -> u64:
         i = i + 1
     return h
 
+fn is_valid_pkg_name(s: &string::String) -> bool:
+    if s.len == 0 or s.len > 64:
+        return false
+    var i: u64 = 0
+    while i < s.len:
+        var b: u8 = 0
+        unsafe:
+            b = won_rt::won_rt_byte_at(s.ptr as *const u8, i)
+        let is_lower = b >= 97 and b <= 122
+        let is_digit = b >= 48 and b <= 57
+        let is_sep = b == 95 or b == 45
+        if i == 0:
+            if not (is_lower or is_digit):
+                return false
+        else:
+            if not (is_lower or is_digit or is_sep):
+                return false
+        i = i + 1
+    return true
+
 fn has_unsafe_toml_char(s: &string::String) -> bool:
     var i: u64 = 0
     while i < s.len:
         var b: u8 = 0
         unsafe:
             b = won_rt::won_rt_byte_at(s.ptr as *const u8, i)
-        if b == 34 or b == 92 or b == 10 or b == 13 or b == 91 or b == 93:
+        if b == 34 or b == 92 or b == 10 or b == 13 or b == 91 or b == 93 or b == 47 or b == 61 or b == 123 or b == 125 or b == 35:
             return true
         i = i + 1
     return false
@@ -936,6 +958,9 @@ fn cmd_add(argc: i32) -> i64:
         elif string::string_starts_with(&a, "--registry="):
             reg_dir = string::string_from_bytes(unsafe_ptr_add(a.ptr as *const u8, 11), a.len - 11)
         i = i + 1
+    if not is_valid_pkg_name(&pkg):
+        println(f"won add error: invalid package name '{pkg.as_str()}'")
+        return 1
     if reg_dir.len > 0:
         var idx_path = string::string_from(reg_dir.as_str())
         string::string_push_str(&mut idx_path, "/index/")
@@ -958,7 +983,16 @@ fn cmd_add(argc: i32) -> i64:
                         break
                     dot_i = dot_i + 1
                 let req_maj = string::string_from_bytes(req_body.ptr as *const u8, dot_i)
-                if not string::string_starts_with(&reg_ver, req_maj.as_str()):
+                var reg_dot: u64 = 0
+                while reg_dot < reg_ver.len:
+                    var rb: u8 = 0
+                    unsafe:
+                        rb = won_rt::won_rt_byte_at(reg_ver.ptr as *const u8, reg_dot)
+                    if rb == 46:
+                        break
+                    reg_dot = reg_dot + 1
+                let reg_maj = string::string_from_bytes(reg_ver.ptr as *const u8, reg_dot)
+                if not string::string_eq_str(&reg_maj, req_maj.as_str()):
                     println(f"won add error: registry version {reg_ver.as_str()} does not satisfy {ver.as_str()}")
                     return 1
             ver = reg_ver
@@ -1105,7 +1139,7 @@ fn cmd_publish(argc: i32) -> i64:
         return 1
     if ver.len == 0:
         ver = string::string_from("0.1.0")
-    if has_unsafe_toml_char(&pkg) or has_unsafe_toml_char(&ver):
+    if not is_valid_pkg_name(&pkg) or has_unsafe_toml_char(&ver):
         println("won publish error: invalid characters in package metadata")
         return 1
     var hash_in = string::string_from(toml_doc.as_str())

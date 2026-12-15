@@ -177,12 +177,12 @@ static inline uint8_t *won_rt_file_read(const uint8_t *path, uint64_t path_len, 
         return NULL;
     }
     long sz = ftell(f);
-    if (sz < 0) {
+    if (sz < 0 || (uint64_t)sz >= (uint64_t)SIZE_MAX) {
         fclose(f);
         return NULL;
     }
     rewind(f);
-    uint8_t *buf = (uint8_t *)malloc((size_t)sz + 1);
+    uint8_t *buf = (uint8_t *)malloc((size_t)sz + 1u);
     if (!buf) {
         fclose(f);
         return NULL;
@@ -235,7 +235,11 @@ static inline uint8_t *won_rt_exec(
     char *arg_copy = NULL;
     size_t argc = 1;
     if (args_len > 0 && args_nul != NULL) {
-        arg_copy = (char *)malloc((size_t)args_len + 1);
+        if (args_len >= (uint64_t)SIZE_MAX) {
+            free(cprog);
+            return NULL;
+        }
+        arg_copy = (char *)malloc((size_t)args_len + 1u);
         if (!arg_copy) {
             free(cprog);
             return NULL;
@@ -302,8 +306,19 @@ static inline uint8_t *won_rt_exec(
     size_t cap = 4096;
     size_t total = 0;
     uint8_t *buf = (uint8_t *)malloc(cap);
+    if (!buf) {
+        close(pipefd[0]);
+        waitpid(pid, NULL, 0);
+        return NULL;
+    }
     for (;;) {
         if (total + 1024 > cap) {
+            if (cap > (SIZE_MAX / 2u)) {
+                free(buf);
+                close(pipefd[0]);
+                waitpid(pid, NULL, 0);
+                return NULL;
+            }
             cap *= 2;
             uint8_t *nb = (uint8_t *)realloc(buf, cap);
             if (!nb) {
@@ -376,16 +391,23 @@ static inline const uint8_t *won_rt_argv_ptr(int32_t idx) {
     return (const uint8_t *)v[idx];
 #else
     static char buf[65536];
-    static int loaded = 0;
     static size_t total = 0;
-    if (!loaded) {
-        FILE *f = fopen("/proc/self/cmdline", "rb");
-        if (f) {
-            total = fread(buf, 1, sizeof(buf) - 1, f);
-            fclose(f);
-            buf[total] = '\0';
+    static int init_state = 0; /* 0=uninit, 1=loading, 2=ready */
+    if (__atomic_load_n(&init_state, __ATOMIC_ACQUIRE) != 2) {
+        int expected = 0;
+        if (__atomic_compare_exchange_n(&init_state, &expected, 1, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
+            FILE *f = fopen("/proc/self/cmdline", "rb");
+            if (f) {
+                total = fread(buf, 1, sizeof(buf) - 1, f);
+                fclose(f);
+                buf[total] = '\0';
+            }
+            __atomic_store_n(&init_state, 2, __ATOMIC_RELEASE);
+        } else {
+            while (__atomic_load_n(&init_state, __ATOMIC_ACQUIRE) != 2) {
+                /* spin briefly while another thread finishes reading /proc/self/cmdline */
+            }
         }
-        loaded = 1;
     }
     int32_t cur = 0;
     size_t pos = 0;
@@ -804,7 +826,7 @@ static inline int *won_rt_sandbox_state_ptr(void) {
 static inline bool won_rt_sandbox_no_new_privs(void) {
 #if defined(__linux__) && defined(PR_SET_NO_NEW_PRIVS)
     if (prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) == 0) {
-        *won_rt_sandbox_state_ptr() = 1;
+        __atomic_store_n(won_rt_sandbox_state_ptr(), 1, __ATOMIC_RELEASE);
         return true;
     }
     return false;
@@ -813,7 +835,7 @@ static inline bool won_rt_sandbox_no_new_privs(void) {
     rl.rlim_cur = 0;
     rl.rlim_max = 0;
     if (setrlimit(RLIMIT_CORE, &rl) == 0) {
-        *won_rt_sandbox_state_ptr() = 1;
+        __atomic_store_n(won_rt_sandbox_state_ptr(), 1, __ATOMIC_RELEASE);
         return true;
     }
     return false;
@@ -826,7 +848,7 @@ static inline bool won_rt_sandbox_harden_process(void) {
     rl.rlim_cur = 0;
     rl.rlim_max = 0;
     if (setrlimit(RLIMIT_CORE, &rl) == 0) {
-        *won_rt_sandbox_state_ptr() = 1;
+        __atomic_store_n(won_rt_sandbox_state_ptr(), 1, __ATOMIC_RELEASE);
     } else {
         ok = false;
     }
@@ -834,7 +856,7 @@ static inline bool won_rt_sandbox_harden_process(void) {
 }
 
 static inline bool won_rt_sandbox_is_hardened(void) {
-    return (*won_rt_sandbox_state_ptr()) != 0;
+    return __atomic_load_n(won_rt_sandbox_state_ptr(), __ATOMIC_ACQUIRE) != 0;
 }
 
 static inline int32_t won_rt_sandbox_backend_code(void) {
@@ -1146,14 +1168,30 @@ static inline uint8_t *won_rt_fs_list_dir(const uint8_t *path, uint64_t plen, ui
         if (strcmp(ent->d_name, ".") == 0 || strcmp(ent->d_name, "..") == 0) continue;
         if (count == cap) {
             size_t ncap = cap == 0 ? 16 : cap * 2;
+            if (ncap > SIZE_MAX / sizeof(char *)) {
+                for (size_t i = 0; i < count; i++) free(names[i]);
+                free(names);
+                closedir(dir);
+                return NULL;
+            }
             char **nn = (char **)realloc(names, ncap * sizeof(char *));
-            if (!nn) break;
+            if (!nn) {
+                for (size_t i = 0; i < count; i++) free(names[i]);
+                free(names);
+                closedir(dir);
+                return NULL;
+            }
             names = nn;
             cap = ncap;
         }
         size_t nl = strlen(ent->d_name);
         char *dup = (char *)malloc(nl + 1);
-        if (!dup) break;
+        if (!dup) {
+            for (size_t i = 0; i < count; i++) free(names[i]);
+            free(names);
+            closedir(dir);
+            return NULL;
+        }
         memcpy(dup, ent->d_name, nl + 1);
         names[count++] = dup;
     }
@@ -1183,12 +1221,17 @@ static inline uint8_t *won_rt_fs_list_dir(const uint8_t *path, uint64_t plen, ui
 
 static inline uint8_t *won_rt_fs_temp_path(const uint8_t *prefix, uint64_t plen, uint64_t *out_len) {
     if (out_len) *out_len = 0;
-    char pdir[128];
+    const char *base_tmp = getenv("TMPDIR");
+    if (!base_tmp || base_tmp[0] == '\0') base_tmp = "/tmp";
+    size_t btlen = strlen(base_tmp);
+    while (btlen > 1 && base_tmp[btlen - 1] == '/') btlen--;
+    char pdir[256];
     bool dir_ok = false;
     for (int attempt = 0; attempt < 32; attempt++) {
         uint64_t dr = 0;
         if (!won_rt_rand_os_u64(&dr)) dr = (uint64_t)won_rt_time_monotonic_ns() ^ ((uint64_t)attempt << 32);
-        snprintf(pdir, sizeof(pdir), "/tmp/won_priv_%ld_%016llx", (long)getpid(), (unsigned long long)dr);
+        int pn = snprintf(pdir, sizeof(pdir), "%.*s/won_priv_%ld_%016llx", (int)btlen, base_tmp, (long)getpid(), (unsigned long long)dr);
+        if (pn <= 0 || (size_t)pn >= sizeof(pdir)) break;
         if (mkdir(pdir, 0700) == 0) { dir_ok = true; break; }
         if (errno != EEXIST) break;
     }
@@ -1646,9 +1689,13 @@ static inline void *won_rt_arena_alloc(void *arena_ptr, uint64_t size, uint64_t 
     if (!arena_ptr) return NULL;
     won_rt_arena_t *a = (won_rt_arena_t *)arena_ptr;
     if (align == 0 || (align & (align - 1)) != 0) align = 8;
-    uint64_t mask = align - 1;
-    if (a->used > UINT64_MAX - mask) return NULL;
-    uint64_t aligned = (a->used + mask) & ~mask;
+    uintptr_t cur_addr = (uintptr_t)(a->base + a->used);
+    uintptr_t mask = (uintptr_t)(align - 1);
+    if (cur_addr > UINTPTR_MAX - mask) return NULL;
+    uintptr_t aligned_addr = (cur_addr + mask) & ~mask;
+    uint64_t pad = (uint64_t)(aligned_addr - cur_addr);
+    if (pad > a->cap - a->used) return NULL;
+    uint64_t aligned = a->used + pad;
     if (size > a->cap || aligned > a->cap - size) return NULL;
     void *res = (void *)(a->base + aligned);
     a->used = aligned + size;
@@ -1947,7 +1994,8 @@ static inline void won_rt_f64_axpy(double alpha, const double *x, double *y, uin
 
 static inline void won_rt_f64_matmul(const double *a, const double *b, double *c, uint64_t m, uint64_t k, uint64_t n) {
     if (!a || !b || !c || m == 0 || k == 0 || n == 0) return;
-    memset(c, 0, (size_t)(m * n) * sizeof(double));
+    if (m > (uint64_t)SIZE_MAX / sizeof(double) / n) return;
+    memset(c, 0, (size_t)m * (size_t)n * sizeof(double));
     for (uint64_t i = 0; i < m; i++) {
         double *ci = c + i * n;
         const double *ai = a + i * k;

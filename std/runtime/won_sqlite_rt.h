@@ -182,7 +182,7 @@ static inline int32_t won_sqlite_exec(void *db, const uint8_t *sql, uint64_t sle
 }
 
 static inline void *won_sqlite_prepare(void *db, const uint8_t *sql, uint64_t slen) {
-    if (!db || slen > (uint64_t)INT_MAX) return NULL;
+    if (!db || (slen > 0 && !sql) || slen > (uint64_t)INT_MAX) return NULL;
 #ifdef WON_SQLITE_DIRECT
     sqlite3_stmt *stmt = NULL;
     int rc = sqlite3_prepare_v2((sqlite3 *)db, (const char *)sql, (int)slen, &stmt, NULL);

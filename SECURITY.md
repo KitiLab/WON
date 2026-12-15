@@ -8,7 +8,7 @@ The WON team takes language runtime safety, compiler integrity, and supply chain
 
 | Version | Status | Security Support |
 | :--- | :--- | :--- |
-| `0.x` (Phase 0 Proof of Concept) | Experimental / Pre-alpha | Best-effort review; non-production |
+| `3.0.x` (Phase 0 Proof of Concept) | Experimental / Pre-alpha | Best-effort review; non-production |
 | `1.0+` (Future) | Planned Public Release | Active LTS security support |
 
 ## Reporting a Vulnerability

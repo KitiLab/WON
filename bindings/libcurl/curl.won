@@ -4,7 +4,7 @@ import std::strings::string
 
 
 pub struct CurlClient:
-    pub var handle: *mut unit
+    var handle: *mut unit
     pub var ok: bool
 
 impl Drop for CurlClient:

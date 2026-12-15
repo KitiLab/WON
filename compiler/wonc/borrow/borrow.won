@@ -219,6 +219,66 @@ fn check_func_borrow(src: *const u8, pc: &cfg::ProgramCFG, fidx: i64, summary: &
         vec::i64buf_set(&mut (summary.local_states), (lst + li_sum) as u64, agg)
         li_sum = li_sum + 1
 
+    var live_in = vec::i64buf_new()
+    var live_out = vec::i64buf_new()
+    var blk_use = vec::i64buf_new()
+    var blk_def = vec::i64buf_new()
+    var lv_i: i64 = 0
+    while lv_i < bcnt * lcnt:
+        vec::i64buf_push(&mut live_in, 0)
+        vec::i64buf_push(&mut live_out, 0)
+        vec::i64buf_push(&mut blk_use, 0)
+        vec::i64buf_push(&mut blk_def, 0)
+        lv_i = lv_i + 1
+    var bi_u: i64 = 0
+    while bi_u < bcnt:
+        if vec::i64buf_get(&visited, bi_u as u64) != 0:
+            var u_sid = cfg::block_stmt_head(pc, bst + bi_u)
+            while u_sid >= 0:
+                let uk = cfg::stmt_kind(pc, u_sid)
+                let upid = cfg::stmt_place(pc, u_sid)
+                if upid >= 0:
+                    let ulx = find_local_idx(pc, lst, lcnt, cfg::place_root_sym(pc, upid))
+                    if ulx >= 0:
+                        if uk == cfg::op_copy() or uk == cfg::op_move() or uk == cfg::op_read() or uk == cfg::op_borrow_shared() or uk == cfg::op_borrow_mut() or uk == cfg::op_reborrow() or uk == cfg::op_return() or (uk == cfg::op_assign() and cfg::place_proj_count(pc, upid) > 0):
+                            if vec::i64buf_get(&blk_def, (bi_u * lcnt + ulx) as u64) == 0:
+                                vec::i64buf_set(&mut blk_use, (bi_u * lcnt + ulx) as u64, 1)
+                        elif uk == cfg::op_init_assign() or uk == cfg::op_reinit() or (uk == cfg::op_assign() and cfg::place_proj_count(pc, upid) == 0):
+                            vec::i64buf_set(&mut blk_def, (bi_u * lcnt + ulx) as u64, 1)
+                u_sid = cfg::stmt_next(pc, u_sid)
+        bi_u = bi_u + 1
+    var lv_iter: i64 = 0
+    var lv_changed = true
+    while lv_changed and lv_iter < 256:
+        lv_changed = false
+        lv_iter = lv_iter + 1
+        var bi_b: i64 = bcnt
+        while bi_b > 0:
+            bi_b = bi_b - 1
+            if vec::i64buf_get(&visited, bi_b as u64) != 0:
+                let bb_b = bst + bi_b
+                var ei_b: i64 = 0
+                while ei_b < pc.edge_count:
+                    if vec::i64buf_get(&(pc.edges), (ei_b * 2) as u64) == bb_b:
+                        let succ_rel = vec::i64buf_get(&(pc.edges), (ei_b * 2 + 1) as u64) - bst
+                        if succ_rel >= 0 and succ_rel < bcnt and vec::i64buf_get(&visited, succ_rel as u64) != 0:
+                            var li_b: i64 = 0
+                            while li_b < lcnt:
+                                if vec::i64buf_get(&live_in, (succ_rel * lcnt + li_b) as u64) != 0:
+                                    if vec::i64buf_get(&live_out, (bi_b * lcnt + li_b) as u64) == 0:
+                                        vec::i64buf_set(&mut live_out, (bi_b * lcnt + li_b) as u64, 1)
+                                        lv_changed = true
+                                li_b = li_b + 1
+                    ei_b = ei_b + 1
+                var li_c: i64 = 0
+                while li_c < lcnt:
+                    let want_in = vec::i64buf_get(&blk_use, (bi_b * lcnt + li_c) as u64) != 0 or (vec::i64buf_get(&live_out, (bi_b * lcnt + li_c) as u64) != 0 and vec::i64buf_get(&blk_def, (bi_b * lcnt + li_c) as u64) == 0)
+                    if want_in and vec::i64buf_get(&live_in, (bi_b * lcnt + li_c) as u64) == 0:
+                        vec::i64buf_set(&mut live_in, (bi_b * lcnt + li_c) as u64, 1)
+                        lv_changed = true
+                    li_c = li_c + 1
+
+    var moved_fields = vec::i64buf_new()
     var loans = vec::i64buf_new()
     var loan_cnt: i64 = 0
     var temps = vec::i64buf_new()
@@ -268,24 +328,8 @@ fn check_func_borrow(src: *const u8, pc: &cfg::ProgramCFG, fidx: i64, summary: &
             var used_in_later_block = vec::i64buf_new()
             var ul_i: i64 = 0
             while ul_i < lcnt:
-                vec::i64buf_push(&mut used_in_later_block, 0)
+                vec::i64buf_push(&mut used_in_later_block, vec::i64buf_get(&live_out, (bi2 * lcnt + ul_i) as u64))
                 ul_i = ul_i + 1
-            var bi_after: i64 = bi2 + 1
-            while bi_after < bcnt:
-                if vec::i64buf_get(&visited, bi_after as u64) != 0:
-                    var a_sid = cfg::block_stmt_head(pc, bst + bi_after)
-                    while a_sid >= 0:
-                        let ak = cfg::stmt_kind(pc, a_sid)
-                        let apid = cfg::stmt_place(pc, a_sid)
-                        if apid >= 0 and (ak == cfg::op_copy() or ak == cfg::op_move() or ak == cfg::op_read() or ak == cfg::op_borrow_shared() or ak == cfg::op_borrow_mut() or ak == cfg::op_reborrow() or ak == cfg::op_return() or (ak == cfg::op_assign() and cfg::place_proj_count(pc, apid) > 0)):
-                            let ars = cfg::place_root_sym(pc, apid)
-                            let alx = find_local_idx(pc, lst, lcnt, ars)
-                            if alx >= 0:
-                                vec::i64buf_set(&mut used_in_later_block, alx as u64, 1)
-                        a_sid = cfg::stmt_next(pc, a_sid)
-                bi_after = bi_after + 1
-
-            var moved_fields = vec::i64buf_new()
             var ord: i64 = 0
             var sid = cfg::block_stmt_head(pc, bb)
             while sid >= 0:
@@ -439,7 +483,7 @@ fn check_func_borrow(src: *const u8, pc: &cfg::ProgramCFG, fidx: i64, summary: &
                                 let prev_bk = vec::i64buf_get(&loans, (lr * 6 + 2) as u64)
                                 let prev_mut = prev_bk == cfg::borrow_mut() or prev_bk == cfg::borrow_reborrow_mut()
                                 let prev_csym = vec::i64buf_get(&loans, (lr * 6 + 3) as u64)
-                                if prev_mut and prev_csym != 0 and cfg::place_overlaps(pc, prev_pid, pid):
+                                if prev_mut and cfg::place_overlaps(pc, prev_pid, pid):
                                     emit_borrow_err(&mut (*rep), src, soff, "WON-MEM-004", "cannot read place while mutably borrowed")
                                     break
                             lr = lr + 1
@@ -544,12 +588,16 @@ fn check_func_borrow(src: *const u8, pc: &cfg::ProgramCFG, fidx: i64, summary: &
                 if vec::i64buf_get(&loans, (lbe * 6 + 5) as u64) != 0 and vec::i64buf_get(&loans, (lbe * 6 + 3) as u64) == 0:
                     vec::i64buf_set(&mut loans, (lbe * 6 + 5) as u64, 0)
                 lbe = lbe + 1
-            vec::i64buf_free(&mut moved_fields)
             vec::i64buf_free(&mut used_in_later_block)
             vec::i64buf_free(&mut last_use)
             vec::i64buf_free(&mut cur)
         bi2 = bi2 + 1
 
+    vec::i64buf_free(&mut moved_fields)
+    vec::i64buf_free(&mut live_in)
+    vec::i64buf_free(&mut live_out)
+    vec::i64buf_free(&mut blk_use)
+    vec::i64buf_free(&mut blk_def)
     vec::i64buf_free(&mut loc_orig)
     vec::i64buf_free(&mut temps)
     vec::i64buf_free(&mut loans)

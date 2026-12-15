@@ -34,7 +34,8 @@ pub fn main() -> i32:
 
     let tstr_own = tctx.ty_string
     let ref_str_own = types::type_ref(&mut tctx, false, tstr_own)
-    let ptr_u8 = types::type_raw_ptr(&mut tctx, false, tctx.ty_u8)
+    let ty_u8_val = tctx.ty_u8
+    let ptr_u8 = types::type_raw_ptr(&mut tctx, false, ty_u8_val)
     failures = failures + print_ok("types.is_copy_i32", types::type_is_copy(&tctx, tctx.ty_i32))
     failures = failures + print_ok("types.is_copy_imm_ref", types::type_is_copy(&tctx, ref_str_own))
     failures = failures + print_ok("types.is_copy_raw_ptr", types::type_is_copy(&tctx, ptr_u8))
@@ -46,8 +47,10 @@ pub fn main() -> i32:
     types::mark_derived_copy(&mut tctx, 100)
     failures = failures + print_ok("types.struct_derived_copy", types::type_is_copy(&tctx, s_ty))
 
-    let slc_u8 = types::type_slice(&mut tctx, tctx.ty_u8)
-    let arr_u8 = types::type_array(&mut tctx, tctx.ty_u8, 4)
+    let _tval_1 = tctx.ty_u8
+    let slc_u8 = types::type_slice(&mut tctx, _tval_1)
+    let _tval_2 = tctx.ty_u8
+    let arr_u8 = types::type_array(&mut tctx, _tval_2, 4)
     failures = failures + print_ok("types.unsized_str", !types::type_is_sized(&tctx, tctx.ty_str))
     failures = failures + print_ok("types.unsized_slice", !types::type_is_sized(&tctx, slc_u8))
     failures = failures + print_ok("types.sized_str_view", types::type_is_sized(&tctx, tctx.ty_str_view))

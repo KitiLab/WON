@@ -1,6 +1,6 @@
 # WON Phase 2 — Reproducible Native Performance Baselines
 
-> **Harness**: [`tools/bench_phase2_native.py`](../../tools/bench_phase2_native.py)  
+> **Harness**: `tools/bench_phase2_native.py` *(retired historical harness)*  
 > **Host Measured**: `Darwin x86_64 25.6.0` (`macos-x86_64`, Apple Clang `21.0.0`, Go `1.27.4`)  
 > **Compiler**: `wonc version 0.2.0-phase2 (Phase 2 (Multi-Target Core Compiler))`
 

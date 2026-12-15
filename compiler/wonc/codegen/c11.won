@@ -1636,7 +1636,29 @@ fn emit_expr(out: &mut vec::ByteBuf, src: *const u8, ar: &ast::AstArena, prog_id
         while ai < acnt:
             if ai > 0:
                 emit_str(&mut (*out), ", ")
-            emit_expr(&mut (*out), src, ar, prog_id, vec::i64buf_get(&(ar.extra), ast_st + ai), ret_ty, ptr_vars, &mut (*ctx))
+            let arg_e = vec::i64buf_get(&(ar.extra), ast_st + ai)
+            var disarmed_arg: bool = false
+            if arg_e >= 0 and ast::node_kind(ar, arg_e) == ast::nk_ident() and ctx.drop_stack.len > 0:
+                let aoff = ast::node_off(ar, arg_e)
+                let alen = ast::node_len(ar, arg_e)
+                var adi: u64 = 0
+                let adcnt = ctx.drop_stack.len / 3
+                while adi < adcnt:
+                    let doff = vec::i64buf_get(&(ctx.drop_stack), adi * 3) as u64
+                    let dlen = vec::i64buf_get(&(ctx.drop_stack), adi * 3 + 1) as u64
+                    if dlen == alen and spans_equal(src, doff, dlen, aoff, alen):
+                        let dcpacked = vec::i64buf_get(&(ctx.drop_stack), adi * 3 + 2)
+                        let dcoff = (dcpacked >> 32) as u64
+                        let dclen = (dcpacked & 4294967295) as u64
+                        emit_span(&mut (*out), ctx.mt.pool.ptr as *const u8, dcoff, dclen)
+                        emit_str(&mut (*out), "__won_move(&(")
+                        emit_span(&mut (*out), src, aoff, alen)
+                        emit_str(&mut (*out), "))")
+                        disarmed_arg = true
+                        break
+                    adi = adi + 1
+            if not disarmed_arg:
+                emit_expr(&mut (*out), src, ar, prog_id, arg_e, ret_ty, ptr_vars, &mut (*ctx))
             ai = ai + 1
         emit_str(&mut (*out), ")")
         return
@@ -2991,10 +3013,49 @@ fn emit_stmt(out: &mut vec::ByteBuf, src: *const u8, ar: &ast::AstArena, prog_id
     if nk == ast::nk_assign():
         let lhs_n = ast::node_a(ar, sid)
         let rhs_n = ast::node_b(ar, sid)
-        emit_expr(&mut (*out), src, ar, prog_id, lhs_n, ret_ty, &(*ptr_vars), &mut (*ctx))
-        emit_str(&mut (*out), " = ")
-        emit_expr(&mut (*out), src, ar, prog_id, rhs_n, ret_ty, &(*ptr_vars), &mut (*ctx))
-        emit_str(&mut (*out), ";\n")
+        var lhs_is_drop: bool = false
+        var lhs_coff: u64 = 0
+        var lhs_clen: u64 = 0
+        var lhs_self_assign: bool = false
+        if lhs_n >= 0 and ast::node_kind(ar, lhs_n) == ast::nk_ident() and ctx.drop_stack.len > 0:
+            let loff = ast::node_off(ar, lhs_n)
+            let llen = ast::node_len(ar, lhs_n)
+            if rhs_n >= 0 and ast::node_kind(ar, rhs_n) == ast::nk_ident():
+                if ast::node_len(ar, rhs_n) == llen and spans_equal(src, ast::node_off(ar, rhs_n), llen, loff, llen):
+                    lhs_self_assign = true
+            if not lhs_self_assign:
+                var ldi: u64 = 0
+                let ldcnt = ctx.drop_stack.len / 3
+                while ldi < ldcnt:
+                    let doff = vec::i64buf_get(&(ctx.drop_stack), ldi * 3) as u64
+                    let dlen = vec::i64buf_get(&(ctx.drop_stack), ldi * 3 + 1) as u64
+                    if dlen == llen and spans_equal(src, doff, dlen, loff, llen):
+                        let dcpacked = vec::i64buf_get(&(ctx.drop_stack), ldi * 3 + 2)
+                        lhs_coff = (dcpacked >> 32) as u64
+                        lhs_clen = (dcpacked & 4294967295) as u64
+                        lhs_is_drop = true
+                        break
+                    ldi = ldi + 1
+        if lhs_is_drop:
+            vec::bytebuf_push(&mut (*out), 123 as u8)
+            emit_str(&mut (*out), " ")
+            emit_span(&mut (*out), ctx.mt.pool.ptr as *const u8, lhs_coff, lhs_clen)
+            emit_str(&mut (*out), " _won_old = ")
+            emit_expr(&mut (*out), src, ar, prog_id, lhs_n, ret_ty, &(*ptr_vars), &mut (*ctx))
+            emit_str(&mut (*out), "; ")
+            emit_expr(&mut (*out), src, ar, prog_id, lhs_n, ret_ty, &(*ptr_vars), &mut (*ctx))
+            emit_str(&mut (*out), " = ")
+            emit_expr(&mut (*out), src, ar, prog_id, rhs_n, ret_ty, &(*ptr_vars), &mut (*ctx))
+            emit_str(&mut (*out), "; ")
+            emit_span(&mut (*out), ctx.mt.pool.ptr as *const u8, lhs_coff, lhs_clen)
+            emit_str(&mut (*out), "__Drop__drop(&_won_old); ")
+            vec::bytebuf_push(&mut (*out), 125 as u8)
+            emit_str(&mut (*out), "\n")
+        else:
+            emit_expr(&mut (*out), src, ar, prog_id, lhs_n, ret_ty, &(*ptr_vars), &mut (*ctx))
+            emit_str(&mut (*out), " = ")
+            emit_expr(&mut (*out), src, ar, prog_id, rhs_n, ret_ty, &(*ptr_vars), &mut (*ctx))
+            emit_str(&mut (*out), ";\n")
         if rhs_n >= 0 and ast::node_kind(ar, rhs_n) == ast::nk_ident() and ctx.drop_stack.len > 0:
             let roff = ast::node_off(ar, rhs_n)
             let rlen = ast::node_len(ar, rhs_n)
@@ -3131,7 +3192,9 @@ fn emit_stmt(out: &mut vec::ByteBuf, src: *const u8, ar: &ast::AstArena, prog_id
         emit_expr(&mut (*out), src, ar, prog_id, iter_e, ret_ty, &(*ptr_vars), &mut (*ctx))
         emit_str(&mut (*out), ").len; _fi++) ")
         vec::bytebuf_push(&mut (*out), 123 as u8)
-        emit_str(&mut (*out), "\nint32_t ")
+        emit_str(&mut (*out), "\n__typeof__((")
+        emit_expr(&mut (*out), src, ar, prog_id, iter_e, ret_ty, &(*ptr_vars), &mut (*ctx))
+        emit_str(&mut (*out), ").ptr[0]) ")
         emit_span(&mut (*out), src, voff, vlen)
         emit_str(&mut (*out), " = (")
         emit_expr(&mut (*out), src, ar, prog_id, iter_e, ret_ty, &(*ptr_vars), &mut (*ctx))
@@ -4120,6 +4183,21 @@ pub fn emit_c11(tgt: driver::TargetID, src: *const u8, ar: &ast::AstArena, prog_
             emit_str(&mut out, "__Drop__drop(")
             emit_span(&mut out, src, ast::node_a(ar, decl_id) as u64, ast::node_b(ar, decl_id) as u64)
             emit_str(&mut out, "* self);\n")
+            emit_str(&mut out, "static inline ")
+            emit_span(&mut out, src, ast::node_a(ar, decl_id) as u64, ast::node_b(ar, decl_id) as u64)
+            emit_str(&mut out, " ")
+            emit_span(&mut out, src, ast::node_a(ar, decl_id) as u64, ast::node_b(ar, decl_id) as u64)
+            emit_str(&mut out, "__won_move(")
+            emit_span(&mut out, src, ast::node_a(ar, decl_id) as u64, ast::node_b(ar, decl_id) as u64)
+            emit_str(&mut out, "* p) ")
+            vec::bytebuf_push(&mut out, 123 as u8)
+            emit_str(&mut out, " ")
+            emit_span(&mut out, src, ast::node_a(ar, decl_id) as u64, ast::node_b(ar, decl_id) as u64)
+            emit_str(&mut out, " v = *p; memset(p, 0, sizeof(")
+            emit_span(&mut out, src, ast::node_a(ar, decl_id) as u64, ast::node_b(ar, decl_id) as u64)
+            emit_str(&mut out, ")); return v; ")
+            vec::bytebuf_push(&mut out, 125 as u8)
+            emit_str(&mut out, "\n")
         i = i + 1
 
     var mfi: i64 = 0
@@ -4180,6 +4258,21 @@ pub fn emit_c11(tgt: driver::TargetID, src: *const u8, ar: &ast::AstArena, prog_
                 emit_str(&mut out, "__Drop__drop(")
                 emit_span(&mut out, ctx.mt.pool.ptr as *const u8, smoff, smlen)
                 emit_str(&mut out, "* self);\n")
+                emit_str(&mut out, "static inline ")
+                emit_span(&mut out, ctx.mt.pool.ptr as *const u8, smoff, smlen)
+                emit_str(&mut out, " ")
+                emit_span(&mut out, ctx.mt.pool.ptr as *const u8, smoff, smlen)
+                emit_str(&mut out, "__won_move(")
+                emit_span(&mut out, ctx.mt.pool.ptr as *const u8, smoff, smlen)
+                emit_str(&mut out, "* p) ")
+                vec::bytebuf_push(&mut out, 123 as u8)
+                emit_str(&mut out, " ")
+                emit_span(&mut out, ctx.mt.pool.ptr as *const u8, smoff, smlen)
+                emit_str(&mut out, " v = *p; memset(p, 0, sizeof(")
+                emit_span(&mut out, ctx.mt.pool.ptr as *const u8, smoff, smlen)
+                emit_str(&mut out, ")); return v; ")
+                vec::bytebuf_push(&mut out, 125 as u8)
+                emit_str(&mut out, "\n")
             di = di + 1
         msi = msi + 1
     ctx.subst = mono::subst_empty()

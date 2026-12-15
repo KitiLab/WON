@@ -328,10 +328,12 @@ static void won_py_init_once(void) {
     }
 
     void* h = NULL;
+#ifndef WON_HARDENED
     const char* env_path = getenv("WON_LIBPYTHON");
     if (env_path && env_path[0] != '\0') {
         h = dlopen(env_path, RTLD_NOW | RTLD_GLOBAL);
     }
+#endif
 
 #ifdef __APPLE__
     static const char* const candidates[] = {
@@ -419,15 +421,20 @@ static inline int32_t won_py_ensure_loaded(void) {
     return won_py_g_load_rc;
 }
 
+static pthread_mutex_t won_py_g_init_mu = PTHREAD_MUTEX_INITIALIZER;
+
 static inline int32_t won_py_init(void) {
     if (won_py_ensure_loaded() != 0) {
         return -1;
     }
+    pthread_mutex_lock(&won_py_g_init_mu);
     won_py_api_t* api = won_py_api_state();
     if (!api->Py_IsInitialized()) {
         api->Py_InitializeEx(0);
     }
-    return api->Py_IsInitialized() ? 0 : -1;
+    int32_t rc = api->Py_IsInitialized() ? 0 : -1;
+    pthread_mutex_unlock(&won_py_g_init_mu);
+    return rc;
 }
 
 static inline int32_t won_py_is_initialized(void) {

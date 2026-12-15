@@ -1,7 +1,7 @@
 #!/bin/sh
 #   curl -fsSL https://raw.githubusercontent.com/KitiLab/WON/main/install.sh | sh
-#   curl -fsSL https://raw.githubusercontent.com/KitiLab/WON/main/install.sh | sh -s -- --version v2.4.0 --verify
-#   sh install.sh [--prefix "$HOME/.won"] [--version latest|v2.4.0] [--from-source .] [--verify]
+#   curl -fsSL https://raw.githubusercontent.com/KitiLab/WON/main/install.sh | sh -s -- --version v3.0.1 --verify
+#   sh install.sh [--prefix "$HOME/.won"] [--version latest|v3.0.1] [--from-source .] [--verify] [--skip-checksum]
 set -eu
 
 REPO="${WON_REPO:-KitiLab/WON}"
@@ -10,6 +10,7 @@ VERSION="${WON_VERSION:-}"
 SRC_DIR=""
 DO_VERIFY=0
 FORCE_SOURCE=0
+SKIP_CHECKSUM=0
 
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -28,6 +29,10 @@ while [ $# -gt 0 ]; do
             ;;
         --verify)
             DO_VERIFY=1
+            shift 1
+            ;;
+        --skip-checksum)
+            SKIP_CHECKSUM=1
             shift 1
             ;;
         -h|--help)
@@ -149,6 +154,20 @@ try_install_prebuilt() {
     if [ -z "${archive_name}" ] || [ -z "${expected_sha}" ]; then
         return 1
     fi
+    case "${archive_name}" in
+        */*|*..*|won-*-"${target}".tar.gz)
+            case "${archive_name}" in
+                */*|*..*)
+                    echo "install.sh error: unsafe archive name in SHA256SUMS.txt: ${archive_name}" >&2
+                    exit 1
+                    ;;
+            esac
+            ;;
+        *)
+            echo "install.sh error: unexpected archive name in SHA256SUMS.txt: ${archive_name}" >&2
+            exit 1
+            ;;
+    esac
 
     archive_path="${TMP_DIR}/${archive_name}"
     echo "==> [2/3] Downloading ${archive_name}..."
@@ -157,7 +176,12 @@ try_install_prebuilt() {
     fi
 
     actual_sha="$(sha256_file "${archive_path}")"
-    if [ -n "${actual_sha}" ] && [ "${actual_sha}" != "${expected_sha}" ]; then
+    if [ -z "${actual_sha}" ]; then
+        if [ "${SKIP_CHECKSUM}" -ne 1 ]; then
+            echo "install.sh error: neither sha256sum nor shasum found; refusing unverified download (pass --skip-checksum to override)" >&2
+            exit 1
+        fi
+    elif [ "${actual_sha}" != "${expected_sha}" ]; then
         echo "install.sh error: SHA-256 mismatch for ${archive_name}" >&2
         echo "  expected: ${expected_sha}" >&2
         echo "  actual  : ${actual_sha}" >&2

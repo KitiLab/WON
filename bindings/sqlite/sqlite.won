@@ -4,7 +4,7 @@ import std::strings::string
 
 
 pub struct Database:
-    pub var handle: *mut unit
+    var handle: *mut unit
     pub var ok: bool
 
 impl Drop for Database:
@@ -19,7 +19,7 @@ impl Drop for Database:
         self.ok = false
 
 pub struct Statement:
-    pub var handle: *mut unit
+    var handle: *mut unit
     pub var ok: bool
 
 impl Drop for Statement:
