@@ -54,3 +54,4 @@ zig-out/
 __pycache__/
 *.pyc
 !bootstrap/seed/wonc.won.c
+*.vsix
