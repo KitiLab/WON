@@ -1,0 +1,90 @@
+site_name: WON Programming Language
+site_description: Pythonic clarity. C-class native speed. Zero GC. Zero GIL. 100% self-hosted systems language.
+site_url: https://kitilab.github.io/WON/
+repo_url: https://github.com/KitiLab/WON
+repo_name: KitiLab/WON
+edit_uri: edit/main/docs/
+
+theme:
+  name: material
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: indigo
+      accent: light blue
+      toggle:
+        icon: material/brightness-7
+        name: Switch to dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: indigo
+      accent: light blue
+      toggle:
+        icon: material/brightness-4
+        name: Switch to light mode
+  features:
+    - navigation.tabs
+    - navigation.sections
+    - navigation.top
+    - search.suggest
+    - search.highlight
+    - content.code.copy
+
+markdown_extensions:
+  - admonition
+  - pymdownx.details
+  - pymdownx.superfences
+  - pymdownx.highlight:
+      anchor_linenums: true
+  - pymdownx.inlinehilite
+  - tables
+  - toc:
+      permalink: true
+
+nav:
+  - Home: index.md
+  - Language:
+      - Design Overview: language-design.md
+      - Specification Index: language-spec/README.md
+      - Syntax & Grammar: language-spec/syntax-and-grammar.md
+      - Type System: language-spec/type-system.md
+      - Ownership & Borrowing: language-spec/ownership-and-borrowing.md
+      - Error Handling: language-spec/error-handling.md
+      - Concurrency Model: language-spec/concurrency-model.md
+      - C Interop & Unsafe: language-spec/c-interop-and-unsafe.md
+      - Modules & Visibility: language-spec/modules-and-visibility.md
+      - Safety & Security: language-spec/safety-and-security-semantics.md
+      - Versioning & Compatibility: language-spec/versioning-and-compatibility.md
+  - Standard Library:
+      - Overview (std/): stdlib.md
+      - Polyglot & C Interop: interoperability.md
+      - Embedded Python & Zero-Copy: phase-6/acceptance-report.md
+  - Toolchain & AI:
+      - CLI & Toolchain: toolchain/CLI-AND-TOOLCHAIN.md
+      - AI Coding Guide: ai/WON-AI-GUIDE.md
+      - AI-Native Design: ai-native-design.md
+  - Architecture:
+      - Compiler Architecture: compiler-architecture.md
+      - Memory Model: memory-model.md
+      - Security Model: security-model.md
+      - Bootstrap Convergence: self-hosting/BOOTSTRAP-CONVERGENCE.md
+      - Go Retirement Record: self-hosting/GO-RETIREMENT-RECORD.md
+      - Roadmap: roadmap.md
+  - Benchmarks:
+      - Fair v2.6 Benchmarks: benchmarks-latest.md
+      - Methodology: benchmarking.md
+      - Performance Principles: performance-principles.md
+      - Historical v1.0 Archive: performance/V1.0-BENCHMARKS.md
+  - ADRs:
+      - ADR-001 C Codegen Backend: decisions/ADR-001-c-codegen-backend.md
+      - ADR-002 Implementation Language: decisions/ADR-002-compiler-implementation-language.md
+      - ADR-003 Ownership-Lite Memory: decisions/ADR-003-ownership-lite-memory-model.md
+      - ADR-004 AI Query Interface: decisions/ADR-004-ai-independent-compiler-query-interface.md
+      - ADR-005 Benchmark Methodology: decisions/ADR-005-public-benchmark-methodology.md
+      - ADR-006 C Header Parsing: decisions/ADR-006-c-header-parsing-strategy.md
+      - ADR-007 Formal Indentation Grammar: decisions/ADR-007-formal-syntax-and-indentation-grammar.md
+      - ADR-008 Structured Concurrency: decisions/ADR-008-structured-concurrency-and-zero-gil.md
+      - ADR-009 Typed IR Architecture: decisions/ADR-009-typed-intermediate-representation-architecture.md
+      - ADR-010 Self-Hosting Bootstrap: decisions/ADR-010-compiler-self-hosting-bootstrap-pipeline.md
+      - ADR-011 Ownership & Borrow Checking: decisions/ADR-011-ownership-and-borrow-checking-semantics.md
+      - ADR-012 Native String Layout: decisions/ADR-012-native-string-aggregate-layout-and-allocator.md
