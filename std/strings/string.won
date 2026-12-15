@@ -22,6 +22,9 @@ pub fn string_new() -> String:
     return String { ptr: 0 as *mut u8, len: 0, cap: 0 }
 
 pub fn string_reserve(s: &mut String, extra: u64) -> bool:
+    let max_u64: u64 = 18446744073709551615 as u64
+    if extra >= max_u64 - s.len:
+        return false
     let need = s.len + extra + 1
     if need <= s.cap:
         return true
@@ -29,6 +32,9 @@ pub fn string_reserve(s: &mut String, extra: u64) -> bool:
     if new_cap == 0:
         new_cap = 32
     while new_cap < need:
+        if new_cap > (max_u64 / 2):
+            new_cap = need
+            break
         new_cap = new_cap * 2
     var np: *mut u8 = 0 as *mut u8
     if s.cap == 0:

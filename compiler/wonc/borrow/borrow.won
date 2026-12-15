@@ -277,7 +277,7 @@ fn check_func_borrow(src: *const u8, pc: &cfg::ProgramCFG, fidx: i64, summary: &
             while scan_sid >= 0:
                 let s_k = cfg::stmt_kind(pc, scan_sid)
                 let s_pid = cfg::stmt_place(pc, scan_sid)
-                if s_pid >= 0 and (s_k == cfg::op_copy() or s_k == cfg::op_move() or s_k == cfg::op_read() or s_k == cfg::op_borrow_shared() or s_k == cfg::op_borrow_mut() or s_k == cfg::op_reborrow()):
+                if s_pid >= 0 and (s_k == cfg::op_copy() or s_k == cfg::op_move() or s_k == cfg::op_read() or s_k == cfg::op_borrow_shared() or s_k == cfg::op_borrow_mut() or s_k == cfg::op_reborrow() or (s_k == cfg::op_assign() and cfg::place_proj_count(pc, s_pid) > 0)):
                     let rs = cfg::place_root_sym(pc, s_pid)
                     let lx = find_local_idx(pc, lst, lcnt, rs)
                     if lx >= 0:
@@ -298,7 +298,7 @@ fn check_func_borrow(src: *const u8, pc: &cfg::ProgramCFG, fidx: i64, summary: &
                     while a_sid >= 0:
                         let ak = cfg::stmt_kind(pc, a_sid)
                         let apid = cfg::stmt_place(pc, a_sid)
-                        if apid >= 0 and (ak == cfg::op_copy() or ak == cfg::op_move() or ak == cfg::op_read() or ak == cfg::op_borrow_shared() or ak == cfg::op_borrow_mut() or ak == cfg::op_reborrow() or ak == cfg::op_return()):
+                        if apid >= 0 and (ak == cfg::op_copy() or ak == cfg::op_move() or ak == cfg::op_read() or ak == cfg::op_borrow_shared() or ak == cfg::op_borrow_mut() or ak == cfg::op_reborrow() or ak == cfg::op_return() or (ak == cfg::op_assign() and cfg::place_proj_count(pc, apid) > 0)):
                             let ars = cfg::place_root_sym(pc, apid)
                             let alx = find_local_idx(pc, lst, lcnt, ars)
                             if alx >= 0:
@@ -306,6 +306,7 @@ fn check_func_borrow(src: *const u8, pc: &cfg::ProgramCFG, fidx: i64, summary: &
                         a_sid = cfg::stmt_next(pc, a_sid)
                 bi_after = bi_after + 1
 
+            var moved_fields = vec::i64buf_new()
             var ord: i64 = 0
             var sid = cfg::block_stmt_head(pc, bb)
             while sid >= 0:
@@ -396,8 +397,19 @@ fn check_func_borrow(src: *const u8, pc: &cfg::ProgramCFG, fidx: i64, summary: &
                             let st = vec::i64buf_get(&cur, lidx as u64)
                             if st == state_uninit():
                                 emit_borrow_err(&mut (*rep), src, soff, "WON-MEM-008", "use of uninitialized binding")
-                            elif st == state_moved() or st == state_maybe_moved():
+                            elif st == state_moved():
                                 emit_borrow_err(&mut (*rep), src, soff, "WON-MEM-001", "use of moved value")
+                            elif st == state_maybe_moved():
+                                if cfg::place_proj_count(pc, pid) == 0:
+                                    emit_borrow_err(&mut (*rep), src, soff, "WON-MEM-001", "use of moved value")
+                                else:
+                                    var mfi: u64 = 0
+                                    while mfi < moved_fields.len:
+                                        let mf_pid = vec::i64buf_get(&moved_fields, mfi)
+                                        if mf_pid >= 0 and cfg::place_overlaps(pc, mf_pid, pid):
+                                            emit_borrow_err(&mut (*rep), src, soff, "WON-MEM-001", "use of moved value")
+                                            break
+                                        mfi = mfi + 1
                         // 移动不可与任何活跃借用重叠 (WON-MEM-006)
                         var lm: i64 = 0
                         while lm < loan_cnt:
@@ -411,6 +423,7 @@ fn check_func_borrow(src: *const u8, pc: &cfg::ProgramCFG, fidx: i64, summary: &
                             if cfg::place_proj_count(pc, pid) == 0:
                                 vec::i64buf_set(&mut cur, lidx as u64, state_moved())
                             else:
+                                vec::i64buf_push(&mut moved_fields, pid)
                                 vec::i64buf_set(&mut cur, lidx as u64, state_maybe_moved())
 
                 elif sk == cfg::op_copy() or sk == cfg::op_read():
@@ -421,8 +434,19 @@ fn check_func_borrow(src: *const u8, pc: &cfg::ProgramCFG, fidx: i64, summary: &
                             let st = vec::i64buf_get(&cur, lidx as u64)
                             if st == state_uninit():
                                 emit_borrow_err(&mut (*rep), src, soff, "WON-MEM-008", "use of uninitialized binding")
-                            elif st == state_moved() or st == state_maybe_moved():
+                            elif st == state_moved():
                                 emit_borrow_err(&mut (*rep), src, soff, "WON-MEM-001", "use of moved value")
+                            elif st == state_maybe_moved():
+                                if cfg::place_proj_count(pc, pid) == 0:
+                                    emit_borrow_err(&mut (*rep), src, soff, "WON-MEM-001", "use of moved value")
+                                else:
+                                    var rfi: u64 = 0
+                                    while rfi < moved_fields.len:
+                                        let rf_pid = vec::i64buf_get(&moved_fields, rfi)
+                                        if rf_pid >= 0 and cfg::place_overlaps(pc, rf_pid, pid):
+                                            emit_borrow_err(&mut (*rep), src, soff, "WON-MEM-001", "use of moved value")
+                                            break
+                                        rfi = rfi + 1
                         // 读取存在活跃独占可变借用的位置 -> WON-MEM-004
                         var lr: i64 = 0
                         while lr < loan_cnt:
@@ -480,18 +504,38 @@ fn check_func_borrow(src: *const u8, pc: &cfg::ProgramCFG, fidx: i64, summary: &
                                     break
                                 ti = ti - 1
 
+                elif sk == cfg::op_temp_assign():
+                    let src_val = cfg::stmt_src_temp(pc, sid)
+                    if vtmp > 0 and src_val > 0:
+                        var ti_ta: i64 = temp_cnt - 1
+                        while ti_ta >= 0:
+                            if vec::i64buf_get(&temps, (ti_ta * 4) as u64) == src_val:
+                                let ta_k = vec::i64buf_get(&temps, (ti_ta * 4 + 1) as u64)
+                                let ta_s = vec::i64buf_get(&temps, (ti_ta * 4 + 2) as u64)
+                                let ta_l = vec::i64buf_get(&temps, (ti_ta * 4 + 3) as u64)
+                                vec::i64buf_push(&mut temps, vtmp)
+                                vec::i64buf_push(&mut temps, ta_k)
+                                vec::i64buf_push(&mut temps, ta_s)
+                                vec::i64buf_push(&mut temps, ta_l)
+                                temp_cnt = temp_cnt + 1
+                                break
+                            ti_ta = ti_ta - 1
+
                 elif sk == cfg::op_return():
                     // 引用逃逸检查 (WON-MEM-003)：禁止返回指向局部变量的引用（直接临时引用或局部载体变量）
-                    if stmp > 0:
+                    var rtmp_chk = stmp
+                    if rtmp_chk <= 0:
+                        rtmp_chk = cfg::stmt_src_temp(pc, sid)
+                    if rtmp_chk > 0:
                         var ti2: i64 = temp_cnt - 1
                         while ti2 >= 0:
-                            if vec::i64buf_get(&temps, (ti2 * 4) as u64) == stmp:
+                            if vec::i64buf_get(&temps, (ti2 * 4) as u64) == rtmp_chk:
                                 let okind = vec::i64buf_get(&temps, (ti2 * 4 + 1) as u64)
                                 if okind == origin_local():
                                     emit_borrow_err(&mut (*rep), src, soff, "WON-MEM-003", "cannot return reference to local variable")
                                 break
                             ti2 = ti2 - 1
-                    elif pid >= 0:
+                    elif pid >= 0 and cfg::place_proj_count(pc, pid) == 0:
                         let rsym_ret = cfg::place_root_sym(pc, pid)
                         let lidx_ret = find_local_idx(pc, lst, lcnt, rsym_ret)
                         if lidx_ret >= 0 and vec::i64buf_get(&loc_orig, (lidx_ret * 3) as u64) == origin_local():
@@ -522,6 +566,7 @@ fn check_func_borrow(src: *const u8, pc: &cfg::ProgramCFG, fidx: i64, summary: &
                 if vec::i64buf_get(&loans, (lbe * 6 + 5) as u64) != 0 and vec::i64buf_get(&loans, (lbe * 6 + 3) as u64) == 0:
                     vec::i64buf_set(&mut loans, (lbe * 6 + 5) as u64, 0)
                 lbe = lbe + 1
+            vec::i64buf_free(&mut moved_fields)
             vec::i64buf_free(&mut used_in_later_block)
             vec::i64buf_free(&mut last_use)
             vec::i64buf_free(&mut cur)

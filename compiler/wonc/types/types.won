@@ -398,7 +398,11 @@ fn type_is_copy_depth(ctx: &TypeContext, id: i64, depth: i64) -> bool:
                 return false
             i = i + 1
         return true
-    if k == kind_struct() or k == kind_enum():
+    if k == kind_enum():
+        if type_extra_count(ctx, id) > 0:
+            return false
+        return true
+    if k == kind_struct():
         if type_extra_count(ctx, id) > 0:
             return false
         return is_derived_copy(ctx, type_sym_id(ctx, id))
@@ -438,6 +442,8 @@ pub fn can_assign(ctx: &TypeContext, src_ty: i64, dst_ty: i64) -> bool:
     if fk == kind_never():
         return true
     let tk = type_kind(ctx, dst_ty)
+    if (fk == kind_struct() and tk == kind_string()) or (fk == kind_string() and tk == kind_struct()):
+        return true
     if fk == kind_ref() and tk == kind_ref():
         let fmut = type_is_mut(ctx, src_ty)
         let tmut = type_is_mut(ctx, dst_ty)

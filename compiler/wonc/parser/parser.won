@@ -599,13 +599,15 @@ fn parse_postfix(p: &mut Parser, rep: &mut diag::DiagReport) -> i64:
 fn parse_unary(p: &mut Parser, rep: &mut diag::DiagReport) -> i64:
     let k = cur_kind(&mut (*p))
     if k == lexer::tok_amp():
+        let boff = lexer::ts_off(&(p.ts), p.pos)
+        let blen = lexer::ts_len(&(p.ts), p.pos)
         advance(&mut (*p))
         var is_mut: i64 = 0
         if cur_kind(&mut (*p)) == lexer::tok_mut():
             is_mut = 1
             advance(&mut (*p))
         let sub = parse_unary(&mut (*p), &mut (*rep))
-        return ast::arena_alloc(&mut (p.ar), ast::nk_borrow(), 0, 0, is_mut, sub, 0, 0, 0)
+        return ast::arena_alloc(&mut (p.ar), ast::nk_borrow(), boff, blen, is_mut, sub, 0, 0, 0)
     if k == lexer::tok_minus() or k == lexer::tok_bang() or k == lexer::tok_not() or k == lexer::tok_star():
         let uoff = lexer::ts_off(&(p.ts), p.pos)
         let ulen = lexer::ts_len(&(p.ts), p.pos)

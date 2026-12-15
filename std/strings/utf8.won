@@ -41,6 +41,10 @@ pub fn is_valid_utf8(ptr: *const u8, len: u64) -> bool:
                 b2 = won_rt::won_rt_byte_at(ptr, i + 2)
             if (b1 & 192) != 128 or (b2 & 192) != 128:
                 return false
+            if b0 == 224 and b1 < 160:
+                return false
+            if b0 == 237 and b1 >= 160:
+                return false
             i = i + 3
         elif (b0 & 248) == 240:
             if i + 3 >= len or b0 > 244:
@@ -53,6 +57,10 @@ pub fn is_valid_utf8(ptr: *const u8, len: u64) -> bool:
                 b2 = won_rt::won_rt_byte_at(ptr, i + 2)
                 b3 = won_rt::won_rt_byte_at(ptr, i + 3)
             if (b1 & 192) != 128 or (b2 & 192) != 128 or (b3 & 192) != 128:
+                return false
+            if b0 == 240 and b1 < 144:
+                return false
+            if b0 == 244 and b1 >= 144:
                 return false
             i = i + 4
         else:

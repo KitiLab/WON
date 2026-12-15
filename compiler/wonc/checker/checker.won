@@ -314,24 +314,53 @@ fn infer_expr(src: *const u8, ar: &ast::AstArena, eid: i64, expected_ty: i64, cu
         return rt
 
     if nk == ast::nk_cast():
-        let _inner = infer_expr(src, ar, ast::node_a(ar, eid), types::ty_invalid(), cur_fn_ret, in_unsafe, &mut (*res), &mut (*rep))
-        return resolve_type_node(src, ar, ast::node_b(ar, eid), &mut (*res), &mut (*rep))
+        let inner = infer_expr(src, ar, ast::node_a(ar, eid), types::ty_invalid(), cur_fn_ret, in_unsafe, &mut (*res), &mut (*rep))
+        let dst = resolve_type_node(src, ar, ast::node_b(ar, eid), &mut (*res), &mut (*rep))
+        if inner != types::ty_invalid() and dst != types::ty_invalid():
+            let ik = types::type_kind(&(res.tctx), inner)
+            let dk = types::type_kind(&(res.tctx), dst)
+            let src_bad = ik == types::kind_struct() or ik == types::kind_str()
+            let dst_bad = dk == types::kind_struct() or dk == types::kind_str()
+            if (src_bad or dst_bad) and inner != dst:
+                emit_err(&mut (*rep), src, ast::node_off(ar, eid), "WON-TYP-001", "invalid cast between incompatible types")
+        return dst
 
     if nk == ast::nk_call():
         let callee = ast::node_a(ar, eid)
         var ret_ty = types::ty_invalid()
+        var cdecl: i64 = -1
+        var coff_saved: u64 = ast::node_off(ar, eid)
         if callee >= 0 and ast::node_kind(ar, callee) == ast::nk_ident():
             let coff = ast::node_off(ar, callee)
+            coff_saved = coff
             let clen = ast::node_len(ar, callee)
             let ckh = symbols::hash_span(src, coff, clen)
             let csid = symbols::scope_lookup(&(res.symtab), ckh)
             if csid > 0:
                 ret_ty = symbols::sym_ret_type(&(res.symtab), csid)
+                if symbols::sym_kind(&(res.symtab), csid) == symbols::sym_func():
+                    let d = symbols::sym_decl(&(res.symtab), csid)
+                    if d >= 0 and ast::node_kind(ar, d) == ast::nk_fn_decl() and ast::unpack_gen_cnt(ast::node_flags(ar, d)) == 0:
+                        cdecl = d
         let st = ast::node_b(ar, eid) as u64
         let cnt = ast::node_c(ar, eid) as u64
+        var pcnt: u64 = 0
+        var pst: u64 = 0
+        if cdecl >= 0:
+            pst = ast::node_a(ar, cdecl) as u64
+            pcnt = ast::node_b(ar, cdecl) as u64
+            if cnt != pcnt:
+                emit_err(&mut (*rep), src, coff_saved, "WON-TYP-001", "wrong number of arguments in function call")
         var i: u64 = 0
         while i < cnt:
-            let _at = infer_expr(src, ar, vec::i64buf_get(&(ar.extra), st + i), types::ty_invalid(), cur_fn_ret, in_unsafe, &mut (*res), &mut (*rep))
+            let arg_e = vec::i64buf_get(&(ar.extra), st + i)
+            var exp_p = types::ty_invalid()
+            if cdecl >= 0 and i < pcnt:
+                let pn = vec::i64buf_get(&(ar.extra), pst + i)
+                exp_p = resolve_type_node(src, ar, ast::node_a(ar, pn), &mut (*res), &mut (*rep))
+            let at = infer_expr(src, ar, arg_e, exp_p, cur_fn_ret, in_unsafe, &mut (*res), &mut (*rep))
+            if exp_p != types::ty_invalid() and at != types::ty_invalid() and !types::can_assign(&(res.tctx), at, exp_p):
+                emit_err(&mut (*rep), src, ast::node_off(ar, arg_e), "WON-TYP-001", "argument type mismatch in function call")
             i = i + 1
         return ret_ty
 
@@ -420,8 +449,20 @@ fn infer_expr(src: *const u8, ar: &ast::AstArena, eid: i64, expected_ty: i64, cu
                     emit_err(&mut (*rep), src, foff, "WON-ADT-001", "unknown field in struct literal")
                 else:
                     f_exp = symbols::sym_member_type(&(res.symtab), midx)
+            var dup_f = false
+            var dfi: u64 = 0
+            while dfi < provided.len:
+                if vec::i64buf_get(&provided, dfi) == fkh:
+                    dup_f = true
+                    break
+                dfi = dfi + 1
+            if dup_f:
+                emit_err(&mut (*rep), src, foff, "WON-ADT-003", "duplicate field in struct literal")
             vec::i64buf_push(&mut provided, fkh)
-            let _ft = infer_expr(src, ar, ast::node_a(ar, fi), f_exp, cur_fn_ret, in_unsafe, &mut (*res), &mut (*rep))
+            let fval_e = ast::node_a(ar, fi)
+            let ft = infer_expr(src, ar, fval_e, f_exp, cur_fn_ret, in_unsafe, &mut (*res), &mut (*rep))
+            if f_exp != types::ty_invalid() and ft != types::ty_invalid() and !types::can_assign(&(res.tctx), ft, f_exp):
+                emit_err(&mut (*rep), src, ast::node_off(ar, fval_e), "WON-TYP-001", "struct field type mismatch")
             i = i + 1
         // 检查结构体字面量是否缺失必填字段 (WON-ADT-002)
         if s_sid > 0 and symbols::sym_kind(&(res.symtab), s_sid) == symbols::sym_struct():
@@ -598,9 +639,11 @@ fn check_stmt(src: *const u8, ar: &ast::AstArena, sid: i64, cur_fn_ret: i64, in_
         let init_e = ast::node_b(ar, sid)
         let init_ty = infer_expr(src, ar, init_e, resolved_ty, cur_fn_ret, in_unsafe, &mut (*res), &mut (*rep))
         if resolved_ty != types::ty_invalid() and init_ty != types::ty_invalid() and !types::can_assign(&(res.tctx), init_ty, resolved_ty):
+            let eoff = ast::node_off(ar, init_e)
             if types::type_is_integer(&(res.tctx), resolved_ty) and types::type_is_integer(&(res.tctx), init_ty):
-                let eoff = ast::node_off(ar, init_e)
                 emit_err(&mut (*rep), src, eoff, "WON-TYP-001", "type mismatch: implicit integer conversion is forbidden")
+            else:
+                emit_err(&mut (*rep), src, eoff, "WON-TYP-001", "type mismatch in binding initializer")
         var bind_ty = resolved_ty
         if bind_ty == types::ty_invalid():
             bind_ty = init_ty
@@ -618,7 +661,9 @@ fn check_stmt(src: *const u8, ar: &ast::AstArena, sid: i64, cur_fn_ret: i64, in_
         let lhs = ast::node_a(ar, sid)
         let rhs = ast::node_b(ar, sid)
         let lty = infer_expr(src, ar, lhs, types::ty_invalid(), cur_fn_ret, in_unsafe, &mut (*res), &mut (*rep))
-        let _rty = infer_expr(src, ar, rhs, lty, cur_fn_ret, in_unsafe, &mut (*res), &mut (*rep))
+        let rty = infer_expr(src, ar, rhs, lty, cur_fn_ret, in_unsafe, &mut (*res), &mut (*rep))
+        if lty != types::ty_invalid() and rty != types::ty_invalid() and !types::can_assign(&(res.tctx), rty, lty):
+            emit_err(&mut (*rep), src, ast::node_off(ar, rhs), "WON-TYP-001", "type mismatch in assignment")
         if lhs >= 0 and ast::node_kind(ar, lhs) == ast::nk_ident():
             let loff = ast::node_off(ar, lhs)
             let llen = ast::node_len(ar, lhs)
@@ -653,7 +698,10 @@ fn check_stmt(src: *const u8, ar: &ast::AstArena, sid: i64, cur_fn_ret: i64, in_
                     if mid >= 0 and !symbols::sym_member_is_mut(&(res.symtab), mid):
                         emit_err(&mut (*rep), src, ast::node_off(ar, sid), "WON-ADT-004", "cannot mutate immutable struct field")
     elif nk == ast::nk_return():
-        let _rt = infer_expr(src, ar, ast::node_a(ar, sid), cur_fn_ret, cur_fn_ret, in_unsafe, &mut (*res), &mut (*rep))
+        let re = ast::node_a(ar, sid)
+        let rt = infer_expr(src, ar, re, cur_fn_ret, cur_fn_ret, in_unsafe, &mut (*res), &mut (*rep))
+        if re >= 0 and cur_fn_ret != types::ty_invalid() and cur_fn_ret != res.tctx.ty_unit and rt != types::ty_invalid() and !types::can_assign(&(res.tctx), rt, cur_fn_ret):
+            emit_err(&mut (*rep), src, ast::node_off(ar, re), "WON-TYP-001", "return value type does not match function return type")
     elif nk == ast::nk_expr_stmt():
         let _et = infer_expr(src, ar, ast::node_a(ar, sid), types::ty_invalid(), cur_fn_ret, in_unsafe, &mut (*res), &mut (*rep))
 
@@ -806,7 +854,10 @@ pub fn check_program(src: *const u8, ar: &ast::AstArena, prog_id: i64, rep: &mut
                 if psid == 0:
                     emit_err(&mut (*rep), src, poff, "WON-NAM-002", "duplicate parameter declaration")
                 pi = pi + 1
-            check_stmt(src, ar, ast::node_d(ar, decl_id), cur_fn_ret, false, false, &mut res, &mut (*rep))
+            let fbody = ast::node_d(ar, decl_id)
+            check_stmt(src, ar, fbody, cur_fn_ret, false, false, &mut res, &mut (*rep))
+            if cur_fn_ret != types::ty_invalid() and cur_fn_ret != res.tctx.ty_unit and !block_always_returns(ar, fbody):
+                emit_err(&mut (*rep), src, off, "WON-TYP-003", "non-unit function may reach end without returning a value")
             symbols::scope_pop(&mut (res.symtab))
         j = j + 1
 
@@ -879,3 +930,35 @@ fn check_traits_and_coherence(src: *const u8, ar: &ast::AstArena, prog_id: i64, 
 pub fn semantic_free(res: &mut SemanticResult):
     types::context_free(&mut (res.tctx))
     symbols::symtab_free(&mut (res.symtab))
+
+fn block_always_returns(ar: &ast::AstArena, sid: i64) -> bool:
+    if sid < 0:
+        return false
+    let nk = ast::node_kind(ar, sid)
+    if nk == ast::nk_return():
+        return true
+    if nk == ast::nk_unsafe():
+        return block_always_returns(ar, ast::node_a(ar, sid))
+    if nk == ast::nk_expr_stmt():
+        let e = ast::node_a(ar, sid)
+        if e >= 0 and ast::node_kind(ar, e) == ast::nk_match():
+            return true
+        return false
+    if nk == ast::nk_if():
+        let then_b = ast::node_b(ar, sid)
+        let else_b = ast::node_c(ar, sid)
+        if else_b < 0:
+            return false
+        return block_always_returns(ar, then_b) and block_always_returns(ar, else_b)
+    if nk == ast::nk_block():
+        let st = ast::node_a(ar, sid) as u64
+        let cnt = ast::node_b(ar, sid) as u64
+        if cnt == 0:
+            return false
+        var i: u64 = 0
+        while i < cnt:
+            if block_always_returns(ar, vec::i64buf_get(&(ar.extra), st + i)):
+                return true
+            i = i + 1
+        return false
+    return false

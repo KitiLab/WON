@@ -1,0 +1,6 @@
+PASS: v2_5_utf8_strict
+PASS: v2_5_f16_nan_and_round
+PASS: v2_5_hashmap_string_key
+PASS: v2_5_nll_deref_and_partial_move
+drop:99
+ALL_V2_5_AUDIT_HARDENING_TESTS_PASSED

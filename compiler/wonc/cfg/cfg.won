@@ -475,6 +475,9 @@ pub fn stmt_parent_place(pc: &ProgramCFG, sid: i64) -> i64:
 pub fn stmt_val_temp(pc: &ProgramCFG, sid: i64) -> i64:
     return vec::i64buf_get(&(pc.stmts), (sid * 12 + 8) as u64)
 
+pub fn stmt_src_temp(pc: &ProgramCFG, sid: i64) -> i64:
+    return vec::i64buf_get(&(pc.stmts), (sid * 12 + 9) as u64)
+
 pub fn stmt_next(pc: &ProgramCFG, sid: i64) -> i64:
     return vec::i64buf_get(&(pc.stmts), (sid * 12 + 10) as u64)
 
@@ -933,7 +936,29 @@ fn lower_expr(src: *const u8, ar: &ast::AstArena, eid: i64, tctx: &mut types::Ty
 
     if nk == ast::nk_call() or nk == ast::nk_ns_call() or nk == ast::nk_method_call():
         if nk == ast::nk_method_call():
-            let _rt = lower_expr(src, ar, ast::node_a(ar, eid), &mut (*tctx), symtab, &mut (*fb), &mut (*pc))
+            let recv_e = ast::node_a(ar, eid)
+            let moff = ast::node_off(ar, eid)
+            let mlen = ast::node_len(ar, eid)
+            let mh = symbols::hash_span(src, moff, mlen)
+            let is_view_method = mlen == 6 and mh == symbols::hash_span("as_str".as_bytes().as_ptr(), 0, 6)
+            let is_ref_method = (mlen == 7 and mh == symbols::hash_span("is_some".as_bytes().as_ptr(), 0, 7)) or (mlen == 7 and mh == symbols::hash_span("is_none".as_bytes().as_ptr(), 0, 7)) or (mlen == 5 and mh == symbols::hash_span("is_ok".as_bytes().as_ptr(), 0, 5)) or (mlen == 6 and mh == symbols::hash_span("is_err".as_bytes().as_ptr(), 0, 6)) or (mlen == 3 and mh == symbols::hash_span("len".as_bytes().as_ptr(), 0, 3)) or (mlen == 8 and mh == symbols::hash_span("is_empty".as_bytes().as_ptr(), 0, 8)) or (mlen == 8 and mh == symbols::hash_span("as_bytes".as_bytes().as_ptr(), 0, 8)) or (mlen == 6 and mh == symbols::hash_span("as_ptr".as_bytes().as_ptr(), 0, 6)) or (mlen == 9 and mh == symbols::hash_span("unwrap_or".as_bytes().as_ptr(), 0, 9))
+            if is_view_method:
+                let rpid = lower_place(src, ar, recv_e, &(*tctx), symtab, &(*fb), &mut (*pc))
+                if rpid >= 0:
+                    let tmp_v = fb_alloc_temp(&mut (*fb))
+                    let loan_v = fb_alloc_loan(&mut (*fb))
+                    let rty_v = place_elem_type(&(*pc), rpid)
+                    emit_stmt(&mut (*pc), fb.cur_bb, op_borrow_shared(), rpid, rty_v, fb_cur_scope(&(*fb)), eoff, loan_v, borrow_shared(), invalid_place(), tmp_v, 0)
+                    return tmp_v
+            if is_ref_method:
+                let rpid2 = lower_place(src, ar, recv_e, &(*tctx), symtab, &(*fb), &mut (*pc))
+                if rpid2 >= 0:
+                    let rty2 = place_elem_type(&(*pc), rpid2)
+                    emit_stmt(&mut (*pc), fb.cur_bb, op_read(), rpid2, rty2, fb_cur_scope(&(*fb)), eoff, 0, 0, invalid_place(), 0, 0)
+                else:
+                    let _rt0 = lower_expr(src, ar, recv_e, &mut (*tctx), symtab, &mut (*fb), &mut (*pc))
+            else:
+                let _rt = lower_expr(src, ar, recv_e, &mut (*tctx), symtab, &mut (*fb), &mut (*pc))
         let st = ast::node_b(ar, eid) as u64
         let cnt = ast::node_c(ar, eid) as u64
         var i: u64 = 0
@@ -947,13 +972,18 @@ fn lower_expr(src: *const u8, ar: &ast::AstArena, eid: i64, tctx: &mut types::Ty
     if nk == ast::nk_struct_lit():
         let st = ast::node_a(ar, eid) as u64
         let cnt = ast::node_b(ar, eid) as u64
+        var ref_tmp = invalid_value()
         var i: u64 = 0
         while i < cnt:
             let fi = vec::i64buf_get(&(ar.extra), st + i)
-            let _vt = lower_expr(src, ar, ast::node_a(ar, fi), &mut (*tctx), symtab, &mut (*fb), &mut (*pc))
+            let vt = lower_expr(src, ar, ast::node_a(ar, fi), &mut (*tctx), symtab, &mut (*fb), &mut (*pc))
+            if vt != invalid_value():
+                ref_tmp = vt
             i = i + 1
         let tmp = fb_alloc_temp(&mut (*fb))
         emit_stmt(&mut (*pc), fb.cur_bb, op_aggregate(), invalid_place(), 0, fb_cur_scope(&(*fb)), eoff, 0, 0, invalid_place(), tmp, 0)
+        if ref_tmp != invalid_value():
+            emit_stmt(&mut (*pc), fb.cur_bb, op_temp_assign(), invalid_place(), 0, fb_cur_scope(&(*fb)), eoff, 0, 0, invalid_place(), tmp, ref_tmp)
         return tmp
 
     if nk == ast::nk_match():
@@ -1043,6 +1073,16 @@ fn infer_init_type(src: *const u8, ar: &ast::AstArena, eid: i64, tctx: &mut type
         let bidx = fb_lookup_binding(fb, symbols::hash_span(src, ast::node_off(ar, eid), ast::node_len(ar, eid)))
         if bidx >= 0:
             return vec::i64buf_get(&(fb.bindings), (bidx * 6 + 2) as u64)
+    if nk == ast::nk_call():
+        let callee = ast::node_a(ar, eid)
+        if callee >= 0 and ast::node_kind(ar, callee) == ast::nk_ident():
+            let csid = symbols::scope_lookup(symtab, symbols::hash_span(src, ast::node_off(ar, callee), ast::node_len(ar, callee)))
+            if csid > 0:
+                return symbols::sym_ret_type(symtab, csid)
+    if nk == ast::nk_ns_call():
+        let nsid = symbols::scope_lookup(symtab, symbols::hash_span(src, ast::node_off(ar, eid), ast::node_len(ar, eid)))
+        if nsid > 0:
+            return symbols::sym_ret_type(symtab, nsid)
     return types::ty_invalid()
 
 // 降级语句至 CFG

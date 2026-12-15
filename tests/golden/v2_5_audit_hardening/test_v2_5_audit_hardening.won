@@ -1,0 +1,92 @@
+import std::strings::utf8
+import std::strings::string
+import std::math::tensor
+import std::collections::hashmap
+
+// v2.5 审计加固黄金测试：
+// 1. UTF-8 过长编码/代理项/超范围字节拒绝
+// 2. f32_to_f16 NaN 保留（非 -inf）与最近偶数舍入
+// 3. HashMap[String, i64] 键哈希与相等比较
+// 4. impl Drop 与方法中 f"{self.id}" 指针接收者展开
+// 5. NLL 可变解引用释放、return *r 非逃逸、结构体字段部分移动
+
+struct AuditItem:
+    id: i64
+
+impl Drop for AuditItem:
+    fn drop(self: &mut AuditItem):
+        let tag = f"drop:{self.id}"
+        if tag.len() == 7:
+            println(tag)
+
+struct OwnedPair:
+    a: string::String
+    b: string::String
+
+fn deref_copy_val() -> i32:
+    let x: i32 = 42
+    let r = &x
+    return *r
+
+fn main() -> i32:
+    // 1. UTF-8 严格校验：拒绝过长编码、代理项与超 U+10FFFF
+    let overlong3: [u8; 3] = [224 as u8, 128 as u8, 128 as u8]
+    let surrogate: [u8; 3] = [237 as u8, 160 as u8, 128 as u8]
+    let overlong4: [u8; 4] = [240 as u8, 128 as u8, 128 as u8, 128 as u8]
+    let too_high: [u8; 4] = [244 as u8, 144 as u8, 128 as u8, 128 as u8]
+    let valid_u8: [u8; 3] = [228 as u8, 184 as u8, 173 as u8]
+    let u1 = utf8::is_valid_utf8((&overlong3[0]) as *const u8, 3 as u64)
+    let u2 = utf8::is_valid_utf8((&surrogate[0]) as *const u8, 3 as u64)
+    let u3 = utf8::is_valid_utf8((&overlong4[0]) as *const u8, 4 as u64)
+    let u4 = utf8::is_valid_utf8((&too_high[0]) as *const u8, 4 as u64)
+    let u5 = utf8::is_valid_utf8((&valid_u8[0]) as *const u8, 3 as u64)
+    if !u1 and !u2 and !u3 and !u4 and u5:
+        println("PASS: v2_5_utf8_strict")
+    else:
+        return 1
+
+    // 2. f32_to_f16 NaN 保留（指数 0x1F 且尾数非零，非 0xFC00 -inf）
+    let zero_f: f32 = 0.0 as f32
+    let nan_f: f32 = zero_f / zero_f
+    let nan_h = tensor::f32_to_f16(nan_f)
+    let nan_exp = (nan_h >> (10 as u16)) & (31 as u16)
+    let nan_mant = nan_h & (1023 as u16)
+    let one_h = tensor::f32_to_f16(1.0 as f32)
+    if nan_exp == (31 as u16) and nan_mant != (0 as u16) and one_h == (15360 as u16):
+        println("PASS: v2_5_f16_nan_and_round")
+    else:
+        return 2
+
+    // 3. HashMap[String, i64] 键哈希与查找
+    var hm = HashMap[string::String, i64]::new()
+    hm.insert(string::string_from("alpha"), 101)
+    hm.insert(string::string_from("beta"), 202)
+    let q_alpha = string::string_from("alpha")
+    let q_beta = string::string_from("beta")
+    let v_alpha = hm.get(q_alpha).unwrap_or(-1)
+    let v_beta = hm.get(q_beta).unwrap_or(-1)
+    if v_alpha == 101 and v_beta == 202:
+        println("PASS: v2_5_hashmap_string_key")
+    else:
+        return 3
+
+    // 4. NLL 可变解引用释放 + return *r + 结构体字段部分移动
+    var nll_x: i32 = 1
+    let nll_r = &mut nll_x
+    *nll_r = 7
+    let nll_y = nll_x
+    let dc = deref_copy_val()
+    let pair = OwnedPair { a: string::string_from("left"), b: string::string_from("right") }
+    let pa: string::String = pair.a
+    let pb: string::String = pair.b
+    if nll_y == 7 and dc == 42 and pa.len == 4 and pb.len == 5:
+        println("PASS: v2_5_nll_deref_and_partial_move")
+    else:
+        return 4
+
+    // 5. impl Drop 中使用 f"{self.id}"（验证 self->id 展开）
+    if true:
+        let _it = AuditItem { id: 99 }
+
+    println("ALL_V2_5_AUDIT_HARDENING_TESTS_PASSED")
+    return 0

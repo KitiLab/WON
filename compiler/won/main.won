@@ -269,11 +269,16 @@ fn pass_through_wonc(subcmd: &str, argc: i32, start_idx: i32) -> i64:
     let wonc = resolve_wonc()
     var args = string::string_new()
     push_arg(&mut args, subcmd)
+    var has_file = false
     var i: i32 = start_idx
     while i < argc:
         let a = arg_str(i)
+        if not string::string_starts_with(&a, "-"):
+            has_file = true
         push_arg_s(&mut args, &a)
         i = i + 1
+    if not has_file and fs::is_file("src/main.won"):
+        push_arg(&mut args, "src/main.won")
     let r = exec_cmd(wonc.as_str(), &args)
     if r.out.len > 0:
         stdio::write_bytes(r.out.ptr as *const u8, r.out.len)
@@ -445,7 +450,17 @@ fn cmd_fmt(argc: i32) -> i64:
         return 1
     let src = fs::read_to_string(file_path.as_str())
     let formatted = format_won_source(&src)
-    let same = string::string_eq_str(&src, formatted.as_str())
+    var has_tab = false
+    var ti_f: u64 = 0
+    while ti_f < src.len:
+        var fb: u8 = 0
+        unsafe:
+            fb = won_rt::won_rt_byte_at(src.ptr as *const u8, ti_f)
+        if fb == (9 as u8):
+            has_tab = true
+            break
+        ti_f = ti_f + 1
+    let same = string::string_eq_str(&src, formatted.as_str()) and not has_tab
     if check_only:
         if same:
             println(f"won fmt: OK ({file_path.as_str()})")

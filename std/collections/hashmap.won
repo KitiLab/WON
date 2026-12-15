@@ -234,13 +234,11 @@ impl[K, V] HashMap[K, V]:
                 st = won_rt::won_rt_byte_at(self.states as *const u8, i)
             if st == (1 as u8):
                 unsafe:
-                    let k = won_ptr_read[K](self.keys, i)
-                    let v = won_ptr_read[V](self.vals, i)
-                    var idx = won_hash_val[K](k) & mask
+                    var idx = won_hash_val[K](won_ptr_read[K](self.keys, i)) & mask
                     while won_rt::won_rt_byte_at(n_states as *const u8, idx) == (1 as u8):
                         idx = (idx + 1) & mask
-                    won_ptr_write[K](n_keys, idx, k)
-                    won_ptr_write[V](n_vals, idx, v)
+                    won_ptr_write[K](n_keys, idx, won_ptr_read[K](self.keys, i))
+                    won_ptr_write[V](n_vals, idx, won_ptr_read[V](self.vals, i))
                     won_rt::won_rt_set_byte(n_states, idx, 1 as u8)
             i = i + 1
         if self.cap > 0:
@@ -289,8 +287,7 @@ impl[K, V] HashMap[K, V]:
             else:
                 var eq = false
                 unsafe:
-                    let cur_k = won_ptr_read[K](self.keys, idx)
-                    eq = won_eq_val[K](cur_k, key)
+                    eq = won_eq_val[K](won_ptr_read[K](self.keys, idx), key)
                 if eq:
                     unsafe:
                         won_drop_val[V](won_ptr_addr[V](self.vals, idx))
@@ -316,8 +313,7 @@ impl[K, V] HashMap[K, V]:
             if st == (1 as u8):
                 var eq = false
                 unsafe:
-                    let cur_k = won_ptr_read[K](self.keys, idx)
-                    eq = won_eq_val[K](cur_k, key)
+                    eq = won_eq_val[K](won_ptr_read[K](self.keys, idx), key)
                 if eq:
                     unsafe:
                         return Some(won_ptr_read[V](self.vals, idx))
@@ -346,8 +342,7 @@ impl[K, V] HashMap[K, V]:
             if st == (1 as u8):
                 var eq = false
                 unsafe:
-                    let cur_k = won_ptr_read[K](self.keys, idx)
-                    eq = won_eq_val[K](cur_k, key)
+                    eq = won_eq_val[K](won_ptr_read[K](self.keys, idx), key)
                 if eq:
                     unsafe:
                         let prev = won_ptr_read[V](self.vals, idx)
