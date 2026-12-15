@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""v1.4 原生 `won` CLI（零 Python/Go 运行时依赖）、实时 `won query`、AI 修复闭环与 AI Guide 验证套件。"""
+"""v1.4  `won` CLI Python/Go  `won query`AI  AI Guide """
 
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def make_python_free_env(wonc_bin: Path, clean_bin_dir: Path) -> dict[str, str]:
-    """构造不包含 python/python3/go 的最小 PATH，证明原生 `won` 二进制完全零 Python/Go 运行时依赖。"""
+    """ python/python3/go  PATH `won`  Python/Go """
     clean_bin_dir.mkdir(parents=True, exist_ok=True)
     for tool in ("cc", "clang", "gcc", "ld", "as", "ar", "sh", "env"):
         found = shutil.which(tool)
@@ -50,7 +50,6 @@ def main() -> int:
     with tempfile.TemporaryDirectory(prefix="won_v14_cli_") as td:
         tdir = Path(td)
         won_bin = tdir / "won"
-        # 1. 使用自举编译器将 compiler/won/main.won 编译为原生独立 `won` 二进制
         rb = subprocess.run(
             [str(wonc_bin), "build", "--release", "-o", str(won_bin), str(ROOT / "compiler" / "won" / "main.won")],
             cwd=str(ROOT),
@@ -62,7 +61,6 @@ def main() -> int:
 
         env = make_python_free_env(wonc_bin, tdir / "clean_bin")
 
-        # 2. version & doctor (零 Python/Go PATH)
         r_ver = run_won(won_bin, ["version", "--format=json"], env, ROOT)
         assert r_ver.returncode == 0, r_ver.stdout + r_ver.stderr
         ver = json.loads(r_ver.stdout)
@@ -93,7 +91,6 @@ def main() -> int:
         prof = json.loads(r_prof.stdout)
         assert prof["status"] == "ok" and prof["binary_bytes"] > 0
 
-        # 4. 实时 `won query` 全部 7 种语义查询 + `won inspect` 行号 + `--debug` DWARF `#line`
         r_insp = run_won(won_bin, ["inspect", str(main_won)], env, ROOT)
         assert r_insp.returncode == 0
         insp = json.loads(r_insp.stdout)
@@ -127,7 +124,6 @@ def main() -> int:
         dbg_c = Path(str(dbg_out) + ".won.c").read_text(encoding="utf-8")
         assert "#line 4 " in dbg_c
 
-        # 5. 端到端 AI 修复闭环：诊断 -> 脱字符提示 -> won fix --dry-run -> won fix --apply -> 编译运行
         bad_ffi = tdir / "bad_ffi.won"
         bad_ffi.write_text(
             "#import <won_rt.h>\n\nfn main() -> i64:\n    let ts = won_rt::won_rt_time_monotonic_ns()\n    if ts <= 0:\n        return 1\n    return 0\n",
@@ -148,7 +144,6 @@ def main() -> int:
         assert app["applied"] is True and app["verified"] is True
         assert run_won(won_bin, ["run", str(bad_ffi)], env, ROOT).returncode == 0
 
-        # 6. 原生 JSON-RPC 2.0 (`won rpc`)
         rpc_in = "\n".join([
             json.dumps({"jsonrpc": "2.0", "id": 1, "method": "won/version"}),
             json.dumps({"jsonrpc": "2.0", "id": 2, "method": "won/explain", "params": {"code": "WON-MEM-001"}}),
@@ -164,7 +159,6 @@ def main() -> int:
         assert rpc_lines[2]["result"]["found"] is True
         assert rpc_lines[3]["result"]["status"] == "shutdown"
 
-        # 7. 原生 LSP (`won lsp`, Content-Length 帧)
         def lsp_frame(obj: dict) -> str:
             body = json.dumps(obj)
             return f"Content-Length: {len(body.encode('utf-8'))}\r\n\r\n{body}"
@@ -179,7 +173,6 @@ def main() -> int:
         assert r_lsp.returncode == 0, r_lsp.stdout + r_lsp.stderr
         assert "won-lsp-native" in r_lsp.stdout and '"id":3' in r_lsp.stdout
 
-        # 8. AI Guide 自动校验器
         r_guide = subprocess.run(
             [sys.executable, str(ROOT / "ai" / "guide" / "verify_ai_guide.py"), "--wonc", str(wonc_bin)],
             cwd=str(ROOT),

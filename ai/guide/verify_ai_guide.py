@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""自动提取并编译运行 ai/guide/WON-AI-GUIDE-v1.4.md 中所有 ```won 代码块。"""
+"""Automatically extract, compile, and run all ```won code blocks in ai/guide/WON-AI-GUIDE-v1.4.md."""
 
 from __future__ import annotations
 

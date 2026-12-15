@@ -7,7 +7,6 @@ import std::net::http
 import std::strings::string
 import std::sync::sync
 
-// v1.3 标准库黄金测试：std::time, std::rand, std::fs, std::json, std::net (DNS/TCP/UDP), std::net::http
 
 fn test_time_and_rand():
     let t0 = time::instant_now()
@@ -63,7 +62,6 @@ fn test_json_full():
     let nv = json::as_string(&doc, json::object_get(&doc, nested, "k"))
     println(f"json_parse: ok={ok} lang={lang.as_str()} ver={ver} flag={flag} tlen={tlen} t1={t1.as_str()} nv_len={nv.len}")
 
-    // 构建并序列化回 JSON，再往返解析校验
     var bdoc = json::doc_new()
     let bobj = json::new_object(&mut bdoc)
     let n_name = json::new_str(&mut bdoc, "won")
@@ -80,7 +78,6 @@ fn test_json_full():
     let out = json::stringify(&bdoc)
     println(f"json_build: {out.as_str()}")
 
-    // 非法 JSON 必须报错并给出 err_code != 0
     let bad = json::parse("[1, 2, ")
     let bad_rejected = not json::doc_is_ok(&bad) and json::doc_err_code(&bad) != 0
     println(f"json_err_rejected={bad_rejected}")
@@ -115,7 +112,6 @@ fn test_net_dns_udp_http():
     let dns_ok = string::string_eq_str(&ip, "127.0.0.1") or string::string_eq_str(&ip, "::1")
     println(f"dns_ok={dns_ok}")
 
-    // UDP 回环测试
     var u1 = tcp::udp_bind("127.0.0.1", 0)
     var u2 = tcp::udp_bind("127.0.0.1", 0)
     let sent = tcp::udp_send_to(&u1, "127.0.0.1", u2.port, "ping_udp")
@@ -126,7 +122,6 @@ fn test_net_dns_udp_http():
     tcp::udp_close(&mut u2)
     println(f"udp_ok={udp_ok}")
 
-    // HTTP/1.1 POST JSON 并发回环测试（使用 v1.2 结构化并发 scope/spawn）
     let listener = tcp::tcp_listen_host("127.0.0.1", 0)
     let lfd = listener.fd as i64
     let port = listener.port

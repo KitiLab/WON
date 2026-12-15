@@ -1,7 +1,6 @@
 #import <won_rt.h>
 import std::collections::vec
 
-// std::sync::par — 安全多核并行归约与数据并行原语（基于 POSIX pthread + SIMD 向量化）
 
 pub fn cpu_count() -> u64:
     var n: u64 = 1

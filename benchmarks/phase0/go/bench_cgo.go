@@ -1,4 +1,3 @@
-// Go + CGO 直接调用系统底层 zlib 原生库对比基线
 package main
 
 /*

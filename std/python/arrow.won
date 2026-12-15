@@ -1,7 +1,6 @@
 #import <won_arrow_rt.h>
 import std::collections::vec
 
-// v2.0 嵌入式 Python v2：Apache Arrow C Data Interface 零拷贝列式数据交换
 
 pub struct ArrowI64Batch:
     pub var handle: *mut unit

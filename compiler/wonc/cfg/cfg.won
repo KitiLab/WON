@@ -6,11 +6,8 @@ import compiler::wonc::lexer::lexer
 import compiler::wonc::types::types
 import compiler::wonc::symbols::symbols
 
-// WON 自举所有权控制流图 (Ownership CFG) 与存储位置投影抽象
-// 严格对齐 compiler/poc/internal/cfg/place.go、cfg.go、builder.go，采用平坦竞技场内存布局，
-// 为后续 WP6 (borrow/NLL) 与 WP7 (drop 析构展开) 提供持久化的结构化基石。
 
-// ==================== 1. 位置投影类别 (ProjectionKind) ====================
+// ============================================================
 
 pub fn proj_field() -> i64:
     return 0
@@ -25,7 +22,7 @@ pub fn proj_deref() -> i64:
 pub fn proj_downcast() -> i64:
     return 5
 
-// ==================== 2. 借用类别 (BorrowKind) ====================
+// ============================================================
 
 pub fn borrow_shared() -> i64:
     return 0
@@ -36,7 +33,7 @@ pub fn borrow_reborrow_shared() -> i64:
 pub fn borrow_reborrow_mut() -> i64:
     return 3
 
-// ==================== 3. CFG 语句操作码 (OpKind) ====================
+// ============================================================
 
 pub fn op_storage_decl() -> i64:
     return 0
@@ -85,7 +82,7 @@ pub fn op_cond_drop() -> i64:
 pub fn op_ffi_transfer() -> i64:
     return 22
 
-// ==================== 4. 基本块终结指令类别 (TermKind) ====================
+// ============================================================
 
 pub fn term_none() -> i64:
     return 0
@@ -98,7 +95,7 @@ pub fn term_return() -> i64:
 pub fn term_unreachable() -> i64:
     return 4
 
-// ==================== 5. 基本块标签类别 (BlockLabel) ====================
+// ============================================================
 
 pub fn lbl_entry() -> i64:
     return 0
@@ -140,10 +137,8 @@ pub fn invalid_value() -> i64:
 pub fn invalid_loan() -> i64:
     return 0
 
-// ==================== 6. 平坦竞技场数据结构 ====================
+// ============================================================
 
-// ProgramCFG 汇聚编译单元内所有顶层函数的所有权控制流图。
-// 槽位布局：
 //   funcs  (10 * i64): [fn_ast_id, fn_sym_id, ret_type, entry_bb, exit_bb, blk_start, blk_count, local_start, local_count, next_loan]
 //   blocks ( 8 * i64): [fn_idx, label_kind, term_kind, stmt_head, stmt_tail, stmt_count, term_span_off, flags]
 //   stmts  (12 * i64): [kind, place_id, ty_id, scope_id, span_off, loan_id, borrow_kind, parent_place_id, val_temp, src_temp, next_stmt, extra_idx]
@@ -201,7 +196,7 @@ pub fn program_cfg_free(pc: &mut ProgramCFG):
     pc.proj_count = 0
     pc.local_count = 0
 
-// ==================== 7. Place 构造与重叠判定 (对齐 place.go) ====================
+// ============================================================
 
 pub fn place_new_root(pc: &mut ProgramCFG, root_sym: i64, root_ty: i64, root_mut: bool, is_param: bool, span_off: u64) -> i64:
     let pid = pc.place_count
@@ -269,7 +264,6 @@ pub fn proj_get_val(pc: &ProgramCFG, idx: i64) -> i64:
 pub fn proj_get_elem_ty(pc: &ProgramCFG, idx: i64) -> i64:
     return vec::i64buf_get(&(pc.projs), (idx * 4 + 3) as u64)
 
-// 在已有 Place 末尾追加一级投影，返回新分配的 Place ID
 pub fn place_append_proj(pc: &mut ProgramCFG, base_pid: i64, pkind: i64, pkey: i64, pval: i64, elem_ty: i64, span_off: u64) -> i64:
     let root_sym = place_root_sym(&(*pc), base_pid)
     let root_ty = place_root_type(&(*pc), base_pid)
@@ -333,7 +327,6 @@ pub fn place_has_index(pc: &ProgramCFG, pid: i64) -> bool:
         i = i + 1
     return false
 
-// 返回最后一个解引用投影 (* / Deref) 之前的引用持有者 Place；若无解引用则返回 invalid_place() (-1)
 pub fn place_prefix_before_last_deref(pc: &mut ProgramCFG, pid: i64) -> i64:
     let st = place_proj_start(&(*pc), pid)
     let cnt = place_proj_count(&(*pc), pid)
@@ -380,7 +373,6 @@ pub fn place_prefix_before_last_deref(pc: &mut ProgramCFG, pid: i64) -> i64:
     pc.place_count = pc.place_count + 1
     return npid
 
-// 静态路径前缀重叠判定（严格对齐 place.go Place.Overlaps）
 pub fn place_overlaps(pc: &ProgramCFG, a_pid: i64, b_pid: i64) -> bool:
     let ra = place_root_sym(pc, a_pid)
     let rb = place_root_sym(pc, b_pid)
@@ -416,7 +408,7 @@ pub fn place_overlaps(pc: &ProgramCFG, a_pid: i64, b_pid: i64) -> bool:
         i = i + 1
     return true
 
-// ==================== 8. 基本块、语句与边访问器 ====================
+// ============================================================
 
 pub fn func_entry(pc: &ProgramCFG, fidx: i64) -> i64:
     return vec::i64buf_get(&(pc.funcs), (fidx * 10 + 3) as u64)
@@ -537,7 +529,7 @@ pub fn func_max_preds_for_label(pc: &ProgramCFG, fidx: i64, target_lbl: i64) -> 
         bi = bi + 1
     return best
 
-// ==================== 9. 内部构建器辅助 ====================
+// ============================================================
 
 fn add_block(pc: &mut ProgramCFG, fn_idx: i64, label_kind: i64) -> i64:
     let bb = pc.block_count
@@ -617,7 +609,6 @@ fn set_term_unreachable(pc: &mut ProgramCFG, bb: i64, span_off: u64):
     vec::i64buf_set(&mut (pc.blocks), (bb * 8 + 2) as u64, term_unreachable())
     vec::i64buf_set(&mut (pc.blocks), (bb * 8 + 6) as u64, span_off as i64)
 
-// 单个函数 CFG 构建上下文（显式状态结构体，避免闭包依赖）
 struct FnBuilder:
     var fn_idx: i64
     var cur_bb: i64
@@ -626,10 +617,8 @@ struct FnBuilder:
     var next_temp: i64
     var next_loan: i64
     var next_sym: i64
-    // 词法作用域栈：每层 [scope_id, binding_mark, loop_break_bb, loop_cont_bb]
     var scope_stack: vec::I64Buf
     var scope_depth: i64
-    // 局部绑定表：每条 [name_hash, sym_id, ty_id, is_mut, is_param, scope_id]
     var bindings: vec::I64Buf
     var binding_count: i64
 
@@ -695,7 +684,6 @@ fn fb_pop_scope(fb: &mut FnBuilder, pc: &mut ProgramCFG, span_off: u64):
     let top = fb.scope_depth - 1
     let sid = vec::i64buf_get(&(fb.scope_stack), (top * 4) as u64)
     let mark = vec::i64buf_get(&(fb.scope_stack), (top * 4 + 1) as u64)
-    // 逆序释放当前作用域局部变量 StorageDead
     var i = fb.binding_count - 1
     while i >= mark:
         let sym_id = vec::i64buf_get(&(fb.bindings), (i * 6 + 1) as u64)
@@ -709,7 +697,6 @@ fn fb_pop_scope(fb: &mut FnBuilder, pc: &mut ProgramCFG, span_off: u64):
     fb.binding_count = mark
     fb.scope_depth = top
 
-// 展开当前所有活动作用域的退出事件（用于 return / ? 早退，不破坏栈帧以供后续分支继续使用）
 fn fb_emit_unwind_to(fb: &FnBuilder, pc: &mut ProgramCFG, target_depth: i64, span_off: u64):
     var d = fb.scope_depth - 1
     while d >= target_depth:
@@ -764,7 +751,6 @@ fn fb_lookup_binding(fb: &FnBuilder, name_hash: i64) -> i64:
         i = i - 1
     return -1
 
-// 轻量级类型节点解析（基于已有 TypeContext 与 SymbolTable）
 fn resolve_cfg_type(src: *const u8, ar: &ast::AstArena, tid: i64, tctx: &mut types::TypeContext, symtab: &symbols::SymbolTable) -> i64:
     if tid < 0:
         return types::ty_invalid()
@@ -792,7 +778,6 @@ fn resolve_cfg_type(src: *const u8, ar: &ast::AstArena, tid: i64, tctx: &mut typ
         return types::type_raw_ptr(&mut (*tctx), ast::node_flags(ar, tid) != 0, inner)
     return types::ty_invalid()
 
-// 尝试将左值/路径表达式解析为精确 Place；无法构成 Place 时返回 invalid_place() (-1)
 fn lower_place(src: *const u8, ar: &ast::AstArena, eid: i64, tctx: &types::TypeContext, symtab: &symbols::SymbolTable, fb: &FnBuilder, pc: &mut ProgramCFG) -> i64:
     if eid < 0:
         return invalid_place()
@@ -819,7 +804,6 @@ fn lower_place(src: *const u8, ar: &ast::AstArena, eid: i64, tctx: &types::TypeC
         let fkh = symbols::hash_span(src, foff, flen)
         var base_ty = place_elem_type(&(*pc), base_pid)
         var cur_pid = base_pid
-        // 自动解引用引用类型的结构体字段访问
         if base_ty != types::ty_invalid() and types::type_kind(tctx, base_ty) == types::kind_ref():
             let deref_ty = types::type_elem(tctx, base_ty)
             cur_pid = place_append_proj(&mut (*pc), cur_pid, proj_deref(), 0, 0, deref_ty, foff)
@@ -845,7 +829,6 @@ fn lower_place(src: *const u8, ar: &ast::AstArena, eid: i64, tctx: &types::TypeC
 
     return invalid_place()
 
-// 降级表达式至 CFG 所有权与借用事件，返回产出的临时引用载体 ValueID（非引用为 0）
 fn lower_expr(src: *const u8, ar: &ast::AstArena, eid: i64, tctx: &mut types::TypeContext, symtab: &symbols::SymbolTable, fb: &mut FnBuilder, pc: &mut ProgramCFG) -> i64:
     if eid < 0 or fb.cur_bb < 0:
         return invalid_value()
@@ -917,7 +900,6 @@ fn lower_expr(src: *const u8, ar: &ast::AstArena, eid: i64, tctx: &mut types::Ty
     if nk == ast::nk_binary():
         let op = ast::node_flags(ar, eid)
         if op == lexer::tok_and() or op == lexer::tok_or():
-            // 短路求值控制流拆分：lhs -> Switch(rhs_bb, merge_bb) -> merge_bb
             let _lt = lower_expr(src, ar, ast::node_a(ar, eid), &mut (*tctx), symtab, &mut (*fb), &mut (*pc))
             let rhs_bb = add_block(&mut (*pc), fb.fn_idx, lbl_short_rhs())
             let merge_bb = add_block(&mut (*pc), fb.fn_idx, lbl_short_merge())
@@ -1024,7 +1006,6 @@ fn lower_expr(src: *const u8, ar: &ast::AstArena, eid: i64, tctx: &mut types::Ty
             add_edge(&mut (*pc), switch_bb, arm_bb)
             fb.cur_bb = arm_bb
             let _sc = fb_push_scope(&mut (*fb), &mut (*pc), invalid_block(), invalid_block(), eoff)
-            // 绑定 match 变体载荷局部变量
             if pat >= 0 and (ast::node_kind(ar, pat) == ast::nk_call() or ast::node_kind(ar, pat) == ast::nk_ns_call()):
                 let pst = ast::node_b(ar, pat) as u64
                 let pcnt = ast::node_c(ar, pat) as u64
@@ -1063,7 +1044,6 @@ fn lower_expr(src: *const u8, ar: &ast::AstArena, eid: i64, tctx: &mut types::Ty
 
     return invalid_value()
 
-// 推断 let/var 初始值类型（用于 Copy vs Move 判定）
 fn infer_init_type(src: *const u8, ar: &ast::AstArena, eid: i64, tctx: &mut types::TypeContext, symtab: &symbols::SymbolTable, fb: &FnBuilder) -> i64:
     if eid < 0:
         return types::ty_invalid()
@@ -1100,7 +1080,6 @@ fn infer_init_type(src: *const u8, ar: &ast::AstArena, eid: i64, tctx: &mut type
             return symbols::sym_ret_type(symtab, nsid)
     return types::ty_invalid()
 
-// 降级语句至 CFG
 fn lower_stmt(src: *const u8, ar: &ast::AstArena, sid: i64, tctx: &mut types::TypeContext, symtab: &symbols::SymbolTable, fb: &mut FnBuilder, pc: &mut ProgramCFG):
     if sid < 0 or fb.cur_bb < 0:
         return
@@ -1188,7 +1167,6 @@ fn lower_stmt(src: *const u8, ar: &ast::AstArena, sid: i64, tctx: &mut types::Ty
         let _lsc = fb_push_scope(&mut (*fb), &mut (*pc), exit_bb, cond_bb, soff)
         lower_stmt(src, ar, ast::node_b(ar, sid), &mut (*tctx), symtab, &mut (*fb), &mut (*pc))
         fb_pop_scope(&mut (*fb), &mut (*pc), soff)
-        // 循环回边：body -> while.cond
         set_term_goto(&mut (*pc), fb.cur_bb, cond_bb, soff)
 
         fb.cur_bb = exit_bb
@@ -1219,7 +1197,6 @@ fn lower_stmt(src: *const u8, ar: &ast::AstArena, sid: i64, tctx: &mut types::Ty
         fb_emit_unwind_to(&(*fb), &mut (*pc), 0, soff)
         emit_stmt(&mut (*pc), fb.cur_bb, op_return(), rpid, 0, fb_cur_scope(&(*fb)), soff, 0, 0, invalid_place(), 0, rtmp)
         set_term_goto(&mut (*pc), fb.cur_bb, fb.exit_bb, soff)
-        // 后续紧跟的死代码落入显式 unreachable 块
         let unreach_bb = add_block(&mut (*pc), fb.fn_idx, lbl_unreachable())
         fb.cur_bb = unreach_bb
         return
@@ -1228,7 +1205,7 @@ fn lower_stmt(src: *const u8, ar: &ast::AstArena, sid: i64, tctx: &mut types::Ty
         let _et = lower_expr(src, ar, ast::node_a(ar, sid), &mut (*tctx), symtab, &mut (*fb), &mut (*pc))
         return
 
-// ==================== 10. 程序级所有权 CFG 入口 ====================
+// ============================================================
 
 pub fn build_program_cfg(src: *const u8, ar: &ast::AstArena, prog_id: i64, tctx: &mut types::TypeContext, symtab: &symbols::SymbolTable) -> ProgramCFG:
     var pc = program_cfg_new()
@@ -1259,7 +1236,6 @@ pub fn build_program_cfg(src: *const u8, ar: &ast::AstArena, prog_id: i64, tctx:
             var fb = fb_new(fidx, entry_bb, exit_bb)
             let _fsc = fb_push_scope(&mut fb, &mut pc, invalid_block(), invalid_block(), foff)
 
-            // 注册函数参数为已初始化的局部存储槽位
             let pst = ast::node_a(ar, decl) as u64
             let pcnt = ast::node_b(ar, decl) as u64
             var pi: u64 = 0
@@ -1268,7 +1244,6 @@ pub fn build_program_cfg(src: *const u8, ar: &ast::AstArena, prog_id: i64, tctx:
                 let poff = ast::node_off(ar, pnode)
                 let plen = ast::node_len(ar, pnode)
                 var pty = resolve_cfg_type(src, ar, ast::node_a(ar, pnode), &mut (*tctx), symtab)
-                // 泛型类型参数按非 Copy 移动语义建槽，从而在泛型函数体内检测 use-after-move
                 if pty == types::ty_invalid() and fn_gcnt > 0:
                     let pty_n = ast::node_a(ar, pnode)
                     if pty_n >= 0 and ast::node_kind(ar, pty_n) == ast::nk_type_named():
@@ -1287,7 +1262,6 @@ pub fn build_program_cfg(src: *const u8, ar: &ast::AstArena, prog_id: i64, tctx:
                 emit_stmt(&mut pc, fb.cur_bb, op_init_assign(), ppid, pty, fb_cur_scope(&fb), poff, 0, 0, invalid_place(), 0, 0)
                 pi = pi + 1
 
-            // 降级函数体语句块
             let body = ast::node_d(ar, decl)
             if body >= 0 and ast::node_kind(ar, body) == ast::nk_block():
                 let bst = ast::node_a(ar, body) as u64

@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """
-WON 无 Go 黄金测试执行器 (tests/golden/*)
+WON  Go  (tests/golden/*)
 
-使用自举编译器 wonc 编译并运行 tests/golden 下每个子目录中的 .won 测试程序，
-核对退出码为 0 且 stdout 与 expected.stdout 完全一致；可选启用 ASan+UBSan。
+ wonc  tests/golden  .won 
+ 0  stdout  expected.stdout  ASan+UBSan
 """
 
 from __future__ import annotations
@@ -114,8 +114,6 @@ def main() -> int:
                     continue
                 run_bin = asan_bin
                 if "phase6_python" in rel:
-                    # CPython 内部 pymalloc / immortal 对象在 Py_FinalizeEx 后有意保留内存，
-                    # 仅对嵌入式 CPython 测试关闭 LSan，仍保留完整 ASan 越界/UAF 与 UBSan 检测。
                     run_env["ASAN_OPTIONS"] = "detect_leaks=0"
 
             r = run_cmd([str(run_bin)], repo_root, run_env)

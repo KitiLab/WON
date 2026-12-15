@@ -6,11 +6,8 @@ import compiler::wonc::checker::checker
 import compiler::wonc::cfg::cfg
 import compiler::wonc::drop::drop
 
-// WON 自举后端无关类型化中间表示 (TIR) 降级与独立结构不变量验证器
-// 对齐 compiler/poc/internal/tir/{tir.go, verify.go} 与 internal/tir/lower，
-// 直接消费 WP5 (cfg::ProgramCFG) 与 WP7 (drop::DropPlan)，构建基本块/指令/析构表并验证所有 IR 不变量。
 
-// ==================== 1. TIR 指令操作码 ====================
+// ============================================================
 
 pub fn op_const_int() -> i64:
     return 1
@@ -43,7 +40,7 @@ pub fn op_return() -> i64:
 pub fn op_nop() -> i64:
     return 15
 
-// ==================== 2. TIR 基本块终结指令 ====================
+// ============================================================
 
 pub fn term_none() -> i64:
     return 0
@@ -56,7 +53,7 @@ pub fn term_return() -> i64:
 pub fn term_unreachable() -> i64:
     return 4
 
-// ==================== 3. TirProgram 平坦竞技场 ====================
+// ============================================================
 
 // funcs  (8 * i64): [ast_fn_id, name_off, name_len, ret_ty, entry_bb, exit_bb, blk_start, blk_count]
 // blocks (5 * i64): [fn_idx, label_kind, term_kind, inst_start, inst_count]
@@ -119,13 +116,11 @@ fn cfg_op_to_tir_op(cop: i64) -> i64:
         return op_cond_drop()
     return op_nop()
 
-// 从 CFG + DropPlan 降级构建真实后端无关 TIR
 pub fn lower_cfg_to_tir(ar: &ast::AstArena, pc: &cfg::ProgramCFG, dp: &drop::DropPlan, ownership_ok: bool, drop_ok: bool) -> TirProgram:
     var tp = tir_new(ownership_ok, drop_ok)
     tp.drop_count = dp.uncond_drops + dp.cond_drops
     tp.drop_flag_count = dp.drop_flags
 
-    // 拷贝全部控制流边
     var ei: i64 = 0
     while ei < pc.edge_count:
         let sbb = vec::i64buf_get(&(pc.edges), (ei * 2) as u64)
@@ -157,7 +152,6 @@ pub fn lower_cfg_to_tir(ar: &ast::AstArena, pc: &cfg::ProgramCFG, dp: &drop::Dro
             let tk = cfg::block_term_kind(pc, cbb)
             let inst_st = tp.inst_count
 
-            // 降级该基本块内的 CFG 语句为 TIR 指令
             var sid = cfg::block_stmt_head(pc, cbb)
             while sid >= 0:
                 let top = cfg_op_to_tir_op(cfg::stmt_kind(pc, sid))
@@ -170,7 +164,6 @@ pub fn lower_cfg_to_tir(ar: &ast::AstArena, pc: &cfg::ProgramCFG, dp: &drop::Dro
                     tp.inst_count = tp.inst_count + 1
                 sid = cfg::stmt_next(pc, sid)
 
-            // 在 exit 基本块注入该函数的确定性析构指令 (OpDrop / OpCondDrop)
             if cbb == exit_bb:
                 var di: i64 = 0
                 while di < dp.event_count:
@@ -209,7 +202,6 @@ pub fn lower_cfg_to_tir(ar: &ast::AstArena, pc: &cfg::ProgramCFG, dp: &drop::Dro
 
     return tp
 
-// 兼容旧签名的包装函数（无 CFG 时仅用于兼容）
 pub fn lower_to_tir(ar: &ast::AstArena, prog_id: i64, sem: &checker::SemanticResult) -> TirProgram:
     var tp = tir_new(sem.ownership_checked, sem.drop_elaborated)
     if prog_id < 0:
@@ -232,7 +224,7 @@ pub fn lower_to_tir(ar: &ast::AstArena, prog_id: i64, sem: &checker::SemanticRes
         i = i + 1
     return tp
 
-// ==================== 4. 独立 TIR 结构不变量验证器 ====================
+// ============================================================
 
 pub fn verify_tir(tp: &mut TirProgram, rep: &mut diag::DiagReport, allow_unverified_ownership: bool) -> bool:
     tp.verified = false
@@ -242,7 +234,6 @@ pub fn verify_tir(tp: &mut TirProgram, rep: &mut diag::DiagReport, allow_unverif
         diag::report_add_error(&mut (*rep), code.as_bytes().as_ptr(), code.len() as u64, msg.as_bytes().as_ptr(), msg.len() as u64, 1, 1)
         return false
 
-    // 不变量 1：每个函数必须至少有 entry 与 exit 两个基本块，且入口/出口块号在合法范围内
     var fi: u64 = 0
     while fi < tp.fn_count:
         let entry_bb = vec::i64buf_get(&(tp.funcs), fi * 8 + 4)
@@ -255,7 +246,6 @@ pub fn verify_tir(tp: &mut TirProgram, rep: &mut diag::DiagReport, allow_unverif
             return false
         fi = fi + 1
 
-    // 不变量 2：所有基本块必须具有已封口的合法终结指令 (非 TermNone)
     var bi: i64 = 0
     while bi < tp.block_count:
         let tk = vec::i64buf_get(&(tp.blocks), (bi * 5 + 2) as u64)
@@ -266,7 +256,6 @@ pub fn verify_tir(tp: &mut TirProgram, rep: &mut diag::DiagReport, allow_unverif
             return false
         bi = bi + 1
 
-    // 不变量 3：所有控制流边的源块与目标块必须在 [0, block_count) 范围内
     var ei: i64 = 0
     while ei < tp.edge_count:
         let sbb = vec::i64buf_get(&(tp.edges), (ei * 2) as u64)
@@ -278,7 +267,6 @@ pub fn verify_tir(tp: &mut TirProgram, rep: &mut diag::DiagReport, allow_unverif
             return false
         ei = ei + 1
 
-    // 不变量 4：所有权分析与确定性析构展开必须通过（Fail-Closed）
     if !tp.ownership_ok or !tp.drop_ok:
         if !allow_unverified_ownership:
             let code5 = "WON-OWN-000"
@@ -301,7 +289,6 @@ pub fn tir_free(tp: &mut TirProgram):
     tp.edge_count = 0
     tp.verified = false
 
-// 检查非 unit 函数体是否以隐式 if/else 结尾（无显式 return）导致 TIR 缺失 ReturnVal (WON-INT-001)
 fn first_code_line_tir(src: *const u8, max_off: u64) -> i32:
     var line: i32 = 1
     var i: u64 = 0

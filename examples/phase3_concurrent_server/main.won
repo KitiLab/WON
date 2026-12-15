@@ -3,7 +3,6 @@ import std::sync::sync
 import std::net::tcp
 import std::test::assert
 
-// Phase 3 示例应用：多线程并发 TCP Echo 工作服务端与客户端验证
 
 fn handle_client_worker(listen_fd: i64) -> i64:
     var cfd: i32 = -1

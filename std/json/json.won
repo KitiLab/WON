@@ -4,10 +4,8 @@ import std::core::memory
 import std::strings::string
 import std::strings::utf8
 
-// v1.3 完整 RFC 8259 JSON 解析器与序列化器 (std::json::json)
-// 采用 Arena 托管 DOM (JsonDoc) 与自动 LIFO Drop，支持任意嵌套对象/数组且零内存泄漏
 
-// ==================== 1. 节点类型常量与向后兼容辅助 ====================
+// ============================================================
 
 pub fn kind_null() -> i64:
     return 0
@@ -47,11 +45,8 @@ pub fn escaped_len(ptr: *const u8, len: u64) -> u64:
         i = i + 1
     return total
 
-// ==================== 2. Arena DOM 结构与自动 Drop ====================
+// ============================================================
 
-// nodes: 每节点 6 个 i64 [kind, val_a, val_b, first_child, last_child, count]
-// next_sibling: 每节点 1 个 i64 (数组链表下一节点索引，-1 表示结束)
-// entries: 每对象条目 4 个 i64 [key_off, key_len, val_node, next_entry]
 pub struct JsonDoc:
     pub var nodes: vec::I64Buf
     pub var next_sibling: vec::I64Buf
@@ -102,7 +97,7 @@ pub fn doc_set_root(doc: &mut JsonDoc, id: i64):
     doc.root = id
     return
 
-// ==================== 3. 节点构造与构建器 API ====================
+// ============================================================
 
 fn alloc_node(doc: &mut JsonDoc, k: i64, va: i64, vb: i64) -> i64:
     let id = doc.node_count
@@ -195,7 +190,7 @@ pub fn object_set(doc: &mut JsonDoc, obj_id: i64, key: &str, val_id: i64) -> boo
     let koff = push_arena_bytes(&mut (*doc), key.as_bytes().as_ptr(), klen)
     return object_add_entry_span(&mut (*doc), obj_id, koff, klen as i64, val_id)
 
-// ==================== 4. 节点查询 API ====================
+// ============================================================
 
 pub fn node_kind(doc: &JsonDoc, id: i64) -> i64:
     if id < 0 or id >= doc.node_count:
@@ -283,7 +278,7 @@ pub fn object_get(doc: &JsonDoc, obj_id: i64, key: &str) -> i64:
         cur = vec::i64buf_get(&(doc.entries), (cur * 4 + 3) as u64)
     return found
 
-// ==================== 5. 递归下降 RFC 8259 解析器 ====================
+// ============================================================
 
 struct JsonParser:
     var src: *const u8
@@ -575,7 +570,7 @@ pub fn parse_bytes(ptr: *const u8, len: u64) -> JsonDoc:
 pub fn parse(text: &str) -> JsonDoc:
     return parse_bytes(text.as_bytes().as_ptr(), text.len() as u64)
 
-// ==================== 6. RFC 8259 序列化器 ====================
+// ============================================================
 
 fn push_escaped_span(out: &mut string::String, ptr: *const u8, len: u64):
     let _ = string::string_push_byte(&mut (*out), 34 as u8)

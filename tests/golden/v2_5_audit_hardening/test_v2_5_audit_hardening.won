@@ -3,12 +3,6 @@ import std::strings::string
 import std::math::tensor
 import std::collections::hashmap
 
-// v2.5 审计加固黄金测试：
-// 1. UTF-8 过长编码/代理项/超范围字节拒绝
-// 2. f32_to_f16 NaN 保留（非 -inf）与最近偶数舍入
-// 3. HashMap[String, i64] 键哈希与相等比较
-// 4. impl Drop 与方法中 f"{self.id}" 指针接收者展开
-// 5. NLL 可变解引用释放、return *r 非逃逸、结构体字段部分移动
 
 struct AuditItem:
     id: i64
@@ -29,7 +23,6 @@ fn deref_copy_val() -> i32:
     return *r
 
 fn main() -> i32:
-    // 1. UTF-8 严格校验：拒绝过长编码、代理项与超 U+10FFFF
     let overlong3: [u8; 3] = [224 as u8, 128 as u8, 128 as u8]
     let surrogate: [u8; 3] = [237 as u8, 160 as u8, 128 as u8]
     let overlong4: [u8; 4] = [240 as u8, 128 as u8, 128 as u8, 128 as u8]
@@ -45,7 +38,6 @@ fn main() -> i32:
     else:
         return 1
 
-    // 2. f32_to_f16 NaN 保留（指数 0x1F 且尾数非零，非 0xFC00 -inf）
     let zero_f: f32 = 0.0 as f32
     let nan_f: f32 = zero_f / zero_f
     let nan_h = tensor::f32_to_f16(nan_f)
@@ -57,7 +49,6 @@ fn main() -> i32:
     else:
         return 2
 
-    // 3. HashMap[String, i64] 键哈希与查找
     var hm = HashMap[string::String, i64]::new()
     hm.insert(string::string_from("alpha"), 101)
     hm.insert(string::string_from("beta"), 202)
@@ -70,7 +61,6 @@ fn main() -> i32:
     else:
         return 3
 
-    // 4. NLL 可变解引用释放 + return *r + 结构体字段部分移动
     var nll_x: i32 = 1
     let nll_r = &mut nll_x
     *nll_r = 7
@@ -84,7 +74,6 @@ fn main() -> i32:
     else:
         return 4
 
-    // 5. impl Drop 中使用 f"{self.id}"（验证 self->id 展开）
     if true:
         let _it = AuditItem { id: 99 }
 

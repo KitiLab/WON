@@ -8,7 +8,6 @@ import compiler::wonc::ast::ast
 import compiler::wonc::types::types
 import compiler::wonc::checker::checker
 
-// Go 无关的黄金单元测试：验证 compiler/wonc/checker 的全量语义分析、正反向用例与 fail-closed 不变量
 
 fn print_ok(name: &str, cond: bool) -> i32:
     if cond:
@@ -37,7 +36,6 @@ fn code_matches(rep: &diag::DiagReport, expected: &str) -> bool:
         let cp = won_rt::won_rt_ptr_add(rep.pool.ptr as *mut unit, rep.first_code_off) as *const u8
         return utf8::bytes_equal(cp, rep.first_code_len, expected.as_bytes().as_ptr(), elen)
 
-// 运行完整自举前端流水线 (tokenize -> parse_program -> check_program) 并核对是否无错
 fn check_valid(code: &str) -> bool:
     let src: *const u8 = code.as_bytes().as_ptr()
     let slen = code.len() as u64
@@ -53,7 +51,6 @@ fn check_valid(code: &str) -> bool:
     diag::report_free(&mut rep)
     return ok
 
-// 运行完整自举前端流水线并核对首个诊断码精确匹配
 fn check_err(code: &str, expected_code: &str) -> bool:
     let src: *const u8 = code.as_bytes().as_ptr()
     let slen = code.len() as u64
@@ -72,7 +69,6 @@ fn check_err(code: &str, expected_code: &str) -> bool:
 pub fn main() -> i32:
     var failures: i32 = 0
 
-    // 1. 正向测试：合法函数、控制流、十六进制/128位边界字面量、unsafe 解引用、穷尽 match 与 ? 传播
     failures = failures + print_ok("checker.valid_basic_fn", check_valid("fn add(a: i32, b: i32) -> i32:\n    return a + b\nfn main() -> i32:\n    return add(1, 2)\n"))
     failures = failures + print_ok("checker.valid_hex_and_u128_max", check_valid("fn main():\n    let a: u128 = 340282366920938463463374607431768211455\n    let b: i128 = -170141183460469231731687303715884105728\n    let c: u128 = 0xffffffffffffffffffffffffffffffff\n    let d: i8 = -128\n"))
     failures = failures + print_ok("checker.valid_unsafe_raw_ptr_deref", check_valid("fn read_p(p: *const i32) -> i32:\n    unsafe:\n        return *p\n"))
@@ -81,16 +77,13 @@ pub fn main() -> i32:
     failures = failures + print_ok("checker.valid_struct_mut_field", check_valid("struct Counter:\n    var n: i32\nfn main():\n    var c = Counter { n: 0 }\n    c.n = 1\n"))
     failures = failures + print_ok("checker.valid_mutable_var_assign", check_valid("fn main():\n    var x: i32 = 1\n    x = 2\n"))
 
-    // 2. 负向测试：名称解析与重复定义 (WON-NAM-001 / 002 / 003)
     failures = failures + print_ok("checker.err_undefined_ident", check_err("fn main() -> i32:\n    return missing_var\n", "WON-NAM-001"))
     failures = failures + print_ok("checker.err_duplicate_decl", check_err("fn foo():\n    return\nfn foo():\n    return\n", "WON-NAM-002"))
     failures = failures + print_ok("checker.err_unknown_type", check_err("fn bad(x: GhostType):\n    return\n", "WON-NAM-003"))
 
-    // 3. 负向测试：可变性与安全边界 (WON-MUT-001 / WON-SEC-002)
     failures = failures + print_ok("checker.err_assign_immutable_let", check_err("fn main():\n    let x: i32 = 1\n    x = 2\n", "WON-MUT-001"))
     failures = failures + print_ok("checker.err_raw_ptr_deref_outside_unsafe", check_err("fn bad(p: *const i32) -> i32:\n    return *p\n", "WON-SEC-002"))
 
-    // 4. 负向测试：类型与边界检查 (WON-TYP-001 / 002 / 003 / 006)
     failures = failures + print_ok("checker.err_non_bool_if_cond", check_err("fn main():\n    if 42:\n        return\n", "WON-TYP-002"))
     failures = failures + print_ok("checker.err_i8_overflow", check_err("fn main():\n    let x: i8 = 128\n", "WON-TYP-003"))
     failures = failures + print_ok("checker.err_u128_overflow", check_err("fn main():\n    let x: u128 = 340282366920938463463374607431768211456\n", "WON-TYP-003"))
@@ -98,12 +91,10 @@ pub fn main() -> i32:
     failures = failures + print_ok("checker.err_invalid_method_args", check_err("fn main():\n    let s: &str = \"hi\"\n    let n = s.len(1)\n", "WON-TYP-001"))
     failures = failures + print_ok("checker.err_unsized_str_param", check_err("fn bad(s: str):\n    return\n", "WON-TYP-006"))
 
-    // 5. 负向测试：ADT 结构体字段与可变性 (WON-ADT-001 / 002 / 004)
     failures = failures + print_ok("checker.err_unknown_struct_field", check_err("struct Pt:\n    x: i32\nfn main():\n    let p = Pt { x: 1 }\n    let z = p.nope\n", "WON-ADT-001"))
     failures = failures + print_ok("checker.err_missing_struct_field", check_err("struct Pt:\n    x: i32\n    y: i32\nfn main():\n    let p = Pt { x: 1 }\n", "WON-ADT-002"))
     failures = failures + print_ok("checker.err_immutable_struct_field_assign", check_err("struct Pt:\n    x: i32\nfn main():\n    var p = Pt { x: 1 }\n    p.x = 2\n", "WON-ADT-004"))
 
-    // 6. 负向测试：模式匹配与 ? 错误传播 (WON-MAT-001 / 003 / WON-ERR-001)
     failures = failures + print_ok("checker.err_non_exhaustive_match", check_err("enum Color:\n    Red\n    Blue\nfn f(c: Color) -> i32:\n    return match c:\n        Color::Red => 1\n", "WON-MAT-001"))
     failures = failures + print_ok("checker.err_match_incompatible_join", check_err("fn f(b: bool) -> i32:\n    return match b:\n        true => 1\n        false => \"no\"\n", "WON-MAT-003"))
     failures = failures + print_ok("checker.err_try_mismatched_error", check_err("fn a() -> Result[i32, i32]:\n    return Result::Err(1)\nfn b() -> Result[i32, bool]:\n    let v = a()?\n    return Result::Ok(v)\n", "WON-ERR-001"))

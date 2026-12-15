@@ -5,7 +5,6 @@ fn main() -> i32:
     let input_len: u64 = 1048576
     var input_buf: [u8; 1048576] = [0; 1048576]
 
-    # 1. 加载 1MB 测试载荷到内存中（不计入循环计时）
     unsafe:
         payload::load_benchmark_payload(
             "benchmarks/phase0/payloads/payload_1mb.txt",
@@ -19,7 +18,6 @@ fn main() -> i32:
     var iter: i32 = 0
     let max_iter: i32 = 50
 
-    # 2. 执行 50 次完整压缩与解压缩基准测试循环
     while iter < max_iter:
         var comp_len: u64 = 1052672
         let c_status = unsafe:
@@ -46,7 +44,6 @@ fn main() -> i32:
         if decomp_len != input_len:
             return 3
 
-        # 验证解压数据与原始输入逐字节严格相等
         let is_eq = unsafe:
             bytes_equal(input_buf.as_ptr(), decomp_buf.as_ptr(), input_len)
         if !is_eq:

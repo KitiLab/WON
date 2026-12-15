@@ -3,9 +3,6 @@
 
 /*
  * WON v1.3 Official SQLite3 C-API Runtime Binding
- * 支持两种模式：
- *   1. 默认模式：同进程 dlopen 加载宿主 libsqlite3（跨 Linux/macOS 零额外链接参数）；
- *   2. 直接头文件模式 (-DWON_SQLITE_DIRECT)：直接 #include <sqlite3.h> 并链接 -lsqlite3。
  */
 
 #include <stdbool.h>

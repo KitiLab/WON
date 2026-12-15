@@ -1,14 +1,4 @@
 #!/usr/bin/env bash
-# WON 一键全门禁验证脚本 (100% 无 Go 自举，支持 macOS 与 Linux，任意失败即返回非零退出码)
-# 运行项：
-#   1. 纯 C11 种子冷启动自举 (bootstrap/seed/wonc.won.c -> wonc_seed -> Stage 2 -> Stage 3 C11 逐字节收敛)
-#   2. 18 套无 Go 黄金单元测试 (native + ASan+UBSan，含 Phase 6 嵌入式 CPython)
-#   3. 自举编译器冒烟/回归/ASan+UBSan 测试套件 (tools/run_selfhosted_tests.py --asan)
-#   4. Phase 3 WON CLI / LSP / AI 测试套件 (tools/test_won_cli.py)
-#   5. Markdown 相对链接校验 (tools/check_markdown_links.py)
-#   6. Phase 4 安全审计、加固构建、ASan+UBSan 前端模糊测试与 TSan 并发零竞争校验 (tests/fuzz/run_fuzz.py)
-#   7. Phase 5 v1.0.0 单二进制发行包构建与离线隔离构建运行校验 (tools/package_release.py --verify)
-#   8. Phase 6 嵌入式 CPython 零拷贝示例 (默认同进程 dlopen + 直接 <Python.h> 头文件编译运行)
 
 set -euo pipefail
 

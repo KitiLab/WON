@@ -1,7 +1,5 @@
 #import <won_rt.h>
 
-// WON v2.3 纳秒级线性区域分配器 (Bump Arena Allocator)
-// O(1) 指针递增分配 (~1-3 ns) 与 O(1) 批量重置，避免高频 malloc/free 开销
 
 pub struct Arena:
     var handle: *mut unit

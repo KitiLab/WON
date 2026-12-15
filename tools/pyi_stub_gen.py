@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""v2.0 Embedded Python v2 `.pyi` 类型存根自动生成工具 (tools/pyi_stub_gen.py)。
+"""v2.0 Embedded Python v2 `.pyi` stub generator (tools/pyi_stub_gen.py).
 
-解析标准 Python `.pyi` 类型存根文件，生成强类型的 WON 嵌入式 CPython 包装模块。
+Parses Python `.pyi` type stubs and emits strongly typed WON embedded CPython wrappers.
 """
 
 from __future__ import annotations
@@ -31,7 +31,7 @@ def generate_won_from_pyi(pyi_path: Path, module_name: str) -> str:
         "import std::python::cpython",
         "import std::strings::string",
         "",
-        f"// 由 tools/pyi_stub_gen.py 从 {pyi_path.name} 自动生成的强类型 WON Python 包装层",
+        f"// Auto-generated strongly typed WON Python wrapper from {pyi_path.name} via tools/pyi_stub_gen.py",
         "",
     ]
     fn_count = 0

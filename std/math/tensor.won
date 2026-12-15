@@ -1,7 +1,5 @@
 #import <won_rt.h>
 
-// WON v3.0.0 硬件加速 SIMD 张量与 AI 数值原语 (std::math::tensor)
-// 自动使用 x86_64 AVX2/FMA、Apple Silicon ARM64 NEON 或 4 路展开标量路径
 
 pub fn f32_to_bf16(v: f32) -> u16:
     var h: u16 = 0 as u16

@@ -1,7 +1,6 @@
 #import <won_bridge_cpp_math.h>
 import std::collections::vec
 
-// WON Bridge v1 安全包装层：调用原生 C++17 数学库 (0 unsafe 暴露给调用方)
 
 pub fn weighted_sum(n: i64) -> i64:
     var out: i64 = 0

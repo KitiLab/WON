@@ -1,7 +1,6 @@
 import std::collections::vec
 import std::python::cpython
 
-// v1.5 旗舰示例 3：WON + 零拷贝嵌入式 CPython / NumPy 数值流水线
 
 fn main() -> i32:
     if not cpython::init():
@@ -18,7 +17,6 @@ fn main() -> i32:
         vec::i64buf_free(&mut signal)
         return 2
 
-    // 在进程内通过 PyMemoryView 零拷贝视图计算加权变换（自动适配已安装 NumPy 或纯 Python）
     let py_code = "view = won_signal.cast('q')\nfor idx in range(len(view)):\n    view[idx] = view[idx] * 3 + 1\n"
     let r1 = cpython::run(py_code)
     let py_sum = cpython::eval_i64("sum(view)", 0)

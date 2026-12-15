@@ -10,8 +10,6 @@ import compiler::wonc::symbols::symbols
 import compiler::wonc::checker::checker
 import compiler::wonc::cfg::cfg
 
-// Go 无关的黄金单元测试：验证 compiler/wonc/cfg 的 Place 投影重叠代数与 AST->Ownership CFG 降级不变量
-// 对应 compiler/poc/internal/cfg/place.go 与 cfg_test.go
 
 fn print_ok(name: &str, cond: bool) -> i32:
     if cond:
@@ -30,7 +28,6 @@ fn print_ok(name: &str, cond: bool) -> i32:
         won_rt::won_rt_write_stdout(nl2.as_bytes().as_ptr(), nl2.len() as u64)
     return 1
 
-// 辅助：查找函数中是否存在带指定投影数量的 OpMove 语句
 fn has_projected_move(pc: &cfg::ProgramCFG, fidx: i64, want_projs: i64) -> bool:
     let bst = cfg::func_block_start(pc, fidx)
     let bcnt = cfg::func_block_count(pc, fidx)
@@ -46,7 +43,6 @@ fn has_projected_move(pc: &cfg::ProgramCFG, fidx: i64, want_projs: i64) -> bool:
         bi = bi + 1
     return false
 
-// 辅助：查找函数中是否存在有效 parent_place 与 loan_id 的 OpReborrow 语句
 fn has_valid_reborrow(pc: &cfg::ProgramCFG, fidx: i64) -> bool:
     let bst = cfg::func_block_start(pc, fidx)
     let bcnt = cfg::func_block_count(pc, fidx)
@@ -64,7 +60,7 @@ fn has_valid_reborrow(pc: &cfg::ProgramCFG, fidx: i64) -> bool:
 pub fn main() -> i32:
     var failures: i32 = 0
 
-    // ==================== 1. Place 与投影重叠代数测试 ====================
+    // ============================================================
     var pc0 = cfg::program_cfg_new()
     let p_root1 = cfg::place_new_root(&mut pc0, 10, 1, true, false, 0)
     let p_root2 = cfg::place_new_root(&mut pc0, 20, 1, false, false, 0)
@@ -94,7 +90,7 @@ pub fn main() -> i32:
     failures = failures + print_ok("place.overlaps_dyn_and_const_idx", cfg::place_overlaps(&pc0, p_didx, p_cidx0))
     cfg::program_cfg_free(&mut pc0)
 
-    // ==================== 2. 分支、循环回边、早退、不可达块与确定性 ====================
+    // ============================================================
     let src1 = "fn branch_and_loop(cond: bool, limit: i32) -> i32:\n    var acc: i32 = 0\n    if cond:\n        var inner: i32 = 1\n        acc = acc + inner\n    else:\n        return 42\n    while acc < limit:\n        acc = acc + 1\n        if acc == 3:\n            break\n    return acc\n    let dead: i32 = 99\n"
     let s1_ptr: *const u8 = src1.as_bytes().as_ptr()
     let s1_len = src1.len() as u64
@@ -120,7 +116,7 @@ pub fn main() -> i32:
     lexer::ts_free(&mut (p1.ts))
     diag::report_free(&mut rep1)
 
-    // ==================== 3. Copy vs Move、字段投影 Move、借用与重借用 ====================
+    // ============================================================
     let src2 = "struct BoxVal:\n    v: i32\nstruct PairBox:\n    a: BoxVal\n    b: BoxVal\nfn test_copy(x: i32) -> i32:\n    let y = x\n    return y\nfn test_move_field(p: PairBox) -> BoxVal:\n    let first = p.a\n    return first\nfn test_borrows(r: &i32) -> i32:\n    var x: i32 = 10\n    let s = &x\n    let m = &mut x\n    let rb = &*r\n    return *rb\n"
     let s2_ptr: *const u8 = src2.as_bytes().as_ptr()
     let s2_len = src2.len() as u64
@@ -143,7 +139,7 @@ pub fn main() -> i32:
     lexer::ts_free(&mut (p2.ts))
     diag::report_free(&mut rep2)
 
-    // ==================== 4. 短路求值、match 多路分支与 ? 早退 ====================
+    // ============================================================
     let src3 = "fn step(x: i32) -> Result[i32, i32]:\n    return Result::Ok(x)\nfn flow(a: bool, b: bool, opt: Option[i32]) -> Result[i32, i32]:\n    if a and b:\n        let v = step(1)?\n        return Result::Ok(v)\n    let m = match opt:\n        Option::Some(n) => n\n        Option::None => 0\n    return Result::Ok(m)\n"
     let s3_ptr: *const u8 = src3.as_bytes().as_ptr()
     let s3_len = src3.len() as u64

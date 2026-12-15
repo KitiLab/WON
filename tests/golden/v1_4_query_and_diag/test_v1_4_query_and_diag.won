@@ -14,7 +14,6 @@ import compiler::wonc::tir::tir
 import compiler::wonc::toolchain::driver
 import compiler::wonc::codegen::c11
 
-// v1.4 黄金测试：DWARF #line 调试源码映射、AST 符号行号查询与原生 CLI 原语
 
 fn main() -> i32:
     var fail: i32 = 0

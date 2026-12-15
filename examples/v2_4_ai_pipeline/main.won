@@ -6,11 +6,6 @@ import std::mem::arena
 import std::crypto::sha256
 import std::collections::vec
 
-// WON v2.4 端到端 AI 推理与事件管道示例：
-// 1. 使用 Arena 临时缓冲区与 bf16/f16 量化原语压缩嵌入向量
-// 2. 使用 f64 点积与余弦相似度筛选最相近候选项（返回泛型 Option[MatchResult]）
-// 3. 通过 DLPack v1.0 零拷贝句柄导出 bf16 张量供 PyTorch/JAX/NumPy 消费
-// 4. 通过 Mutex.with_lock 闭包内嵌套控制流聚合批处理统计，并经 POSIX Poll 事件管道通知就绪
 
 struct MatchResult:
     doc_id: i64
@@ -29,7 +24,6 @@ fn extract_doc_id(res: Option[MatchResult]) -> i64:
         Option::None => -1
 
 fn main() -> i32:
-    // 1. 嵌入向量余弦相似度检索
     let query: [f64; 4] = [0.8, 0.2, 0.5, 0.1]
     let doc_a: [f64; 4] = [0.79, 0.21, 0.49, 0.11]
     let doc_b: [f64; 4] = [0.1, 0.9, 0.1, 0.8]
@@ -42,7 +36,6 @@ fn main() -> i32:
     let best = select_best(sim_a, sim_b)
     let best_id = extract_doc_id(best)
 
-    // 2. bf16 量化并通过 DLPack v1.0 零拷贝句柄导出
     let q_bf16: [u16; 4] = [
         tensor::f32_to_bf16(0.8 as f32),
         tensor::f32_to_bf16(0.2 as f32),
@@ -55,7 +48,6 @@ fn main() -> i32:
     let bits = dlpack::dtype_bits(&dl)
     dlpack::release(&mut dl)
 
-    // 3. Mutex.with_lock 闭包内嵌套控制流聚合有效批次计数
     let stats = Mutex[i64]::new(0)
     stats.with_lock(|count: &mut i64|:
         for step in 0..4:
@@ -64,7 +56,6 @@ fn main() -> i32:
     )
     let processed = stats.with_lock(|count: &mut i64| *count)
 
-    // 4. 非阻塞 POSIX Poll 事件管道信号通知
     var rfd: i32 = -1
     var wfd: i32 = -1
     if !poller::pipe_pair(&mut rfd, &mut wfd):
@@ -78,7 +69,6 @@ fn main() -> i32:
     poller::fd_close(rfd)
     poller::fd_close(wfd)
 
-    // 5. Arena 临时缓冲与 SHA-256 摘要校验
     var ar = arena::arena_new(4096 as u64)
     let _scratch = arena::arena_alloc(&mut ar, 128 as u64, 8 as u64)
     arena::arena_free(&mut ar)

@@ -1,6 +1,5 @@
 import std::strings::string
 
-// WON v1.1 开发者体验示例：简洁语法、f-string、范围循环与自动 Drop String
 
 fn sum_numbers(limit: i64) -> i64:
     var total: i64 = 0

@@ -3,7 +3,6 @@ import std::sync::spsc
 import std::crypto::sha256
 import std::strings::string
 
-// v2.3 黄金测试：tagged-union 枚举、&str 切片/索引、一等公民 f-string、Arena、SPSC、SHA-256
 
 struct BigPayload:
     a: i64

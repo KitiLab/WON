@@ -3,7 +3,6 @@ import std::collections::vec
 import std::collections::hashmap
 import std::time::time
 
-// WON v2.6 基准测试内核（纯 WON 实现，无 C 快捷路径）：fib_30, fnv1a_5m, array_sum_2m, hashmap_100k
 
 fn fib(n: i64) -> i64:
     if n <= 1:

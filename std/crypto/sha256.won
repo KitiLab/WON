@@ -2,7 +2,6 @@
 import std::collections::vec
 import std::strings::string
 
-// WON v2.3 纯 WON 实现的 FIPS 180-4 SHA-256 密码学摘要库 (std::crypto::sha256)
 
 fn mask32(x: u64) -> u64:
     return x & 4294967295

@@ -6,7 +6,6 @@ import std::sync::sync
 import bindings::sqlite::sqlite
 import bindings::libcurl::curl
 
-// v1.3 旗舰示例：并发 HTTP/1.1 + SQLite JSON API 服务，并同时以 std::net::http 与 bindings::libcurl 端到端校验
 
 fn api_server_worker(listen_fd: i64) -> i64:
     let db = sqlite::open(":memory:")
@@ -14,7 +13,6 @@ fn api_server_worker(listen_fd: i64) -> i64:
         return 1
     let _ = sqlite::exec(&db, "CREATE TABLE tasks (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL);")
     let l = tcp::TcpListener { fd: listen_fd as i32, port: 0 }
-    // 处理 2 个请求：1) POST /tasks 写入 SQLite；2) GET /tasks 查询列表
     for step in 0..2:
         let cfd = tcp::tcp_accept(&l)
         if cfd < 0:
@@ -72,9 +70,7 @@ fn main() -> i32:
     scope s:
         s.spawn:
             let _ = api_server_worker(lfd)
-        // 1. 使用内置零依赖 std::net::http 发送 POST /tasks
         r1 = http::http_post_json("127.0.0.1", port, "/tasks", "{\"title\":\"ship_won_v1_3\"}")
-        // 2. 使用官方 bindings::libcurl 发送 GET /tasks
         r2 = curl::get(&client, url.as_str())
     tcp::tcp_close(listener.fd)
     println(f"api_demo: post={r1.status} get={r2.status} list={r2.body.as_str()}")

@@ -6,8 +6,6 @@ import std::env::env
 import std::io::stdio
 import std::crypto::sha256
 
-// WON v1.4 原生统一命令行工具 (compiler/won/main.won)
-// 零 Python / 零 Go 运行时依赖，单一原生二进制驱动编译器、AI 修复闭环、JSON-RPC 与 LSP。
 
 struct ExecRes:
     var out: string::String
@@ -89,7 +87,6 @@ fn resolve_wonc() -> string::String:
         return s
     env::env_free(&mut ev)
 
-    // 优先检查与当前 `won` 同目录下的 `wonc`
     let self_path = arg_str(0)
     var last_slash: i64 = -1
     var i: u64 = 0
@@ -307,8 +304,6 @@ fn cmd_run(argc: i32) -> i64:
     let _ = fs::remove(tmp_bin.as_str())
     return rr.exit_code
 
-// v2.3 测试发现与运行器: won test [file.won]
-// 自动扫描 `fn test_<name>()`（若文件无 `fn main()` 则自动生成测试入口并输出 PASS 汇总）
 fn cmd_test(argc: i32) -> i64:
     var target = string::string_from("src/main.won")
     if argc >= 3:
@@ -318,7 +313,6 @@ fn cmd_test(argc: i32) -> i64:
     let src = fs::read_to_string(target.as_str())
     if string::string_contains(&src, "fn main("):
         return cmd_run(argc)
-    // 扫描所有 `fn test_<name>(` 测试函数
     var test_calls = string::string_new()
     var test_cnt: i64 = 0
     var pos: u64 = 0
@@ -404,7 +398,6 @@ fn format_won_source(src: &string::String) -> string::String:
             i = i + 1
             continue
         if b == 10 or i == src.len:
-            // 去除行尾空白
             var trimmed_len = line.len
             while trimmed_len > 0:
                 var lb: u8 = 0
@@ -422,7 +415,6 @@ fn format_won_source(src: &string::String) -> string::String:
         else:
             string::string_push_byte(&mut line, b)
         i = i + 1
-    // 移除末尾多余空行，仅保留单个换行符
     while out.len >= 2:
         var b1: u8 = 0
         var b2: u8 = 0
@@ -700,7 +692,6 @@ fn json_extract_str(json: &string::String, key: &str) -> string::String:
         i = i + 1
     return res
 
-// v1.4 AI-Repair: 将第 target_line 行的未受保护 FFI 语句包裹进 `unsafe:` 块
 fn wrap_line_in_unsafe(src: &string::String, target_line: i64) -> string::String:
     var out = string::string_new()
     var cur_line: i64 = 1
@@ -714,7 +705,6 @@ fn wrap_line_in_unsafe(src: &string::String, target_line: i64) -> string::String
         if b == 10 or i == src.len:
             let llen = i - lstart
             if cur_line == target_line and llen > 0:
-                // 计算原始缩进
                 var ind: u64 = 0
                 while ind < llen:
                     var ib: u8 = 0
@@ -897,7 +887,6 @@ fn fnv1a_hash_str(s: &string::String) -> u64:
         i = i + 1
     return h
 
-// v2.0 原生包管理器: won add <pkg> [--path=...] [--version=...] [--caps=io,ffi]
 fn has_unsafe_toml_char(s: &string::String) -> bool:
     var i: u64 = 0
     while i < s.len:
@@ -947,7 +936,6 @@ fn cmd_add(argc: i32) -> i64:
         elif string::string_starts_with(&a, "--registry="):
             reg_dir = string::string_from_bytes(unsafe_ptr_add(a.ptr as *const u8, 11), a.len - 11)
         i = i + 1
-    // v3.0.0: 稀疏注册表 SemVer 解析（读取 <registry>/index/<pkg>.json）
     if reg_dir.len > 0:
         var idx_path = string::string_from(reg_dir.as_str())
         string::string_push_str(&mut idx_path, "/index/")
@@ -959,7 +947,6 @@ fn cmd_add(argc: i32) -> i64:
         let idx_doc = fs::read_to_string(idx_path.as_str())
         let reg_ver = json_extract_str(&idx_doc, "vers")
         if reg_ver.len > 0:
-            // 支持 ^major.x 前缀匹配或精确版本解析
             if ver.len > 0 and string::string_starts_with(&ver, "^"):
                 let req_body = string::string_from_bytes(unsafe_ptr_add(ver.ptr as *const u8, 1), ver.len - 1)
                 var dot_i: u64 = 0
@@ -1009,7 +996,6 @@ fn cmd_add(argc: i32) -> i64:
     string::string_push_str(&mut toml_cur, "\n")
     let _ = fs::write_string(toml_path.as_str(), toml_cur.as_str())
 
-    // 计算确定性完整性哈希并写入 won.lock
     var hash_input = string::string_from(pkg.as_str())
     string::string_push_str(&mut hash_input, "@")
     string::string_push_str(&mut hash_input, ver.as_str())
@@ -1059,7 +1045,6 @@ fn cmd_add(argc: i32) -> i64:
     return 0
 
 
-// v3.0.0 稀疏包注册表发布: won publish [--registry=<dir>] [--dir=<dir>] [--format=json]
 fn toml_extract_quoted(doc: &string::String, key: &str) -> string::String:
     var pos: u64 = 0
     while pos < doc.len:
@@ -1192,7 +1177,6 @@ fn cmd_update(argc: i32) -> i64:
         println(f"won update: verified {lock_path.as_str()} (sha256={lock_sha.as_str()})")
     return 0
 
-// v2.0 依赖能力合规审计: won audit-caps [dir] [--format=json]
 fn cmd_audit_caps(argc: i32) -> i64:
     var dir = string::string_from(".")
     var i: i32 = 2
@@ -1214,8 +1198,6 @@ fn cmd_audit_caps(argc: i32) -> i64:
     var lock_s = string::string_new()
     if lock_ok:
         lock_s = fs::read_to_string(lock_path.as_str())
-    // 检查是否存在未在 allow 列表声明的高危 net/proc 能力
-    // 仅检查 [capabilities] 区块（[dependencies] 之前）的 allow 列表
     var cap_section = string::string_new()
     var ci: u64 = 0
     while ci < toml_s.len:
@@ -1243,7 +1225,6 @@ fn cmd_audit_caps(argc: i32) -> i64:
     let hf2 = string::string_contains(&lock_s, ",fs_write")
     let hf3 = string::string_contains(&lock_s, ", fs_write")
     let dep_needs_fsw = hf1 or hf2 or hf3
-    // v2.4: 校验 won.lock 中声明的 integrity_sha256 字段是否为合法 64 位小写十六进制摘要
     var integrity_ok = true
     if lock_ok and lock_s.len > 20:
         var li: u64 = 0

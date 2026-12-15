@@ -1,9 +1,5 @@
 name: macOS ARM64 Advisory (macos-15)
 
-# GitHub 托管 macOS ARM64 runner 容量长期受限：排队 15 分钟仍无法分配时任务直接 cancelled，
-# 使 main 的推送到 PR 门禁随机变红。因此 macOS ARM64 从阻塞门禁中移出：
-#   - ARM64 语义/自举正确性由 ci.yml 的 ubuntu-24.04-arm 强制执行；
-#   - macOS ARM64 平台差异以每日定时 + 手动触发方式做咨询性回归，不影响 main 门禁结论。
 
 on:
   schedule:

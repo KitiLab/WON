@@ -13,7 +13,6 @@ import compiler::wonc::tir::tir
 import compiler::wonc::toolchain::driver
 import compiler::wonc::codegen::c11
 
-// Go-Free 黄金测试集 (WP9): 验证 L2 结构体布局计算、_Static_assert 生成与 WON-GEN-002 128 位门禁
 
 fn print_ok(name: &str, ok: bool) -> i32:
     if ok:
@@ -58,7 +57,6 @@ fn code_matches(rep: &diag::DiagReport, expected: &str) -> bool:
 fn main() -> i32:
     var failures: i32 = 0
 
-    // 1. L2 ABI 布局计算 (含填充对齐与嵌套结构体) + _Static_assert 生成
     let src = "struct Inner:\n    a: u8\n    b: i64\nstruct Outer:\n    x: Inner\n    y: i32\nfn main() -> i32:\n    return 0\n"
     var rep = diag::report_new()
     var ts = lexer::tokenize(src.as_bytes().as_ptr(), src.len() as u64, &mut rep)
@@ -96,7 +94,6 @@ fn main() -> i32:
     lexer::ts_free(&mut (p.ts))
     diag::report_free(&mut rep)
 
-    // 2. 负向测试: WON-GEN-002 拒绝 i128 降级到可移植 C11
     let s128 = "fn f(x: i128) -> i64:\n    return 0\n"
     var r2 = diag::report_new()
     var ts2 = lexer::tokenize(s128.as_bytes().as_ptr(), s128.len() as u64, &mut r2)
@@ -108,7 +105,6 @@ fn main() -> i32:
     lexer::ts_free(&mut (p2.ts))
     diag::report_free(&mut r2)
 
-    // 3. 负向测试: WON-GEN-002 拒绝 u128 降级到可移植 C11
     let su128 = "struct Big:\n    v: u128\nfn main() -> i32:\n    return 0\n"
     var r3 = diag::report_new()
     var ts3 = lexer::tokenize(su128.as_bytes().as_ptr(), su128.len() as u64, &mut r3)

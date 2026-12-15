@@ -5,11 +5,9 @@ fn main() -> i32:
     let input_bytes = message.as_bytes()
     let input_len: u64 = 48
 
-    # 故意引入缺陷：compressed_buf 应为可变变量 (var)，但此处声明为不可变 (let)
     let compressed_buf: [u8; 256] = [0; 256]
     var compressed_len: u64 = 256
 
-    # 在借用可变指针时将触发 WON-MUT-001 诊断错误并提供自动替换 let -> var 修复建议
     let compress_status = unsafe:
         zlib::compress(
             compressed_buf.as_mut_ptr(),

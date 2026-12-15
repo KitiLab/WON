@@ -90,8 +90,6 @@ jobs:
   publish:
     name: Publish GitHub Release
     needs: build
-    # 即使 advisory 平台（macos-arm64）因托管 runner 容量被 cancelled，也必须照常发布核心平台产物；
-    # 核心三平台缺失时由下面的 "Require core platform bundles" 步骤显式失败。
     if: always() && !cancelled()
     runs-on: ubuntu-latest
     steps:

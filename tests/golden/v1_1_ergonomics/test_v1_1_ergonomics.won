@@ -1,9 +1,6 @@
 import std::strings::string
 import std::env::env
 
-// v1.1 开发者体验与语法人体工程学黄金测试套件
-// 覆盖: 范围循环(.. / ..=)、not 关键字、可复用 _ 丢弃、多态 print/println、
-//       零分配 f-string、Option/Result 辅助方法、拥有所有权的 String 与自动 Drop、多行调用
 
 fn sum_inclusive(n: i64) -> i64:
     var total: i64 = 0
@@ -53,7 +50,6 @@ fn test_owned_string_auto_drop():
     println(f"concat={ab.as_str()} eq={eq_ok}")
 
 fn main():
-    // 1. 范围循环与多行函数调用
     let s1 = sum_inclusive(10)
     let s2 = sum_exclusive(5)
     let ml = add3(
@@ -63,14 +59,12 @@ fn main():
     )
     println(f"ranges: 1..=10={s1}, 0..5={s2}, multiline={ml}")
 
-    // 2. not 关键字与可复用 _ 丢弃
     let flag = false
     let inv = not flag
     let _ = sum_exclusive(3)
     let _ = sum_inclusive(3)
     println(f"not_false={inv}")
 
-    // 3. 多态 print / println 与 f-string 转义花括号
     print("poly: ")
     print(123)
     print(" ")
@@ -81,7 +75,6 @@ fn main():
     let name = "WON"
     println(f"greeting: Hello, {name}! {{braces}}")
 
-    // 4. Option / Result 辅助方法
     let o1 = maybe_val(true)
     let o2 = maybe_val(false)
     let r1 = divide_check(true)
@@ -89,10 +82,8 @@ fn main():
     println(f"opt: {o1.is_some()},{o1.unwrap_or(0)},{o2.is_none()},{o2.unwrap_or(99)}")
     println(f"res: {r1.is_ok()},{r1.unwrap_or(0)},{r2.is_err()},{r2.unwrap_or(-1)}")
 
-    // 5. 拥有所有权的 String 与自动 LIFO Drop（ASan 零泄漏）
     test_owned_string_auto_drop()
 
-    // 6. CLI 参数访问
     let argc = env::env_argc()
     let arg0_len = env::env_arg_len(0)
     let has_argv = argc >= 1 and arg0_len > 0

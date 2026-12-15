@@ -32,7 +32,6 @@ fn main() -> i32 {
     let input_bytes = message.as_bytes();
     let input_len: u64 = 57;
 
-    // 1. 调用 compressBound 获取充足的压缩缓冲区上限容量并做边界防护
     let max_bound = unsafe {
         zlib::compressBound(input_len)
     };
@@ -45,7 +44,6 @@ fn main() -> i32 {
     let mut compressed_buf: [u8; 256] = [0; 256];
     let mut compressed_len: u64 = 256;
 
-    // 2. 调用 zlib::compress 进行真实数据压缩
     let compress_status = unsafe {
         zlib::compress(
             compressed_buf.as_mut_ptr(),
@@ -59,7 +57,6 @@ fn main() -> i32 {
         return 1;
     }
 
-    // 3. 分配解压缓冲区并调用 zlib::uncompress 解压
     let mut decompressed_buf: [u8; 256] = [0; 256];
     let mut decompressed_len: u64 = 256;
 
@@ -76,7 +73,6 @@ fn main() -> i32 {
         return 2;
     }
 
-    // 4. 验证解压长度与逐字节严格相等
     if decompressed_len != input_len {
         return 3;
     }

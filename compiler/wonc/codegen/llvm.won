@@ -7,8 +7,6 @@ import compiler::wonc::ast::ast
 import compiler::wonc::tir::tir
 import compiler::wonc::toolchain::driver
 
-// WON v3.0.0 直接 LLVM IR (.ll) 代码生成后端（基于已验证 TIR + AST）
-// 特点：零 C++ LLVM SDK 依赖、纯 WON 自举实现、直接为 &T / &mut T 生成 noalias/readonly 属性与源行号注释
 
 struct LlvmCtx:
     var next_tmp: i64
@@ -164,7 +162,6 @@ fn emit_tmp(out: &mut vec::ByteBuf, t: i64):
     emit_s(&mut (*out), "%t")
     emit_i64(&mut (*out), t)
 
-// 降级标量表达式为 i64 SSA 临时寄存器
 fn emit_expr_i64(out: &mut vec::ByteBuf, src: *const u8, ar: &ast::AstArena, eid: i64, ctx: &mut LlvmCtx) -> i64:
     if eid < 0:
         let t0 = new_tmp(&mut (*ctx))
@@ -306,7 +303,6 @@ fn emit_expr_i64(out: &mut vec::ByteBuf, src: *const u8, ar: &ast::AstArena, eid
             emit_tmp(&mut (*out), rhs)
             emit_s(&mut (*out), "\n")
             return t
-        // 比较运算
         let cmp = new_tmp(&mut (*ctx))
         emit_s(&mut (*out), "  ")
         emit_tmp(&mut (*out), cmp)
@@ -608,7 +604,6 @@ pub fn emit_llvm(tgt: driver::TargetID, src: *const u8, ar: &ast::AstArena, prog
             if is_main or rbits == 32:
                 ctx.ret_bits = 32
 
-            // 将参数拷贝至本地 alloca 槽以支持统一可变/读取语义
             var pj: u64 = 0
             while pj < pcnt:
                 let pid = vec::i64buf_get(&(ar.extra), pst + pj)

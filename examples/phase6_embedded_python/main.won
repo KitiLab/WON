@@ -1,8 +1,6 @@
 import std::collections::vec
 import std::python::cpython
 
-// Phase 6 示例：在原生 WON 程序中零 IPC 嵌入 CPython，并通过 PyMemoryView 零拷贝共享数组缓冲区
-// 若宿主环境安装了 NumPy，可直接通过 np.frombuffer(won_tensor, dtype=np.int64) 零拷贝接入 AI/ML 生态。
 
 fn main() -> i32:
     if cpython::init() == false:
@@ -21,7 +19,6 @@ fn main() -> i32:
         vec::i64buf_free(&mut tensor)
         return 1
 
-    // Python 端原地对 WON 缓冲区执行向量缩放（零序列化、零内存拷贝）
     let r1 = cpython::run("view = won_tensor.cast('q')\nfor idx in range(len(view)):\n    view[idx] *= 2\n")
     let total = cpython::eval_i64("sum(view)", 0 as i64)
     let r2 = cpython::run("del view, won_tensor")

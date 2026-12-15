@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""WON v2.6 HPC 公平基准测试：WON (--native + SIMD + 多核 std::sync::par) 对比同线程数 C11 (-O3 -march=native -pthread) 与单线程 C11 (-O3 -march=native)。"""
+"""WON v2.6 HPC WON (--native + SIMD +  std::sync::par)  C11 (-O3 -march=native -pthread)  C11 (-O3 -march=native)"""
 
 from __future__ import annotations
 

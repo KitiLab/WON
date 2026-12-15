@@ -1,7 +1,6 @@
 #import <won_rt.h>
 import std::collections::vec
 
-// 结构化诊断条目（索引指向共享文本池）
 pub struct DiagEntry:
     pub code_off: u64
     pub code_len: u64
@@ -44,7 +43,6 @@ pub fn report_add_error(r: &mut DiagReport, code: *const u8, code_len: u64, msg:
     vec::bytebuf_append(&mut (r.pool), code, code_len)
     let m_off = r.pool.len
     vec::bytebuf_append(&mut (r.pool), msg, msg_len)
-    // 记录完整结构化诊断条目（每条 6 个 i64: code_off, code_len, msg_off, msg_len, line, col）
     let _e0 = vec::i64buf_push(&mut (r.entries), c_off as i64)
     let _e1 = vec::i64buf_push(&mut (r.entries), code_len as i64)
     let _e2 = vec::i64buf_push(&mut (r.entries), m_off as i64)

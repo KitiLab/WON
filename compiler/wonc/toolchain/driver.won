@@ -55,7 +55,6 @@ fn bytes_eq_lit(ptr: *const u8, len: u64, lit: &str) -> bool:
         i = i + 1
     return true
 
-// v2.4: 解析 --target 目标三元组（返回 1..6，未知返回 0）
 pub fn parse_target_code(ptr: *const u8, len: u64) -> i32:
     if bytes_eq_lit(ptr, len, "linux-x86_64-gnu"):
         return 1
@@ -236,7 +235,6 @@ pub fn compile_c_native(t: TargetID, c_path: *const u8, c_len: u64, out_path: *c
     vec::bytebuf_free(&mut args)
     return rc
 
-// v3.0.0: 直接使用 clang 编译 LLVM IR (.ll) 为原生可执行文件
 pub fn compile_llvm_native(t: TargetID, ll_path: *const u8, ll_len: u64, out_path: *const u8, out_len: u64, opt_level: i32) -> i32:
     var args = vec::bytebuf_new()
     if opt_level == 1:
@@ -276,7 +274,6 @@ pub fn compile_llvm_native(t: TargetID, ll_path: *const u8, ll_len: u64, out_pat
     vec::bytebuf_free(&mut args)
     return rc
 
-// v3.0.0: 使用 qbe + cc 快速编译 QBE IL (.ssa) 为原生可执行文件
 pub fn compile_qbe_native(t: TargetID, ssa_path: *const u8, ssa_len: u64, out_path: *const u8, out_len: u64) -> i32:
     var asm_path = vec::bytebuf_new()
     vec::bytebuf_append(&mut asm_path, out_path, out_len)

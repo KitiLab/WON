@@ -1,4 +1,3 @@
-// Phase 5 v1.0 核心标准库：整数安全数学与位运算原语 (std::core::math)
 
 pub fn min_i64(a: i64, b: i64) -> i64:
     if a < b:

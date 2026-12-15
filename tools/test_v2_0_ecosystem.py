@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""v2.0 生态验证套件：包管理器 (won add/won.lock/audit-caps)、Arrow C Data Interface、.pyi 存根生成与 WON Bridge v1 (C++/Rust)。"""
+"""v2.0  (won add/won.lock/audit-caps)Arrow C Data Interface.pyi  WON Bridge v1 (C++/Rust)"""
 
 from __future__ import annotations
 
@@ -60,7 +60,6 @@ def main() -> int:
         env = os.environ.copy()
         env["WONC_BIN"] = str(wonc_bin)
 
-        # 1. 原生包管理器: won add + won.lock + won audit-caps
         proj = tdir / "v2_app"
         assert subprocess.run([str(won_bin), "new", str(proj)], cwd=str(ROOT), env=env, capture_output=True).returncode == 0
         r_add = subprocess.run(
@@ -78,7 +77,6 @@ def main() -> int:
         r_ok = subprocess.run([str(won_bin), "audit-caps", str(proj), "--format=json"], cwd=str(ROOT), env=env, capture_output=True, text=True)
         assert r_ok.returncode == 0 and json.loads(r_ok.stdout)["compliant"] is True, r_ok.stdout
 
-        # 添加未在 won.toml 声明的 net 能力依赖 -> 必须被 audit-caps 拦截
         subprocess.run(
             [str(won_bin), "add", "rogue_net", "--version=0.1.0", "--caps=net", f"--dir={proj}"],
             cwd=str(ROOT),
@@ -89,7 +87,6 @@ def main() -> int:
         r_vio = subprocess.run([str(won_bin), "audit-caps", str(proj), "--format=json"], cwd=str(ROOT), env=env, capture_output=True, text=True)
         assert r_vio.returncode != 0 and json.loads(r_vio.stdout)["compliant"] is False, r_vio.stdout
 
-        # 2. Apache Arrow C Data Interface 零拷贝导出/聚合验证
         arrow_src = tdir / "test_arrow.won"
         arrow_src.write_text(
             "import std::collections::vec\n"
@@ -118,7 +115,6 @@ def main() -> int:
         ra_r = subprocess.run([str(arrow_bin)], cwd=str(ROOT), capture_output=True, text=True)
         assert ra_r.returncode == 0 and "ARROW_C_DATA_OK: sum=550" in ra_r.stdout, ra_r.stdout + ra_r.stderr
 
-        # 3. .pyi 类型存根自动生成 -> 编译运行嵌入式 Python 调用
         pyi_file = tdir / "math_stub.pyi"
         pyi_file.write_text("def gcd(a: int, b: int) -> int: ...\ndef comb(n: int, k: int) -> int: ...\n", encoding="utf-8")
         gen_won = tdir / "py_math_gen.won"
@@ -154,7 +150,6 @@ def main() -> int:
         rp_r = subprocess.run([str(pyi_bin)], cwd=str(ROOT), env=env_py, capture_output=True, text=True)
         assert rp_r.returncode == 0 and "PYI_STUB_OK: gcd=6 comb=120" in rp_r.stdout, rp_r.stdout + rp_r.stderr
 
-        # 4. WON Bridge v1 (C++17 & Rust 原生适配器一致性测试)
         r_br = subprocess.run(
             [sys.executable, str(ROOT / "bridge/verify_bridge.py"), "--wonc", str(wonc_bin)],
             cwd=str(ROOT),

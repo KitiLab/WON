@@ -1,6 +1,5 @@
 #import <won_rt.h>
 
-// Phase 3 标准并发库（Zero-GIL OS 线程、原子量、互斥锁、有界通道与结构化作用域）
 
 pub struct AtomicI64:
     pub var handle: *mut unit
@@ -110,9 +109,8 @@ pub fn scope_join_all(s: &mut Scope) -> i64:
     return total
 
 
-// ==================== v1.2 单态化泛型同步与智能指针 ====================
+// ============================================================
 
-// Mutex[T]: 泛型互斥锁（配合 mtx.with_lock(|v: &mut T|: ...) 实现零样板安全访问与自动 Drop）
 pub struct Mutex[T]:
     pub var mtx: *mut unit
     pub var data: *mut unit
@@ -148,7 +146,6 @@ impl[T] Drop for Mutex[T]:
         self.data = 0 as *mut unit
         self.mtx = 0 as *mut unit
 
-// Shared[T]: 单线程引用计数智能指针（自动 LIFO Drop，无原子开销）
 pub struct Shared[T]:
     pub var data: *mut unit
     pub var count: *mut unit
@@ -193,7 +190,6 @@ impl[T] Drop for Shared[T]:
         self.data = 0 as *mut unit
         self.count = 0 as *mut unit
 
-// Arc[T]: 线程安全原子引用计数智能指针（TSan 0 竞态 + ASan 0 泄漏）
 pub struct Arc[T]:
     pub var data: *mut unit
     pub var count: *mut unit
@@ -236,8 +232,6 @@ impl[T] Drop for Arc[T]:
         self.data = 0 as *mut unit
         self.count = 0 as *mut unit
 
-// Channel[T]: 线程安全泛型多生产者多消费者通道（支持 clone、阻塞 recv、close 与自动 Drop）
-// meta 布局 (6 * i64): [0]=head, [1]=tail, [2]=len, [3]=cap, [4]=closed, [5]=refcount
 pub struct Channel[T]:
     pub var mtx: *mut unit
     pub var cond: *mut unit

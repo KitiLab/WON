@@ -1,8 +1,6 @@
 #import <won_rt.h>
 import std::collections::vec
 
-// AST 节点类型常量
-// 顶层声明 1..9
 pub fn nk_program() -> i64:
     return 1
 pub fn nk_c_import() -> i64:
@@ -22,7 +20,6 @@ pub fn nk_field() -> i64:
 pub fn nk_variant() -> i64:
     return 9
 
-// 语句 10..29
 pub fn nk_block() -> i64:
     return 10
 pub fn nk_let() -> i64:
@@ -52,7 +49,6 @@ pub fn nk_impl_trait() -> i64:
 pub fn nk_impl_inherent() -> i64:
     return 23
 
-// 表达式 30..59
 pub fn nk_int() -> i64:
     return 30
 pub fn nk_str() -> i64:
@@ -106,7 +102,6 @@ pub fn nk_closure() -> i64:
 pub fn nk_spawn() -> i64:
     return 55
 
-// 类型节点 60..69
 pub fn nk_type_named() -> i64:
     return 60
 pub fn nk_type_ref() -> i64:
@@ -120,7 +115,6 @@ pub fn nk_type_tuple() -> i64:
 pub fn nk_type_param() -> i64:
     return 65
 
-// 泛型参数/实参切片打包辅助（低 4 位保留基础 flags，4..11 位为数量，12..62 位为 extra 起始偏移）
 pub fn pack_gen_flags(base: i64, st: i64, cnt: i64) -> i64:
     if cnt <= 0:
         return base
@@ -135,7 +129,6 @@ pub fn unpack_gen_cnt(flags: i64) -> i64:
 pub fn unpack_gen_st(flags: i64) -> i64:
     return flags >> 12
 
-// 每个 AST 节点占 8 个 i64 槽位: [kind, off, len, flags, a, b, c, d]
 pub struct AstArena:
     pub var nodes: vec::I64Buf
     pub var extra: vec::I64Buf

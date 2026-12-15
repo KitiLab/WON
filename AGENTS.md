@@ -53,5 +53,5 @@ When documenting or discussing any language construct, library module, or compil
 ## 3. Communication & Code Quality Rules
 
 - **Language of Communication**: All user interactions and technical reports must be delivered in English.
-- **Source Code Comments**: In accordance with project source hygiene, all code docstrings, interface descriptions, and algorithmic comments within source files must be written in **Simplified Chinese** (`简体中文`).
+- **Source Code Comments**: In accordance with project source hygiene, all code docstrings, interface descriptions, and algorithmic comments within source files must be written in **English**.
 - **Precision & Honesty**: If a command fails, a tool is missing, or an assumption is disproven, state the facts directly. Do not mask errors or fabricate results.

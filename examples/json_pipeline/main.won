@@ -2,7 +2,6 @@ import std::collections::vec
 import std::collections::hashmap
 import std::json::json
 
-// 判断哈希表查询结果是否命中并等于期望值（Option 仅通过 match 解包，禁止字段访问）
 fn i64_option_equals(got: Option[i64], expected: i64) -> bool:
     return match got:
         Some(v) => v == expected

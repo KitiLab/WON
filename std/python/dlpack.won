@@ -1,7 +1,5 @@
 #import <won_dlpack_rt.h>
 
-// WON v2.4 DLPack 零拷贝张量交换接口 (std::python::dlpack)
-// 支持 i64 (code=0, bits=64)、f64 (code=2, bits=64)、f16 (code=2, bits=16)、bf16 (code=4, bits=16)
 
 pub struct DlTensorHandle:
     var ptr: *mut unit

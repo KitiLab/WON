@@ -39,7 +39,6 @@ fn code_matches(rep: &diag::DiagReport, expected: &str) -> bool:
 fn main() -> i32:
     var failures: i32 = 0
 
-    // 1. 完整管线降级 CFG+Drop -> TIR 并通过所有结构不变量验证
     let src = "struct Res:\n    v: i64\nfn f(c: bool) -> i64:\n    let r = Res { v: 10 }\n    if c:\n        return r.v\n    return 0\n"
     var rep = diag::report_new()
     var ts = lexer::tokenize(src.as_bytes().as_ptr(), src.len() as u64, &mut rep)
@@ -55,7 +54,6 @@ fn main() -> i32:
     failures = failures + print_ok("tir.fn_and_block_counts", tp.fn_count == 1 and tp.block_count >= 4 and tp.inst_count > 0)
     failures = failures + print_ok("tir.drop_metadata_preserved", tp.drop_count >= 1)
 
-    // 2. 负向测试: WON-INT-001 (空程序无函数)
     var tp_empty = tir::tir_new(true, true)
     var rep_e1 = diag::report_new()
     let ok_e1 = tir::verify_tir(&mut tp_empty, &mut rep_e1, false)
@@ -63,7 +61,6 @@ fn main() -> i32:
     diag::report_free(&mut rep_e1)
     tir::tir_free(&mut tp_empty)
 
-    // 3. 负向测试: WON-INT-002 (函数入口/出口块号越界)
     var tp_bad_fn = tir::tir_new(true, true)
     vec::i64buf_push(&mut (tp_bad_fn.funcs), 0)
     vec::i64buf_push(&mut (tp_bad_fn.funcs), 0)
@@ -80,7 +77,6 @@ fn main() -> i32:
     diag::report_free(&mut rep_e2)
     tir::tir_free(&mut tp_bad_fn)
 
-    // 4. 负向测试: WON-INT-003 (基本块缺少终结指令 TermNone)
     vec::i64buf_set(&mut (tp.blocks), 2, tir::term_none())
     var rep_e3 = diag::report_new()
     let ok_e3 = tir::verify_tir(&mut tp, &mut rep_e3, false)
@@ -88,7 +84,6 @@ fn main() -> i32:
     diag::report_free(&mut rep_e3)
     vec::i64buf_set(&mut (tp.blocks), 2, tir::term_goto())
 
-    // 5. 负向测试: WON-INT-004 (控制流边引用越界基本块)
     vec::i64buf_push(&mut (tp.edges), 0)
     vec::i64buf_push(&mut (tp.edges), 9999)
     tp.edge_count = tp.edge_count + 1
@@ -98,7 +93,6 @@ fn main() -> i32:
     diag::report_free(&mut rep_e4)
     tp.edge_count = tp.edge_count - 1
 
-    // 6. 负向测试: WON-OWN-000 (Fail-Closed: 未验证所有权时默认拒绝)
     tp.ownership_ok = false
     var rep_e5 = diag::report_new()
     let ok_e5 = tir::verify_tir(&mut tp, &mut rep_e5, false)

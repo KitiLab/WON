@@ -10,8 +10,6 @@ on:
       - "benchmarks/v1_5_suite/REPORT.md"
       - "tools/sync_docs_site.py"
       - ".github/workflows/docs.yml"
-    tags:
-      - "v*"
   workflow_dispatch:
 
 permissions:

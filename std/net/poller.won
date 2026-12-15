@@ -1,7 +1,5 @@
 #import <won_rt.h>
 
-// WON v2.4 可移植非阻塞 POSIX Poll 事件循环多路复用器 (std::net::poller)
-// 事件掩码：1 = 可读 (POLLIN)，2 = 可写 (POLLOUT)，4 = 错误/挂断 (POLLERR|POLLHUP)
 
 pub struct Poller:
     var handle: *mut unit

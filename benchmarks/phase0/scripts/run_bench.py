@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """
-WON Phase 0B 官方基准测试测量与统计脚本 (Phase 0B.1 修正版)
-- 对等编译选项对比: WON (GCC -O3) vs C (GCC -O3), WON (GCC -O3 -flto) vs C (GCC -O3 -flto)
-- 独立隔离的峰值物理内存测量: 使用 /usr/bin/time -v 替代累计 RUSAGE_CHILDREN
-- 逐字节严格校验: 每次解压均经 byte-for-byte 比对验证
-- 统计方法: 5 次预热后进行 30 次独立采样测量，计算中位数、IQR、均值、极值与方差
+WON Phase 0B  (Phase 0B.1 )
+- : WON (GCC -O3) vs C (GCC -O3), WON (GCC -O3 -flto) vs C (GCC -O3 -flto)
+- :  /usr/bin/time -v  RUSAGE_CHILDREN
+- :  byte-for-byte 
+- : 5  30 IQR
 """
 
 import os
@@ -44,23 +44,23 @@ def get_isolated_peak_rss(binary_path):
 
 def measure_targets_interleaved(targets, iterations=30, warmup=5):
     """
-    交叉交错测量法 (Interleaved Sampling):
-    - 消除时间漂移、CPU 调频 (Frequency Scaling) 与热节流 (Thermal Throttling) 偏差
-    - 预热各目标后，在每一轮采样中按序运行每个目标一次，共进行 30 轮交叉采样
+     (Interleaved Sampling):
+    - CPU  (Frequency Scaling)  (Thermal Throttling) 
+    -  30 
     """
-    print(f"--> [预热阶段] 对每个测试目标进行 {warmup} 次独立预热运行...")
+    print(f"--> []  {warmup} ...")
     for name, info in targets.items():
         for _ in range(warmup):
             res = subprocess.run([info["bin"]], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
             if res.returncode != 0:
-                raise RuntimeError(f"预热运行失败 ({name}): {res.stderr.decode()}")
+                raise RuntimeError(f" ({name}): {res.stderr.decode}")
 
-    print("--> [内存采样] 独立测量各目标峰值物理内存 (Peak RSS via /usr/bin/time -v)...")
+    print("--> []  (Peak RSS via /usr/bin/time -v)...")
     peak_rss = {}
     for name, info in targets.items():
         peak_rss[name] = get_isolated_peak_rss(info["bin"])
 
-    print(f"--> [正式采样] 执行 {iterations} 轮交叉采样 (每轮依次运行所有目标)...")
+    print(f"--> []  {iterations}  ...")
     samples = {name: [] for name in targets}
     for round_idx in range(iterations):
         for name, info in targets.items():
@@ -69,7 +69,7 @@ def measure_targets_interleaved(targets, iterations=30, warmup=5):
             elapsed_ms = (time.perf_counter_ns() - start_ns) / 1_000_000.0
 
             if proc.returncode != 0:
-                raise RuntimeError(f"运行失败 ({name}, code {proc.returncode}): {proc.stderr.decode()}")
+                raise RuntimeError(f" ({name}, code {proc.returncode}): {proc.stderr.decode}")
 
             samples[name].append(round(elapsed_ms, 3))
 
@@ -103,17 +103,15 @@ def main():
     os.chdir(root_dir)
 
     print("==================================================")
-    print("WON Phase 0B.1 实证基准测试 (50 次 1MB 压缩/解压/逐字节比对)")
+    print("WON Phase 0B.1  (50  1MB //)")
     print("==================================================")
 
-    # 确保测试载荷文件存在
     payload_file = "benchmarks/phase0/payloads/payload_1mb.txt"
     if not os.path.exists(payload_file):
-        print(f"载荷文件不存在，自动调用 generate_payload.py 生成...")
+        print(f" generate_payload.py ...")
         subprocess.check_call([sys.executable, "benchmarks/phase0/scripts/generate_payload.py"])
 
-    # 1. 编译所有二进制
-    print("\n[1/3] 编译所有基准测试实现...")
+    print("\n[1/3] ...")
     targets = {
         "WON (GCC -O3)": {
             "cmd": ["./compiler/poc/bin/wonc", "build", "-o", "benchmarks/phase0/won_bench_gcc", "benchmarks/phase0/won/bench.won"],
@@ -153,17 +151,15 @@ def main():
     }
 
     for name, info in targets.items():
-        print(f"编译 {name}...")
+        print(f" {name}...")
         res = subprocess.run(info["cmd"], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         if res.returncode != 0:
-            print(f"编译错误 {name}: {res.stderr.decode()}")
+            print(f" {name}: {res.stderr.decode}")
             sys.exit(1)
 
-    # 2. 测量 (交叉采样)
-    print("\n[2/3] 执行 30 轮高精度交叉采样样本收集...")
+    print("\n[2/3]  30 ...")
     results = measure_targets_interleaved(targets, iterations=30, warmup=5)
 
-    # 3. 输出汇总与保存 JSON
     kernel_ver = subprocess.check_output(["uname", "-r"]).decode().strip()
     cpu_model = get_cpu_info()
 
@@ -202,7 +198,7 @@ def main():
     with open(json_path, "w", encoding="utf-8") as f:
         json.dump(report_payload, f, indent=2, ensure_ascii=False)
 
-    print("\n[3/3] 基准测试结果汇总:")
+    print("\n[3/3] :")
     print("-" * 92)
     print(f"{'Target Implementation':<26} | {'Median (ms)':<11} | {'Mean (ms)':<10} | {'Binary Size':<12} | {'Peak RSS':<10}")
     print("-" * 92)
@@ -211,7 +207,7 @@ def main():
         rss_str = f"{m['peak_rss_kb']} KB"
         print(f"{name:<26} | {m['median_ms']:<11.3f} | {m['mean_ms']:<10.3f} | {size_str:<12} | {rss_str:<10}")
     print("-" * 92)
-    print(f"\n原始基准测试数据已保存至: {json_path}")
+    print(f"\n: {json_path}")
 
 if __name__ == "__main__":
     main()

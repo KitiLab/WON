@@ -2,8 +2,6 @@
 #import <won_sqlite_rt.h>
 import std::strings::string
 
-// v1.3 官方 SQLite3 安全封装 (bindings::sqlite::sqlite)
-// 基于不透明句柄 (opaque_handle) 与自动 LIFO Drop 管理 sqlite3* / sqlite3_stmt* 生命周期
 
 pub struct Database:
     pub var handle: *mut unit
@@ -97,7 +95,6 @@ pub fn bind_text(st: &Statement, idx: i32, text: &str) -> bool:
         rc = won_sqlite_rt::won_sqlite_bind_text(st.handle, idx, text.as_bytes().as_ptr(), text.len() as u64)
     return rc == 0
 
-// 返回值: 100 = SQLITE_ROW, 101 = SQLITE_DONE, 其他为错误码
 pub fn step(st: &Statement) -> i32:
     if not st.ok:
         return -1

@@ -4,7 +4,6 @@ import std::collections::vec
 import std::collections::hashmap
 import std::sync::sync
 
-// Phase 5 v1.0 核心标准库综合黄金测试 (std::core, std::io, std::collections, std::sync)
 
 fn hm_get_or(m: &hashmap::HashMapI64, k: i64, def: i64) -> i64:
     let got = hashmap::hashmap_i64_get(m, k)

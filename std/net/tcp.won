@@ -2,8 +2,6 @@
 import std::core::memory
 import std::strings::string
 
-// v1.3 标准网络库 (std::net::tcp)
-// 支持 DNS 解析、主机/IP TCP 客户端与服务端、读写超时以及 UDP 套接字
 
 pub struct TcpListener:
     pub var fd: i32

@@ -2,7 +2,6 @@ import std::security::sandbox
 import std::json::json
 import std::strings::string
 
-// v1.5 旗舰示例 2：操作系统沙箱隔离的 AI 工具调用执行器
 
 fn run_tool_call(payload: &str) -> string::String:
     let doc = json::parse(payload)
@@ -29,7 +28,6 @@ fn run_tool_call(payload: &str) -> string::String:
     return json::stringify(&out)
 
 fn main() -> i64:
-    // 在执行任何 AI 工具调用前启用 OS 进程沙箱加固
     if not sandbox::restrict_no_new_privs():
         return 1
     if not sandbox::harden_process():

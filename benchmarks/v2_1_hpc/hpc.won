@@ -3,7 +3,6 @@ import std::collections::vec
 import std::sync::par
 import std::time::time
 
-// WON v2.1 HPC 基准测试：多核 + SIMD (--native) 对比单线程 C11 (-O3)
 
 fn main() -> i64:
     let n: u64 = 20000000

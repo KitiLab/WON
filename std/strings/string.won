@@ -2,8 +2,6 @@
 import std::core::memory
 import std::strings::utf8
 
-// v1.1 堆分配拥有所有权的 UTF-8 字符串 (std::strings::string)
-// 支持自动 LIFO Drop 释放与零拷贝 .as_str() 视图借用
 
 pub struct String:
     pub var ptr: *mut u8

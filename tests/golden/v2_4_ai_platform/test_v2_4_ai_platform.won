@@ -3,8 +3,6 @@ import std::math::tensor
 import std::python::dlpack
 import std::net::poller
 
-// v2.4 黄金测试：闭包内嵌套控制流、泛型 Option[Struct]、bf16/f16 与点积/余弦相似度、
-// DLPack v1.0 零拷贝张量句柄、POSIX 非阻塞 Poll 事件循环多路复用器
 
 struct SensorFrame:
     id: i64
@@ -21,7 +19,6 @@ fn extract_score(opt: Option[SensorFrame], fallback: i64) -> i64:
         Option::None => fallback
 
 fn main() -> i32:
-    // 1. 闭包内嵌套 if / for 控制流（Mutex.with_lock）
     let mtx = Mutex[i64]::new(0)
     mtx.with_lock(|acc: &mut i64|:
         for i in 1..6:
@@ -34,7 +31,6 @@ fn main() -> i32:
     else:
         return 1
 
-    // 2. 泛型 Option[MyStruct] 端到端构造与 match 解构
     let hit = lookup_frame(7)
     let miss = lookup_frame(0)
     let hit_score = extract_score(hit, -2)
@@ -44,7 +40,6 @@ fn main() -> i32:
     else:
         return 2
 
-    // 3. AI 数值原语：bf16 / f16 往返转换 + f64 点积与余弦相似度
     let bf = tensor::f32_to_bf16(3.5 as f32)
     let bf_back = tensor::bf16_to_f32(bf)
     let hf = tensor::f32_to_f16(1.25 as f32)
@@ -61,7 +56,6 @@ fn main() -> i32:
     else:
         return 3
 
-    // 4. DLPack v1.0 零拷贝张量句柄（bf16 code=4, bits=16, shape0=4）
     let tbuf: [u16; 4] = [bf, bf, bf, bf]
     var h = dlpack::export_bf16_1d((&tbuf[0]) as *const u16, 4 as u64)
     let s0 = dlpack::shape0(&h)
@@ -73,7 +67,6 @@ fn main() -> i32:
     else:
         return 4
 
-    // 5. POSIX 非阻塞 Poll 事件循环多路复用器 + 非阻塞管道
     var rfd: i32 = -1
     var wfd: i32 = -1
     if !poller::pipe_pair(&mut rfd, &mut wfd):

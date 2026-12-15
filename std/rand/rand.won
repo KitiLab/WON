@@ -1,7 +1,5 @@
 #import <won_rt.h>
 
-// v1.3 标准随机数库 (std::rand::rand)
-// 提供可复现 SplitMix64 伪随机数生成器与操作系统密码学安全随机源 (CSPRNG)
 
 pub struct Rng:
     pub var state: u64

@@ -7,7 +7,6 @@ import compiler::wonc::ast::ast
 import compiler::wonc::tir::tir
 import compiler::wonc::toolchain::driver
 
-// WON v3.0.0 快速 QBE IL (.ssa) 后端（用于亚 20ms 极速开发编译与 AI 迭代）
 
 struct QbeCtx:
     var next_tmp: i64

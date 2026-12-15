@@ -1,7 +1,6 @@
 #import <won_rt.h>
 import std::sync::sync
 
-// Phase 3 黄金测试：Zero-GIL 结构化并发（OS 线程池 Scope、AtomicI64、MutexI64、ChannelI64）
 
 fn square_worker(x: i64) -> i64:
     return x * x
@@ -9,7 +8,6 @@ fn square_worker(x: i64) -> i64:
 fn main() -> i32:
     var passed: i32 = 0
 
-    // 1. AtomicI64 原子操作
     var a = sync::atomic_new(10)
     let prev = sync::atomic_fetch_add(&a, 32)
     if prev == 10 and sync::atomic_load(&a) == 42:
@@ -17,7 +15,6 @@ fn main() -> i32:
         passed = passed + 1
     sync::atomic_free(&mut a)
 
-    // 2. MutexI64 互斥锁保护共享状态
     var m = sync::mutex_new(100)
     let v1 = sync::mutex_add(&m, 23)
     let v2 = sync::mutex_get(&m)
@@ -26,7 +23,6 @@ fn main() -> i32:
         passed = passed + 1
     sync::mutex_free(&mut m)
 
-    // 3. ChannelI64 有界线程安全通道 FIFO + 关闭语义
     var ch = sync::chan_new(4)
     let _s1 = sync::chan_send(&ch, 11)
     let _s2 = sync::chan_send(&ch, 22)
@@ -45,7 +41,6 @@ fn main() -> i32:
         passed = passed + 1
     sync::chan_free(&mut ch)
 
-    // 4. Zero-GIL 结构化作用域：并发启动 4 个 OS 工作线程并在退出前确定性 Join
     var sc = sync::scope_new()
     unsafe:
         let _t1 = won_rt::won_rt_scope_spawn(sc.handle, square_worker, 2)

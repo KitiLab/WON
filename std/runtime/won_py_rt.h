@@ -3,9 +3,6 @@
 
 /*
  * WON Phase 6 Embedded CPython C-API Runtime (Zero-IPC, Zero-Copy Buffer Protocol)
- * 支持两种模式：
- *   1. 默认模式：同进程 dlopen 加载宿主 libpython3（零 IPC，零额外链接参数，跨 Linux / macOS）；
- *   2. 直接头文件模式 (-DWON_EMBED_PYTHON_DIRECT)：直接 #include <Python.h> 静态/动态链接 libpython3。
  */
 
 #ifdef __APPLE__
@@ -265,7 +262,6 @@ static inline int32_t won_py_has_module(const uint8_t* name, uint64_t name_len) 
 
 #else
 
-/* 同进程动态符号绑定表 (Zero-IPC CPython C-API) */
 typedef struct {
     void* handle;
     void (*Py_InitializeEx)(int);
@@ -338,7 +334,6 @@ static void won_py_init_once(void) {
     }
 
 #ifdef __APPLE__
-    /* 需覆盖未来 CPython 版本：新发行版默认 Python 升级后必须仍能零参数加载 */
     static const char* const candidates[] = {
         "@rpath/Python3.framework/Python3",
         "/Library/Developer/CommandLineTools/Library/Frameworks/Python3.framework/Python3",
@@ -357,8 +352,6 @@ static void won_py_init_once(void) {
         NULL
     };
 #else
-    /* 需覆盖未来 CPython 版本（如 Ubuntu 26.04 默认 Python 3.14）：
-     * 先尝试开发包提供的无版本号 soname，再回退到各发行版常见的带版本 soname。 */
     static const char* const candidates[] = {
         "libpython3.so",
         "libpython3.17.so",
@@ -414,7 +407,6 @@ static void won_py_init_once(void) {
         return;
     }
 
-    /* 解析 GIL 状态 API（CPython 3.x 标准符号，多线程调用安全） */
     (void)won_py_load_sym(h, "PyGILState_Ensure", &api->PyGILState_Ensure);
     (void)won_py_load_sym(h, "PyGILState_Release", &api->PyGILState_Release);
 

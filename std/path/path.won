@@ -1,7 +1,6 @@
 #import <won_rt.h>
 import std::collections::vec
 
-// Phase 3 标准路径处理库（路径拼接、文件名提取与扩展名检查）
 
 pub fn path_join(a: *const u8, a_len: u64, b: *const u8, b_len: u64) -> vec::ByteBuf:
     var out = vec::bytebuf_new()

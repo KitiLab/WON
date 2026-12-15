@@ -3,7 +3,6 @@ import std::collections::vec
 import std::strings::utf8
 import compiler::wonc::diagnostics::diag
 
-// Token 类型常量（与 WON 词法规范一致）
 pub fn tok_eof() -> i64:
     return 0
 pub fn tok_newline() -> i64:
@@ -24,7 +23,6 @@ pub fn tok_float() -> i64:
     return 8
 pub fn tok_char() -> i64:
     return 9
-// 关键字 10..49
 pub fn tok_fn() -> i64:
     return 10
 pub fn tok_pub() -> i64:
@@ -81,7 +79,6 @@ pub fn tok_not() -> i64:
     return 36
 pub fn tok_fstr() -> i64:
     return 37
-// 标点与运算符 50..99
 pub fn tok_lparen() -> i64:
     return 50
 pub fn tok_rparen() -> i64:
@@ -161,7 +158,6 @@ pub fn tok_slash_eq() -> i64:
 pub fn tok_dotdoteq() -> i64:
     return 88
 
-// 每个 Token 在 I64Buf 中占 5 个 i64 槽位: [kind, off, len, line, col]
 pub struct TokenStream:
     pub var data: vec::I64Buf
     pub var count: u64
@@ -270,7 +266,6 @@ fn classify_ident(src: *const u8, off: u64, length: u64) -> i64:
         return tok_not()
     return tok_ident()
 
-// 判断 src[pos..] 是否以 #import 指令开头（其余 # 均为单行注释）
 fn is_hash_import_at(src: *const u8, pos: u64, src_len: u64) -> bool:
     if pos + 7 > src_len:
         return false
@@ -285,7 +280,6 @@ fn is_hash_import_at(src: *const u8, pos: u64, src_len: u64) -> bool:
     let nb = byte_at(src, pos + 7)
     return nb == 32 or nb == 9 or nb == 60
 
-// 校验数值字面量后缀是否合法（i8..i128/isize/u8..u128/usize/f32/f64）
 fn is_valid_num_suffix(src: *const u8, off: u64, slen: u64) -> bool:
     if match_kw(src, off, slen, "i8") or match_kw(src, off, slen, "i16") or match_kw(src, off, slen, "i32"):
         return true
@@ -594,7 +588,6 @@ pub fn tokenize(src: *const u8, src_len: u64, rep: &mut diag::DiagReport) -> Tok
                 ts_push(&mut ts, tok_int(), start, pos - start, line, tok_col)
             continue
 
-        // 两字符运算符
         if pos + 1 < src_len:
             let b2 = byte_at(src, pos + 1)
             if b == 58 and b2 == 58:
@@ -673,7 +666,6 @@ pub fn tokenize(src: *const u8, src_len: u64, rep: &mut diag::DiagReport) -> Tok
                 col = col + 2
                 continue
 
-        // 单字符符号
         var sk: i64 = 0
         if b == 40:
             sk = tok_lparen()

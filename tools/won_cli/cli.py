@@ -231,7 +231,7 @@ def cmd_check_or_build(cmd_name: str, args: list[str], json_mode: bool) -> int:
 
 
 def _host_libpython() -> str:
-    """探测宿主 libpython 绝对路径，供嵌入式 CPython 运行时通过 WON_LIBPYTHON 加载。"""
+    """ libpython  CPython  WON_LIBPYTHON """
     configured = os.environ.get("WON_LIBPYTHON", "").strip()
     if configured and Path(configured).exists():
         return configured

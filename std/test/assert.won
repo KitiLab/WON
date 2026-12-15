@@ -1,6 +1,5 @@
 #import <won_rt.h>
 
-// Phase 3 标准测试断言库
 
 pub fn assert_true(cond: bool, label: &str) -> i32:
     if cond:

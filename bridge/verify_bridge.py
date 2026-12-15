@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""WON Bridge v1 适配器一致性测试套件 (C++17 & Rust 原生共享库端到端校验)。"""
+"""WON Bridge v1 adapter conformance test suite (C++17 & Rust native shared library end-to-end verification)."""
 
 from __future__ import annotations
 
@@ -48,7 +48,6 @@ def main() -> int:
         tdir = Path(td)
         ext = shlib_ext()
 
-        # 1. C++17 原生适配器 (cpp_math)
         cxx = shutil.which("c++") or shutil.which("g++") or shutil.which("clang++")
         if cxx:
             cpp_lib = tdir / f"libwon_bridge_cpp_math{ext}"
@@ -89,7 +88,6 @@ def main() -> int:
             assert rr.returncode == 0 and "BRIDGE_CPP_OK: ws=385 dp=200" in rr.stdout, rr.stdout + rr.stderr
             verified.append("cpp_math(c++17)")
 
-        # 2. Rust 原生适配器 (rust_hash)
         rustc = shutil.which("rustc")
         if rustc:
             rs_lib = tdir / f"libwon_bridge_rust_hash{ext}"

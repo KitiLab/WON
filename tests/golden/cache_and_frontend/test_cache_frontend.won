@@ -5,7 +5,6 @@ import compiler::wonc::diagnostics::diag
 import compiler::wonc::lexer::lexer
 import compiler::wonc::cache::cache
 
-// Go-Free 黄金测试集 (WP11): 验证纯 WON SHA-256 (FIPS 180-4 向量)、目标感知缓存键、UTF-8 精确行列 (WON-LEX-004) 与缩进诊断 (WON-SYN-001/003)
 
 fn print_ok(name: &str, ok: bool) -> i32:
     if ok:
@@ -38,25 +37,21 @@ fn code_matches(rep: &diag::DiagReport, expected: &str) -> bool:
 fn main() -> i32:
     var failures: i32 = 0
 
-    // 1. FIPS 180-4 SHA-256 标准测试向量: ""
     let empty = ""
     var h_empty = cache::sha256_hex(empty.as_bytes().as_ptr(), 0)
     failures = failures + print_ok("cache.sha256_empty", buf_eq_str(&h_empty, "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"))
     vec::bytebuf_free(&mut h_empty)
 
-    // 2. FIPS 180-4 SHA-256 标准测试向量: "abc"
     let abc = "abc"
     var h_abc = cache::sha256_hex(abc.as_bytes().as_ptr(), abc.len() as u64)
     failures = failures + print_ok("cache.sha256_abc", buf_eq_str(&h_abc, "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"))
     vec::bytebuf_free(&mut h_abc)
 
-    // 3. FIPS 180-4 跨多块 SHA-256 向量: "abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq"
     let multi = "abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq"
     var h_multi = cache::sha256_hex(multi.as_bytes().as_ptr(), multi.len() as u64)
     failures = failures + print_ok("cache.sha256_multiblock", buf_eq_str(&h_multi, "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1"))
     vec::bytebuf_free(&mut h_multi)
 
-    // 4. 目标感知缓存键：同源码不同目标必须产出不同哈希
     let sample = "fn main() -> i32:\n    return 0\n"
     var k1 = cache::build_cache_key("0.3.0-selfhosted", "linux-x86_64-gnu", "default", sample.as_bytes().as_ptr(), sample.len() as u64)
     var k2 = cache::build_cache_key("0.3.0-selfhosted", "darwin-arm64", "default", sample.as_bytes().as_ptr(), sample.len() as u64)
@@ -66,7 +61,6 @@ fn main() -> i32:
     vec::bytebuf_free(&mut k2)
     vec::bytebuf_free(&mut k1b)
 
-    // 5. 词法负向测试: 制表符缩进 -> WON-SYN-001
     let tab_src = "fn main() -> i32:\n\treturn 0\n"
     var r_tab = diag::report_new()
     var ts_tab = lexer::tokenize(tab_src.as_bytes().as_ptr(), tab_src.len() as u64, &mut r_tab)
@@ -74,7 +68,6 @@ fn main() -> i32:
     lexer::ts_free(&mut ts_tab)
     diag::report_free(&mut r_tab)
 
-    // 6. 词法负向测试: 不匹配退格 -> WON-SYN-003
     let ded_src = "fn main() -> i32:\n    let x = 1\n  return x\n"
     var r_ded = diag::report_new()
     var ts_ded = lexer::tokenize(ded_src.as_bytes().as_ptr(), ded_src.len() as u64, &mut r_ded)
@@ -82,7 +75,6 @@ fn main() -> i32:
     lexer::ts_free(&mut ts_ded)
     diag::report_free(&mut r_ded)
 
-    // 7. 词法负向测试: 非法 UTF-8 字节 -> WON-LEX-004 且精确行列
     var bad_utf8 = vec::bytebuf_new()
     let line1 = "fn f() -> i32:\n    // "
     let _u1 = vec::bytebuf_append(&mut bad_utf8, line1.as_bytes().as_ptr(), line1.len() as u64)

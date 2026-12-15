@@ -3,7 +3,6 @@ import std::collections::vec
 import compiler::wonc::ast::ast
 import compiler::wonc::diagnostics::diag
 
-// Phase 4 编译期能力追踪与安全审计引擎 (docs/security-model.md)
 
 pub fn cap_fs_read() -> u64:
     return 1

@@ -5,7 +5,6 @@ import compiler::wonc::ast::ast
 import compiler::wonc::parser::parser
 import compiler::wonc::security::cap
 
-// Phase 4 黄金测试：编译期能力追踪、清单门禁 WON-SEC-001 与审计报告
 
 fn audit_snippet(src: &str) -> cap::AuditReport:
     var rep = diag::report_new()

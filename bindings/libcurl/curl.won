@@ -2,8 +2,6 @@
 #import <won_curl_rt.h>
 import std::strings::string
 
-// v1.3 官方 libcurl 安全封装 (bindings::libcurl::curl)
-// 支持 HTTP/HTTPS 客户端请求，通过不透明句柄与自动 LIFO Drop 管理 CURL* 资源
 
 pub struct CurlClient:
     pub var handle: *mut unit

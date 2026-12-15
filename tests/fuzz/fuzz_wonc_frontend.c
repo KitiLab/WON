@@ -1,11 +1,8 @@
 /*
- * WON Phase 4 libFuzzer / AFL++ 前端模糊测试驱动
  *
- * 构建方式 (libFuzzer + ASan + UBSan):
  *   clang -DWON_LIBFUZZER -fsanitize=fuzzer,address,undefined -O1 -g \
  *     tests/fuzz/fuzz_wonc_frontend.c -o fuzz_wonc_frontend
  *
- * 构建方式 (AFL++ / 独立模式):
  *   afl-clang-fast -fsanitize=address,undefined -O1 -g \
  *     tests/fuzz/fuzz_wonc_frontend.c -o fuzz_wonc_afl
  */
@@ -56,7 +53,6 @@ static int run_wonc_on_bytes(const uint8_t *data, size_t size) {
     }
     unlink(tmpl);
     if (WIFSIGNALED(status)) {
-        /* 编译器进程收到崩溃信号 (SIGSEGV/SIGABRT/SIGBUS)，立即暴露给模糊测试器 */
         abort();
     }
     return 0;

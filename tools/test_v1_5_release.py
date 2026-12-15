@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""v1.5 验证套件：一键安装脚本 install.sh、won audit-deps 依赖审计、3 个旗舰示例与 7 语言基准快速校验。"""
+"""v1.5  install.shwon audit-deps 3  7 """
 
 from __future__ import annotations
 
@@ -51,7 +51,6 @@ def main() -> int:
     with tempfile.TemporaryDirectory(prefix="won_v15_verify_") as td:
         tdir = Path(td)
 
-        # 1. 一键安装脚本 install.sh (< 30s)
         prefix = tdir / "installed_won"
         t0 = time.perf_counter()
         ri = subprocess.run(
@@ -66,7 +65,6 @@ def main() -> int:
         inst_wonc = prefix / "bin" / "wonc"
         assert inst_won.is_file() and inst_wonc.is_file()
 
-        # 2. won audit-deps 静态/动态依赖审计
         env = os.environ.copy()
         env["WONC_BIN"] = str(inst_wonc)
         ra = subprocess.run(
@@ -80,7 +78,6 @@ def main() -> int:
         aud = json.loads(ra.stdout)
         assert aud["status"] == "ok" and aud["binary_bytes"] > 0 and aud["dep_lines"] >= 1, aud
 
-        # 3. 3 个旗舰示例全部编译并端到端运行
         s1_bin = tdir / "showcase1"
         r1b = subprocess.run([str(wonc_bin), "build", "-o", str(s1_bin), str(ROOT / "examples/v1_5_showcases/01_http_sqlite_service/main.won")], cwd=str(ROOT), capture_output=True, text=True)
         assert r1b.returncode == 0, r1b.stdout + r1b.stderr
@@ -103,7 +100,6 @@ def main() -> int:
         r3r = subprocess.run([str(s3_bin)], cwd=str(ROOT), env=env3, capture_output=True, text=True)
         assert r3r.returncode == 0 and "SHOWCASE_3_WON_PYTHON_ZEROCOPY_OK" in r3r.stdout, r3r.stdout + r3r.stderr
 
-        # 4. 7 语言基准套件快速回归验证
         rb = subprocess.run(
             [sys.executable, str(ROOT / "benchmarks/v1_5_suite/run_benchmarks.py"), "--wonc", str(wonc_bin), "--quick"],
             cwd=str(ROOT),

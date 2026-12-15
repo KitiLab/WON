@@ -3,10 +3,6 @@
 
 /*
  * WON v1.3 Official libcurl C-API Runtime Binding
- * 支持两种模式：
- *   1. 默认模式：同进程 dlopen 加载宿主 libcurl（跨 Linux/macOS 零额外链接参数）；
- *   2. 直接头文件模式 (-DWON_CURL_DIRECT)：直接 #include <curl/curl.h> 并链接 -lcurl。
- * 演示 C 互操作 Stage 2：不透明句柄 (CURL*)、同步回调 (CURLOPT_WRITEFUNCTION) 与变参函数 (curl_easy_setopt)。
  */
 
 #include <limits.h>
@@ -204,7 +200,6 @@ static inline uint8_t *won_curl_perform(
         free(cmethod); free(curl_url); free(cbody); free(cctype);
         return NULL;
     }
-    /* WON-AUD-007: 仅允许 http:// 与 https:// 协议并拒绝头注入控制字符 */
     if (strncmp(curl_url, "http://", 7) != 0 && strncmp(curl_url, "https://", 8) != 0) {
         free(cmethod); free(curl_url); free(cbody); free(cctype);
         return NULL;

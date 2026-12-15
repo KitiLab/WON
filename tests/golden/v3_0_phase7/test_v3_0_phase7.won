@@ -9,7 +9,6 @@ import compiler::wonc::codegen::llvm
 import compiler::wonc::codegen::qbe
 import compiler::wonc::toolchain::driver
 
-// WON v3.0.0 Phase 7 黄金测试：SIMD 张量原语 + 直接 LLVM IR / QBE IL 后端代码生成验证
 
 fn buf_contains(buf: &vec::ByteBuf, pat: &str) -> bool:
     let plen = pat.len() as u64

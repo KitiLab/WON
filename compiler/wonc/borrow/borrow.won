@@ -4,11 +4,8 @@ import compiler::wonc::diagnostics::diag
 import compiler::wonc::types::types
 import compiler::wonc::cfg::cfg
 
-// WON 自举所有权、移动/初始化数据流分析 (DFA)、NLL 借用排他性检查与引用溯源
-// 对齐 compiler/poc/internal/borrow/{analyzer.go, nll.go, provenance.go}，
-// 直接消费 WP5 的 cfg::ProgramCFG 平坦竞技场，产出 BorrowSummary 供 WP7 (drop) 使用。
 
-// ==================== 1. 初始化/移动格状态 (MoveState) ====================
+// ============================================================
 
 pub fn state_uninit() -> i64:
     return 0
@@ -26,7 +23,6 @@ pub fn state_join(a: i64, b: i64) -> i64:
         return state_uninit()
     return state_maybe_moved()
 
-// 引用溯源类别 (OriginKind)
 pub fn origin_none() -> i64:
     return 0
 pub fn origin_local() -> i64:
@@ -36,11 +32,8 @@ pub fn origin_param() -> i64:
 pub fn origin_static() -> i64:
     return 3
 
-// ==================== 2. BorrowSummary (供 WP7 Drop Elaboration 消费) ====================
+// ============================================================
 
-// BorrowSummary 记录所有函数经 Move/Init DFA + NLL 借用检查后的摘要与每局部终态。
-// local_states: 长度等于 pc.local_count，记录每个局部变量在函数出口/作用域边界的汇总状态
-//   (state_init -> 无条件 OpDrop；state_maybe_moved -> 需合成 DropFlag + OpCondDrop；state_moved/uninit -> 跳过析构)
 pub struct BorrowSummary:
     pub var verified: bool
     pub var funcs_checked: i64
@@ -71,7 +64,7 @@ pub fn summary_local_state(s: &BorrowSummary, loc_idx: i64) -> i64:
         return state_uninit()
     return vec::i64buf_get(&(s.local_states), loc_idx as u64)
 
-// ==================== 3. 诊断辅助 ====================
+// ============================================================
 
 fn offset_to_line_col(src: *const u8, off: u64) -> i64:
     var line: i64 = 1
@@ -95,7 +88,7 @@ fn emit_borrow_err(rep: &mut diag::DiagReport, src: *const u8, off: u64, code: &
     let col = (lc % 100000) as i32
     diag::report_add_error(&mut (*rep), code.as_bytes().as_ptr(), code.len() as u64, msg.as_bytes().as_ptr(), msg.len() as u64, line, col)
 
-// ==================== 4. 局部符号索引映射 ====================
+// ============================================================
 
 fn find_local_idx(pc: &cfg::ProgramCFG, loc_start: i64, loc_cnt: i64, sym_id: i64) -> i64:
     var i: i64 = 0
@@ -109,7 +102,7 @@ fn find_local_idx(pc: &cfg::ProgramCFG, loc_start: i64, loc_cnt: i64, sym_id: i6
 fn local_is_param(pc: &cfg::ProgramCFG, loc_start: i64, lidx: i64) -> bool:
     return vec::i64buf_get(&(pc.locals), ((loc_start + lidx) * 6 + 2) as u64) != 0
 
-// ==================== 5. 单函数 Move/Init DFA + NLL 借用与溯源检查 ====================
+// ============================================================
 
 fn check_func_borrow(src: *const u8, pc: &cfg::ProgramCFG, fidx: i64, summary: &mut BorrowSummary, rep: &mut diag::DiagReport):
     let bst = cfg::func_block_start(pc, fidx)
@@ -119,7 +112,6 @@ fn check_func_borrow(src: *const u8, pc: &cfg::ProgramCFG, fidx: i64, summary: &
     if bcnt <= 0:
         return
 
-    // 为所有基本块分配入口/出口状态表 (bcnt * lcnt)
     var in_st = vec::i64buf_new()
     var out_st = vec::i64buf_new()
     var visited = vec::i64buf_new()
@@ -134,7 +126,6 @@ fn check_func_borrow(src: *const u8, pc: &cfg::ProgramCFG, fidx: i64, summary: &
         vec::i64buf_push(&mut visited, 0)
         bi0 = bi0 + 1
 
-    // 阶段 A：迭代不动点 Move/Init 数据流分析 (收敛跨分支/循环回边的初始化与移动状态)
     var iter: i64 = 0
     var changed = true
     while changed and iter < 256:
@@ -143,7 +134,6 @@ fn check_func_borrow(src: *const u8, pc: &cfg::ProgramCFG, fidx: i64, summary: &
         var bi: i64 = 0
         while bi < bcnt:
             let bb = bst + bi
-            // 计算块入口状态：合并所有已访问前驱块的出口状态
             var has_pred = false
             var ei: i64 = 0
             while ei < pc.edge_count:
@@ -164,12 +154,10 @@ fn check_func_borrow(src: *const u8, pc: &cfg::ProgramCFG, fidx: i64, summary: &
                         has_pred = true
                 ei = ei + 1
 
-            // 不可达基本块 (非入口且无已访问前驱) 不参与状态传播，防止 state_uninit 污染汇合点
             if bi > 0 and !has_pred:
                 bi = bi + 1
                 continue
 
-            // 沿基本块语句前向传递状态
             var cur_st = vec::i64buf_new()
             var li2: i64 = 0
             while li2 < lcnt:
@@ -197,7 +185,6 @@ fn check_func_borrow(src: *const u8, pc: &cfg::ProgramCFG, fidx: i64, summary: &
                                 vec::i64buf_set(&mut cur_st, lidx as u64, state_maybe_moved())
                 sid = cfg::stmt_next(pc, sid)
 
-            // 检测出口状态是否变化
             if vec::i64buf_get(&visited, bi as u64) == 0:
                 vec::i64buf_set(&mut visited, bi as u64, 1)
                 changed = true
@@ -212,7 +199,6 @@ fn check_func_borrow(src: *const u8, pc: &cfg::ProgramCFG, fidx: i64, summary: &
             vec::i64buf_free(&mut cur_st)
             bi = bi + 1
 
-    // 汇总各局部变量的最终移动状态到 BorrowSummary（合并所有可达非 exit/unreachable 块的终态）
     var li_sum: i64 = 0
     while li_sum < lcnt:
         var agg = state_uninit()
@@ -233,14 +219,10 @@ fn check_func_borrow(src: *const u8, pc: &cfg::ProgramCFG, fidx: i64, summary: &
         vec::i64buf_set(&mut (summary.local_states), (lst + li_sum) as u64, agg)
         li_sum = li_sum + 1
 
-    // 阶段 B：基于收敛后的块入口状态，执行精确诊断、NLL 借用排他性检查与引用溯源检查
-    // 活跃借用表：每条 6 个 i64 [loan_id, place_id, borrow_kind, carrier_sym, scope_id, active]
     var loans = vec::i64buf_new()
     var loan_cnt: i64 = 0
-    // 临时值溯源表：每条 4 个 i64 [val_temp, origin_kind, origin_sym, loan_id]
     var temps = vec::i64buf_new()
     var temp_cnt: i64 = 0
-    // 局部变量溯源表 (与 lcnt 等长，每条 3 个 i64 [origin_kind, origin_sym, loan_id])
     var loc_orig = vec::i64buf_new()
     var lo_i: i64 = 0
     while lo_i < lcnt:
@@ -259,14 +241,12 @@ fn check_func_borrow(src: *const u8, pc: &cfg::ProgramCFG, fidx: i64, summary: &
         let bb = bst + bi2
         let lbl = cfg::block_label(pc, bb)
         if lbl != cfg::lbl_unreachable() and vec::i64buf_get(&visited, bi2 as u64) != 0:
-            // 拷贝本块收敛后的入口状态
             var cur = vec::i64buf_new()
             var lj: i64 = 0
             while lj < lcnt:
                 vec::i64buf_push(&mut cur, vec::i64buf_get(&in_st, (bi2 * lcnt + lj) as u64))
                 lj = lj + 1
 
-            // NLL 块内最后使用点表 (last_use_order[lidx])：计算每个局部变量在当前块内的最后使用序号
             var last_use = vec::i64buf_new()
             var lu_i: i64 = 0
             while lu_i < lcnt:
@@ -285,7 +265,6 @@ fn check_func_borrow(src: *const u8, pc: &cfg::ProgramCFG, fidx: i64, summary: &
                 ord_scan = ord_scan + 1
                 scan_sid = cfg::stmt_next(pc, scan_sid)
 
-            // v2.4 跨块 NLL 活跃性表：若载体变量在后续可达基本块中仍有使用，则不得在本块提前释放其借用
             var used_in_later_block = vec::i64buf_new()
             var ul_i: i64 = 0
             while ul_i < lcnt:
@@ -310,7 +289,6 @@ fn check_func_borrow(src: *const u8, pc: &cfg::ProgramCFG, fidx: i64, summary: &
             var ord: i64 = 0
             var sid = cfg::block_stmt_head(pc, bb)
             while sid >= 0:
-                // NLL 释放：仅当载体变量在后续块不再使用且在本块内已过最后使用点时才释放借用
                 var li_nll: i64 = 0
                 while li_nll < loan_cnt:
                     if vec::i64buf_get(&loans, (li_nll * 6 + 5) as u64) != 0:
@@ -356,7 +334,6 @@ fn check_func_borrow(src: *const u8, pc: &cfg::ProgramCFG, fidx: i64, summary: &
                                 if cfg::place_proj_count(pc, pid) == 0:
                                     emit_borrow_err(&mut (*rep), src, soff, "WON-MEM-001", "cannot borrow moved value")
                                 else:
-                                    // 部分移动后允许借用未移动的独立字段，仅拦截已移动字段的重叠借用
                                     var bfi: u64 = 0
                                     while bfi < moved_fields.len:
                                         let bf_pid = vec::i64buf_get(&moved_fields, bfi)
@@ -364,7 +341,6 @@ fn check_func_borrow(src: *const u8, pc: &cfg::ProgramCFG, fidx: i64, summary: &
                                             emit_borrow_err(&mut (*rep), src, soff, "WON-MEM-001", "cannot borrow moved value")
                                             break
                                         bfi = bfi + 1
-                        // 检查与已有活跃借用的排他性冲突 (WON-MEM-004 / WON-MEM-005)
                         var lj2: i64 = 0
                         while lj2 < loan_cnt:
                             if vec::i64buf_get(&loans, (lj2 * 6 + 5) as u64) != 0:
@@ -379,7 +355,6 @@ fn check_func_borrow(src: *const u8, pc: &cfg::ProgramCFG, fidx: i64, summary: &
                                         emit_borrow_err(&mut (*rep), src, soff, "WON-MEM-004", "borrow exclusivity conflict between shared and mutable loans")
                                         break
                             lj2 = lj2 + 1
-                        // 登记新活跃借用
                         vec::i64buf_push(&mut loans, lid)
                         vec::i64buf_push(&mut loans, pid)
                         vec::i64buf_push(&mut loans, bk)
@@ -387,7 +362,6 @@ fn check_func_borrow(src: *const u8, pc: &cfg::ProgramCFG, fidx: i64, summary: &
                         vec::i64buf_push(&mut loans, sc_id)
                         vec::i64buf_push(&mut loans, 1)
                         loan_cnt = loan_cnt + 1
-                        // 记录临时引用载体溯源 (区分局部变量 vs 参数引用)
                         if vtmp > 0:
                             var okind = origin_local()
                             if lidx >= 0 and local_is_param(pc, lst, lidx):
@@ -422,7 +396,6 @@ fn check_func_borrow(src: *const u8, pc: &cfg::ProgramCFG, fidx: i64, summary: &
                                             emit_borrow_err(&mut (*rep), src, soff, "WON-MEM-001", "use of moved value")
                                             break
                                         mfi = mfi + 1
-                        // 移动不可与任何活跃借用重叠 (WON-MEM-006)
                         var lm: i64 = 0
                         while lm < loan_cnt:
                             if vec::i64buf_get(&loans, (lm * 6 + 5) as u64) != 0:
@@ -459,7 +432,6 @@ fn check_func_borrow(src: *const u8, pc: &cfg::ProgramCFG, fidx: i64, summary: &
                                             emit_borrow_err(&mut (*rep), src, soff, "WON-MEM-001", "use of moved value")
                                             break
                                         rfi = rfi + 1
-                        // 读取存在活跃独占可变借用的位置 -> WON-MEM-004
                         var lr: i64 = 0
                         while lr < loan_cnt:
                             if vec::i64buf_get(&loans, (lr * 6 + 5) as u64) != 0:
@@ -483,7 +455,6 @@ fn check_func_borrow(src: *const u8, pc: &cfg::ProgramCFG, fidx: i64, summary: &
                         let rsym = cfg::place_root_sym(pc, pid)
                         let lidx = find_local_idx(pc, lst, lcnt, rsym)
                         if sk == cfg::op_assign():
-                            // 写入正被活跃借用的位置 -> WON-MEM-006
                             var la: i64 = 0
                             while la < loan_cnt:
                                 if vec::i64buf_get(&loans, (la * 6 + 5) as u64) != 0:
@@ -494,7 +465,6 @@ fn check_func_borrow(src: *const u8, pc: &cfg::ProgramCFG, fidx: i64, summary: &
                                 la = la + 1
                         if lidx >= 0 and (sk != cfg::op_assign() or cfg::place_proj_count(pc, pid) == 0):
                             vec::i64buf_set(&mut cur, lidx as u64, state_init())
-                        // 若初始值/右值来自引用临时载体，绑定载体符号与溯源信息
                         if stmp > 0 and lidx >= 0:
                             var ti: i64 = temp_cnt - 1
                             while ti >= 0:
@@ -505,7 +475,6 @@ fn check_func_borrow(src: *const u8, pc: &cfg::ProgramCFG, fidx: i64, summary: &
                                     vec::i64buf_set(&mut loc_orig, (lidx * 3) as u64, okind)
                                     vec::i64buf_set(&mut loc_orig, (lidx * 3 + 1) as u64, osym)
                                     vec::i64buf_set(&mut loc_orig, (lidx * 3 + 2) as u64, olid)
-                                    // 将借用的载体符号关联到该局部变量以支持 NLL 最后使用释放
                                     if olid > 0:
                                         var lk: i64 = loan_cnt - 1
                                         while lk >= 0:
@@ -534,7 +503,6 @@ fn check_func_borrow(src: *const u8, pc: &cfg::ProgramCFG, fidx: i64, summary: &
                             ti_ta = ti_ta - 1
 
                 elif sk == cfg::op_return():
-                    // 引用逃逸检查 (WON-MEM-003)：禁止返回指向局部变量的引用（直接临时引用或局部载体变量）
                     var rtmp_chk = stmp
                     if rtmp_chk <= 0:
                         rtmp_chk = cfg::stmt_src_temp(pc, sid)
@@ -554,7 +522,6 @@ fn check_func_borrow(src: *const u8, pc: &cfg::ProgramCFG, fidx: i64, summary: &
                             emit_borrow_err(&mut (*rep), src, soff, "WON-MEM-003", "cannot return reference to local variable")
 
                 elif sk == cfg::op_call():
-                    // 函数调用完成后释放未绑定到局部变量的临时参数借用 (csym == 0)
                     var lc_i: i64 = 0
                     while lc_i < loan_cnt:
                         if vec::i64buf_get(&loans, (lc_i * 6 + 5) as u64) != 0 and vec::i64buf_get(&loans, (lc_i * 6 + 3) as u64) == 0:
@@ -572,7 +539,6 @@ fn check_func_borrow(src: *const u8, pc: &cfg::ProgramCFG, fidx: i64, summary: &
                 ord = ord + 1
                 sid = cfg::stmt_next(pc, sid)
 
-            // 基本块结束时释放未绑定到具名载体的临时借用
             var lbe: i64 = 0
             while lbe < loan_cnt:
                 if vec::i64buf_get(&loans, (lbe * 6 + 5) as u64) != 0 and vec::i64buf_get(&loans, (lbe * 6 + 3) as u64) == 0:
@@ -591,7 +557,7 @@ fn check_func_borrow(src: *const u8, pc: &cfg::ProgramCFG, fidx: i64, summary: &
     vec::i64buf_free(&mut out_st)
     vec::i64buf_free(&mut in_st)
 
-// ==================== 6. 程序级所有权与借用分析入口 ====================
+// ============================================================
 
 pub fn check_program_borrow(src: *const u8, pc: &cfg::ProgramCFG, rep: &mut diag::DiagReport) -> BorrowSummary:
     var summary = summary_new(pc.local_count)

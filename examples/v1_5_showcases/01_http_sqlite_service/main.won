@@ -5,7 +5,6 @@ import std::strings::string
 import std::sync::sync
 import bindings::sqlite::sqlite
 
-// v1.5 旗舰示例 1：并发 HTTP/1.1 + SQLite JSON 键值微服务
 
 fn kv_server_worker(listen_fd: i64) -> i64:
     let db = sqlite::open(":memory:")

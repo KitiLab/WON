@@ -1,7 +1,5 @@
 #import <won_rt.h>
 
-// v1.3 标准时间库 (std::time::time)
-// 提供挂钟时间戳、高精度单调时钟与睡眠原语
 
 pub struct Instant:
     pub var nanos: i64

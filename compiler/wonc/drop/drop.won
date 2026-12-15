@@ -4,12 +4,8 @@ import compiler::wonc::types::types
 import compiler::wonc::cfg::cfg
 import compiler::wonc::borrow::borrow
 
-// WON 自举确定性析构展开 (Deterministic Drop Elaboration) 与 DropFlag 合成
-// 对齐 compiler/poc/internal/drop/elaborator.go，消费 WP5 (cfg::ProgramCFG) 与
-// WP6 (borrow::BorrowSummary)，按作用域逆序声明顺序为每个非 Copy 拥有型局部生成
-// 无条件 OpDrop 或基于 DropFlag 的条件 OpCondDrop，产出 DropPlan 供 WP8 (TIR) 消费。
 
-// ==================== 1. 类型析构需求判定 ====================
+// ============================================================
 
 pub fn type_needs_drop(tctx: &types::TypeContext, ty_id: i64) -> bool:
     if ty_id == types::ty_invalid():
@@ -25,9 +21,8 @@ pub fn type_needs_drop(tctx: &types::TypeContext, ty_id: i64) -> bool:
         return type_needs_drop(tctx, types::type_elem(tctx, ty_id))
     return false
 
-// ==================== 2. DropPlan 数据结构 ====================
+// ============================================================
 
-// events: 每条 6 个 i64 [fn_idx, sym_id, ty_id, op_kind (op_drop / op_cond_drop), drop_flag_id, scope_id]
 pub struct DropPlan:
     pub var verified: bool
     pub var funcs_elaborated: i64
@@ -65,7 +60,7 @@ pub fn drop_event_op(dp: &DropPlan, idx: i64) -> i64:
 pub fn drop_event_flag(dp: &DropPlan, idx: i64) -> i64:
     return vec::i64buf_get(&(dp.events), (idx * 6 + 4) as u64)
 
-// ==================== 3. 确定性逆序析构展开引擎 ====================
+// ============================================================
 
 pub fn elaborate_program_drops(pc: &cfg::ProgramCFG, tctx: &types::TypeContext, bsum: &borrow::BorrowSummary) -> DropPlan:
     var dp = drop_plan_new()
@@ -76,7 +71,6 @@ pub fn elaborate_program_drops(pc: &cfg::ProgramCFG, tctx: &types::TypeContext, 
         let lst = cfg::func_local_start(pc, fidx)
         let lcnt = cfg::func_local_count(pc, fidx)
         var next_flag: i64 = 1
-        // 严格按逆序声明顺序 (LIFO) 展开函数内局部变量的析构点
         var li = lcnt - 1
         while li >= 0:
             let gidx = lst + li

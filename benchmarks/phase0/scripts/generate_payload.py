@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
-生成 Phase 0B 基准测试所需的 1MB 确定性测试数据载荷
-记录精确的 SHA-256 指纹，确保各语言基准测试在完全相同的负载与压缩率下运行。
+Generate deterministic 1MB test payload for Phase 0B benchmarks
+Record exact SHA-256 fingerprint to ensure identical workload across all languages.
 """
 
 import hashlib
@@ -31,8 +31,8 @@ def generate_payload():
         f.write(full_data)
 
     sha256_hash = hashlib.sha256(full_data).hexdigest()
-    print(f"成功生成 1MB 确定性基准测试载荷: {OUTPUT_PATH}")
-    print(f"字节长度: {len(full_data)} 字节")
+    print(f"Generated 1MB deterministic benchmark payload: {OUTPUT_PATH}")
+    print(f"Payload length: {len(full_data)} bytes")
     print(f"SHA-256: {sha256_hash}")
     return sha256_hash
 

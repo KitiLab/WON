@@ -26,7 +26,7 @@ Thank you for your interest in contributing to the WON programming language. We 
 ## Coding Standards
 
 - **Identifiers**: Standard English for all symbols, types, functions, and file names.
-- **Source Code Comments**: Simplified Chinese (`简体中文`) for internal docstrings, type documentation, and algorithm explanations.
+- **Source Code Comments**: Clear English for all docstrings, inline comments, type documentation, and algorithm explanations.
 - **Dependencies**: Keep external dependencies minimal. Prioritize standard libraries and zero-dependency designs.
 - **Formatting**: Adhere to `.editorconfig` settings (UTF-8, LF line endings, 4-space indent for code, 2-space for configuration).
 

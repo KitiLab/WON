@@ -29,7 +29,6 @@ fn print_ok(name: &str, ok: bool) -> i32:
 fn main() -> i32:
     var failures: i32 = 0
 
-    // 1. type_needs_drop 语义判定
     var tctx = types::context_new()
     let t_i64 = tctx.ty_i64
     let t_str = tctx.ty_string
@@ -41,7 +40,6 @@ fn main() -> i32:
     failures = failures + print_ok("drop.noncopy_struct_needs_drop", drop::type_needs_drop(&tctx, t_struct))
     types::context_free(&mut tctx)
 
-    // 2. 两个非 Copy 局部变量的逆序无条件析构 (LIFO: 后声明的 b 先于 a 析构)
     let s1 = "struct Res:\n    id: i64\nfn f() -> i64:\n    let a = Res { id: 1 }\n    let b = Res { id: 2 }\n    return a.id + b.id\n"
     var rep1 = diag::report_new()
     var ts1 = lexer::tokenize(s1.as_bytes().as_ptr(), s1.len() as u64, &mut rep1)
@@ -68,7 +66,6 @@ fn main() -> i32:
     lexer::ts_free(&mut (p1.ts))
     diag::report_free(&mut rep1)
 
-    // 3. 已完全移动的局部变量省略析构 (uncond_drops == 0)
     let s2 = "struct Res:\n    id: i64\nfn consume(r: Res) -> i64:\n    return r.id\nfn f() -> i64:\n    let a = Res { id: 1 }\n    return consume(a)\n"
     var rep2 = diag::report_new()
     var ts2 = lexer::tokenize(s2.as_bytes().as_ptr(), s2.len() as u64, &mut rep2)
@@ -78,7 +75,6 @@ fn main() -> i32:
     var cfg2 = cfg::build_program_cfg(s2.as_bytes().as_ptr(), &(p2.ar), pid2, &mut (sem2.tctx), &(sem2.symtab))
     var bs2 = borrow::check_program_borrow(s2.as_bytes().as_ptr(), &cfg2, &mut rep2)
     var dp2 = drop::elaborate_program_drops(&cfg2, &(sem2.tctx), &bs2)
-    // 函数 consume 的参数 r 仍需 1 次析构，而 f 中的 a 已被移动故省略
     failures = failures + print_ok("drop.moved_local_elided", dp2.verified and dp2.uncond_drops == 1 and dp2.cond_drops == 0)
     drop::drop_plan_free(&mut dp2)
     borrow::summary_free(&mut bs2)
@@ -88,7 +84,6 @@ fn main() -> i32:
     lexer::ts_free(&mut (p2.ts))
     diag::report_free(&mut rep2)
 
-    // 4. 分支内条件移动 -> 生成 OpCondDrop + 合成 DropFlag
     let s3 = "struct Res:\n    id: i64\nfn consume(r: Res) -> i64:\n    return r.id\nfn f(c: bool) -> i64:\n    let a = Res { id: 9 }\n    if c:\n        let _v = consume(a)\n    return 0\n"
     var rep3 = diag::report_new()
     var ts3 = lexer::tokenize(s3.as_bytes().as_ptr(), s3.len() as u64, &mut rep3)

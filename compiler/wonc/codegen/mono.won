@@ -4,9 +4,6 @@ import std::collections::hashmap
 import std::strings::utf8
 import compiler::wonc::ast::ast
 
-// v1.2 单态化引擎 (Monomorphization Engine)
-// 负责在 C11 代码生成前收集全部泛型结构体/函数/Option 的具体实例化，
-// 生成确定性的规范类型名、C11 类型名及拓扑依赖顺序，保证 Stage 2 == Stage 3 逐字节一致。
 
 pub struct TypeSubst:
     pub var cnt: i64
@@ -26,7 +23,6 @@ pub fn subst_empty() -> TypeSubst:
         p1_off: 0, p1_len: 0, v1_off: 0, v1_len: 0,
     }
 
-// MonoTable 维护全部具体单态化实例的工作表与字符串池
 // structs (8 * i64): [decl_id, mangled_off, mangled_len, arg_cnt, a0_off, a0_len, a1_off, a1_len]
 // funcs   (8 * i64): [decl_id, mangled_off, mangled_len, arg_cnt, a0_off, a0_len, a1_off, a1_len]
 // options (4 * i64): [mangled_off, mangled_len, inner_off, inner_len]
@@ -124,7 +120,6 @@ pub fn hash_buf_span(base: *const u8, off: u64, length: u64) -> i64:
         let p = won_rt::won_rt_ptr_add(base as *mut unit, off) as *const u8
         return utf8::fnv1a_64(p, length) as i64
 
-// 判断规范类型名是否为内置 64 位整数/布尔（可复用 _won_opt_i64_t 保持兼容）
 pub fn is_int_like_canon(pool: *const u8, off: u64, length: u64) -> bool:
     if span_eq_str(pool, off, length, "i8") or span_eq_str(pool, off, length, "i16") or span_eq_str(pool, off, length, "i32") or span_eq_str(pool, off, length, "i64"):
         return true
@@ -137,7 +132,6 @@ pub fn is_int_like_canon(pool: *const u8, off: u64, length: u64) -> bool:
 pub fn is_str_like_canon(pool: *const u8, off: u64, length: u64) -> bool:
     return span_eq_str(pool, off, length, "str") or span_eq_str(pool, off, length, "String")
 
-// 将规范类型名转换为对应的 C11 类型文本并写入 out
 pub fn emit_c_type_from_canon(out: &mut vec::ByteBuf, pool: *const u8, off: u64, length: u64):
     if length == 0:
         pool_append_str(&mut (*out), "void")
@@ -205,7 +199,6 @@ pub fn emit_c_type_from_canon(out: &mut vec::ByteBuf, pool: *const u8, off: u64,
     else:
         pool_append_span(&mut (*out), pool, off, length)
 
-// 将 AST 类型节点在 subst 替换下解析为规范类型名，存入 mt.pool 并返回 (off << 32) | len
 pub fn resolve_canon_type(src: *const u8, ar: &ast::AstArena, tid: i64, subst: &TypeSubst, mt: &mut MonoTable) -> i64:
     let st_off = mt.pool.len
     if tid < 0:
@@ -245,7 +238,6 @@ pub fn resolve_canon_type(src: *const u8, ar: &ast::AstArena, tid: i64, subst: &
     if nk == ast::nk_type_named():
         let off = ast::node_off(ar, tid)
         let length = ast::node_len(ar, tid)
-        // 检查是否为泛型形参替换
         if subst.cnt >= 1 and spans_eq_buf(src, off, length, src, subst.p0_off, subst.p0_len):
             return ((subst.v0_off as i64) << 32) | (subst.v0_len as i64)
         if subst.cnt >= 2 and spans_eq_buf(src, off, length, src, subst.p1_off, subst.p1_len):
@@ -337,7 +329,6 @@ pub fn make_subst_from_flags(ar: &ast::AstArena, gflags: i64, arg_cnt: i64, a0_o
         s.v1_len = a1_len
     return s
 
-// 注册一个具体泛型结构体实例（幂等去重）
 pub fn register_struct_inst(src: *const u8, ar: &ast::AstArena, decl_id: i64, arg_cnt: i64, a0_off: u64, a0_len: u64, a1_off: u64, a1_len: u64, mt: &mut MonoTable):
     if decl_id < 0 or arg_cnt <= 0:
         return
@@ -367,7 +358,6 @@ pub fn register_struct_inst(src: *const u8, ar: &ast::AstArena, decl_id: i64, ar
     vec::i64buf_push(&mut (mt.structs), a1_len as i64)
     mt.struct_count = mt.struct_count + 1
 
-// 注册一个非整数 Option[T] 实例（幂等去重）
 pub fn register_option_inst(inner_off: u64, inner_len: u64, mt: &mut MonoTable):
     if inner_len == 0 or is_int_like_canon(mt.pool.ptr as *const u8, inner_off, inner_len):
         return
@@ -389,7 +379,6 @@ pub fn register_option_inst(inner_off: u64, inner_len: u64, mt: &mut MonoTable):
     vec::i64buf_push(&mut (mt.options), inner_len as i64)
     mt.option_count = mt.option_count + 1
 
-// 注册一个具体泛型函数实例（幂等去重）
 pub fn register_fn_inst(src: *const u8, ar: &ast::AstArena, decl_id: i64, arg_cnt: i64, a0_off: u64, a0_len: u64, a1_off: u64, a1_len: u64, mt: &mut MonoTable):
     if decl_id < 0 or arg_cnt <= 0:
         return
@@ -419,7 +408,6 @@ pub fn register_fn_inst(src: *const u8, ar: &ast::AstArena, decl_id: i64, arg_cn
     vec::i64buf_push(&mut (mt.funcs), a1_len as i64)
     mt.func_count = mt.func_count + 1
 
-// 递归扫描类型节点并登记其中出现的所有泛型实例
 fn scan_type_node(src: *const u8, ar: &ast::AstArena, prog_id: i64, tid: i64, subst: &TypeSubst, mt: &mut MonoTable):
     if tid < 0:
         return
@@ -455,7 +443,6 @@ fn scan_type_node(src: *const u8, ar: &ast::AstArena, prog_id: i64, tid: i64, su
                 if sdecl >= 0:
                     register_struct_inst(src, ar, sdecl, acnt, ao, al, bo, bl, &mut (*mt))
 
-// 扫描 packed generic args（如 Vec[i64]::new() 或 identity[i64](42)）
 fn scan_gen_arg_list(src: *const u8, ar: &ast::AstArena, prog_id: i64, gflags: i64, subst: &TypeSubst, mt: &mut MonoTable):
     let cnt = ast::unpack_gen_cnt(gflags)
     if cnt <= 0:
@@ -467,7 +454,6 @@ fn scan_gen_arg_list(src: *const u8, ar: &ast::AstArena, prog_id: i64, gflags: i
         scan_type_node(src, ar, prog_id, tn, subst, &mut (*mt))
         i = i + 1
 
-// 递归扫描 AST 表达式/语句，收集所有泛型调用与结构体实例化
 fn scan_ast_node(src: *const u8, ar: &ast::AstArena, prog_id: i64, nid: i64, subst: &TypeSubst, mt: &mut MonoTable):
     if nid < 0:
         return
@@ -605,7 +591,6 @@ fn scan_fn_decl(src: *const u8, ar: &ast::AstArena, prog_id: i64, fn_id: i64, su
     scan_type_node(src, ar, prog_id, ast::node_c(ar, fn_id), subst, &mut (*mt))
     scan_ast_node(src, ar, prog_id, ast::node_d(ar, fn_id), subst, &mut (*mt))
 
-// 执行工作表驱动的单态化发现算法，返回完整的 MonoTable
 pub fn collect_monomorphizations(src: *const u8, ar: &ast::AstArena, prog_id: i64) -> MonoTable:
     var mt = mono_new()
     if prog_id < 0:
@@ -614,7 +599,6 @@ pub fn collect_monomorphizations(src: *const u8, ar: &ast::AstArena, prog_id: i6
     let st = ast::node_a(ar, prog_id) as u64
     let cnt = ast::node_b(ar, prog_id) as u64
 
-    // 1. 扫描所有非泛型顶层声明作为工作表种子
     var i: u64 = 0
     while i < cnt:
         let d = vec::i64buf_get(&(ar.extra), st + i)
@@ -638,7 +622,6 @@ pub fn collect_monomorphizations(src: *const u8, ar: &ast::AstArena, prog_id: i6
                 ii = ii + 1
         i = i + 1
 
-    // 2. 不动点工作表扩展：展开所有已发现泛型结构体（及其 impl/Drop）与泛型函数中的传递实例化
     var s_cur: i64 = 0
     var f_cur: i64 = 0
     while s_cur < mt.struct_count or f_cur < mt.func_count:
@@ -651,7 +634,6 @@ pub fn collect_monomorphizations(src: *const u8, ar: &ast::AstArena, prog_id: i6
             let a1o = vec::i64buf_get(&(mt.structs), base + 6) as u64
             let a1l = vec::i64buf_get(&(mt.structs), base + 7) as u64
             let sub = make_subst_for_struct(ar, decl_id, acnt, a0o, a0l, a1o, a1l)
-            // 扫描结构体字段
             let fst = ast::node_a(ar, decl_id) as u64
             let fcnt = ast::node_b(ar, decl_id) as u64
             var fi: u64 = 0
@@ -659,7 +641,6 @@ pub fn collect_monomorphizations(src: *const u8, ar: &ast::AstArena, prog_id: i6
                 let fid = vec::i64buf_get(&(ar.extra), fst + fi)
                 scan_type_node(src, ar, prog_id, ast::node_a(ar, fid), &sub, &mut mt)
                 fi = fi + 1
-            // 扫描对应的泛型 inherent impl 与 impl Drop
             let s_off = ast::node_off(ar, decl_id)
             let s_len = ast::node_len(ar, decl_id)
             var di: u64 = 0

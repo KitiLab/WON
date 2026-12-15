@@ -4,8 +4,6 @@ import std::net::tcp
 import std::strings::string
 import std::strings::utf8
 
-// v1.3 零依赖 HTTP/1.1 客户端与服务端 (std::net::http)
-// 基于 std::net::tcp 与 String 自动 LIFO Drop 实现，支持并发服务与 JSON API
 
 pub struct HttpRequest:
     pub var method: string::String
@@ -129,7 +127,6 @@ pub fn http_read_request(fd: i32) -> HttpRequest:
         let _ = string::string_push_bytes(&mut raw, tmp as *const u8, n as u64)
     memory::free_bytes(tmp)
 
-    // 解析请求行: METHOD PATH HTTP/1.x
     var sp1: u64 = 0
     while sp1 < (hdr_end as u64) and memory::read_byte(raw.ptr as *const u8, sp1) != 32:
         sp1 = sp1 + 1
@@ -197,7 +194,6 @@ pub fn http_request(method: &str, host: &str, port: i32, path: &str, content_typ
     let hdr_end = find_header_end(raw.ptr as *const u8, raw.len)
     if hdr_end < 0:
         return HttpResponse { status: 0, body: string::string_new(), ok: false }
-    // 解析状态码: HTTP/1.1 200 OK
     var sp1: u64 = 0
     while sp1 < (hdr_end as u64) and memory::read_byte(raw.ptr as *const u8, sp1) != 32:
         sp1 = sp1 + 1

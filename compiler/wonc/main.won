@@ -183,7 +183,6 @@ fn print_version(json_mode: bool):
     write_stdout_buf(&out)
     vec::bytebuf_free(&mut out)
 
-// v1.4: 字节偏移转 1-based 行号（扣除合并模块前缀偏移）
 fn offset_to_user_line(src: *const u8, off: u64, entry_line_off: i32) -> i64:
     var line: i64 = 1
     var i: u64 = 0
@@ -270,7 +269,6 @@ fn code_hint(code_ptr: *const u8, code_len: u64) -> &str:
         return "declare the struct field with `var` to allow mutation"
     return ""
 
-// v1.4: 多行源码上下文 + 脱字符 (^) 诊断渲染
 fn render_caret_snippet(src: *const u8, slen: u64, target_line: i32, display_line: i32, target_col: i32, code_ptr: *const u8, code_len: u64):
     if target_line <= 0 or slen == 0:
         return
@@ -331,7 +329,6 @@ fn render_caret_snippet(src: *const u8, slen: u64, target_line: i32, display_lin
     write_stdout_buf(&cb)
     vec::bytebuf_free(&mut cb)
 
-// v1.4: 递归收集 AST 调用边 (call-graph) 与符号引用 (references)
 fn collect_ast_calls(qb: &mut vec::ByteBuf, src: *const u8, ar: &ast::AstArena, nid: i64, caller_off: u64, caller_len: u64, entry_line_off: i32, emitted: &mut u64):
     if nid < 0 or nid >= ar.node_count:
         return
@@ -802,7 +799,6 @@ fn main() -> i32:
     drop::drop_plan_free(&mut dplan)
     borrow::summary_free(&mut bsum)
     cfg::program_cfg_free(&mut pcfg)
-    // build 默认启用所有权/析构强门禁（Fail-Closed）；check/inspect 诚实报告 false，除非传入 --strict-ownership
     var allow_unverified = allow_unverified_ownership
     if (is_check or is_inspect or is_parse or is_query or is_audit) and !strict_ownership:
         allow_unverified = true

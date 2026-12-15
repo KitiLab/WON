@@ -1,17 +1,17 @@
 #!/usr/bin/env python3
 """
-WON 官方单二进制发行包构建与独立隔离验证工具 (tools/package_release.py)
+WON  (tools/package_release.py)
 
-生成自包含压缩包:
+:
   won-<version>-<target>.tar.gz
-    ├── bin/wonc           (自举 Stage-2 原生可执行文件)
-    ├── bin/won            (零 Python 原生统一 CLI 二进制)
-    ├── lib/won_cli/       (CLI/LSP/AI/Audit 兼容支持模块)
-    ├── std/               (完整标准库与 won_rt.h / won_dlpack_rt.h 运行时头)
+    ├── bin/wonc           ( Stage-2 )
+    ├── bin/won            ( Python  CLI )
+    ├── lib/won_cli/       (CLI/LSP/AI/Audit )
+    ├── std/               ( won_rt.h / won_dlpack_rt.h )
     └── RELEASE_NOTES.md
 
-支持 --verify: 将压缩包解压到完全脱离 git 仓库的隔离临时目录，仅用解压产物
-在目录外通过 WON_HOME 编译并运行独立 .won 程序，验证离线单包分发可用性。
+ --verify:  git 
+ WON_HOME  .won 
 """
 import argparse
 import hashlib
@@ -58,7 +58,6 @@ def build_release_bundle(wonc_bin: Path, out_dir: Path, target: str, version: st
         (stage / "bin").mkdir(parents=True)
         (stage / "lib").mkdir(parents=True)
 
-        # 1. 复制并裁剪原生 wonc 二进制
         dst_wonc = stage / "bin" / "wonc"
         shutil.copy2(wonc_bin, dst_wonc)
         os.chmod(dst_wonc, 0o755)
@@ -66,7 +65,6 @@ def build_release_bundle(wonc_bin: Path, out_dir: Path, target: str, version: st
         if strip_bin:
             subprocess.run([strip_bin, str(dst_wonc)], capture_output=True)
 
-        # 2. 优先编译零 Python 原生 bin/won，同时保留 lib/won_cli 兼容层
         shutil.copytree(
             REPO_ROOT / "tools" / "won_cli",
             stage / "lib" / "won_cli",
@@ -96,15 +94,12 @@ def build_release_bundle(wonc_bin: Path, out_dir: Path, target: str, version: st
         if strip_bin and r_wn is not None and r_wn.returncode == 0:
             subprocess.run([strip_bin, str(dst_won)], capture_output=True)
 
-        # 3. 复制标准库与 runtime 头文件
         shutil.copytree(REPO_ROOT / "std", stage / "std")
 
-        # 4. 复制发行说明
         rn = REPO_ROOT / "docs" / "phase-5" / "v1.0-release-notes.md"
         if rn.exists():
             shutil.copy2(rn, stage / "RELEASE_NOTES.md")
 
-        # 5. 打包确定性 tar.gz
         with tarfile.open(tar_path, "w:gz") as tf:
             tf.add(stage, arcname=bundle_name)
 
@@ -145,12 +140,10 @@ def verify_isolated_bundle(tar_path: Path, target: str, version: str) -> None:
         wonc = dist / "bin" / "wonc"
         assert wonc.exists(), f"missing {wonc}"
 
-        # 1. 验证 wonc version 返回 selfhosted 版本
         r_ver = subprocess.run([str(wonc), "version"], cwd=root, capture_output=True, text=True)
         if r_ver.returncode != 0 or "selfhosted" not in r_ver.stdout:
             raise RuntimeError(f"unexpected version output: {r_ver.stdout}\n{r_ver.stderr}")
 
-        # 2. 在完全脱离仓库与 dist 的隔离目录中通过 WON_HOME 编译并运行程序
         sample = root / "hello_v1.won"
         sample.write_text(
             "import std::core::math\n"

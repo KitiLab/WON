@@ -3,10 +3,7 @@ import std::collections::vec
 import std::strings::utf8
 import compiler::wonc::types::types
 
-// WON 层次化词法作用域与符号表 (移植自 compiler/poc/internal/symbols)
-// 采用紧凑 Arena 存储，确保零 GC、确定性内存释放并兼容自举编译器子集。
 
-// 作用域分类常量
 pub fn scope_module() -> i64:
     return 0
 pub fn scope_function() -> i64:
@@ -18,7 +15,6 @@ pub fn scope_match_arm() -> i64:
 pub fn scope_impl() -> i64:
     return 4
 
-// 符号语义分类常量 (与 Go 版 symbols.SymbolKind 一一对应)
 pub fn sym_unknown() -> i64:
     return 0
 pub fn sym_func() -> i64:
@@ -46,7 +42,6 @@ pub fn sym_module() -> i64:
 pub fn sym_builtin() -> i64:
     return 12
 
-// 符号标志位掩码
 pub fn flag_mut() -> i64:
     return 1
 pub fn flag_pub() -> i64:
@@ -54,10 +49,6 @@ pub fn flag_pub() -> i64:
 pub fn flag_defined() -> i64:
     return 4
 
-// SymbolTable 管理所有符号与作用域链。
-// syms: 每个符号占 8 个 i64 槽位 [0:kind, 1:name_hash, 2:type_id, 3:flags, 4:decl_node, 5:owner_sym, 6:scope_id, 7:ret_type]
-// scopes: 每个作用域占 4 个 i64 槽位 [0:kind, 1:parent_scope, 2:owner_fn, 3:head_entry]
-// entries: 作用域内符号链表节点，每项占 2 个 i64 槽位 [0:sym_id, 1:next_entry] (-1 表示链表尾)
 pub struct SymbolTable:
     pub var syms: vec::I64Buf
     pub var scopes: vec::I64Buf
@@ -103,7 +94,6 @@ pub fn symtab_new() -> SymbolTable:
         members: vec::i64buf_new(),
         member_count: 0,
     }
-    // 槽位 0 保留为无效符号 ID
     var k: i64 = 0
     while k < 8:
         vec::i64buf_push(&mut (st.syms), 0)
@@ -126,7 +116,6 @@ pub fn symtab_free(st: &mut SymbolTable):
     st.member_count = 0
     st.module_scope = -1
 
-// 注册内置全局符号 (Option, Result, Vec, println, Some, None, Ok, Err 等)
 pub fn symtab_register_builtins(st: &mut SymbolTable, tctx: &mut types::TypeContext):
     let msc = st.module_scope
     let unit_ty = tctx.ty_unit
@@ -176,7 +165,6 @@ pub fn scope_pop(st: &mut SymbolTable):
         if par >= 0:
             st.cur_scope = par
 
-// 仅在指定词法作用域内按名称哈希查找；未找到返回 0
 pub fn scope_lookup_local(st: &SymbolTable, scope_id: i64, name_hash: i64) -> i64:
     if scope_id < 0 or scope_id >= st.scope_count:
         return 0
@@ -189,7 +177,6 @@ pub fn scope_lookup_local(st: &SymbolTable, scope_id: i64, name_hash: i64) -> i6
         cur = vec::i64buf_get(&(st.entries), (cur * 2 + 1) as u64)
     return 0
 
-// 沿当前作用域链向上查找可见符号；未找到返回 0
 pub fn scope_lookup(st: &SymbolTable, name_hash: i64) -> i64:
     var sc = st.cur_scope
     while sc >= 0:
@@ -199,7 +186,6 @@ pub fn scope_lookup(st: &SymbolTable, name_hash: i64) -> i64:
         sc = scope_parent(st, sc)
     return 0
 
-// 在指定作用域插入符号；若同层已存在同名符号则返回 0（拒绝重复定义），否则返回新 SymbolID (>0)
 pub fn scope_insert_raw(st: &mut SymbolTable, scope_id: i64, kind: i64, name_hash: i64, type_id: i64, flags: i64, decl_node: i64, owner_sym: i64, ret_type: i64) -> i64:
     if scope_lookup_local(&(*st), scope_id, name_hash) > 0:
         return 0
@@ -222,12 +208,10 @@ pub fn scope_insert_raw(st: &mut SymbolTable, scope_id: i64, kind: i64, name_has
     vec::i64buf_set(&mut (st.scopes), (scope_id * 4 + 3) as u64, eid)
     return sid
 
-// 在当前作用域插入符号
 pub fn scope_insert(st: &mut SymbolTable, kind: i64, name_hash: i64, type_id: i64, flags: i64, decl_node: i64) -> i64:
     let cur = st.cur_scope
     return scope_insert_raw(&mut (*st), cur, kind, name_hash, type_id, flags, decl_node, 0, 0)
 
-// 符号属性访问器
 pub fn sym_kind(st: &SymbolTable, sid: i64) -> i64:
     if sid <= 0 or sid >= st.sym_count:
         return sym_unknown()
@@ -269,7 +253,6 @@ pub fn sym_set_ret_type(st: &mut SymbolTable, sid: i64, ret_type: i64):
     if sid > 0 and sid < st.sym_count:
         vec::i64buf_set(&mut (st.syms), (sid * 8 + 7) as u64, ret_type)
 
-// 成员表：记录结构体字段或枚举变体，每项占 4 个 i64 槽位 [0:owner_sym, 1:name_hash, 2:type_id, 3:is_mut]
 pub fn sym_add_member(st: &mut SymbolTable, owner_sym: i64, name_hash: i64, type_id: i64, is_mut: i64) -> i64:
     let idx = st.member_count
     vec::i64buf_push(&mut (st.members), owner_sym)

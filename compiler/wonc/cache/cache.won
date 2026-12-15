@@ -1,10 +1,8 @@
 #import <won_rt.h>
 import std::collections::vec
 
-// WON 自举编译缓存与纯 WON 实现的 FIPS 180-4 SHA-256 哈希器 (WP11)
-// 对应参考实现: compiler/poc/internal/cache/cache.go
 
-// ==================== 1. SHA-256 位运算辅助函数 (32-bit 掩码语义) ====================
+// ============================================================
 
 fn mask32(x: u64) -> u64:
     return x & 4294967295
@@ -102,7 +100,7 @@ fn emit_hex_u32(out: &mut vec::ByteBuf, v: u64):
         vec::bytebuf_push(&mut (*out), ch)
         shift = shift - 4
 
-// ==================== 2. 完整 FIPS 180-4 SHA-256 摘要计算 ====================
+// ============================================================
 
 pub fn sha256_hex(ptr: *const u8, length: u64) -> vec::ByteBuf:
     var h0: u64 = 1779033703
@@ -114,7 +112,6 @@ pub fn sha256_hex(ptr: *const u8, length: u64) -> vec::ByteBuf:
     var h6: u64 = 528734635
     var h7: u64 = 1541459225
 
-    // 构造填充后消息缓冲区 (0x80 + 0x00 填充 + 64-bit 大端位长)
     var msg = vec::bytebuf_new()
     if length > 0:
         let _ok = vec::bytebuf_append(&mut msg, ptr, length)
@@ -212,7 +209,7 @@ pub fn sha256_hex(ptr: *const u8, length: u64) -> vec::ByteBuf:
     emit_hex_u32(&mut out, h7)
     return out
 
-// ==================== 3. 目标感知编译缓存键计算 ====================
+// ============================================================
 
 pub fn build_cache_key(compiler_ver: &str, target: &str, opt_tag: &str, src_ptr: *const u8, src_len: u64) -> vec::ByteBuf:
     var payload = vec::bytebuf_new()

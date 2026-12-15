@@ -1,4 +1,3 @@
-// Go 标准库 compress/zlib 基线测试
 package main
 
 import (
@@ -32,7 +31,6 @@ func main() {
 	for iter := 0; iter < maxIter; iter++ {
 		compBuf.Reset()
 
-		// 压缩
 		w := zlib.NewWriter(&compBuf)
 		if _, err := w.Write(inputBuf); err != nil {
 			fmt.Fprintf(os.Stderr, "Go compress write failed: %v\n", err)
@@ -43,7 +41,6 @@ func main() {
 			os.Exit(2)
 		}
 
-		// 解压缩
 		r, err := zlib.NewReader(&compBuf)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "Go uncompress reader init failed: %v\n", err)

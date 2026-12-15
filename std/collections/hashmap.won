@@ -1,7 +1,5 @@
 #import <won_rt.h>
 
-// 确定性开放寻址哈希表（FNV-1a 64-bit，支持整数键插入/查找/替换/删除/自动扩容重哈希）
-// 状态位: 0 = 空, 1 = 占用, 2 = 已删除墓碑
 pub struct HashMapI64:
     pub var keys_ptr: *mut u8
     pub var vals_ptr: *mut u8
@@ -191,8 +189,7 @@ pub fn hashmap_i64_free(m: &mut HashMapI64):
     m.tombstones = 0
 
 
-// ==================== v1.2 单态化泛型哈希表 HashMap[K, V] ====================
-// 开放寻址线性探测（0=空，1=占用，2=墓碑），支持整数、&str 与 String 键，自动 LIFO Drop。
+// ============================================================
 pub struct HashMap[K, V]:
     pub var keys: *mut unit
     pub var vals: *mut unit

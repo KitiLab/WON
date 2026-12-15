@@ -59,82 +59,66 @@ fn run_borrow_case(src: &str, expect_ok: bool, expect_code: &str) -> bool:
 fn main() -> i32:
     var failures: i32 = 0
 
-    // 1. Copy 类型多次使用合法
     failures = failures + print_ok("borrow.copy_multi_use", run_borrow_case(
         "fn f() -> i64:\n    let x: i64 = 10\n    let a: i64 = x\n    let b: i64 = x\n    return a + b\n",
         true, ""))
 
-    // 2. 非 Copy 结构体移动后再次使用 -> WON-MEM-001
     failures = failures + print_ok("borrow.use_after_move_001", run_borrow_case(
         "struct Boxed:\n    v: i64\nfn take(b: Boxed) -> i64:\n    return b.v\nfn f() -> i64:\n    let x = Boxed { v: 1 }\n    let a = take(x)\n    let b = take(x)\n    return a + b\n",
         false, "WON-MEM-001"))
 
-    // 3. 分支内条件移动后汇合点使用 -> WON-MEM-001 (maybe_moved)
     failures = failures + print_ok("borrow.maybe_moved_branch_001", run_borrow_case(
         "struct Boxed:\n    v: i64\nfn take(b: Boxed) -> i64:\n    return b.v\nfn f(c: bool) -> i64:\n    let x = Boxed { v: 2 }\n    if c:\n        let _a = take(x)\n    return take(x)\n",
         false, "WON-MEM-001"))
 
-    // 4. 移动后重新初始化再使用合法 (reinit)
     failures = failures + print_ok("borrow.reinit_after_move_ok", run_borrow_case(
         "struct Boxed:\n    v: i64\nfn take(b: Boxed) -> i64:\n    return b.v\nfn f() -> i64:\n    var x = Boxed { v: 1 }\n    let a = take(x)\n    x = Boxed { v: 2 }\n    let b = take(x)\n    return a + b\n",
         true, ""))
 
-    // 5. 返回局部变量的引用 -> WON-MEM-003 (引用逃逸)
     failures = failures + print_ok("borrow.return_local_ref_003", run_borrow_case(
         "fn bad() -> &i64:\n    let x: i64 = 42\n    return &x\n",
         false, "WON-MEM-003"))
 
-    // 6. 返回参数引用的合法溯源
     failures = failures + print_ok("borrow.return_param_ref_ok", run_borrow_case(
         "fn id(x: &i64) -> &i64:\n    return x\n",
         true, ""))
 
-    // 7. 同一变量同时存在 &x 与 &mut x -> WON-MEM-004
     failures = failures + print_ok("borrow.shared_and_mut_conflict_004", run_borrow_case(
         "fn use_both(a: &i64, b: &mut i64) -> i64:\n    return 0\nfn f() -> i64:\n    var x: i64 = 1\n    let r1 = &x\n    let r2 = &mut x\n    return use_both(r1, r2)\n",
         false, "WON-MEM-004"))
 
-    // 8. 可变借用活跃期间读取原变量 -> WON-MEM-004
     failures = failures + print_ok("borrow.read_while_mut_borrowed_004", run_borrow_case(
         "fn touch(p: &mut i64) -> i64:\n    return 1\nfn f() -> i64:\n    var x: i64 = 1\n    let r = &mut x\n    let y: i64 = x\n    return touch(r) + y\n",
         false, "WON-MEM-004"))
 
-    // 9. 双重可变借用 -> WON-MEM-005
     failures = failures + print_ok("borrow.double_mut_borrow_005", run_borrow_case(
         "fn pair(a: &mut i64, b: &mut i64) -> i64:\n    return 0\nfn f() -> i64:\n    var x: i64 = 1\n    let r1 = &mut x\n    let r2 = &mut x\n    return pair(r1, r2)\n",
         false, "WON-MEM-005"))
 
-    // 10. 借用活跃期间对原位置赋值 -> WON-MEM-006
     failures = failures + print_ok("borrow.assign_while_borrowed_006", run_borrow_case(
         "fn read_r(p: &i64) -> i64:\n    return 1\nfn f() -> i64:\n    var x: i64 = 1\n    let r = &x\n    x = 2\n    return read_r(r)\n",
         false, "WON-MEM-006"))
 
-    // 11. 借用活跃期间移动原变量 -> WON-MEM-006
     failures = failures + print_ok("borrow.move_while_borrowed_006", run_borrow_case(
         "struct Boxed:\n    v: i64\nfn peek(p: &Boxed) -> i64:\n    return p.v\nfn take(b: Boxed) -> i64:\n    return b.v\nfn f() -> i64:\n    let x = Boxed { v: 7 }\n    let r = &x\n    let a = take(x)\n    return a + peek(r)\n",
         false, "WON-MEM-006"))
 
-    // 12. 使用未初始化局部变量 -> WON-MEM-008
     failures = failures + print_ok("borrow.uninit_use_008", run_borrow_case(
         "fn f() -> i64:\n    var x: i64\n    return x\n",
         false, "WON-MEM-008"))
 
-    // 13. 从解引用位置移动非 Copy 值 -> WON-MEM-010
     failures = failures + print_ok("borrow.move_out_of_deref_010", run_borrow_case(
         "struct Boxed:\n    v: i64\nfn take(b: Boxed) -> i64:\n    return b.v\nfn f(r: &Boxed) -> i64:\n    return take(*r)\n",
         false, "WON-MEM-010"))
 
-    // 14. NLL 最后使用点释放：r1 最后使用后可再可变借用
     failures = failures + print_ok("borrow.nll_last_use_release_ok", run_borrow_case(
         "fn read_r(p: &i64) -> i64:\n    return 1\nfn mut_r(p: &mut i64) -> i64:\n    return 2\nfn f() -> i64:\n    var x: i64 = 1\n    let r1 = &x\n    let a = read_r(r1)\n    let r2 = &mut x\n    let b = mut_r(r2)\n    return a + b\n",
         true, ""))
 
-    // 15. 不相交结构体字段同时可变借用合法
     failures = failures + print_ok("borrow.disjoint_field_borrows_ok", run_borrow_case(
         "struct Pair:\n    a: i64\n    b: i64\nfn use2(x: &mut i64, y: &mut i64) -> i64:\n    return 0\nfn f() -> i64:\n    var p = Pair { a: 1, b: 2 }\n    let ra = &mut p.a\n    let rb = &mut p.b\n    return use2(ra, rb)\n",
         true, ""))
 
-    // 16. 多个共享借用同时活跃合法
     failures = failures + print_ok("borrow.multi_shared_borrows_ok", run_borrow_case(
         "fn use2(x: &i64, y: &i64) -> i64:\n    return 0\nfn f() -> i64:\n    let x: i64 = 5\n    let r1 = &x\n    let r2 = &x\n    return use2(r1, r2)\n",
         true, ""))

@@ -9,17 +9,14 @@ import std::sync::sync
 import bindings::sqlite::sqlite
 import bindings::libcurl::curl
 
-// v1.3 C Interop Stage 2 + 官方 bindings/sqlite 与 bindings/libcurl 黄金测试
 
 fn test_bindgen_stage2():
     var rep = diag::report_new()
     var cat = bindgen::catalog_new(1001)
-    // 1. 合法 Stage 2 函数（不透明句柄 + 明确 release_fn + 线程安全契约）
     let f_open = bindgen::catalog_add_stage2_fn(
         &mut cat, "won_sqlite_open", bindgen::ffi_opaque_handle(), "won_sqlite_close", -1,
         false, bindgen::null_nullable(), bindgen::thread_sync(), true, &mut rep
     )
-    // 2. 合法变参函数（显式 requires_unsafe=true）+ 同步回调
     let f_setopt = bindgen::catalog_add_stage2_fn(
         &mut cat, "curl_easy_setopt", bindgen::ffi_borrow_mut(), "", 0,
         true, bindgen::null_non_null(), bindgen::thread_unsync(), true, &mut rep
@@ -28,19 +25,16 @@ fn test_bindgen_stage2():
     let ts_open = bindgen::catalog_lookup_thread_safety(&cat, "won_sqlite_open")
     let valid_ok = f_open >= 0 and f_setopt >= 0 and cb_ok and ts_open == bindgen::thread_sync() and rep.count == 0
 
-    // 3. Fail-Closed: 变参函数未标记 requires_unsafe 必须拒绝 (WON-FFI-006)
     let bad_var = bindgen::catalog_add_stage2_fn(
         &mut cat, "bad_printf", bindgen::ffi_borrow(), "", 0,
         true, bindgen::null_non_null(), bindgen::thread_unsync(), false, &mut rep
     )
-    // 4. Fail-Closed: 逃逸回调未标记 requires_unsafe 必须拒绝 (WON-FFI-005)
     let bad_cb = bindgen::catalog_add_callback(&mut cat, f_open, 1, bindgen::cb_foreign_thread(), false, &mut rep)
     let fail_closed_ok = bad_var < 0 and not bad_cb and rep.count == 2
 
     bindgen::catalog_free(&mut cat)
     diag::report_free(&mut rep)
 
-    // 5. 校验官方 bindings/sqlite 与 bindings/libcurl 的 Stage 2 JSON 契约文件
     var jrep = diag::report_new()
     let sq_json = fs::read_to_string("bindings/sqlite/generated/sqlite_binding.json")
     let cu_json = fs::read_to_string("bindings/libcurl/generated/libcurl_binding.json")

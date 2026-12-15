@@ -1,6 +1,5 @@
 #import <won_rt.h>
 
-// Phase 4 操作系统进程沙箱与加固标准库封装
 
 pub fn restrict_no_new_privs() -> bool:
     var ok: bool = false

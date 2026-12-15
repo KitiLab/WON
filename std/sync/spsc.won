@@ -1,7 +1,5 @@
 #import <won_rt.h>
 
-// WON v2.3 无锁单生产者单消费者环形队列 (Lock-Free Cache-Line-Aligned SPSC Ring Buffer)
-// 基于 C11 <stdatomic.h> acquire/release 内存序，消除伪共享，实现纳秒级跨线程消息传递
 
 pub struct SpscI64:
     var handle: *mut unit

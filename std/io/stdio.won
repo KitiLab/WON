@@ -1,6 +1,5 @@
 #import <won_rt.h>
 
-// Phase 5 v1.0 & v1.1 标准输入输出封装 (std::io::stdio)
 
 pub struct StdinLine:
     pub var ptr: *mut u8

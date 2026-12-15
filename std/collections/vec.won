@@ -1,6 +1,5 @@
 #import <won_rt.h>
 
-// ByteBuf: 连续动态字节缓冲区（零分配空状态、倍增扩容、容量溢出检测与显式释放）
 pub struct ByteBuf:
     pub var ptr: *mut u8
     pub var len: u64
@@ -79,7 +78,6 @@ pub fn bytebuf_free(buf: &mut ByteBuf):
     buf.len = 0
     buf.cap = 0
 
-// Vec[T] 元数据描述符（配合 ByteBuf/原始存储槽提供 ZST 安全、容量溢出检测与显式生命周期管理）
 pub struct VecHeader[T]:
     pub var raw: ByteBuf
     pub elem_size: u64
@@ -88,7 +86,6 @@ pub struct VecHeader[T]:
 pub fn vec_header_new[T](elem_size: u64) -> VecHeader[T]:
     return VecHeader { raw: bytebuf_new(), elem_size: elem_size, count: 0 }
 
-// I64Buf: 基于 ByteBuf 的紧凑 i64 动态数组（原生 64 位读写，支持 SIMD 自动向量化）
 pub struct I64Buf:
     pub var raw: ByteBuf
     pub var len: u64
@@ -167,8 +164,7 @@ pub fn i64buf_free(b: &mut I64Buf):
     b.len = 0
 
 
-// ==================== v1.2 单态化泛型动态数组 Vec[T] ====================
-// 自动 LIFO Drop，支持任意值类型与带 Drop 语义的拥有类型（如 Vec[String]）。
+// ============================================================
 pub struct Vec[T]:
     pub var ptr: *mut unit
     pub var len: u64

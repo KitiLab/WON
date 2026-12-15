@@ -1,9 +1,6 @@
 #import <won_py_rt.h>
 import std::collections::vec
 
-// std::python::cpython — Phase 6 嵌入式 CPython C-API 标准库封装
-// 提供零 IPC 同进程解释器初始化、原始类型与 PyObject* 转换，
-// 以及基于 PyMemoryView_FromMemory 的零拷贝缓冲区协议（适配 NumPy / PyTorch）。
 
 pub fn init() -> bool:
     var rc: i32 = -1

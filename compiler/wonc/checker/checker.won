@@ -17,7 +17,6 @@ pub struct SemanticResult:
     pub var symtab: symbols::SymbolTable
     pub var prog_id: i64
 
-// 根据源码字节偏移计算 1-based 行号
 fn offset_line(src: *const u8, off: u64) -> u64:
     var line: u64 = 1
     var i: u64 = 0
@@ -30,7 +29,6 @@ fn offset_line(src: *const u8, off: u64) -> u64:
         i = i + 1
     return line
 
-// 根据源码字节偏移计算 1-based 列号
 fn offset_col(src: *const u8, off: u64) -> u64:
     var col: u64 = 1
     var i: u64 = 0
@@ -58,7 +56,6 @@ fn emit_err(rep: &mut diag::DiagReport, src: *const u8, off: u64, code: &str, ms
     let col = offset_col(src, off)
     diag::report_add_error(&mut (*rep), code.as_bytes().as_ptr(), code.len() as u64, msg.as_bytes().as_ptr(), msg.len() as u64, line as i32, col as i32)
 
-// 解析 AST 类型节点为规范 TypeID；若遇到未知类型名则报告 WON-NAM-003
 fn push_gen_params_scope(src: *const u8, ar: &ast::AstArena, gp_st: i64, gp_cnt: i64, res: &mut SemanticResult):
     var gi: i64 = 0
     while gi < gp_cnt:
@@ -102,7 +99,6 @@ fn check_spawn_races(src: *const u8, ar: &ast::AstArena, sid: i64, spawn_scope_d
             let lkh = symbols::hash_span(src, loff, llen)
             let lsid = symbols::scope_lookup(&(res.symtab), lkh)
             if lsid > 0 and symbols::sym_kind(&(res.symtab), lsid) == symbols::sym_var() and symbols::sym_is_mut(&(res.symtab), lsid):
-                // 若被赋值的 var 声明在 spawn 外部作用域，则报告 WON-CON-001 数据竞争风险
                 if symbols::sym_scope(&(res.symtab), lsid) < spawn_scope_depth:
                     emit_err(&mut (*rep), src, loff, "WON-CON-001", "cannot mutate outer variable across spawn concurrency boundary; use Arc[Mutex[T]]")
 
@@ -146,7 +142,6 @@ fn resolve_type_node(src: *const u8, ar: &ast::AstArena, tid: i64, res: &mut Sem
         return types::ty_invalid()
     return types::ty_invalid()
 
-// 检查按值使用的类型是否为定长 (Sized)，禁止裸 str 等 DST 按值绑定
 fn check_sized_value_type(src: *const u8, ar: &ast::AstArena, tid: i64, resolved: i64, res: &SemanticResult, rep: &mut diag::DiagReport):
     if tid < 0 or resolved == types::ty_invalid():
         return
@@ -154,7 +149,6 @@ fn check_sized_value_type(src: *const u8, ar: &ast::AstArena, tid: i64, resolved
         let off = ast::node_off(ar, tid)
         emit_err(&mut (*rep), src, off, "WON-TYP-006", "unsized type cannot be used by value; use a reference")
 
-// 辅助：提取 match 分支模式中的变量绑定（如 Some(v) 中的 v），防止自举代码误报未定义标识符
 fn bind_match_pattern(src: *const u8, ar: &ast::AstArena, pat: i64, res: &mut SemanticResult):
     if pat < 0:
         return
@@ -174,7 +168,6 @@ fn bind_match_pattern(src: *const u8, ar: &ast::AstArena, pat: i64, res: &mut Se
                     let _ig = 0
             i = i + 1
 
-// 双向表达式类型推断与语义安全检查
 fn infer_expr(src: *const u8, ar: &ast::AstArena, eid: i64, expected_ty: i64, cur_fn_ret: i64, in_unsafe: bool, res: &mut SemanticResult, rep: &mut diag::DiagReport) -> i64:
     if eid < 0:
         return types::ty_invalid()
@@ -373,7 +366,6 @@ fn infer_expr(src: *const u8, ar: &ast::AstArena, eid: i64, expected_ty: i64, cu
             let at = infer_expr(src, ar, arg_e, exp_p, cur_fn_ret, in_unsafe, &mut (*res), &mut (*rep))
             if exp_p != types::ty_invalid() and at != types::ty_invalid() and !types::can_assign(&(res.tctx), at, exp_p):
                 emit_err(&mut (*rep), src, ast::node_off(ar, arg_e), "WON-TYP-001", "argument type mismatch in function call")
-            // 泛型函数调用点校验 trait 约束 (WON-TRT-003)
             if gdecl >= 0 and at != types::ty_invalid():
                 let gp_st = ast::node_a(ar, gdecl) as u64
                 let gp_pcnt = ast::node_b(ar, gdecl) as u64
@@ -567,7 +559,6 @@ fn infer_expr(src: *const u8, ar: &ast::AstArena, eid: i64, expected_ty: i64, cu
             if f_exp != types::ty_invalid() and ft != types::ty_invalid() and !types::can_assign(&(res.tctx), ft, f_exp):
                 emit_err(&mut (*rep), src, ast::node_off(ar, fval_e), "WON-TYP-001", "struct field type mismatch")
             i = i + 1
-        // 检查结构体字面量是否缺失必填字段 (WON-ADT-002)
         if s_sid > 0 and symbols::sym_kind(&(res.symtab), s_sid) == symbols::sym_struct():
             let decl_cnt = symbols::sym_member_count(&(res.symtab), s_sid)
             var di: i64 = 0
@@ -604,7 +595,6 @@ fn infer_expr(src: *const u8, ar: &ast::AstArena, eid: i64, expected_ty: i64, cu
             let arm = vec::i64buf_get(&(ar.extra), ast_st + i)
             let pat = ast::node_a(ar, arm)
             let body = ast::node_b(ar, arm)
-            // 记录已覆盖的枚举变体或通配分支 '_'
             if pat >= 0:
                 let pk = ast::node_kind(ar, pat)
                 if pk == ast::nk_ident():
@@ -648,7 +638,6 @@ fn infer_expr(src: *const u8, ar: &ast::AstArena, eid: i64, expected_ty: i64, cu
                     joined_ty = next_j
             i = i + 1
 
-        // 枚举穷尽性检查 (WON-MAT-001)
         if !has_wildcard and subj_ty != types::ty_invalid() and types::type_kind(&(res.tctx), subj_ty) == types::kind_enum():
             let esid = types::type_sym_id(&(res.tctx), subj_ty)
             let vcnt = symbols::sym_member_count(&(res.symtab), esid)
@@ -873,7 +862,6 @@ pub fn check_program(src: *const u8, ar: &ast::AstArena, prog_id: i64, rep: &mut
     let cnt = ast::node_b(ar, prog_id) as u64
     check_traits_and_coherence(src, ar, prog_id, &mut (*rep))
 
-    // 第一遍：收集全部顶层声明、枚举变体并建立模块级符号表与 TypeID
     var i: u64 = 0
     while i < cnt:
         let decl_id = vec::i64buf_get(&(ar.extra), st + i)
@@ -919,7 +907,6 @@ pub fn check_program(src: *const u8, ar: &ast::AstArena, prog_id: i64, rep: &mut
                 res.enum_count = res.enum_count + 1
         i = i + 1
 
-    // 第二遍：解析结构体字段表与函数返回类型（支持前向调用返回类型查询）
     var k: u64 = 0
     while k < cnt:
         let decl_id = vec::i64buf_get(&(ar.extra), st + k)
@@ -971,7 +958,6 @@ pub fn check_program(src: *const u8, ar: &ast::AstArena, prog_id: i64, rep: &mut
                 symbols::scope_pop(&mut (res.symtab))
         k = k + 1
 
-    // 结构体递归值包含检查 (WON-TYP-005)：禁止无限大小的值递归结构体
     var rci: u64 = 0
     while rci < cnt:
         let rdecl = vec::i64buf_get(&(ar.extra), st + rci)
@@ -983,7 +969,6 @@ pub fn check_program(src: *const u8, ar: &ast::AstArena, prog_id: i64, rep: &mut
                 emit_err(&mut (*rep), src, roff, "WON-TYP-005", "recursive struct has infinite size; use a reference or pointer")
         rci = rci + 1
 
-    // 第三遍：检查每个函数签名与函数体语句/表达式语义
     var j: u64 = 0
     while j < cnt:
         let decl_id = vec::i64buf_get(&(ar.extra), st + j)
@@ -1023,8 +1008,6 @@ pub fn check_program(src: *const u8, ar: &ast::AstArena, prog_id: i64, rep: &mut
             symbols::scope_pop(&mut (res.symtab))
         j = j + 1
 
-    // 诚实报告：当前自举编译器尚未实现所有权 CFG、借用/NLL 检查与析构展开，
-    // 因此 ownership_checked 与 drop_elaborated 必须保持为 false（禁止虚假放行）。
     return res
 
 
@@ -1046,7 +1029,6 @@ fn spans_eq_chk(src: *const u8, o1: u64, l1: u64, o2: u64, l2: u64) -> bool:
 fn check_traits_and_coherence(src: *const u8, ar: &ast::AstArena, prog_id: i64, rep: &mut diag::DiagReport):
     let st = ast::node_a(ar, prog_id) as u64
     let cnt = ast::node_b(ar, prog_id) as u64
-    // 1. 一致性检查（WON-TRT-001）：禁止对同一 (Trait, Type) 重复实现
     var i: u64 = 0
     while i < cnt:
         let d1 = vec::i64buf_get(&(ar.extra), st + i)
@@ -1062,7 +1044,6 @@ fn check_traits_and_coherence(src: *const u8, ar: &ast::AstArena, prog_id: i64, 
                     if spans_eq_chk(src, tr1_o, tr1_l, ast::node_off(ar, d2), ast::node_len(ar, d2)) and spans_eq_chk(src, ty1_o, ty1_l, ast::node_a(ar, d2) as u64, ast::node_b(ar, d2) as u64):
                         emit_err(&mut (*rep), src, ast::node_off(ar, d2), "WON-TRT-001", "duplicate trait implementation for target type")
                 k = k + 1
-            // 2. 完整性检查（WON-TRT-002）：确认 impl 实现了 trait 声明的全部方法
             var t: u64 = 0
             while t < cnt:
                 let td = vec::i64buf_get(&(ar.extra), st + t)
@@ -1126,7 +1107,6 @@ fn block_always_returns(ar: &ast::AstArena, sid: i64) -> bool:
     return false
 
 
-// 检查目标类型是否在程序顶层实现了指定 trait
 fn type_implements_trait(src: *const u8, ar: &ast::AstArena, prog_id: i64, tr_off: u64, tr_len: u64, ty_off: u64, ty_len: u64) -> bool:
     if prog_id < 0:
         return false
@@ -1141,7 +1121,6 @@ fn type_implements_trait(src: *const u8, ar: &ast::AstArena, prog_id: i64, tr_of
         i = i + 1
     return false
 
-// 深度优先检查结构体值字段是否存在递归环（指针/引用字段不构成环）
 fn struct_has_value_cycle(res: &SemanticResult, target_sid: i64, cur_sid: i64, depth: i64) -> bool:
     if depth > 32:
         return false

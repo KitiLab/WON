@@ -3,7 +3,6 @@ import std::collections::hashmap
 import std::strings::string
 import std::sync::sync
 
-// v1.2 泛型与自动内存管理黄金测试（0 unsafe，0 手动 free）
 
 struct Pair[A, B]:
     var first: A
@@ -31,7 +30,6 @@ fn test_vec_i64_and_string():
     let popped = vi.pop().unwrap_or(-1)
     println(f"vec_i64: len={vi.len()} v0={v0} popped={popped}")
 
-    // Vec[String] 自动递归 Drop 每个元素，ASan 下应 0 泄漏
     var vs = Vec[String]::new()
     vs.push(string::string_from("alpha"))
     vs.push(string::string_from("beta"))
@@ -40,7 +38,6 @@ fn test_vec_i64_and_string():
     println(f"vec_str: len={vs.len()} empty={vs_emp}")
 
 fn test_hashmap_generic():
-    // 1. HashMap[i64, i64] 扩容、更新与删除
     var hm = HashMap[i64, i64]::new()
     for i in 0..32:
         hm.insert(i, i * i)
@@ -51,7 +48,6 @@ fn test_hashmap_generic():
     let has5 = hm.contains(5)
     println(f"hm_i64: len={hm.len()} g5={g5} g31={g31} rem={rem} has5={has5}")
 
-    // 2. HashMap[&str, i64] 字符串键哈希表
     var sh = HashMap[&str, i64]::new()
     sh.insert("won", 2026)
     sh.insert("rust", 2015)
@@ -60,7 +56,6 @@ fn test_hashmap_generic():
     let v_miss = sh.get("missing").unwrap_or(-9)
     println(f"hm_str: len={sh.len()} won={v_won} miss={v_miss}")
 
-    // 3. HashMap[i64, String] 拥有型值自动 Drop
     var owned_hm = HashMap[i64, String]::new()
     owned_hm.insert(1, string::string_from("one"))
     owned_hm.insert(2, string::string_from("two"))
@@ -81,7 +76,6 @@ fn test_shared_arc_mutex_closures():
     let av = *(a2.get())
     println(f"arc: count={ac} val={av}")
 
-    // 闭包测试
     let add = |x: i64, y: i64| x + y
     let sum = add(19, 23)
     let mtx = Mutex[i64]::new(10)
@@ -110,8 +104,6 @@ fn test_channel_and_scope():
     println(f"chan_scope: count={count} total={total}")
 
 fn test_multithreaded_kv_store():
-    // v1.2 核心验收：100% 安全的多线程键值存储 Arc[Mutex[HashMap[i64, i64]]]
-    // 0 unsafe，0 手动 free，ASan 0 泄漏，TSan 0 数据竞态
     let store = Arc[Mutex[HashMap[i64, i64]]]::new(Mutex[HashMap[i64, i64]]::new(HashMap[i64, i64]::new()))
     scope s:
         for w in 0..4:

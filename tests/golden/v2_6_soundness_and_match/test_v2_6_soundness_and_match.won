@@ -1,12 +1,6 @@
 import std::strings::string
 
-// v2.6 健全性与模式匹配黄金测试：
-// 1. Option / Result 载荷枚举 match（表达式与多语句块分支）
-// 2. 自定义载荷枚举 match（多字段载荷解构）
 // 3. Option.unwrap() / Result.unwrap()
-// 4. 部分移动后借用未移动的同级字段
-// 5. 泛型 trait 约束满足调用
-// 6. 循环 break 后不重复发射死 Drop
 
 enum Shape:
     Circle(i64)
@@ -47,7 +41,6 @@ fn match_result_ret(ok_flag: bool) -> i64:
     return 0
 
 fn main() -> i32:
-    // 1. Option match（表达式 + 缩进多语句分支）
     let o1: Option[i64] = Option::Some(41 as i64)
     let o2: Option[i64] = Option::None
     let v1 = match o1:
@@ -66,12 +59,10 @@ fn main() -> i32:
         return 1
     println("PASS: v2_6_option_match")
 
-    // 2. Result match（含 return 分支）
     if match_result_ret(true) != 123 or match_result_ret(false) != 70:
         return 2
     println("PASS: v2_6_result_match")
 
-    // 3. 自定义载荷枚举 match
     let s1 = Shape::Circle(10 as i64)
     let s2 = Shape::Rect(6 as i64, 7 as i64)
     let s3 = Shape::Empty
@@ -91,14 +82,12 @@ fn main() -> i32:
         return 3
     println("PASS: v2_6_payload_enum_match")
 
-    // 4. Option.unwrap() 与 Result.unwrap()
     let uo: Option[i64] = Option::Some(55 as i64)
     let ur: Result[i64, &str] = Result::Ok(88 as i64)
     if uo.unwrap() != 55 or ur.unwrap() != 88:
         return 4
     println("PASS: v2_6_unwrap")
 
-    // 5. 部分移动后借用未移动的同级字段
     let p = OwnedPair {
         a: string::string_from("moved"),
         b: string::string_from("borrowed"),
@@ -112,13 +101,11 @@ fn main() -> i32:
         return 5
     println("PASS: v2_6_partial_move_borrow")
 
-    // 6. 泛型 trait 约束满足调用
     let it = Item { pts: 21 as i64 }
     if score_twice[Item](it) != 42:
         return 6
     println("PASS: v2_6_generic_trait_bound")
 
-    // 7. 循环 break 后仅析构一次（无死 Drop）
     var i: i64 = 0
     while i < 3:
         let res = TrackedRes { id: 7 as i64 }

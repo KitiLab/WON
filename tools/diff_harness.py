@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
 """
-WON 差分测试框架 (WP2 — wonc0 参考编译器 vs 自举编译器 wonc)
+WON  (WP2 — wonc0  vs  wonc)
 
-在 tests/language-spec/valid、tests/language-spec/invalid 以及 examples/ 下的全部 .won 文件上，
-对比 wonc0（Go 参考实现）与 wonc（WON 自举实现）的：
-  1. 退出码 (exit code)
-  2. 诊断码 (WON-XXX-NNN) 与位置 (line:col)
-  3. 生成的 C11 源码 (build -emit-c / .won.c)
+ tests/language-spec/validtests/language-spec/invalid  examples/  .won 
+ wonc0Go  woncWON 
+  1.  (exit code)
+  2.  (WON-XXX-NNN)  (line:col)
+  3.  C11  (build -emit-c / .won.c)
 
-支持 --baseline 作为回归门禁（允许已知差距，零新增退化即返回 0），
-以及 --strict（零差距门禁，用于最终去 Go 验收）。
+ --baseline  0
+ --strict Go 
 """
 
 from __future__ import annotations
@@ -27,7 +27,6 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 
-# 匹配诊断码 WON-XXX-NNN
 DIAG_CODE_RE = re.compile(r"WON-[A-Z]{3}-\d{3}")
 
 
@@ -65,7 +64,7 @@ class FileDiff:
 
 
 def run_cmd(cmd: List[str], cwd: Path, timeout: int = 30) -> subprocess.CompletedProcess[str]:
-    """执行外部命令并捕获 stdout/stderr。"""
+    """ stdout/stderr"""
     try:
         return subprocess.run(
             cmd,
@@ -81,7 +80,7 @@ def run_cmd(cmd: List[str], cwd: Path, timeout: int = 30) -> subprocess.Complete
 
 
 def parse_wonc0_check(proc: subprocess.CompletedProcess[str]) -> CheckResult:
-    """解析 wonc0 check --format=json 的输出。"""
+    """ wonc0 check --format=json """
     codes: List[str] = []
     locs: List[str] = []
     combined = (proc.stdout or "") + "\n" + (proc.stderr or "")
@@ -98,7 +97,6 @@ def parse_wonc0_check(proc: subprocess.CompletedProcess[str]) -> CheckResult:
             col = start.get("column", 0)
             locs.append(f"{line}:{col}")
     except Exception:
-        # 回退到正则提取诊断码
         codes = DIAG_CODE_RE.findall(combined)
     return CheckResult(
         exit_code=proc.returncode,
@@ -110,7 +108,7 @@ def parse_wonc0_check(proc: subprocess.CompletedProcess[str]) -> CheckResult:
 
 
 def parse_wonc_check(proc: subprocess.CompletedProcess[str]) -> CheckResult:
-    """解析自举编译器 wonc check --format=json 的输出。"""
+    """ wonc check --format=json """
     codes: List[str] = []
     locs: List[str] = []
     combined = (proc.stdout or "") + "\n" + (proc.stderr or "")
@@ -136,13 +134,13 @@ def parse_wonc_check(proc: subprocess.CompletedProcess[str]) -> CheckResult:
 
 
 def sha256_file(path: Path) -> Tuple[str, int]:
-    """计算文件 SHA-256 与字节大小。"""
+    """ SHA-256 """
     data = path.read_bytes()
     return hashlib.sha256(data).hexdigest(), len(data)
 
 
 def run_wonc0_build(wonc0: Path, src: Path, tmp_dir: Path, repo_root: Path) -> BuildResult:
-    """运行 wonc0 build -emit-c -no-cache 并收集生成的 C11 文件。"""
+    """ wonc0 build -emit-c -no-cache  C11 """
     out_bin = tmp_dir / "out0"
     proc = run_cmd(
         [str(wonc0), "build", "-emit-c", "-no-cache", "-o", str(out_bin), str(src)],
@@ -162,9 +160,8 @@ def run_wonc0_build(wonc0: Path, src: Path, tmp_dir: Path, repo_root: Path) -> B
 
 
 def run_wonc_build(wonc: Path, src: Path, tmp_dir: Path, repo_root: Path) -> BuildResult:
-    """运行 wonc build --allow-unverified-ownership 并收集生成的 C11 文件。"""
+    """ wonc build --allow-unverified-ownership  C11 """
     out_bin = tmp_dir / "out1"
-    # wonc 在读取 std/runtime 头文件时依赖仓库根目录
     proc = run_cmd(
         [str(wonc), "build", "--allow-unverified-ownership", "-o", str(out_bin), str(src)],
         cwd=repo_root,
@@ -178,7 +175,7 @@ def run_wonc_build(wonc: Path, src: Path, tmp_dir: Path, repo_root: Path) -> Bui
 
 
 def bootstrap_wonc(wonc0: Path, repo_root: Path, tmp_dir: Path) -> Path:
-    """通过 wonc0 -> wonc1 -> wonc2 自动构建自举编译器。"""
+    """ wonc0 -> wonc1 -> wonc2 """
     main_won = repo_root / "compiler" / "wonc" / "main.won"
     wonc1 = tmp_dir / "wonc1"
     wonc2 = tmp_dir / "wonc2"
@@ -196,7 +193,7 @@ def bootstrap_wonc(wonc0: Path, repo_root: Path, tmp_dir: Path) -> Path:
 
 
 def collect_target_files(repo_root: Path) -> List[Tuple[str, Path]]:
-    """收集 tests/language-spec/valid、invalid 以及 examples/ 下的全部 .won 文件。"""
+    """ tests/language-spec/validinvalid  examples/  .won """
     groups = [
         ("valid", repo_root / "tests" / "language-spec" / "valid"),
         ("invalid", repo_root / "tests" / "language-spec" / "invalid"),
@@ -219,7 +216,7 @@ def compare_file(
     src: Path,
     check_c11: bool,
 ) -> FileDiff:
-    """对单个 .won 文件执行 wonc0 vs wonc 差分对比。"""
+    """ .won  wonc0 vs wonc """
     rel_path = src.relative_to(repo_root).as_posix()
     p0 = run_cmd([str(wonc0), "check", "--format=json", str(src)], cwd=repo_root)
     p1 = run_cmd([str(wonc), "check", "--format=json", str(src)], cwd=repo_root)
@@ -227,15 +224,12 @@ def compare_file(
     r0 = parse_wonc0_check(p0)
     r1 = parse_wonc_check(p1)
 
-    # 退出码规范化：0 vs 非0（且对具体码进行记录）
     exit_match = (r0.exit_code == 0) == (r1.exit_code == 0)
 
-    # 诊断码对比：比较首条诊断码或空集
     first_c0 = r0.codes[0] if r0.codes else ""
     first_c1 = r1.codes[0] if r1.codes else ""
     code_match = (first_c0 == first_c1)
 
-    # 诊断位置对比：首条诊断的 line:col（无诊断时均为空即匹配）
     first_l0 = r0.locations[0] if r0.locations else ""
     first_l1 = r1.locations[0] if r1.locations else ""
     loc_match = (first_l0 == first_l1)
@@ -292,7 +286,7 @@ def format_check_cell(res: CheckResult) -> str:
 
 
 def render_markdown_table(diffs: List[FileDiff], known_gaps: Dict[str, List[str]]) -> str:
-    """生成 Markdown 格式的差分报告表格。"""
+    """ Markdown """
     lines: List[str] = []
     total = len(diffs)
     matches = sum(1 for d in diffs if d.overall == "MATCH")

@@ -6,7 +6,6 @@ import std::test::assert
 import std::net::tcp
 import std::sync::sync
 
-// Phase 3 黄金测试：std::path、std::env、std::test 与 std::net TCP 回环客户端/服务端往返
 
 fn tcp_echo_server_worker(listen_fd: i64) -> i64:
     var cfd: i32 = -1
@@ -28,7 +27,6 @@ fn tcp_echo_server_worker(listen_fd: i64) -> i64:
 fn main() -> i32:
     var passed: i32 = 0
 
-    // 1. std::path 路径拼接、basename 与扩展名检查
     let dir = "/tmp/won"
     let file = "main.won"
     var joined = path::path_join(dir.as_bytes().as_ptr(), 8, file.as_bytes().as_ptr(), 8)
@@ -41,7 +39,6 @@ fn main() -> i32:
         passed = passed + 1
     vec::bytebuf_free(&mut joined)
 
-    // 2. std::env 当前工作目录与环境变量读取
     var cwd = env::env_cwd()
     let path_k = "PATH"
     var pv = env::env_get(path_k.as_bytes().as_ptr(), 4)
@@ -52,12 +49,10 @@ fn main() -> i32:
     env::env_free(&mut cwd)
     env::env_free(&mut pv)
 
-    // 3. std::test 断言库
     if assert::assert_true(true, "t1") == 1 and assert::assert_eq_i64(42, 42, "t2") == 1:
         println("PASS std_test_assert")
         passed = passed + 1
 
-    // 4. std::net + std::sync 真实多线程 TCP 回环通信（OS 临时端口）
     let listener = tcp::tcp_listen(0)
     if listener.fd >= 0 and listener.port > 0:
         var sc = sync::scope_new()

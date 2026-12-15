@@ -68,7 +68,7 @@ Running `wonc check --format=json` against the fixture produced the following ma
     {
       "code": "WON-MUT-001",
       "severity": "error",
-      "message": "无法对不可变变量 'compressed_buf' 调用可变指针方法 (as_mut_ptr)",
+      "message": "cannot call mutable pointer method (as_mut_ptr) on immutable variable 'compressed_buf'",
       "file": "tests/ai_repair/live_experiment.won",
       "span": {
         "file": "tests/ai_repair/live_experiment.won",
@@ -83,10 +83,10 @@ Running `wonc check --format=json` against the fixture produced the following ma
           "byte": 447
         }
       },
-      "explanation": "变量 'compressed_buf' 使用 'let' 声明为不可变。获取可变原生指针 (*mut) 要求其定义带有 'mut' 标记。",
+      "explanation": "variable 'compressed_buf' is declared immutable with 'let'; taking a mutable raw pointer (*mut) requires 'var'.",
       "fixes": [
         {
-          "description": "将变量 'compressed_buf' 声明修改为可变 ('let mut')",
+          "description": "change 'compressed_buf' declaration from 'let' to 'var'",
           "edits": [
             {
               "start": 267,
@@ -143,7 +143,7 @@ $ compiler/poc/bin/wonc check --format=json tests/ai_repair/live_experiment.won
 }
 
 $ compiler/poc/bin/wonc build -o tests/ai_repair/live_experiment_bin tests/ai_repair/live_experiment.won
-[wonc] 成功编译生成原生机器码可执行文件: tests/ai_repair/live_experiment_bin
+[wonc] Compiled native executable: tests/ai_repair/live_experiment_bin
 
 $ ./tests/ai_repair/live_experiment_bin
 Autonomous agent repair experiment: SUCCESS

@@ -10,7 +10,6 @@ import compiler::wonc::toolchain::driver
 import compiler::wonc::diagnostics::diag
 import compiler::wonc::codegen::mono
 
-// v1.2 C11 代码生成器：支持真实单态化泛型、impl[T] 方法与 Drop、闭包、scope/spawn 与无警告条件发射
 
 struct EmitCtx:
     var mt: mono::MonoTable
@@ -113,7 +112,6 @@ fn canon_is_ptr(pool: *const u8, off: u64, length: u64) -> bool:
         return true
     return false
 
-// 剥离一层 ref_/mref_/cptr_/mptr_ 前缀，返回打包的 (off << 32) | len
 fn canon_strip_ptr(pool: *const u8, off: u64, length: u64) -> i64:
     if mono::span_starts_with(pool, off, length, "ref_"):
         return (((off + 4) as i64) << 32) | ((length - 4) as i64)
@@ -125,7 +123,6 @@ fn canon_strip_ptr(pool: *const u8, off: u64, length: u64) -> i64:
         return (((off + 5) as i64) << 32) | ((length - 5) as i64)
     return ((off as i64) << 32) | (length as i64)
 
-// 判断规范类型名是否为 Arc[...] 单态化实例（含模块前缀）
 fn canon_is_arc(pool: *const u8, off: u64, length: u64) -> bool:
     if mono::span_starts_with(pool, off, length, "Arc__"):
         return true
@@ -133,7 +130,6 @@ fn canon_is_arc(pool: *const u8, off: u64, length: u64) -> bool:
         return true
     return false
 
-// 判断规范类型名是否为 Mutex[...] 单态化实例（含模块前缀）
 fn canon_is_mutex(pool: *const u8, off: u64, length: u64) -> bool:
     if mono::span_starts_with(pool, off, length, "Mutex__"):
         return true
@@ -141,7 +137,6 @@ fn canon_is_mutex(pool: *const u8, off: u64, length: u64) -> bool:
         return true
     return false
 
-// 提取 Mutex__<Inner> 的 Inner 规范类型段（返回 (off << 32) | len）
 fn canon_mutex_inner(pool: *const u8, off: u64, length: u64) -> i64:
     if mono::span_starts_with(pool, off, length, "Mutex__"):
         return (((off + 7) as i64) << 32) | ((length - 7) as i64)
@@ -149,7 +144,6 @@ fn canon_mutex_inner(pool: *const u8, off: u64, length: u64) -> i64:
         return (((off + 24) as i64) << 32) | ((length - 24) as i64)
     return 0
 
-// 提取单态化类型在 pool 中是否存在对应的 impl Drop（非泛型或泛型）
 fn canon_has_drop(src: *const u8, ar: &ast::AstArena, prog_id: i64, ctx: &EmitCtx, coff: u64, clen: u64) -> bool:
     if clen == 0:
         return false
@@ -158,7 +152,6 @@ fn canon_has_drop(src: *const u8, ar: &ast::AstArena, prog_id: i64, ctx: &EmitCt
         return false
     let st = ast::node_a(ar, prog_id) as u64
     let cnt = ast::node_b(ar, prog_id) as u64
-    // 1. 先检查非泛型 impl Drop for ConcreteType
     var i: u64 = 0
     while i < cnt:
         let d = vec::i64buf_get(&(ar.extra), st + i)
@@ -167,7 +160,6 @@ fn canon_has_drop(src: *const u8, ar: &ast::AstArena, prog_id: i64, ctx: &EmitCt
                 if mono::spans_eq_buf(src, ast::node_a(ar, d) as u64, ast::node_b(ar, d) as u64, pool, coff, clen):
                     return true
         i = i + 1
-    // 2. 检查泛型单态化结构体是否有 impl[..] Drop for Struct[...]
     var si: i64 = 0
     while si < ctx.mt.struct_count:
         let base = (si * 8) as u64
@@ -189,7 +181,6 @@ fn canon_has_drop(src: *const u8, ar: &ast::AstArena, prog_id: i64, ctx: &EmitCt
         si = si + 1
     return false
 
-// 在 MonoTable 中查找给定规范名对应的单态化结构体索引（未找到返回 -1）
 fn find_mono_struct_idx(ctx: &EmitCtx, coff: u64, clen: u64) -> i64:
     if clen == 0:
         return -1
@@ -204,7 +195,6 @@ fn find_mono_struct_idx(ctx: &EmitCtx, coff: u64, clen: u64) -> i64:
         si = si + 1
     return -1
 
-// 查找某单态化结构体上的方法 AST 节点（未找到返回 -1）
 fn find_mono_method_fn(src: *const u8, ar: &ast::AstArena, prog_id: i64, ctx: &EmitCtx, si: i64, moff: u64, mlen: u64) -> i64:
     if si < 0:
         return -1
@@ -230,7 +220,6 @@ fn find_mono_method_fn(src: *const u8, ar: &ast::AstArena, prog_id: i64, ctx: &E
         di = di + 1
     return -1
 
-// 将 AST 类型节点在当前 ctx.subst 下解析并输出为 C11 类型
 fn emit_c_type_ctx(out: &mut vec::ByteBuf, src: *const u8, ar: &ast::AstArena, tid: i64, ctx: &mut EmitCtx):
     if tid < 0:
         emit_str(&mut (*out), "void")
@@ -250,7 +239,6 @@ fn emit_c_type_ctx(out: &mut vec::ByteBuf, src: *const u8, ar: &ast::AstArena, t
     let cl = (r & 4294967295) as u64
     mono::emit_c_type_from_canon(&mut (*out), ctx.mt.pool.ptr as *const u8, co, cl)
 
-// 兼容无 ctx 的原有签名（供 WP9 辅助或旧代码调用）
 fn emit_c_type(out: &mut vec::ByteBuf, src: *const u8, ar: &ast::AstArena, tid: i64):
     if tid < 0:
         emit_str(&mut (*out), "void")
@@ -380,7 +368,6 @@ fn block_last_expr(ar: &ast::AstArena, blk_id: i64) -> i64:
         return ast::node_a(ar, last_s)
     return -1
 
-// 推导表达式的规范类型名（存入 ctx.mt.pool，返回 (off << 32) | len；未知返回 0）
 fn infer_expr_canon(src: *const u8, ar: &ast::AstArena, prog_id: i64, eid: i64, ctx: &mut EmitCtx) -> i64:
     if eid < 0:
         return 0
@@ -470,7 +457,6 @@ fn infer_expr_canon(src: *const u8, ar: &ast::AstArena, prog_id: i64, eid: i64, 
                 return ((o as i64) << 32) | 6
             let gf = ast::node_flags(ar, eid)
             let gcnt = ast::unpack_gen_cnt(gf)
-            // 查找泛型内置函数或泛型函数声明的返回类型
             if gcnt > 0:
                 let gst0 = ast::unpack_gen_st(gf) as u64
                 if span_eq(src, coff, clen, "won_ptr_read") or span_eq(src, coff, clen, "won_zero_val"):
@@ -507,7 +493,6 @@ fn infer_expr_canon(src: *const u8, ar: &ast::AstArena, prog_id: i64, eid: i64, 
                         a1l = (r1 & 4294967295) as u64
                     let fsub = mono::make_subst_from_flags(ar, ast::node_flags(ar, fdecl), gcnt, a0o, a0l, a1o, a1l)
                     return mono::resolve_canon_type(src, ar, ast::node_c(ar, fdecl), &fsub, &mut (ctx.mt))
-            // 查找非泛型函数声明
             let st = ast::node_a(ar, prog_id) as u64
             let cnt = ast::node_b(ar, prog_id) as u64
             var i: u64 = 0
@@ -520,7 +505,6 @@ fn infer_expr_canon(src: *const u8, ar: &ast::AstArena, prog_id: i64, eid: i64, 
                             return mono::resolve_canon_type(src, ar, ast::node_c(ar, d), &es, &mut (ctx.mt))
                         return 0
                 i = i + 1
-            // 查找已绑定的闭包变量返回类型
             let ch = hash_span(src, coff, clen)
             let cnode = hashmap::hashmap_i64_get(&(ctx.closures), ch)
             let cid = cnode.unwrap_or(-1)
@@ -590,7 +574,6 @@ fn infer_expr_canon(src: *const u8, ar: &ast::AstArena, prog_id: i64, eid: i64, 
                         let sdecl = vec::i64buf_get(&(ctx.mt.structs), (si * 8) as u64)
                         let ssub = mono::make_subst_for_struct(ar, sdecl, bgcnt, a0o, a0l, a1o, a1l)
                         return mono::resolve_canon_type(src, ar, rty, &ssub, &mut (ctx.mt))
-                // 默认关联构造器 new() 返回该结构体自身
                 return ((moff_s as i64) << 32) | (mlen_s as i64)
     if nk == ast::nk_method_call():
         let recv = ast::node_a(ar, eid)
@@ -621,7 +604,6 @@ fn infer_expr_canon(src: *const u8, ar: &ast::AstArena, prog_id: i64, eid: i64, 
             let stripped = canon_strip_ptr(ctx.mt.pool.ptr as *const u8, rco, rcl)
             let so = (stripped >> 32) as u64
             let sl = (stripped & 4294967295) as u64
-            // with_lock(closure) 返回闭包的返回类型
             if span_eq(src, moff, mlen, "with_lock") and ast::node_c(ar, eid) >= 1:
                 let ast_st = ast::node_b(ar, eid) as u64
                 let carg = vec::i64buf_get(&(ar.extra), ast_st)
@@ -762,9 +744,7 @@ fn emit_inferred_type(out: &mut vec::ByteBuf, src: *const u8, ar: &ast::AstArena
                 return
     emit_str(&mut (*out), "int64_t")
 
-// v1.1 f-string 内部表达式发射（支持标识符、字段访问、内置方法 .as_str/.len/.is_some/.is_none/.is_ok/.is_err/.unwrap_or）
 fn emit_fstr_expr(out: &mut vec::ByteBuf, src: *const u8, off: u64, length: u64):
-    // 查找最右侧 '.' 以识别内置方法调用
     var dot_pos: i64 = -1
     var paren_depth: i64 = 0
     var i: u64 = 0
@@ -835,7 +815,6 @@ fn emit_fstr_expr(out: &mut vec::ByteBuf, src: *const u8, off: u64, length: u64)
     emit_str(&mut (*out), ")")
     return
 
-// v2.3 一等公民 f-string 表达式展开（基于线程局部环形缓冲区，严格 ISO C11 无堆泄漏）
 fn emit_fstr_value(out: &mut vec::ByteBuf, src: *const u8, soff: u64, slen: u64):
     var part_kinds = vec::i64buf_new()
     var part_offs = vec::i64buf_new()
@@ -916,7 +895,6 @@ fn emit_fstr_value(out: &mut vec::ByteBuf, src: *const u8, soff: u64, slen: u64)
     vec::i64buf_free(&mut part_lens)
     return
 
-// v1.1 零分配 f-string 打印展开（将 f"Hello, {name}!" 展开为顺序 _won_print_val 调用）
 fn emit_fstr_print(out: &mut vec::ByteBuf, src: *const u8, soff: u64, slen: u64, with_nl: bool):
     emit_str(&mut (*out), "(")
     var pos: u64 = 0
@@ -1016,7 +994,6 @@ fn emit_fstr_print(out: &mut vec::ByteBuf, src: *const u8, soff: u64, slen: u64,
     emit_str(&mut (*out), ")")
     return
 
-// v1.2 无多余外层括号的条件表达式发射（消除 Apple Clang -Wparentheses-equality 警告）
 fn emit_cond_expr(out: &mut vec::ByteBuf, src: *const u8, ar: &ast::AstArena, prog_id: i64, eid: i64, ret_ty: i64, ptr_vars: &hashmap::HashMapI64, ctx: &mut EmitCtx):
     if eid >= 0 and ast::node_kind(ar, eid) == ast::nk_binary():
         let bop = ast::node_flags(ar, eid)
@@ -1063,7 +1040,6 @@ fn emit_cond_expr(out: &mut vec::ByteBuf, src: *const u8, ar: &ast::AstArena, pr
         return
     emit_expr(&mut (*out), src, ar, prog_id, eid, ret_ty, ptr_vars, &mut (*ctx))
 
-// 发射泛型内置函数（sizeof / won_zero_val / won_ptr_read / won_ptr_write / won_ptr_addr / won_alloc_array / won_realloc_array / won_drop_val / won_hash_val / won_eq_val）
 fn try_emit_generic_intrinsic(out: &mut vec::ByteBuf, src: *const u8, ar: &ast::AstArena, prog_id: i64, eid: i64, coff: u64, clen: u64, ret_ty: i64, ptr_vars: &hashmap::HashMapI64, ctx: &mut EmitCtx) -> bool:
     let gf = ast::node_flags(ar, eid)
     let gcnt = ast::unpack_gen_cnt(gf)
@@ -1214,7 +1190,6 @@ fn try_emit_generic_intrinsic(out: &mut vec::ByteBuf, src: *const u8, ar: &ast::
     return false
 
 fn int_span_gt_i64_max(src: *const u8, off: u64, len: u64) -> bool:
-    // 仅处理纯十进制整数字面量（非 0x/0b/0o），比较是否大于 9223372036854775807
     if len < 19:
         return false
     var p = off
@@ -1494,7 +1469,6 @@ fn emit_expr(out: &mut vec::ByteBuf, src: *const u8, ar: &ast::AstArena, prog_id
         if callee >= 0 and ast::node_kind(ar, callee) == ast::nk_ident():
             let coff = ast::node_off(ar, callee)
             let clen = ast::node_len(ar, callee)
-            // 先检查 v1.2 泛型内置函数
             if try_emit_generic_intrinsic(&mut (*out), src, ar, prog_id, eid, coff, clen, ret_ty, ptr_vars, &mut (*ctx)):
                 return
             if span_eq(src, coff, clen, "Some") and acnt == 1:
@@ -1569,7 +1543,6 @@ fn emit_expr(out: &mut vec::ByteBuf, src: *const u8, ar: &ast::AstArena, prog_id
                     emit_str(&mut (*out), ", putchar('\\n')")
                 emit_str(&mut (*out), ")")
                 return
-            // 泛型函数调用：foo[T](args...) -> foo__T(args...)
             let gf = ast::node_flags(ar, eid)
             let gcnt = ast::unpack_gen_cnt(gf)
             if gcnt > 0:
@@ -1598,12 +1571,10 @@ fn emit_expr(out: &mut vec::ByteBuf, src: *const u8, ar: &ast::AstArena, prog_id
                     ai = ai + 1
                 emit_str(&mut (*out), ")")
                 return
-            // 闭包变量调用（表达式内联，单表达式无捕获或已提升）
             let ch = hash_span(src, coff, clen)
             let cnode = hashmap::hashmap_i64_get(&(ctx.closures), ch)
             let cid = cnode.unwrap_or(-1)
             if cid >= 0 and ast::node_flags(ar, cid) == 0:
-                // 发射为静态辅助调用（或带参数绑定的表达式）
                 let cpst = ast::node_a(ar, cid) as u64
                 let cpcnt = ast::node_b(ar, cid) as u64
                 if cpcnt == 0:
@@ -1611,7 +1582,6 @@ fn emit_expr(out: &mut vec::ByteBuf, src: *const u8, ar: &ast::AstArena, prog_id
                     emit_expr(&mut (*out), src, ar, prog_id, ast::node_d(ar, cid), ret_ty, ptr_vars, &mut (*ctx))
                     emit_str(&mut (*out), ")")
                     return
-                // 使用 C 复合字面量 / 提升函数
                 let cl_idx = ctx.tmp_counter
                 ctx.tmp_counter = ctx.tmp_counter + 1
                 var fbuf = vec::bytebuf_new()
@@ -1676,7 +1646,6 @@ fn emit_expr(out: &mut vec::ByteBuf, src: *const u8, ar: &ast::AstArena, prog_id
         let acnt = ast::node_c(ar, eid) as u64
         let moff = ast::node_off(ar, eid)
         let mlen = ast::node_len(ar, eid)
-        // 检查带泛型实参的关联调用：Vec[i64]::new() / HashMap[K, V]::new() / Self::new()
         if base_e >= 0 and ast::node_kind(ar, base_e) == ast::nk_ident():
             let boff = ast::node_off(ar, base_e)
             let blen = ast::node_len(ar, base_e)
@@ -1916,7 +1885,6 @@ fn emit_expr(out: &mut vec::ByteBuf, src: *const u8, ar: &ast::AstArena, prog_id
         let mlen = ast::node_len(ar, eid)
         let ast_st = ast::node_b(ar, eid) as u64
         let acnt = ast::node_c(ar, eid) as u64
-        // 1. 先检查是否为单态化结构体方法调用（如 v.push(x), m.insert(k, v), arc.clone(), arc.get()）
         let rc = infer_expr_canon(src, ar, prog_id, recv, &mut (*ctx))
         if rc != 0:
             let rco = (rc >> 32) as u64
@@ -1933,7 +1901,6 @@ fn emit_expr(out: &mut vec::ByteBuf, src: *const u8, ar: &ast::AstArena, prog_id
                     emit_str(&mut (*out), "__")
                     emit_span(&mut (*out), src, moff, mlen)
                     emit_str(&mut (*out), "(")
-                    // 确定 self 是按指针还是按值传入
                     var takes_ptr = true
                     if ast::node_b(ar, mfn) > 0:
                         let p0 = vec::i64buf_get(&(ar.extra), ast::node_a(ar, mfn) as u64)
@@ -1957,7 +1924,6 @@ fn emit_expr(out: &mut vec::ByteBuf, src: *const u8, ar: &ast::AstArena, prog_id
                         ai = ai + 1
                     emit_str(&mut (*out), ")")
                     return
-        // 2. 内置 &str / String / Option / Result 语法糖方法
         if span_eq(src, moff, mlen, "as_bytes"):
             emit_expr(&mut (*out), src, ar, prog_id, recv, ret_ty, ptr_vars, &mut (*ctx))
             return
@@ -2060,7 +2026,6 @@ fn emit_expr(out: &mut vec::ByteBuf, src: *const u8, ar: &ast::AstArena, prog_id
             emit_expr(&mut (*out), src, ar, prog_id, recv, ret_ty, ptr_vars, &mut (*ctx))
             emit_str(&mut (*out), "))")
             return
-        // 3. 回退到非泛型固有方法调用（如 Shape::area(&s)）
         emit_span(&mut (*out), src, moff, mlen)
         emit_str(&mut (*out), "(&(")
         emit_expr(&mut (*out), src, ar, prog_id, recv, ret_ty, ptr_vars, &mut (*ctx))
@@ -2103,7 +2068,6 @@ fn emit_expr(out: &mut vec::ByteBuf, src: *const u8, ar: &ast::AstArena, prog_id
         return
     emit_str(&mut (*out), "0")
 
-// 发射 drop_stack[from_idx..] 的逆序自动 Drop，可跳过被返回的局部变量
 fn emit_drops_from(out: &mut vec::ByteBuf, src: *const u8, ctx: &EmitCtx, from_idx: u64, skip_off: u64, skip_len: u64):
     let total = ctx.drop_stack.len / 3
     if total <= from_idx:
@@ -2122,7 +2086,6 @@ fn emit_drops_from(out: &mut vec::ByteBuf, src: *const u8, ctx: &EmitCtx, from_i
             emit_span(&mut (*out), src, voff, vlen)
             emit_str(&mut (*out), ");\n")
 
-// 发射 Mutex[T].with_lock(|p: &mut T|: ...) 内联加锁/执行/解锁块（100% 标准 ISO C11）
 fn emit_with_lock_block(out: &mut vec::ByteBuf, src: *const u8, ar: &ast::AstArena, prog_id: i64, tp: &tir::TirProgram, call_eid: i64, ret_ty: i64, ptr_vars: &mut hashmap::HashMapI64, ctx: &mut EmitCtx, assign_off: u64, assign_len: u64):
     let recv = ast::node_a(ar, call_eid)
     let ast_st = ast::node_b(ar, call_eid) as u64
@@ -2156,7 +2119,6 @@ fn emit_with_lock_block(out: &mut vec::ByteBuf, src: *const u8, ar: &ast::AstAre
     emit_u64(&mut (*out), ml_id as u64)
     emit_str(&mut (*out), "->mtx);\n")
 
-    // 绑定闭包参数指向锁内数据
     let cpst = ast::node_a(ar, carg) as u64
     let cpcnt = ast::node_b(ar, carg) as u64
     if cpcnt >= 1:
@@ -2171,7 +2133,6 @@ fn emit_with_lock_block(out: &mut vec::ByteBuf, src: *const u8, ar: &ast::AstAre
         emit_str(&mut (*out), "*)_won_ml_")
         emit_u64(&mut (*out), ml_id as u64)
         emit_str(&mut (*out), "->data;\n")
-        // 记录参数为 mref_<inner> 以便闭包体内方法调用与字段访问
         let mref_off = ctx.mt.pool.len
         mono::pool_append_str(&mut (ctx.mt.pool), "mref_")
         mono::pool_append_self(&mut (ctx.mt.pool), io, il)
@@ -2216,7 +2177,6 @@ fn emit_with_lock_block(out: &mut vec::ByteBuf, src: *const u8, ar: &ast::AstAre
     vec::bytebuf_push(&mut (*out), 125 as u8)
     emit_str(&mut (*out), "\n")
 
-// 扫描 spawn 块中引用的外层局部变量（排除块内声明的局部变量与作用域变量本身）
 fn collect_spawn_captures(src: *const u8, ar: &ast::AstArena, nid: i64, scope_h: i64, outer_vars: &hashmap::HashMapI64, local_decls: &mut hashmap::HashMapI64, seen_caps: &mut hashmap::HashMapI64, caps: &mut vec::I64Buf):
     if nid < 0:
         return
@@ -2307,7 +2267,6 @@ fn collect_spawn_captures(src: *const u8, ar: &ast::AstArena, nid: i64, scope_h:
             collect_spawn_captures(src, ar, ast::node_b(ar, arm), scope_h, outer_vars, &mut (*local_decls), &mut (*seen_caps), &mut (*caps))
             ai = ai + 1
 
-// 发射 s.spawn: <block>（自动捕获外层变量、自动克隆 Arc、生成工作线程入口并在退出时自动 Drop）
 fn emit_spawn_stmt(out: &mut vec::ByteBuf, src: *const u8, ar: &ast::AstArena, prog_id: i64, tp: &tir::TirProgram, sp_id: i64, ptr_vars: &mut hashmap::HashMapI64, ctx: &mut EmitCtx):
     let scope_e = ast::node_a(ar, sp_id)
     let sp_blk = ast::node_b(ar, sp_id)
@@ -2325,7 +2284,6 @@ fn emit_spawn_stmt(out: &mut vec::ByteBuf, src: *const u8, ar: &ast::AstArena, p
     ctx.tmp_counter = ctx.tmp_counter + 1
     let cap_cnt = caps.len / 3
 
-    // 1. 生成捕获结构体与工作函数前向声明
     var hbuf = vec::bytebuf_new()
     emit_str(&mut hbuf, "typedef struct ")
     vec::bytebuf_push(&mut hbuf, 123 as u8)
@@ -2354,7 +2312,6 @@ fn emit_spawn_stmt(out: &mut vec::ByteBuf, src: *const u8, ar: &ast::AstArena, p
     emit_span(&mut (ctx.hoisted_fwd), hbuf.ptr as *const u8, 0, hbuf.len)
     vec::bytebuf_free(&mut hbuf)
 
-    // 2. 生成工作函数体（在独立子 drop_stack 上发射）
     var wbuf = vec::bytebuf_new()
     emit_str(&mut wbuf, "static void _won_spawn_fn_")
     emit_u64(&mut wbuf, sp_idx as u64)
@@ -2397,7 +2354,6 @@ fn emit_spawn_stmt(out: &mut vec::ByteBuf, src: *const u8, ar: &ast::AstArena, p
     emit_span(&mut (ctx.hoisted_body), wbuf.ptr as *const u8, 0, wbuf.len)
     vec::bytebuf_free(&mut wbuf)
 
-    // 3. 在调用点分配环境、自动克隆 Arc 捕获并派发到 scope
     vec::bytebuf_push(&mut (*out), 123 as u8)
     emit_str(&mut (*out), "\n_won_spawn_env_")
     emit_u64(&mut (*out), sp_idx as u64)
@@ -2434,7 +2390,6 @@ fn emit_spawn_stmt(out: &mut vec::ByteBuf, src: *const u8, ar: &ast::AstArena, p
     emit_str(&mut (*out), "\n")
     vec::i64buf_free(&mut caps)
 
-// 判断语句是否必然终止当前控制流（避免在 return/break/continue 之后发射死代码 Drop）
 fn stmt_always_terminates(ar: &ast::AstArena, sid: i64) -> bool:
     if sid < 0:
         return false
@@ -2717,7 +2672,6 @@ fn emit_stmt(out: &mut vec::ByteBuf, src: *const u8, ar: &ast::AstArena, prog_id
         let init_e = ast::node_b(ar, sid)
         let voff = ast::node_off(ar, sid)
         let vlen = ast::node_len(ar, sid)
-        // 0. 定长数组声明 `var buf: [u8; 32] = [0u8; 32]`
         if ty >= 0 and ast::node_kind(ar, ty) == ast::nk_type_array() and ast::node_flags(ar, ty) > 0:
             let _oka = hashmap::hashmap_i64_insert(&mut (*ptr_vars), hash_span(src, voff, vlen), 2)
             emit_c_type_ctx(&mut (*out), src, ar, ast::node_a(ar, ty), &mut (*ctx))
@@ -2741,18 +2695,15 @@ fn emit_stmt(out: &mut vec::ByteBuf, src: *const u8, ar: &ast::AstArena, prog_id
             vec::bytebuf_push(&mut (*out), 125 as u8)
             emit_str(&mut (*out), ";\n")
             return
-        // 1. 忽略绑定 `let _ = expr`
         if span_eq(src, voff, vlen, "_"):
             if init_e >= 0:
                 emit_str(&mut (*out), "(void)(")
                 emit_expr(&mut (*out), src, ar, prog_id, init_e, ret_ty, &(*ptr_vars), &mut (*ctx))
                 emit_str(&mut (*out), ");\n")
             return
-        // 2. 闭包绑定 `let f = |...| ...`
         if init_e >= 0 and ast::node_kind(ar, init_e) == ast::nk_closure():
             let _okc = hashmap::hashmap_i64_insert(&mut (ctx.closures), hash_span(src, voff, vlen), init_e)
             return
-        // 3. 解析变量规范类型并登记到 ctx.var_types（以及 droppable 栈）
         var vcanon: i64 = 0
         if ty >= 0:
             vcanon = mono::resolve_canon_type(src, ar, ty, &(ctx.subst), &mut (ctx.mt))
@@ -2771,7 +2722,6 @@ fn emit_stmt(out: &mut vec::ByteBuf, src: *const u8, ar: &ast::AstArena, prog_id
                 vec::i64buf_push(&mut (ctx.drop_stack), vcanon)
         elif ty >= 0 and is_ptr_struct_type(src, ar, ty):
             let _okp = hashmap::hashmap_i64_insert(&mut (*ptr_vars), hash_span(src, voff, vlen), 1)
-        // 4. 处理 `let r = mtx.with_lock(|m: &mut T|: ...)`（标准 ISO C11）
         if init_e >= 0 and ast::node_kind(ar, init_e) == ast::nk_method_call() and span_eq(src, ast::node_off(ar, init_e), ast::node_len(ar, init_e), "with_lock"):
             if ty >= 0:
                 emit_c_type_ctx(&mut (*out), src, ar, ty, &mut (*ctx))
@@ -2784,7 +2734,6 @@ fn emit_stmt(out: &mut vec::ByteBuf, src: *const u8, ar: &ast::AstArena, prog_id
             emit_str(&mut (*out), ";\n")
             emit_with_lock_block(&mut (*out), src, ar, prog_id, tp, init_e, ret_ty, &mut (*ptr_vars), &mut (*ctx), voff, vlen)
             return
-        // 5. 处理 `let x = match ...`
         if init_e >= 0 and ast::node_kind(ar, init_e) == ast::nk_match():
             if ty >= 0:
                 emit_c_type_ctx(&mut (*out), src, ar, ty, &mut (*ctx))
@@ -3028,7 +2977,6 @@ fn emit_stmt(out: &mut vec::ByteBuf, src: *const u8, ar: &ast::AstArena, prog_id
                 vec::bytebuf_push(&mut (*out), 125 as u8)
                 emit_str(&mut (*out), "\n")
             return
-        // 6. 常规 let / var 声明
         if ty >= 0:
             emit_c_type_ctx(&mut (*out), src, ar, ty, &mut (*ctx))
         else:
@@ -3047,7 +2995,6 @@ fn emit_stmt(out: &mut vec::ByteBuf, src: *const u8, ar: &ast::AstArena, prog_id
         emit_str(&mut (*out), " = ")
         emit_expr(&mut (*out), src, ar, prog_id, rhs_n, ret_ty, &(*ptr_vars), &mut (*ctx))
         emit_str(&mut (*out), ";\n")
-        // 若右值是 drop_stack 中的拥有型局部变量，移动赋值后将其清零以防止 break/return 双重释放 (WON-AUD-005)
         if rhs_n >= 0 and ast::node_kind(ar, rhs_n) == ast::nk_ident() and ctx.drop_stack.len > 0:
             let roff = ast::node_off(ar, rhs_n)
             let rlen = ast::node_len(ar, rhs_n)
@@ -3085,7 +3032,6 @@ fn emit_stmt(out: &mut vec::ByteBuf, src: *const u8, ar: &ast::AstArena, prog_id
                     emit_span(&mut (*out), src, roff, rlen)
                     emit_str(&mut (*out), ";\n")
                     return
-                // 先求值到临时变量再执行 LIFO Drop，确保 return 表达式可安全借用局部变量
                 let rtid = ctx.tmp_counter
                 ctx.tmp_counter = ctx.tmp_counter + 1
                 vec::bytebuf_push(&mut (*out), 123 as u8)
@@ -3237,7 +3183,6 @@ fn emit_stmt(out: &mut vec::ByteBuf, src: *const u8, ar: &ast::AstArena, prog_id
         if e >= 0 and ast::node_kind(ar, e) == ast::nk_method_call() and span_eq(src, ast::node_off(ar, e), ast::node_len(ar, e), "with_lock"):
             emit_with_lock_block(&mut (*out), src, ar, prog_id, tp, e, ret_ty, &mut (*ptr_vars), &mut (*ctx), 0, 0)
             return
-        // 语句位置的闭包调用（支持块闭包捕获外层变量）
         if e >= 0 and ast::node_kind(ar, e) == ast::nk_call():
             let callee = ast::node_a(ar, e)
             if callee >= 0 and ast::node_kind(ar, callee) == ast::nk_ident():
@@ -3526,7 +3471,7 @@ fn emit_fn_sig_ctx(out: &mut vec::ByteBuf, src: *const u8, ar: &ast::AstArena, f
             pi = pi + 1
     emit_str(&mut (*out), ")")
 
-// ==================== WP9: L2 ABI 结构体布局计算与 WON-GEN-002 门禁 ====================
+// ============================================================
 
 pub struct StructLayout:
     pub var size: i64
@@ -3635,7 +3580,6 @@ fn type_contains_i128(src: *const u8, ar: &ast::AstArena, tid: i64) -> bool:
         return span_eq(src, off, length, "i128") or span_eq(src, off, length, "u128")
     return false
 
-// 检查程序是否包含当前可移植 C11 后端不支持的 128 位整数类型 (Fail-Closed: WON-GEN-002)
 pub fn check_c11_lowerable(src: *const u8, ar: &ast::AstArena, prog_id: i64, rep: &mut diag::DiagReport) -> bool:
     var i: i64 = 0
     while i < ar.node_count:
@@ -3649,7 +3593,6 @@ pub fn check_c11_lowerable(src: *const u8, ar: &ast::AstArena, prog_id: i64, rep
         i = i + 1
     return true
 
-// 发射函数体（供普通函数、单态化泛型函数与单态化方法复用）
 fn emit_fn_body_common(out: &mut vec::ByteBuf, src: *const u8, ar: &ast::AstArena, prog_id: i64, tp: &tir::TirProgram, fn_id: i64, is_main_fn: bool, ctx: &mut EmitCtx):
     ctx_reset_fn_state(&mut (*ctx))
     let ret_ty = ast::node_c(ar, fn_id)
@@ -3743,7 +3686,6 @@ fn emit_fn_body_common(out: &mut vec::ByteBuf, src: *const u8, ar: &ast::AstAren
     vec::bytebuf_push(&mut (*out), 125 as u8)
     emit_str(&mut (*out), "\n\n")
 
-// 检查单态化结构体 si 的全部非指针字段依赖是否均已发射
 fn mono_struct_deps_ready(src: *const u8, ar: &ast::AstArena, ctx: &mut EmitCtx, si: i64, emitted: &vec::I64Buf) -> bool:
     let base = (si * 8) as u64
     let decl_id = vec::i64buf_get(&(ctx.mt.structs), base)
@@ -3769,13 +3711,11 @@ fn mono_struct_deps_ready(src: *const u8, ar: &ast::AstArena, ctx: &mut EmitCtx,
         fi = fi + 1
     return true
 
-// 仅当 TIR 已通过完整验证，或调用方显式传入 allow_unverified_ownership 自举标志时才生成 C11 代码
 pub fn emit_c11(tgt: driver::TargetID, src: *const u8, ar: &ast::AstArena, prog_id: i64, tp: &tir::TirProgram, allow_unverified_ownership: bool) -> vec::ByteBuf:
     var out = vec::bytebuf_new()
     if !tp.verified and !allow_unverified_ownership:
         return out
 
-    // 1. 收集全部泛型单态化实例
     let mt = mono::collect_monomorphizations(src, ar, prog_id)
     var ctx = ctx_new(mt)
 
@@ -3947,7 +3887,6 @@ pub fn emit_c11(tgt: driver::TargetID, src: *const u8, ar: &ast::AstArena, prog_
     vec::bytebuf_push(&mut out, 125 as u8)
     emit_str(&mut out, "\n#define _won_unwrap(x) _Generic((x), _won_opt_i64_t: _won_opt_unwrap, _won_res_i64_str_t: _won_res_unwrap)((x))\n\n")
 
-    // 2. 发射 #import 头文件
     let st = ast::node_a(ar, prog_id) as u64
     let cnt = ast::node_b(ar, prog_id) as u64
     var i: u64 = 0
@@ -3985,7 +3924,6 @@ pub fn emit_c11(tgt: driver::TargetID, src: *const u8, ar: &ast::AstArena, prog_
         i = i + 1
     emit_str(&mut out, "\n")
 
-    // 3. 发射非泛型 enum 与 struct 声明
     i = 0
     while i < cnt:
         let decl_id = vec::i64buf_get(&(ar.extra), st + i)
@@ -4046,7 +3984,6 @@ pub fn emit_c11(tgt: driver::TargetID, src: *const u8, ar: &ast::AstArena, prog_
                 emit_str(&mut out, ", \"WON L2 ABI layout\");\n")
         i = i + 1
 
-    // 3.2 发射带载荷 tagged union enum（突破 16 字节限制，支持任意结构体与多字段）
     i = 0
     while i < cnt:
         let decl_id = vec::i64buf_get(&(ar.extra), st + i)
@@ -4095,7 +4032,6 @@ pub fn emit_c11(tgt: driver::TargetID, src: *const u8, ar: &ast::AstArena, prog_
             emit_str(&mut out, ";\n")
         i = i + 1
 
-    // 4. 拓扑排序发射所有单态化泛型结构体
     if ctx.mt.struct_count > 0:
         var emitted = vec::i64buf_new()
         var ei: i64 = 0
@@ -4149,7 +4085,6 @@ pub fn emit_c11(tgt: driver::TargetID, src: *const u8, ar: &ast::AstArena, prog_
         ctx.self_len = 0
         vec::i64buf_free(&mut emitted)
 
-    // 5. 发射非整数 Option__<T> 单态化结构体
     var oi: i64 = 0
     while oi < ctx.mt.option_count:
         let obase = (oi * 4) as u64
@@ -4169,7 +4104,6 @@ pub fn emit_c11(tgt: driver::TargetID, src: *const u8, ar: &ast::AstArena, prog_
         oi = oi + 1
     emit_str(&mut out, "\n")
 
-    // 6. 发射全部前向声明（普通函数、非泛型 Drop、单态化泛型函数、单态化方法与 Drop）
     var fi: u64 = 0
     while fi < tp.fn_count:
         let fn_id = vec::i64buf_get(&(tp.funcs), fi * 8)
@@ -4188,7 +4122,6 @@ pub fn emit_c11(tgt: driver::TargetID, src: *const u8, ar: &ast::AstArena, prog_
             emit_str(&mut out, "* self);\n")
         i = i + 1
 
-    // 单态化泛型函数前向声明
     var mfi: i64 = 0
     while mfi < ctx.mt.func_count:
         let fbase = (mfi * 8) as u64
@@ -4207,7 +4140,6 @@ pub fn emit_c11(tgt: driver::TargetID, src: *const u8, ar: &ast::AstArena, prog_
         emit_str(&mut out, ";\n")
         mfi = mfi + 1
 
-    // 单态化结构体方法与 Drop 前向声明
     var msi: i64 = 0
     while msi < ctx.mt.struct_count:
         let sbase = (msi * 8) as u64
@@ -4255,10 +4187,8 @@ pub fn emit_c11(tgt: driver::TargetID, src: *const u8, ar: &ast::AstArena, prog_
     ctx.self_len = 0
     emit_str(&mut out, "\n")
 
-    // 7. 先将全部函数体发射到临时缓冲区，确保 spawn/closure 提升声明排在函数体之前
     var bodies = vec::bytebuf_new()
 
-    // 7a. 普通函数体
     fi = 0
     while fi < tp.fn_count:
         let fn_id = vec::i64buf_get(&(tp.funcs), fi * 8)
@@ -4273,7 +4203,6 @@ pub fn emit_c11(tgt: driver::TargetID, src: *const u8, ar: &ast::AstArena, prog_
         emit_fn_body_common(&mut bodies, src, ar, prog_id, tp, fn_id, is_main_fn, &mut ctx)
         fi = fi + 1
 
-    // 7b. 非泛型 impl Drop 函数体
     i = 0
     while i < cnt:
         let decl_id = vec::i64buf_get(&(ar.extra), st + i)
@@ -4302,7 +4231,6 @@ pub fn emit_c11(tgt: driver::TargetID, src: *const u8, ar: &ast::AstArena, prog_
                 emit_str(&mut bodies, "\n\n")
         i = i + 1
 
-    // 7c. 单态化泛型函数体
     mfi = 0
     while mfi < ctx.mt.func_count:
         let fbase = (mfi * 8) as u64
@@ -4321,7 +4249,6 @@ pub fn emit_c11(tgt: driver::TargetID, src: *const u8, ar: &ast::AstArena, prog_
         emit_fn_body_common(&mut bodies, src, ar, prog_id, tp, fdecl, false, &mut ctx)
         mfi = mfi + 1
 
-    // 7d. 单态化结构体方法与 Drop 函数体
     msi = 0
     while msi < ctx.mt.struct_count:
         let sbase = (msi * 8) as u64
@@ -4387,7 +4314,6 @@ pub fn emit_c11(tgt: driver::TargetID, src: *const u8, ar: &ast::AstArena, prog_
             di = di + 1
         msi = msi + 1
 
-    // 8. 拼接提升的前向声明、提升的闭包/spawn工作函数、以及全部主体函数
     if ctx.hoisted_fwd.len > 0:
         emit_span(&mut out, ctx.hoisted_fwd.ptr as *const u8, 0, ctx.hoisted_fwd.len)
         emit_str(&mut out, "\n")
@@ -4399,7 +4325,6 @@ pub fn emit_c11(tgt: driver::TargetID, src: *const u8, ar: &ast::AstArena, prog_
     ctx_free(&mut ctx)
     return out
 
-// v1.4: 计算源字节偏移对应的 1-based 行号（供 --debug DWARF #line 源码映射使用）
 pub fn offset_to_line_c11(src: *const u8, off: u64) -> i64:
     var line: i64 = 1
     var i: u64 = 0
@@ -4412,7 +4337,6 @@ pub fn offset_to_line_c11(src: *const u8, off: u64) -> i64:
         i = i + 1
     return line
 
-// v1.4: --debug 模式生成携带 DWARF #line 源码映射指令的 C11 代码
 pub fn emit_c11_debug(
     tgt: driver::TargetID,
     src: *const u8,
@@ -4427,12 +4351,10 @@ pub fn emit_c11_debug(
     var base = emit_c11(tgt, src, ar, prog_id, tp, allow_unverified_ownership)
     if base.len == 0 or src_path_len == 0:
         return base
-    // 在生成的 C11 顶部注入源映射元数据注释与主函数 #line 指令
     var out = vec::bytebuf_new()
     emit_str(&mut out, "/* WON DWARF Source Map: ")
     emit_span(&mut out, src_path, 0, src_path_len)
     emit_str(&mut out, " */\n")
-    // 查找入口 main 函数在 WON 源码中的 1-based 行号
     var main_line: i64 = 1
     let st = ast::node_a(ar, prog_id) as u64
     let cnt = ast::node_b(ar, prog_id) as u64
@@ -4446,7 +4368,6 @@ pub fn emit_c11_debug(
             else:
                 main_line = raw_l
         i = i + 1
-    // 在入口文件所有用户函数定义行首注入 #line <won_line> "<src_path>"
     var pos: u64 = 0
     var at_bol = true
     while pos < base.len:

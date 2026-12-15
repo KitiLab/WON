@@ -32,6 +32,30 @@ theme:
     - search.highlight
     - content.code.copy
 
+extra:
+  alternate:
+    - name: English
+      link: /WON/
+      lang: en
+    - name: 简体中文
+      link: /WON/zh/
+      lang: zh
+    - name: 한국어
+      link: /WON/ko/
+      lang: ko
+    - name: 日本語
+      link: /WON/ja/
+      lang: ja
+    - name: Español
+      link: /WON/es/
+      lang: es
+    - name: Français
+      link: /WON/fr/
+      lang: fr
+    - name: Deutsch
+      link: /WON/de/
+      lang: de
+
 extra_css:
   - stylesheets/won-brand.css
 
@@ -95,3 +119,11 @@ nav:
       - ADR-010 Self-Hosting Bootstrap: decisions/ADR-010-compiler-self-hosting-bootstrap-pipeline.md
       - ADR-011 Ownership & Borrow Checking: decisions/ADR-011-ownership-and-borrow-checking-semantics.md
       - ADR-012 Native String Layout: decisions/ADR-012-native-string-aggregate-layout-and-allocator.md
+  - Languages:
+      - English: index.md
+      - 简体中文 (Chinese): zh/index.md
+      - 한국어 (Korean): ko/index.md
+      - 日本語 (Japanese): ja/index.md
+      - Español (Spanish): es/index.md
+      - Français (French): fr/index.md
+      - Deutsch (German): de/index.md

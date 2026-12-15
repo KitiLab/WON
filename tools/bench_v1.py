@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """
-Phase 5 v1.0.0 公开可复现基准测试套件与静态 HTML 仪表盘生成器 (tools/bench_v1.py)
+Phase 5 v1.0.0  HTML  (tools/bench_v1.py)
 
-严格遵循 docs/benchmarking.md 与 ADR-005 协议:
-- 5 次热身 (warmups) + 30 次独立计时 (measured runs)
-- 每次运行均断言严格计算结果一致 (checksum / return value)
-- 报告 Median, IQR, p99, Mean, Stdev 及裁剪后二进制体积
-- 完整披露主机硬件、OS、编译器版本与编译命令
-- 输出:
+ docs/benchmarking.md  ADR-005 :
+- 5  (warmups) + 30  (measured runs)
+-  (checksum / return value)
+-  Median, IQR, p99, Mean, Stdev 
+- OS
+- :
     docs/performance/v1.0-baseline.json
     docs/performance/V1.0-BENCHMARKS.md
     docs/performance/v1.0-dashboard.html

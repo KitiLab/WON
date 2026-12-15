@@ -80,7 +80,6 @@ fn is_lvalue_node(ar: &ast::AstArena, nid: i64) -> bool:
         return true
     return false
 
-// 解析泛型形参列表 [T, U]，返回打包后的 (st, cnt) 标志
 fn parse_gen_params(p: &mut Parser, rep: &mut diag::DiagReport) -> i64:
     if cur_kind(&mut (*p)) != lexer::tok_lbracket():
         return 0
@@ -91,7 +90,6 @@ fn parse_gen_params(p: &mut Parser, rep: &mut diag::DiagReport) -> i64:
             let toff = lexer::ts_off(&(p.ts), p.pos)
             let tlen = lexer::ts_len(&(p.ts), p.pos)
             advance(&mut (*p))
-            // 若存在 trait 约束 `: Bound`，记录首个 trait 约束跨度至 node_a/node_b
             var boff: i64 = 0
             var blen: i64 = 0
             if cur_kind(&mut (*p)) == lexer::tok_colon():
@@ -117,7 +115,6 @@ fn parse_gen_params(p: &mut Parser, rep: &mut diag::DiagReport) -> i64:
     vec::i64buf_free(&mut tps)
     return ast::pack_gen_flags(0, st, cnt)
 
-// 前瞻判断 `[...]` 是否为泛型实参列表（后随 `(`, `{`, 或 `::`）
 fn is_generic_arg_bracket(p: &Parser) -> bool:
     if p.pos >= p.ts.count or lexer::ts_kind(&(p.ts), p.pos) != lexer::tok_lbracket():
         return false
@@ -139,7 +136,6 @@ fn is_generic_arg_bracket(p: &Parser) -> bool:
         idx = idx + 1
     return false
 
-// 解析泛型实参列表 [T1, T2]，返回打包后的 (st, cnt) 标志
 fn parse_gen_args(p: &mut Parser, rep: &mut diag::DiagReport) -> i64:
     advance(&mut (*p))
     if cur_kind(&mut (*p)) == lexer::tok_rbracket():
@@ -312,7 +308,6 @@ fn parse_primary(p: &mut Parser, rep: &mut diag::DiagReport) -> i64:
                 if cur_kind(&mut (*p)) == lexer::tok_newline():
                     skip_newlines(&mut (*p))
                     if cur_kind(&mut (*p)) == lexer::tok_indent():
-                        // 多行 match 分支体支持完整语句块（含 return/break/continue/多条语句）
                         let mboff = lexer::ts_off(&(p.ts), p.pos)
                         advance(&mut (*p))
                         skip_newlines(&mut (*p))
@@ -367,7 +362,6 @@ fn parse_primary(p: &mut Parser, rep: &mut diag::DiagReport) -> i64:
         expect_close_paren(&mut (*p), &mut (*rep))
         return inner
     if k == lexer::tok_pipe():
-        // 闭包表达式: |x: i64| expr 或 |x: &mut T|: block 或 || expr / ||: block
         advance(&mut (*p))
         var cparams = vec::i64buf_new()
         while cur_kind(&mut (*p)) != lexer::tok_pipe() and cur_kind(&mut (*p)) != lexer::tok_eof():
@@ -399,7 +393,6 @@ fn parse_primary(p: &mut Parser, rep: &mut diag::DiagReport) -> i64:
                 p.pos = colon_pos
                 cbody = parse_block(&mut (*p), &mut (*rep))
             else:
-                // v2.4: 括号内闭包块（词法器抑制了 INDENT/DEDENT），启用基于列号的嵌套控制流块解析
                 p.in_paren_closure = p.in_paren_closure + 1
                 var cstmts = vec::i64buf_new()
                 while cur_kind(&mut (*p)) != lexer::tok_rparen() and cur_kind(&mut (*p)) != lexer::tok_comma() and cur_kind(&mut (*p)) != lexer::tok_eof():
@@ -574,7 +567,6 @@ fn parse_postfix(p: &mut Parser, rep: &mut diag::DiagReport) -> i64:
                 vec::i64buf_free(&mut args)
                 expr = ast::arena_alloc(&mut (p.ar), ast::nk_method_call(), foff, flen, 0, expr, est, cnt, 0)
             elif cur_kind(&mut (*p)) == lexer::tok_colon() and is_spawn_kw:
-                // 结构化并发任务派生: s.spawn: <block>
                 let sp_blk = parse_block(&mut (*p), &mut (*rep))
                 expr = ast::arena_alloc(&mut (p.ar), ast::nk_spawn(), foff, flen, 0, expr, sp_blk, 0, 0)
             else:
@@ -713,7 +705,6 @@ fn parse_block(p: &mut Parser, rep: &mut diag::DiagReport) -> i64:
         if cur_kind(&mut (*p)) == lexer::tok_dedent():
             advance(&mut (*p))
     elif p.in_paren_closure > 0 and cur_kind(&mut (*p)) != lexer::tok_rparen() and cur_kind(&mut (*p)) != lexer::tok_comma() and cur_kind(&mut (*p)) != lexer::tok_eof():
-        // v2.4: 括号内闭包的嵌套 if/for/while 块，按首条语句列号界定块边界
         let blk_col = lexer::ts_col(&(p.ts), p.pos)
         while cur_kind(&mut (*p)) != lexer::tok_rparen() and cur_kind(&mut (*p)) != lexer::tok_comma() and cur_kind(&mut (*p)) != lexer::tok_eof():
             let cur_col = lexer::ts_col(&(p.ts), p.pos)

@@ -1,6 +1,4 @@
 #!/bin/sh
-# WON 一键安装脚本：支持预编译二进制秒级下载（带 SHA-256 校验）与无二进制时自动 C11 种子源码自举
-# 用法:
 #   curl -fsSL https://raw.githubusercontent.com/KitiLab/WON/main/install.sh | sh
 #   curl -fsSL https://raw.githubusercontent.com/KitiLab/WON/main/install.sh | sh -s -- --version v2.4.0 --verify
 #   sh install.sh [--prefix "$HOME/.won"] [--version latest|v2.4.0] [--from-source .] [--verify]
@@ -187,7 +185,6 @@ try_install_prebuilt() {
 TMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/won_install_XXXXXX")"
 trap 'rm -rf "${TMP_DIR}"' EXIT
 
-# 如果显式指定 --from-source，或在本地源码仓库直接运行 sh install.sh（且未指定 --version / WON_RELEASE_BASE_URL），直接源码自举
 if [ "${FORCE_SOURCE}" -eq 1 ]; then
     install_from_source "${SRC_DIR}"
 elif [ -z "${VERSION}" ] && [ -z "${WON_RELEASE_BASE_URL:-}" ] && [ -f "$0" ]; then

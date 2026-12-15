@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""WON v2.6 公开 7 语言公平基准测试套件 (WON, C, C++, Rust, Zig, Go, Python)。"""
+"""WON v3.0 7-language fair benchmark suite (WON, C, C++, Rust, Zig, Go, Python)."""
 
 from __future__ import annotations
 

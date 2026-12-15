@@ -3,10 +3,7 @@ import std::collections::vec
 import std::collections::hashmap
 import std::strings::utf8
 
-// WON 规范类型系统与结构化类型驻留池 (移植自 compiler/poc/internal/types)
-// 每个唯一结构类型对应全局唯一的 TypeID (i64, 0 表示 Invalid)。
 
-// 类型结构分类常量 (与 Go 版 types.Kind 一一对应)
 pub fn kind_invalid() -> i64:
     return 0
 pub fn kind_never() -> i64:
@@ -71,7 +68,6 @@ pub fn kind_type_param() -> i64:
 pub fn ty_invalid() -> i64:
     return 0
 
-// 内置预设泛型符号 ID (与 Go 版一致)
 pub fn builtin_option_sym_id() -> i64:
     return 1
 pub fn builtin_result_sym_id() -> i64:
@@ -79,8 +75,6 @@ pub fn builtin_result_sym_id() -> i64:
 pub fn builtin_vec_sym_id() -> i64:
     return 3
 
-// TypeContext 管理规范类型驻留池。
-// 每个 TypeInfo 在 entries 中占 8 个 i64 槽位：
 // [0:kind, 1:is_mut, 2:elem, 3:length, 4:sym_id, 5:extra_start, 6:extra_count, 7:ret_ty]
 pub struct TypeContext:
     pub var entries: vec::I64Buf
@@ -110,7 +104,6 @@ pub struct TypeContext:
     pub var ty_string: i64
     pub var ty_str_view: i64
 
-// 组合无溢出结构标签（仅作快速初筛，最终以字段逐项精确比对保证零碰撞与零 UB）
 fn hash_mix(h: i64, v: i64) -> i64:
     let a = h % 1000000007
     let b = v % 1000000007
@@ -155,7 +148,6 @@ fn intern_prim(ctx: &mut TypeContext, kind: i64) -> i64:
     let key = hash_mix(2166136261, kind + 1000)
     return intern_entry(&mut (*ctx), key, kind, 0, 0, 0, 0, 0, 0, 0)
 
-// 创建并预注册全部内置基本类型的 TypeContext
 pub fn context_new() -> TypeContext:
     var ctx = TypeContext {
         entries: vec::i64buf_new(),
@@ -185,7 +177,6 @@ pub fn context_new() -> TypeContext:
         ty_string: 0,
         ty_str_view: 0,
     }
-    // 槽位 0 保留为 Invalid
     let _inv = intern_prim(&mut ctx, kind_invalid())
     ctx.ty_never = intern_prim(&mut ctx, kind_never())
     ctx.ty_unit = intern_prim(&mut ctx, kind_unit())
@@ -218,7 +209,6 @@ pub fn context_free(ctx: &mut TypeContext):
     hashmap::hashmap_i64_free(&mut (ctx.derived_copy))
     ctx.count = 0
 
-// 类型字段读取器
 pub fn type_kind(ctx: &TypeContext, id: i64) -> i64:
     if id < 0 or id >= ctx.count:
         return kind_invalid()
@@ -259,7 +249,6 @@ pub fn type_return(ctx: &TypeContext, id: i64) -> i64:
         return ty_invalid()
     return vec::i64buf_get(&(ctx.entries), (id * 8 + 7) as u64)
 
-// 驻留复合类型构造器
 pub fn type_ref(ctx: &mut TypeContext, is_mut: bool, elem: i64) -> i64:
     var m: i64 = 0
     if is_mut:
@@ -325,7 +314,6 @@ pub fn type_fn_from_buf(ctx: &mut TypeContext, params: &vec::I64Buf, ret_ty: i64
         j = j + 1
     return intern_entry(&mut (*ctx), key, kind_fn(), 0, 0, 0, 0, st, n as i64, r)
 
-// 类型关系与属性判定 (移植自 compiler/poc/internal/types/relations.go)
 pub fn type_equal(a: i64, b: i64) -> bool:
     return a == b
 
@@ -411,7 +399,6 @@ fn type_is_copy_depth(ctx: &TypeContext, id: i64, depth: i64) -> bool:
 pub fn type_is_copy(ctx: &TypeContext, id: i64) -> bool:
     return type_is_copy_depth(ctx, id, 0)
 
-// 精确整数字面量范围检查 (禁止隐式窄化或符号溢出)
 pub fn fits_i64_literal(ctx: &TypeContext, val: i64, target: i64) -> bool:
     let k = type_kind(ctx, target)
     if k == kind_i8():
@@ -432,7 +419,6 @@ pub fn fits_i64_literal(ctx: &TypeContext, val: i64, target: i64) -> bool:
         return val >= 0
     return false
 
-// 类型赋值兼容性检查 (严格禁止隐式整数宽度或符号转换)
 pub fn can_assign(ctx: &TypeContext, src_ty: i64, dst_ty: i64) -> bool:
     if src_ty == ty_invalid() or dst_ty == ty_invalid():
         return true
@@ -449,19 +435,16 @@ pub fn can_assign(ctx: &TypeContext, src_ty: i64, dst_ty: i64) -> bool:
         let tmut = type_is_mut(ctx, dst_ty)
         let felem = type_elem(ctx, src_ty)
         let telem = type_elem(ctx, dst_ty)
-        // &[T; N] 非定尺寸强制转换为 &[T]
         if !tmut and !fmut and type_kind(ctx, telem) == kind_slice():
             let target_elem = type_elem(ctx, telem)
             if felem == telem:
                 return true
             if type_kind(ctx, felem) == kind_array() and type_elem(ctx, felem) == target_elem:
                 return true
-        // &mut T 可在只读上下文隐式降级为 &T
         if fmut and !tmut:
             return felem == telem
     return false
 
-// 辅助：将源码切片与固定字符串比较
 fn name_eq(src: *const u8, off: u64, length: u64, s: &str) -> bool:
     let slen = s.len() as u64
     if length != slen:
@@ -470,7 +453,6 @@ fn name_eq(src: *const u8, off: u64, length: u64, s: &str) -> bool:
         let p = won_rt::won_rt_ptr_add(src as *mut unit, off) as *const u8
         return utf8::bytes_equal(p, length, s.as_bytes().as_ptr(), slen)
 
-// 按源码标识符解析内置基本类型名称；非内置名返回 ty_invalid() (0)
 pub fn resolve_builtin_type_name(ctx: &TypeContext, src: *const u8, off: u64, length: u64) -> i64:
     if name_eq(src, off, length, "unit"):
         return ctx.ty_unit
@@ -512,7 +494,6 @@ pub fn resolve_builtin_type_name(ctx: &TypeContext, src: *const u8, off: u64, le
         return ctx.ty_string
     return ty_invalid()
 
-// 驻留带 1 或 2 个泛型实参的枚举类型（如 Option[T]、Result[T, E]）
 pub fn type_enum_gen(ctx: &mut TypeContext, sym_id: i64, arg0: i64, arg1: i64) -> i64:
     var cnt: i64 = 0
     if arg0 != ty_invalid():
@@ -521,7 +502,6 @@ pub fn type_enum_gen(ctx: &mut TypeContext, sym_id: i64, arg0: i64, arg1: i64) -
             cnt = 2
     if cnt == 0:
         return type_enum(&mut (*ctx), sym_id)
-    // 线性精确查重
     var i: i64 = 0
     while i < ctx.count:
         let base = (i * 8) as u64
@@ -550,7 +530,6 @@ pub fn type_gen_arg(ctx: &TypeContext, id: i64, idx: i64) -> i64:
     let st = type_extra_start(ctx, id) as u64
     return vec::i64buf_get(&(ctx.extra), st + (idx as u64))
 
-// 计算两个分支类型的最小公共类型 (用于 match 分支类型汇合判定)
 pub fn type_join(ctx: &mut TypeContext, a: i64, b: i64) -> i64:
     if a == ty_invalid() or type_kind(&(*ctx), a) == kind_never():
         return b
@@ -562,13 +541,10 @@ pub fn type_join(ctx: &mut TypeContext, a: i64, b: i64) -> i64:
         let ea = type_elem(&(*ctx), a)
         let eb = type_elem(&(*ctx), b)
         if ea == eb:
-            // &mut T 与 &T 汇合降级为不可变引用 &T
             return type_ref(&mut (*ctx), false, ea)
     return ty_invalid()
 
-// 比较纯十进制数字切片 (去除前导零与下划线) 与最大无符号数字串：<= 返回 true
 fn dec_le_str(src: *const u8, off: u64, length: u64, limit: &str) -> bool:
-    // 提取有效十进制数字长度与起始位置
     var digits_len: u64 = 0
     var started = false
     var i: u64 = 0
@@ -594,7 +570,6 @@ fn dec_le_str(src: *const u8, off: u64, length: u64, limit: &str) -> bool:
         return true
     if digits_len > lim_len:
         return false
-    // 等长逐位字典序比较
     var li: u64 = 0
     var j: u64 = 0
     started = false
@@ -621,10 +596,8 @@ fn dec_le_str(src: *const u8, off: u64, length: u64, limit: &str) -> bool:
         j = j + 1
     return true
 
-// 任意精度十进制整数字面量边界校验（涵盖 i8..i128 / u8..u128 / isize / usize，消除 BLK-005）
 pub fn fits_decimal_literal(ctx: &TypeContext, src: *const u8, off: u64, length: u64, is_neg: bool, target: i64) -> bool:
     let k = type_kind(ctx, target)
-    // 跳过 0x / 0b / 0o 非十进制字面量
     if length >= 2:
         var b0: u8 = 0
         var b1: u8 = 0

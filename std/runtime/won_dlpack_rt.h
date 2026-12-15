@@ -9,8 +9,6 @@
 
 /*
  * WON v2.4 DLPack v1.0 Zero-Copy Tensor ABI Runtime (std/runtime/won_dlpack_rt.h)
- * 兼容 PyTorch / JAX / CuPy / NumPy __dlpack__ 零拷贝张量交换协议。
- * 使用拥有式缓冲区副本或引用计数释放回调，杜绝 Use-After-Free。
  */
 
 typedef struct {
