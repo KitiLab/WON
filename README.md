@@ -146,6 +146,10 @@ fn main() -> i32:
 
 All numbers below are measured on `Linux x86_64` (15 trials median, equal `-O3` + symbol stripping across all compiled languages, pure-WON `Vec[i64]` & `HashMap[i64, i64]` loops with zero C-intrinsic shortcuts) and are reproducible with `python3 benchmarks/v1_5_suite/run_benchmarks.py --wonc ./dist/bin/wonc --trials 15`.
 
+<p align="center">
+  <img src="docs/assets/won-benchmarks.svg" alt="WON v2.6 Fair Benchmarks — WON vs C vs C++ vs Rust vs Python" width="100%" />
+</p>
+
 | Language | `fib_30` (ms) | `fnv1a_5m` (ms) | `array_sum_2m` (ms) | `hashmap_100k` (ms) | Startup (ms) | Compile (ms) | Binary (B) |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | **WON (`--release`)** | **1.147** | **4.980** | **6.219** | **6.063** | **0.415** | **124.5** | **14,512** |
