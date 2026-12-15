@@ -81,7 +81,6 @@ nav:
       - Methodology: benchmarking.md
       - Performance Principles: performance-principles.md
       - Historical v1.0 Archive: performance/V1.0-BENCHMARKS.md
-  - Brand & Mascot: brand.md
   - ADRs:
       - ADR-001 C Codegen Backend: decisions/ADR-001-c-codegen-backend.md
       - ADR-002 Implementation Language: decisions/ADR-002-compiler-implementation-language.md

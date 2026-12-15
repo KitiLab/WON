@@ -1,4 +1,4 @@
-/* WON Programming Language — Official Brand Styling (Emerald & Obsidian) */
+/* WON Programming Language — High-Contrast Brand Styling (Emerald & Obsidian) */
 
 :root,
 [data-md-color-scheme="default"] {
@@ -6,8 +6,14 @@
   --md-primary-fg-color--light: #16221d;
   --md-primary-fg-color--dark: #050807;
   --md-primary-bg-color: #ffffff;
-  --md-accent-fg-color: #3a9464;
-  --md-typeset-a-color: #2f855a;
+  --md-accent-fg-color: #15803d;
+  --md-typeset-a-color: #15803d;
+  --md-default-fg-color: #0f172a;
+  --md-default-fg-color--light: #334155;
+  --md-default-fg-color--lighter: #475569;
+  --md-default-bg-color: #ffffff;
+  --md-code-bg-color: #f1f5f9;
+  --md-code-fg-color: #0f172a;
 }
 
 [data-md-color-scheme="slate"] {
@@ -17,6 +23,8 @@
   --md-accent-fg-color: #51b57f;
   --md-typeset-a-color: #51b57f;
   --md-default-bg-color: #0d1117;
+  --md-default-fg-color: #e6edf3;
+  --md-default-fg-color--light: #9fb1c4;
 }
 
 /* Crisp wordmark sizing in the MkDocs Material top header */
@@ -26,66 +34,91 @@
   width: auto;
 }
 
-/* Hero wordmark and Wontis mascot card */
+/* Strong top navigation tabs contrast on obsidian bar */
+.md-tabs {
+  background-color: #111916;
+  border-bottom: 1px solid rgba(81, 181, 127, 0.25);
+}
+
+.md-tabs__link {
+  opacity: 0.82;
+  font-weight: 500;
+}
+
+.md-tabs__link--active,
+.md-tabs__link:hover {
+  opacity: 1;
+  color: #51b57f;
+}
+
+/* High-contrast light-mode headings, code blocks, tables & sidebar */
+[data-md-color-scheme="default"] .md-typeset h1,
+[data-md-color-scheme="default"] .md-typeset h2,
+[data-md-color-scheme="default"] .md-typeset h3,
+[data-md-color-scheme="default"] .md-typeset h4 {
+  color: #0f172a;
+  font-weight: 700;
+}
+
+[data-md-color-scheme="default"] .md-typeset h2 {
+  border-bottom: 1px solid #e2e8f0;
+  padding-bottom: 0.35rem;
+}
+
+[data-md-color-scheme="default"] .md-typeset pre > code {
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+}
+
+[data-md-color-scheme="default"] .md-typeset code:not(pre code) {
+  background-color: #eef2f6;
+  color: #0f172a;
+  border: 1px solid #dbe2ea;
+}
+
+[data-md-color-scheme="default"] .md-typeset table:not([class]) {
+  border: 1px solid #cbd5e1;
+}
+
+[data-md-color-scheme="default"] .md-typeset table:not([class]) th {
+  background-color: #f1f5f9;
+  color: #0f172a;
+  font-weight: 700;
+}
+
+[data-md-color-scheme="default"] .md-nav__link--active {
+  color: #15803d;
+  font-weight: 600;
+}
+
+[data-md-color-scheme="default"] .md-nav__title {
+  color: #0f172a;
+}
+
+/* Crisp obsidian hero banner so the emerald WON wordmark pops on both light and dark themes */
 .won-hero {
   text-align: center;
-  padding: 1.5rem 1rem 0.75rem;
+  padding: 2rem 1.5rem 1.6rem;
+  margin: 0.25rem 0 1.5rem;
+  border-radius: 12px;
+  background: linear-gradient(135deg, #0a0f0d 0%, #111d18 100%);
+  border: 1px solid rgba(81, 181, 127, 0.35);
+  color: #e6edf3;
 }
 
 .won-hero img {
-  max-width: 280px;
-  width: 65%;
+  max-width: 260px;
+  width: 60%;
   height: auto;
-  margin-bottom: 0.75rem;
+  margin-bottom: 0.65rem;
 }
 
-.won-mascot-card {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 1.5rem;
-  padding: 1.25rem 1.5rem;
-  margin: 1.25rem 0;
-  border-radius: 12px;
-  border: 1px solid rgba(81, 181, 127, 0.35);
-  background: linear-gradient(135deg, rgba(10, 15, 13, 0.04), rgba(81, 181, 127, 0.08));
+.won-hero p {
+  margin: 0;
+  color: #cbd5e1;
+  font-size: 1.02rem;
 }
 
-[data-md-color-scheme="slate"] .won-mascot-card {
-  background: linear-gradient(135deg, rgba(10, 15, 13, 0.9), rgba(81, 181, 127, 0.12));
-}
-
-.won-mascot-card__art {
-  flex: 0 0 210px;
-  text-align: center;
-}
-
-.won-mascot-card__art img {
-  max-width: 210px;
-  width: 100%;
-  height: auto;
-}
-
-.won-mascot-card__body {
-  flex: 1 1 280px;
-}
-
-.won-swatch {
-  display: inline-block;
-  width: 0.9em;
-  height: 0.9em;
-  border-radius: 3px;
-  vertical-align: middle;
-  margin-right: 0.4em;
-  border: 1px solid rgba(128, 128, 128, 0.4);
-}
-
-.won-favicon {
-  text-align: center;
-  margin: 1rem 0;
-}
-
-.won-favicon img {
-  width: 96px;
-  height: 96px;
+.won-hero strong {
+  color: #ffffff;
 }

@@ -13,7 +13,7 @@
 [![Docs](https://img.shields.io/badge/docs-kitilab.github.io%2FWON-3A9464?style=for-the-badge)](https://kitilab.github.io/WON/)
 [![License](https://img.shields.io/badge/license-Apache--2.0%20%2F%20MIT-64748b?style=for-the-badge)](LICENSE)
 
-[Quickstart](#quickstart) • [What's New in v2.6](#whats-new-in-v26) • [Architecture](#architecture) • [Benchmarks](#verified-benchmarks) • [Embedded Python](#zero-ipc-embedded-python) • [Meet Wontis](#meet-wontis) • [Docs Site](https://kitilab.github.io/WON/) • [Documentation](#documentation)
+[Quickstart](#quickstart) • [What's New in v2.6](#whats-new-in-v26) • [Architecture](#architecture) • [Benchmarks](#verified-benchmarks) • [Embedded Python](#zero-ipc-embedded-python) • [Docs Site](https://kitilab.github.io/WON/) • [Documentation](#documentation)
 
 </div>
 
@@ -188,30 +188,9 @@ All numbers below are measured on `Linux x86_64` (15 trials median, equal `-O3` 
 | v2.0–v2.6 | **Security Hardening, Tagged Unions, Payload-Enum `match`, Generic Ownership/Trait Bounds, AI CLI & Fair Benchmarks** | `IMPLEMENTED` | [`std/README.md`](std/README.md) |
 | Phase 7 | Direct LLVM/QBE Backend & Online Package Registry | `PLANNED` | [`docs/roadmap.md`](docs/roadmap.md) |
 
-## Meet Wontis
-
-<table>
-  <tr>
-    <td width="230" align="center">
-      <img src="docs/assets/wontis.png" alt="Wontis — Official WON Mascot" width="200" />
-    </td>
-    <td>
-      <strong>Wontis</strong> (<em>WON + Mantis</em>) is the official mascot of the WON Programming Language.
-      <ul>
-        <li><strong>Species:</strong> Mantis</li>
-        <li><strong>Affiliation:</strong> WON Programming Language</li>
-        <li><strong>Personality:</strong> Intelligent, calculating, precise, slightly intimidating</li>
-        <li><strong>Visual Identity:</strong> Emerald green (<code>#51B57F</code>), obsidian black (<code>#0A0F0D</code>), sharp angular anatomy</li>
-      </ul>
-      See <a href="docs/brand.md">Brand &amp; Mascot Guidelines</a> for the official vector logos (<code>won-logo.svg</code>, <code>won-favicon.svg</code>) and color palette.
-    </td>
-  </tr>
-</table>
-
 ## Documentation
 
 - **Live Docs Site**: [`https://kitilab.github.io/WON/`](https://kitilab.github.io/WON/)
-- **Brand & Mascot**: [`docs/brand.md`](docs/brand.md)
 - **Architecture & Vision**: [`docs/vision.md`](docs/vision.md) • [`docs/compiler-architecture.md`](docs/compiler-architecture.md) • [`docs/memory-model.md`](docs/memory-model.md) • [`docs/security-model.md`](docs/security-model.md)
 - **Language Specification**: [`docs/language-spec/README.md`](docs/language-spec/README.md)
 - **Standard Library Reference**: [`std/README.md`](std/README.md)
