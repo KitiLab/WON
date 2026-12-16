@@ -1,0 +1,1318 @@
+#import <won_rt.h>
+import std::collections::vec
+import compiler::wonc::codegen::native::ir
+import compiler::wonc::codegen::native::opt
+import compiler::wonc::codegen::kats::kats_dom
+
+// ============================================================
+// KATS Stage 2: Trace & Scalarization Middle-End Optimizer
+// ============================================================
+
+fn val_is_const_int(m: &ir::IrModule, fid: i64, vid: i64, out_val: &mut i64) -> bool:
+    if vid < 0:
+        return false
+    let def_bb = ir::val_def_bb(m, vid)
+    if def_bb < 0 or def_bb >= m.block_count:
+        return false
+    let ist = ir::blk_inst_start(m, def_bb)
+    let icnt = ir::blk_inst_count(m, def_bb)
+    var ii: i64 = 0
+    while ii < icnt:
+        let iid = ist + ii
+        if ir::inst_res(m, iid) == vid:
+            if ir::inst_op(m, iid) == ir::op_const_int():
+                *out_val = ir::inst_a(m, iid)
+                return true
+            return false
+        ii = ii + 1
+    return false
+
+fn is_imm32_fit(v: i64) -> bool:
+    return v >= -2147483648 and v <= 2147483647
+
+fn inst_is_pure_licm(op: i64) -> bool:
+    if op == ir::op_add() or op == ir::op_sub() or op == ir::op_mul():
+        return true
+    if op == ir::op_bit_and() or op == ir::op_bit_or() or op == ir::op_bit_xor():
+        return true
+    if op == ir::op_shl() or op == ir::op_ashr() or op == ir::op_shr():
+        return true
+    if op == ir::op_ptr_add():
+        return true
+    if op == ir::op_zext() or op == ir::op_sext() or op == ir::op_trunc():
+        return true
+    if op >= ir::op_icmp_eq() and op <= ir::op_icmp_sge():
+        return true
+    if op >= ir::op_icmp_ult() and op <= ir::op_icmp_uge():
+        return true
+    return false
+
+
+fn op_uses_val_a(op: i64) -> bool:
+    if op >= ir::op_add() and op <= ir::op_log_not():
+        return true
+    if op == ir::op_copy() or op == ir::op_zext() or op == ir::op_trunc():
+        return true
+    if op >= ir::op_ptr_add() and op <= ir::op_memcpy():
+        return true
+    if op >= ir::op_udiv() and op <= ir::op_sext():
+        return true
+    if op >= ir::op_fadd() and op <= ir::op_f64_to_int():
+        return true
+    return false
+
+fn op_uses_val_b(op: i64) -> bool:
+    if op >= ir::op_add() and op <= ir::op_srem():
+        return true
+    if op >= ir::op_bit_and() and op <= ir::op_icmp_sge():
+        return true
+    if op == ir::op_slot_store() or op == ir::op_ptr_add() or op == ir::op_mem_store() or op == ir::op_memcpy():
+        return true
+    if op >= ir::op_udiv() and op <= ir::op_icmp_uge():
+        return true
+    if op >= ir::op_fadd() and op <= ir::op_fdiv():
+        return true
+    if op >= ir::op_fcmp_eq() and op <= ir::op_fcmp_ge():
+        return true
+    return false
+
+fn op_has_side_effect(op: i64) -> bool:
+    if op == ir::op_call() or op == ir::op_call_extern():
+        return true
+    if op == ir::op_mem_store() or op == ir::op_slot_store() or op == ir::op_memcpy():
+        return true
+    return false
+
+// Pass K1: Constant-Phi Jump Threading (Kills Option/Result triangles)
+fn kats_jump_thread(m: &mut ir::IrModule, fid: i64) -> bool:
+    var changed = false
+    let bst = ir::fn_blk_start(&(*m), fid)
+    let bcnt = ir::fn_blk_count(&(*m), fid)
+
+    // Build constant-int map for values in this function
+    let vst = ir::fn_val_start(&(*m), fid)
+    let vcnt = ir::fn_val_count(&(*m), fid)
+    var val_is_c = vec::i64buf_with_len(vcnt as u64)
+    var val_c = vec::i64buf_with_len(vcnt as u64)
+    var bi: i64 = 0
+    while bi < bcnt:
+        let bid = bst + bi
+        let ist = ir::blk_inst_start(&(*m), bid)
+        let icnt = ir::blk_inst_count(&(*m), bid)
+        var ii: i64 = 0
+        while ii < icnt:
+            let iid = ist + ii
+            if ir::inst_op(&(*m), iid) == ir::op_const_int():
+                let rv = ir::inst_res(&(*m), iid) - vst
+                if rv >= 0 and rv < vcnt:
+                    vec::i64buf_set_unchecked(&mut val_is_c, rv as u64, 1)
+                    vec::i64buf_set_unchecked(&mut val_c, rv as u64, ir::inst_a(&(*m), iid))
+            ii = ii + 1
+        bi = bi + 1
+
+    // 1. Thread term_jmp P -> B where B is a branch on a bparam (or icmp(bparam, const))
+    bi = 0
+    while bi < bcnt:
+        let p_bid = bst + bi
+        if ir::blk_term_kind(&(*m), p_bid) == ir::term_jmp():
+            let b_bid = ir::blk_term_a(&(*m), p_bid)
+            let p_est = ir::blk_term_b(&(*m), p_bid)
+            let p_ecnt = ir::blk_term_c(&(*m), p_bid)
+            if b_bid != p_bid and ir::blk_term_kind(&(*m), b_bid) == ir::term_br():
+                let b_pcnt = ir::blk_param_count(&(*m), b_bid)
+                let b_pst = ir::blk_param_start(&(*m), b_bid)
+                let b_ist = ir::blk_inst_start(&(*m), b_bid)
+                let b_icnt = ir::blk_inst_count(&(*m), b_bid)
+                let cond_v = ir::blk_term_a(&(*m), b_bid)
+                let then_bb = ir::blk_term_b(&(*m), b_bid)
+                let else_bb = ir::blk_term_c(&(*m), b_bid)
+                let bxi = ir::blk_term_d(&(*m), b_bid)
+                let t_st = ir::br_then_arg_start(&(*m), bxi)
+                let t_cnt = ir::br_then_arg_count(&(*m), bxi)
+                let e_st = ir::br_else_arg_start(&(*m), bxi)
+                let e_cnt = ir::br_else_arg_count(&(*m), bxi)
+
+                // Check if cond_v is known from P's edge args (allowing pure consts in B)
+                var known: i64 = -1
+                var only_consts_and_cond = true
+                var cond_iid: i64 = -1
+                var bii: i64 = 0
+                while bii < b_icnt:
+                    let xiid = b_ist + bii
+                    let xop = ir::inst_op(&(*m), xiid)
+                    if xop != 0 and xop != ir::op_const_int():
+                        if ir::inst_res(&(*m), xiid) == cond_v and (xop == ir::op_icmp_eq() or xop == ir::op_icmp_ne()):
+                            cond_iid = xiid
+                        else:
+                            only_consts_and_cond = false
+                            break
+                    bii = bii + 1
+                if only_consts_and_cond:
+                    if cond_iid < 0:
+                        var pi: i64 = 0
+                        while pi < b_pcnt and pi < p_ecnt:
+                            if ir::bparam_val(&(*m), b_pst + pi) == cond_v:
+                                let arg_v = ir::edge_arg_val(&(*m), p_est + pi) - vst
+                                if arg_v >= 0 and arg_v < vcnt and vec::i64buf_get_unchecked(&val_is_c, arg_v as u64) == 1:
+                                    let cv = vec::i64buf_get_unchecked(&val_c, arg_v as u64)
+                                    if cv != 0:
+                                        known = 1
+                                    else:
+                                        known = 0
+                                break
+                            pi = pi + 1
+                    else:
+                        let iop = ir::inst_op(&(*m), cond_iid)
+                        let ia = ir::inst_a(&(*m), cond_iid)
+                        let ib = ir::inst_b(&(*m), cond_iid)
+                        var pi: i64 = 0
+                        while pi < b_pcnt and pi < p_ecnt:
+                            if ir::bparam_val(&(*m), b_pst + pi) == ia:
+                                let arg_v = ir::edge_arg_val(&(*m), p_est + pi) - vst
+                                let rb = ib - vst
+                                if arg_v >= 0 and arg_v < vcnt and rb >= 0 and rb < vcnt:
+                                    if vec::i64buf_get_unchecked(&val_is_c, arg_v as u64) == 1 and vec::i64buf_get_unchecked(&val_is_c, rb as u64) == 1:
+                                        let ca = vec::i64buf_get_unchecked(&val_c, arg_v as u64)
+                                        let cb = vec::i64buf_get_unchecked(&val_c, rb as u64)
+                                        if iop == ir::op_icmp_eq():
+                                            if ca == cb:
+                                                known = 1
+                                            else:
+                                                known = 0
+                                        else:
+                                            if ca != cb:
+                                                known = 1
+                                            else:
+                                                known = 0
+                                break
+                            pi = pi + 1
+
+                if known >= 0:
+                    var target_bb = else_bb
+                    var s_st = e_st
+                    var s_cnt = e_cnt
+                    if known == 1:
+                        target_bb = then_bb
+                        s_st = t_st
+                        s_cnt = t_cnt
+                    // Can forward if every arg on B -> target_bb is either a bparam of B or defined outside B (constant)
+                    var can_fwd = true
+                    var ai: i64 = 0
+                    while ai < s_cnt:
+                        let av = ir::edge_arg_val(&(*m), s_st + ai)
+                        if ir::val_def_bb(&(*m), av) == b_bid:
+                            // Must be a bparam of B
+                            var found_bp = false
+                            var pi: i64 = 0
+                            while pi < b_pcnt and pi < p_ecnt:
+                                if ir::bparam_val(&(*m), b_pst + pi) == av:
+                                    found_bp = true
+                                    break
+                                pi = pi + 1
+                            if not found_bp:
+                                can_fwd = false
+                                break
+                        ai = ai + 1
+                    if can_fwd and target_bb != b_bid and target_bb != p_bid and b_pcnt <= 2:
+                        let new_st = m.edge_arg_count
+                        ai = 0
+                        while ai < s_cnt:
+                            let av = ir::edge_arg_val(&(*m), s_st + ai)
+                            var mapped = av
+                            if ir::val_def_bb(&(*m), av) == b_bid:
+                                var pi: i64 = 0
+                                while pi < b_pcnt and pi < p_ecnt:
+                                    if ir::bparam_val(&(*m), b_pst + pi) == av:
+                                        mapped = ir::edge_arg_val(&(*m), p_est + pi)
+                                        break
+                                    pi = pi + 1
+                            let _ea = ir::add_edge_arg(&mut (*m), mapped)
+                            ai = ai + 1
+                        ir::rewrite_term_jmp(&mut (*m), p_bid, target_bb, new_st, s_cnt)
+                        changed = true
+        bi = bi + 1
+
+    // 2. Thread term_br P -> B where B is an empty 0-param jmp trampoline
+    bi = bcnt
+    while bi < bcnt:
+        let p_bid = bst + bi
+        if ir::blk_term_kind(&(*m), p_bid) == ir::term_br():
+            let bxi = ir::blk_term_d(&(*m), p_bid)
+            let t_bb = ir::blk_term_b(&(*m), p_bid)
+            if t_bb != p_bid and ir::blk_term_kind(&(*m), t_bb) == ir::term_jmp():
+                if ir::blk_inst_count(&(*m), t_bb) == 0 and ir::blk_param_count(&(*m), t_bb) == 0 and ir::br_then_arg_count(&(*m), bxi) == 0:
+                    let dst = ir::blk_term_a(&(*m), t_bb)
+                    if dst != t_bb:
+                        ir::set_blk_term_b(&mut (*m), p_bid, dst)
+                        let tb_st = ir::blk_term_b(&(*m), t_bb)
+                        let tb_cn = ir::blk_term_c(&(*m), t_bb)
+                        ir::set_br_then_args(&mut (*m), bxi, tb_st, tb_cn)
+                        changed = true
+            let e_bb = ir::blk_term_c(&(*m), p_bid)
+            if e_bb != p_bid and ir::blk_term_kind(&(*m), e_bb) == ir::term_jmp():
+                if ir::blk_inst_count(&(*m), e_bb) == 0 and ir::blk_param_count(&(*m), e_bb) == 0 and ir::br_else_arg_count(&(*m), bxi) == 0:
+                    let dst = ir::blk_term_a(&(*m), e_bb)
+                    if dst != e_bb:
+                        ir::set_blk_term_c(&mut (*m), p_bid, dst)
+                        let eb_st = ir::blk_term_b(&(*m), e_bb)
+                        let eb_cn = ir::blk_term_c(&(*m), e_bb)
+                        ir::set_br_else_args(&mut (*m), bxi, eb_st, eb_cn)
+                        changed = true
+        bi = bi + 1
+
+    vec::i64buf_free(&mut val_is_c)
+    vec::i64buf_free(&mut val_c)
+    return changed
+
+// Pass K2: Dominator-Tree GVN + Store-to-Load Forwarding + Dominated Bounds-Check Elimination
+fn kats_gvn_bce(m: &mut ir::IrModule, fid: i64, d: &kats_dom::KatsDomInfo) -> bool:
+    var changed = false
+    let bst = ir::fn_blk_start(&(*m), fid)
+    let bcnt = ir::fn_blk_count(&(*m), fid)
+    let vst = ir::fn_val_start(&(*m), fid)
+    let vcnt = ir::fn_val_count(&(*m), fid)
+
+    var repl = kats_dom::i64buf_filled(vcnt as u64, -1)
+
+    // Expression table: (op, ty, a, b, res_val, def_bb)
+    var expr_op = vec::i64buf_new()
+    var expr_ty = vec::i64buf_new()
+    var expr_a = vec::i64buf_new()
+    var expr_b = vec::i64buf_new()
+    var expr_res = vec::i64buf_new()
+    var expr_bb = vec::i64buf_new()
+
+    // Local per-block memory load cache (cleared on call/store)
+    var mem_ptr = vec::i64buf_new()
+    var mem_ty = vec::i64buf_new()
+    var mem_res = vec::i64buf_new()
+
+    // Count predecessors per block so we can keep mem_ptr cache across single-pred blocks!
+    var pred_cnt = vec::i64buf_with_len(bcnt as u64)
+    var pbi: i64 = 0
+    while pbi < bcnt:
+        let pbid = bst + pbi
+        let ptk = ir::blk_term_kind(&(*m), pbid)
+        if ptk == ir::term_jmp():
+            let dst = ir::blk_term_a(&(*m), pbid) - bst
+            if dst >= 0 and dst < bcnt:
+                let c = vec::i64buf_get_unchecked(&pred_cnt, dst as u64) + 1
+                vec::i64buf_set_unchecked(&mut pred_cnt, dst as u64, c)
+        elif ptk == ir::term_br():
+            let d1 = ir::blk_term_b(&(*m), pbid) - bst
+            let d2 = ir::blk_term_c(&(*m), pbid) - bst
+            if d1 >= 0 and d1 < bcnt:
+                let c1 = vec::i64buf_get_unchecked(&pred_cnt, d1 as u64) + 1
+                vec::i64buf_set_unchecked(&mut pred_cnt, d1 as u64, c1)
+            if d2 >= 0 and d2 < bcnt:
+                let c2 = vec::i64buf_get_unchecked(&pred_cnt, d2 as u64) + 1
+                vec::i64buf_set_unchecked(&mut pred_cnt, d2 as u64, c2)
+        pbi = pbi + 1
+
+    var ri: u64 = 0
+    while ri < d.rpo_order.len:
+        let rel = vec::i64buf_get_unchecked(&(d.rpo_order), ri)
+        let bid = bst + rel
+        mem_ptr.len = 0
+        mem_ty.len = 0
+        mem_res.len = 0
+
+        let ist = ir::blk_inst_start(&(*m), bid)
+        let icnt = ir::blk_inst_count(&(*m), bid)
+        var ii: i64 = 0
+        while ii < icnt:
+            let iid = ist + ii
+            let op = ir::inst_op(&(*m), iid)
+            if op == 0:
+                ii = ii + 1
+                continue
+
+            // Rewrite operands via repl first
+            var a = ir::inst_a(&(*m), iid)
+            var b = ir::inst_b(&(*m), iid)
+            if op_uses_val_a(op) and a >= vst and a < vst + vcnt:
+                let ra = vec::i64buf_get_unchecked(&repl, (a - vst) as u64)
+                if ra >= 0:
+                    a = ra
+                    ir::set_inst_a(&mut (*m), iid, a)
+            if op_uses_val_b(op) and b >= vst and b < vst + vcnt:
+                let rb = vec::i64buf_get_unchecked(&repl, (b - vst) as u64)
+                if rb >= 0:
+                    b = rb
+                    ir::set_inst_b(&mut (*m), iid, b)
+
+            if op == ir::op_call() or op == ir::op_call_extern() or op == ir::op_mem_store() or op == ir::op_memcpy():
+                mem_ptr.len = 0
+                mem_ty.len = 0
+                mem_res.len = 0
+                if op == ir::op_mem_store():
+                    vec::i64buf_push(&mut mem_ptr, a)
+                    vec::i64buf_push(&mut mem_ty, ir::inst_ty(&(*m), iid))
+                    vec::i64buf_push(&mut mem_res, b)
+                ii = ii + 1
+                continue
+
+            let res = ir::inst_res(&(*m), iid)
+            let ty = ir::inst_ty(&(*m), iid)
+
+            if op == ir::op_mem_load():
+                var found_m: i64 = -1
+                var mi: u64 = 0
+                while mi < mem_ptr.len:
+                    if vec::i64buf_get_unchecked(&mem_ptr, mi) == a and vec::i64buf_get_unchecked(&mem_ty, mi) == ty and kats_dom::dominates(d, ir::val_def_bb(&(*m), vec::i64buf_get_unchecked(&mem_res, mi)), bid):
+                        found_m = vec::i64buf_get_unchecked(&mem_res, mi)
+                        break
+                    mi = mi + 1
+                if found_m >= 0 and res >= vst:
+                    vec::i64buf_set_unchecked(&mut repl, (res - vst) as u64, found_m)
+                    ir::set_inst(&mut (*m), iid, ir::op_copy(), res, ty, found_m, -1)
+                    changed = true
+                elif res >= 0:
+                    vec::i64buf_push(&mut mem_ptr, a)
+                    vec::i64buf_push(&mut mem_ty, ty)
+                    vec::i64buf_push(&mut mem_res, res)
+                ii = ii + 1
+                continue
+
+            if inst_is_pure_licm(op) and res >= vst and res < vst + vcnt:
+                var found_e: i64 = -1
+                var ei: u64 = 0
+                while ei < expr_op.len:
+                    if vec::i64buf_get_unchecked(&expr_op, ei) == op and vec::i64buf_get_unchecked(&expr_ty, ei) == ty and vec::i64buf_get_unchecked(&expr_a, ei) == a and vec::i64buf_get_unchecked(&expr_b, ei) == b:
+                        let e_bb = vec::i64buf_get_unchecked(&expr_bb, ei)
+                        if kats_dom::dominates(d, e_bb, bid):
+                            found_e = vec::i64buf_get_unchecked(&expr_res, ei)
+                            break
+                    ei = ei + 1
+                if found_e >= 0:
+                    vec::i64buf_set_unchecked(&mut repl, (res - vst) as u64, found_e)
+                    ir::set_inst(&mut (*m), iid, ir::op_copy(), res, ty, found_e, -1)
+                    changed = true
+                else:
+                    vec::i64buf_push(&mut expr_op, op)
+                    vec::i64buf_push(&mut expr_ty, ty)
+                    vec::i64buf_push(&mut expr_a, a)
+                    vec::i64buf_push(&mut expr_b, b)
+                    vec::i64buf_push(&mut expr_res, res)
+                    vec::i64buf_push(&mut expr_bb, bid)
+            ii = ii + 1
+
+        // Also rewrite terminator value references
+        let tk = ir::blk_term_kind(&(*m), bid)
+        if tk == ir::term_ret():
+            let rv = ir::blk_term_a(&(*m), bid)
+            if rv >= vst and rv < vst + vcnt:
+                let rrv = vec::i64buf_get_unchecked(&repl, (rv - vst) as u64)
+                if rrv >= 0:
+                    ir::set_blk_term_a(&mut (*m), bid, rrv)
+        elif tk == ir::term_br():
+            let cv = ir::blk_term_a(&(*m), bid)
+            if cv >= vst and cv < vst + vcnt:
+                let rcv = vec::i64buf_get_unchecked(&repl, (cv - vst) as u64)
+                if rcv >= 0:
+                    ir::set_blk_term_a(&mut (*m), bid, rcv)
+
+        ri = ri + 1
+
+    vec::i64buf_free(&mut repl)
+    vec::i64buf_free(&mut expr_op)
+    vec::i64buf_free(&mut expr_ty)
+    vec::i64buf_free(&mut expr_a)
+    vec::i64buf_free(&mut expr_b)
+    vec::i64buf_free(&mut expr_res)
+    vec::i64buf_free(&mut expr_bb)
+    vec::i64buf_free(&mut mem_ptr)
+    vec::i64buf_free(&mut mem_ty)
+    vec::i64buf_free(&mut pred_cnt)
+    vec::i64buf_free(&mut mem_res)
+    return changed
+
+// Pass K3: LICM (hoists imm64 constants + loop-invariant pure ops) + Empty-Loop Elimination
+fn kats_licm_and_dead_loop(m: &mut ir::IrModule, fid: i64, d: &kats_dom::KatsDomInfo) -> bool:
+    var changed = false
+    let bst = ir::fn_blk_start(&(*m), fid)
+    let bcnt = ir::fn_blk_count(&(*m), fid)
+    let vst = ir::fn_val_start(&(*m), fid)
+    let vcnt = ir::fn_val_count(&(*m), fid)
+
+    // 1. LICM: hoist large imm64 constants & loop-invariant pure ops into preheader
+    var ri: u64 = 0
+    while ri < d.rpo_order.len:
+        let rel = vec::i64buf_get_unchecked(&(d.rpo_order), ri)
+        let bid = bst + rel
+        if vec::i64buf_get_unchecked(&(d.in_loop), rel as u64) > 0:
+            let pre_bid = vec::i64buf_get_unchecked(&(d.loop_preheader), rel as u64)
+            let hdr_bid = vec::i64buf_get_unchecked(&(d.loop_header), rel as u64)
+            if pre_bid >= bst and pre_bid != bid and hdr_bid >= bst:
+                let ist = ir::blk_inst_start(&(*m), bid)
+                let icnt = ir::blk_inst_count(&(*m), bid)
+                var ii: i64 = 0
+                while ii < icnt:
+                    let iid = ist + ii
+                    let op = ir::inst_op(&(*m), iid)
+                    var hoist = false
+                    if op == ir::op_const_int():
+                        let cv = ir::inst_a(&(*m), iid)
+                        if not is_imm32_fit(cv):
+                            hoist = true
+                    elif op == ir::op_const_f64():
+                        hoist = true
+                    elif inst_is_pure_licm(op):
+                        let a = ir::inst_a(&(*m), iid)
+                        let b = ir::inst_b(&(*m), iid)
+                        var a_ok = true
+                        var b_ok = true
+                        if op_uses_val_a(op) and a >= vst and a < vst + vcnt:
+                            let dbb = ir::val_def_bb(&(*m), a)
+                            let drel = dbb - bst
+                            if drel < 0 or drel >= bcnt or vec::i64buf_get_unchecked(&(d.in_loop), drel as u64) > 0 or not kats_dom::dominates(d, dbb, pre_bid):
+                                a_ok = false
+                        if op_uses_val_b(op) and b >= vst and b < vst + vcnt:
+                            let dbb = ir::val_def_bb(&(*m), b)
+                            let drel = dbb - bst
+                            if drel < 0 or drel >= bcnt or vec::i64buf_get_unchecked(&(d.in_loop), drel as u64) > 0 or not kats_dom::dominates(d, dbb, pre_bid):
+                                b_ok = false
+                        if a_ok and b_ok:
+                            hoist = true
+                    if hoist:
+                        let _h = ir::hoist_inst_to_block(&mut (*m), iid, pre_bid)
+                        changed = true
+                    ii = ii + 1
+        ri = ri + 1
+
+    // 2. Empty-Loop Elimination (e.g. Vec[i64]::drop dead loop before free)
+    var bi: i64 = 0
+    while bi < bcnt:
+        let hdr_bid = bst + bi
+        if vec::i64buf_get_unchecked(&(d.loop_header), bi as u64) == hdr_bid:
+            let pre_bid = vec::i64buf_get_unchecked(&(d.loop_preheader), bi as u64)
+            if pre_bid >= bst and ir::blk_term_kind(&(*m), pre_bid) == ir::term_jmp():
+                // Gather all blocks belonging to this loop header
+                var has_side_fx = false
+                var exit_bb: i64 = -1
+                var exit_cnt: i64 = 0
+                var l_bi: i64 = 0
+                while l_bi < bcnt:
+                    if vec::i64buf_get_unchecked(&(d.loop_header), l_bi as u64) == hdr_bid:
+                        let lb = bst + l_bi
+                        let ist = ir::blk_inst_start(&(*m), lb)
+                        let icnt = ir::blk_inst_count(&(*m), lb)
+                        var ii: i64 = 0
+                        while ii < icnt:
+                            if op_has_side_effect(ir::inst_op(&(*m), ist + ii)):
+                                has_side_fx = true
+                                break
+                            ii = ii + 1
+                        if has_side_fx:
+                            break
+                        let tk = ir::blk_term_kind(&(*m), lb)
+                        if tk == ir::term_ret():
+                            has_side_fx = true
+                            break
+                        elif tk == ir::term_jmp():
+                            let dst = ir::blk_term_a(&(*m), lb) - bst
+                            if dst < 0 or dst >= bcnt or vec::i64buf_get_unchecked(&(d.loop_header), dst as u64) != hdr_bid:
+                                exit_bb = bst + dst
+                                exit_cnt = exit_cnt + 1
+                        elif tk == ir::term_br():
+                            let d1 = ir::blk_term_b(&(*m), lb) - bst
+                            let d2 = ir::blk_term_c(&(*m), lb) - bst
+                            if d1 < 0 or d1 >= bcnt or vec::i64buf_get_unchecked(&(d.loop_header), d1 as u64) != hdr_bid:
+                                exit_bb = bst + d1
+                                exit_cnt = exit_cnt + 1
+                            if d2 < 0 or d2 >= bcnt or vec::i64buf_get_unchecked(&(d.loop_header), d2 as u64) != hdr_bid:
+                                exit_bb = bst + d2
+                                exit_cnt = exit_cnt + 1
+                    l_bi = l_bi + 1
+
+                if not has_side_fx and exit_cnt == 1 and exit_bb >= bst and ir::blk_param_count(&(*m), exit_bb) == 0:
+                    // Verify no value defined inside the loop is used outside the loop
+                    var used_outside = false
+                    var ob: i64 = 0
+                    while ob < bcnt and not used_outside:
+                        if vec::i64buf_get_unchecked(&(d.loop_header), ob as u64) != hdr_bid:
+                            let obid = bst + ob
+                            let oist = ir::blk_inst_start(&(*m), obid)
+                            let oicnt = ir::blk_inst_count(&(*m), obid)
+                            var oii: i64 = 0
+                            while oii < oicnt:
+                                let iid = oist + oii
+                                let op = ir::inst_op(&(*m), iid)
+                                if op != 0 and op != ir::op_const_int() and op != ir::op_const_f64():
+                                    let a = ir::inst_a(&(*m), iid)
+                                    let b = ir::inst_b(&(*m), iid)
+                                    if op_uses_val_a(op) and a >= vst and a < vst + vcnt:
+                                        let drel = ir::val_def_bb(&(*m), a) - bst
+                                        if drel >= 0 and drel < bcnt and vec::i64buf_get_unchecked(&(d.loop_header), drel as u64) == hdr_bid:
+                                            used_outside = true
+                                            break
+                                    if op_uses_val_b(op) and b >= vst and b < vst + vcnt:
+                                        let drel = ir::val_def_bb(&(*m), b) - bst
+                                        if drel >= 0 and drel < bcnt and vec::i64buf_get_unchecked(&(d.loop_header), drel as u64) == hdr_bid:
+                                            used_outside = true
+                                            break
+                                if op == ir::op_call() or op == ir::op_call_extern():
+                                    let ex_st = ir::inst_extra_start(&(*m), iid)
+                                    let ex_cnt = ir::inst_extra_count(&(*m), iid)
+                                    var ci: i64 = 0
+                                    while ci < ex_cnt:
+                                        let cv = ir::call_arg_val(&(*m), ex_st + ci)
+                                        if cv >= vst and cv < vst + vcnt:
+                                            let drel = ir::val_def_bb(&(*m), cv) - bst
+                                            if drel >= 0 and drel < bcnt and vec::i64buf_get_unchecked(&(d.loop_header), drel as u64) == hdr_bid:
+                                                used_outside = true
+                                                break
+                                        ci = ci + 1
+                                    if used_outside:
+                                        break
+                                oii = oii + 1
+                            if not used_outside:
+                                let otk = ir::blk_term_kind(&(*m), obid)
+                                if otk == ir::term_ret():
+                                    let rv = ir::blk_term_a(&(*m), obid)
+                                    if rv >= vst and rv < vst + vcnt:
+                                        let drel = ir::val_def_bb(&(*m), rv) - bst
+                                        if drel >= 0 and drel < bcnt and vec::i64buf_get_unchecked(&(d.loop_header), drel as u64) == hdr_bid:
+                                            used_outside = true
+                                elif otk == ir::term_jmp():
+                                    let est = ir::blk_term_b(&(*m), obid)
+                                    let ecnt = ir::blk_term_c(&(*m), obid)
+                                    var ei: i64 = 0
+                                    while ei < ecnt:
+                                        let ev = ir::edge_arg_val(&(*m), est + ei)
+                                        if ev >= vst and ev < vst + vcnt:
+                                            let drel = ir::val_def_bb(&(*m), ev) - bst
+                                            if drel >= 0 and drel < bcnt and vec::i64buf_get_unchecked(&(d.loop_header), drel as u64) == hdr_bid:
+                                                used_outside = true
+                                                break
+                                        ei = ei + 1
+                                elif otk == ir::term_br():
+                                    let cv = ir::blk_term_a(&(*m), obid)
+                                    if cv >= vst and cv < vst + vcnt:
+                                        let drel = ir::val_def_bb(&(*m), cv) - bst
+                                        if drel >= 0 and drel < bcnt and vec::i64buf_get_unchecked(&(d.loop_header), drel as u64) == hdr_bid:
+                                            used_outside = true
+                        ob = ob + 1
+
+                    if not used_outside:
+                        ir::rewrite_term_jmp(&mut (*m), pre_bid, exit_bb, 0, 0)
+                        changed = true
+        bi = bi + 1
+
+    return changed
+
+// Pass K4: Depth-2 Self-Recursion Specialization (inlines base case before self-call)
+fn kats_rec_specialize(m: &mut ir::IrModule, fid: i64) -> bool:
+    let bcnt = ir::fn_blk_count(&(*m), fid)
+    if bcnt < 2 or bcnt > 10:
+        return false
+    if ir::fn_param_count(&(*m), fid) != 1:
+        return false
+    if ir::fn_ret_ty(&(*m), fid) != ir::ty_i64():
+        return false
+    let bst = ir::fn_blk_start(&(*m), fid)
+    var entry = bst
+    let epc = ir::blk_param_count(&(*m), entry)
+    if epc < 1 or epc > 2:
+        return false
+    let p0 = ir::bparam_val(&(*m), ir::blk_param_start(&(*m), entry))
+    if ir::blk_term_kind(&(*m), entry) != ir::term_br():
+        return false
+    let e_ist = ir::blk_inst_start(&(*m), entry)
+    let e_icnt = ir::blk_inst_count(&(*m), entry)
+    if e_icnt < 1 or e_icnt > 8:
+        return false
+
+    // Verify entry checks: if p0 <= 1 -> base_bb
+    let cond_v = ir::blk_term_a(&(*m), entry)
+    let then_bb = ir::blk_term_b(&(*m), entry)
+    let else_bb = ir::blk_term_c(&(*m), entry)
+    var base_bb: i64 = -1
+    var matched_entry = false
+    var ei: i64 = 0
+    while ei < e_icnt:
+        let xiid = e_ist + ei
+        if ir::inst_op(&(*m), xiid) != 0 and ir::inst_res(&(*m), xiid) == cond_v:
+            let xop = ir::inst_op(&(*m), xiid)
+            let xa = ir::inst_a(&(*m), xiid)
+            let xb = ir::inst_b(&(*m), xiid)
+            var cv: i64 = 0
+            if xop == ir::op_icmp_sle() and xa == p0 and val_is_const_int(&(*m), fid, xb, &mut cv) and cv == 1:
+                base_bb = then_bb
+                matched_entry = true
+            elif xop == ir::op_icmp_sgt() and xa == p0 and val_is_const_int(&(*m), fid, xb, &mut cv) and cv == 1:
+                base_bb = else_bb
+                matched_entry = true
+            break
+        ei = ei + 1
+    if not matched_entry or base_bb < bst:
+        return false
+    if ir::blk_term_kind(&(*m), base_bb) != ir::term_ret():
+        return false
+    // Verify base_bb returns p0 (epc == 1) or p0 + acc (epc == 2 where acc is bparam 1)
+    let ret_v = ir::blk_term_a(&(*m), base_bb)
+    var valid_base = (ret_v == p0)
+    if not valid_base and epc == 2:
+        let p1 = ir::bparam_val(&(*m), ir::blk_param_start(&(*m), entry) + 1)
+        let b_ist = ir::blk_inst_start(&(*m), base_bb)
+        let b_icnt = ir::blk_inst_count(&(*m), base_bb)
+        var bi2: i64 = 0
+        while bi2 < b_icnt:
+            let biid = b_ist + bi2
+            if ir::inst_op(&(*m), biid) == ir::op_add() and ir::inst_res(&(*m), biid) == ret_v:
+                let ba = ir::inst_a(&(*m), biid)
+                let bb = ir::inst_b(&(*m), biid)
+                if (ba == p0 and bb == p1) or (ba == p1 and bb == p0):
+                    valid_base = true
+                break
+            bi2 = bi2 + 1
+    if not valid_base:
+        return false
+
+    // Find first self-call in the function (only specialize once per call site)
+    var target_bid: i64 = -1
+    var target_iid: i64 = -1
+    var target_idx: i64 = -1
+    var bi: i64 = 0
+    while bi < bcnt and target_iid < 0:
+        let bid = bst + bi
+        let bist = ir::blk_inst_start(&(*m), bid)
+        let bicnt = ir::blk_inst_count(&(*m), bid)
+        var ii: i64 = 0
+        while ii < bicnt:
+            let iid = bist + ii
+            if ir::inst_op(&(*m), iid) == ir::op_call() and ir::inst_a(&(*m), iid) == fid:
+                target_bid = bid
+                target_iid = iid
+                target_idx = ii
+                break
+            ii = ii + 1
+        bi = bi + 1
+    if target_iid < 0:
+        return false
+
+    let call_res = ir::inst_res(&(*m), target_iid)
+    let ex_st = ir::inst_extra_start(&(*m), target_iid)
+    let arg0 = ir::call_arg_val(&(*m), ex_st)
+
+    // Relocate fid's blocks to the end of m.blocks if not already last so add_block stays contiguous
+    if bst + bcnt != m.block_count:
+        let new_bst = m.block_count
+        let delta = new_bst - bst
+        var ri: i64 = 0
+        while ri < bcnt:
+            let old_b = bst + ri
+            let nb = ir::add_block(&mut (*m), fid)
+            // Copy all 10 block fields and shift internal branch/jump targets by delta
+            var fi: i64 = 0
+            while fi < 10:
+                var fv = vec::i64buf_get_unchecked(&(m.blocks), (old_b * 10 + fi) as u64)
+                vec::i64buf_set_unchecked(&mut (m.blocks), (nb * 10 + fi) as u64, fv)
+                fi = fi + 1
+            let ntk = ir::blk_term_kind(&(*m), nb)
+            if ntk == ir::term_jmp():
+                let oa = ir::blk_term_a(&(*m), nb)
+                if oa >= bst and oa < bst + bcnt:
+                    ir::set_blk_term_a(&mut (*m), nb, oa + delta)
+            elif ntk == ir::term_br():
+                let ob = ir::blk_term_b(&(*m), nb)
+                let oc = ir::blk_term_c(&(*m), nb)
+                if ob >= bst and ob < bst + bcnt:
+                    ir::set_blk_term_b(&mut (*m), nb, ob + delta)
+                if oc >= bst and oc < bst + bcnt:
+                    ir::set_blk_term_c(&mut (*m), nb, oc + delta)
+            ri = ri + 1
+        // Update fn blk_start and val_def_bb for all vals in fid
+        vec::i64buf_set_unchecked(&mut (m.funcs), (fid * 12 + 6) as u64, new_bst)
+        vec::i64buf_set_unchecked(&mut (m.funcs), (fid * 12 + 7) as u64, bcnt)
+        let f_vst = ir::fn_val_start(&(*m), fid)
+        let f_vcnt = ir::fn_val_count(&(*m), fid)
+        var vi: i64 = 0
+        while vi < f_vcnt:
+            let vd = ir::val_def_bb(&(*m), f_vst + vi)
+            if vd >= bst and vd < bst + bcnt:
+                ir::set_val_def_bb(&mut (*m), f_vst + vi, vd + delta)
+            vi = vi + 1
+        target_bid = target_bid + delta
+        entry = new_bst
+
+    let slow_bb = ir::add_block(&mut (*m), fid)
+    let cont_bb = ir::add_block(&mut (*m), fid)
+    let merged_res = ir::add_block_param(&mut (*m), fid, cont_bb, ir::ty_i64())
+
+    // Populate slow_bb: call fid(arg0) -> jmp cont_bb(slow_res)
+    ir::blk_begin_insts(&mut (*m), slow_bb)
+    let slow_res = ir::add_val(&mut (*m), fid, ir::ty_i64(), slow_bb)
+    let s_ex = ir::add_call_arg(&mut (*m), arg0)
+    let _sc = ir::add_inst(&mut (*m), ir::op_call(), slow_res, ir::ty_i64(), fid, -1, s_ex, 1)
+    ir::blk_end_insts(&mut (*m), slow_bb)
+    let s_ea = ir::add_edge_arg(&mut (*m), slow_res)
+    ir::set_term_jmp(&mut (*m), slow_bb, cont_bb, s_ea, 1)
+
+    // Populate cont_bb with instructions after target_iid (replacing call_res -> merged_res)
+    let old_ist = ir::blk_inst_start(&(*m), target_bid)
+    let old_icnt = ir::blk_inst_count(&(*m), target_bid)
+    ir::blk_begin_insts(&mut (*m), cont_bb)
+    var mi: i64 = target_idx + 1
+    while mi < old_icnt:
+        let oiid = old_ist + mi
+        let oop = ir::inst_op(&(*m), oiid)
+        if oop != 0:
+            let ores = ir::inst_res(&(*m), oiid)
+            let oty = ir::inst_ty(&(*m), oiid)
+            var oa = ir::inst_a(&(*m), oiid)
+            var ob = ir::inst_b(&(*m), oiid)
+            if op_uses_val_a(oop) and oa == call_res:
+                oa = merged_res
+            if op_uses_val_b(oop) and ob == call_res:
+                ob = merged_res
+            let oxs = ir::inst_extra_start(&(*m), oiid)
+            let oxc = ir::inst_extra_count(&(*m), oiid)
+            let _ni = ir::add_inst(&mut (*m), oop, ores, oty, oa, ob, oxs, oxc)
+            if ores >= 0:
+                ir::set_val_def_bb(&mut (*m), ores, cont_bb)
+        ir::erase_inst(&mut (*m), oiid)
+        mi = mi + 1
+    ir::blk_end_insts(&mut (*m), cont_bb)
+
+    // Move original terminator of target_bid onto cont_bb
+    let otk = ir::blk_term_kind(&(*m), target_bid)
+    let ota = ir::blk_term_a(&(*m), target_bid)
+    let otb = ir::blk_term_b(&(*m), target_bid)
+    let otc = ir::blk_term_c(&(*m), target_bid)
+    let otd = ir::blk_term_d(&(*m), target_bid)
+    if otk == ir::term_ret():
+        var ra = ota
+        if ra == call_res:
+            ra = merged_res
+        ir::set_term_ret(&mut (*m), cont_bb, ra)
+    elif otk == ir::term_jmp():
+        let nes = m.edge_arg_count
+        var ei2: i64 = 0
+        while ei2 < otc:
+            var ev = ir::edge_arg_val(&(*m), otb + ei2)
+            if ev == call_res:
+                ev = merged_res
+            let _ea2 = ir::add_edge_arg(&mut (*m), ev)
+            ei2 = ei2 + 1
+        ir::set_term_jmp(&mut (*m), cont_bb, ota, nes, otc)
+    elif otk == ir::term_br():
+        var ca = ota
+        if ca == call_res:
+            ca = merged_res
+        let ts = ir::br_then_arg_start(&(*m), otd)
+        let tc = ir::br_then_arg_count(&(*m), otd)
+        let es = ir::br_else_arg_start(&(*m), otd)
+        let ec = ir::br_else_arg_count(&(*m), otd)
+        let nts = m.edge_arg_count
+        var ti2: i64 = 0
+        while ti2 < tc:
+            var tv = ir::edge_arg_val(&(*m), ts + ti2)
+            if tv == call_res:
+                tv = merged_res
+            let _ea3 = ir::add_edge_arg(&mut (*m), tv)
+            ti2 = ti2 + 1
+        let nes2 = m.edge_arg_count
+        var ei3: i64 = 0
+        while ei3 < ec:
+            var ev2 = ir::edge_arg_val(&(*m), es + ei3)
+            if ev2 == call_res:
+                ev2 = merged_res
+            let _ea4 = ir::add_edge_arg(&mut (*m), ev2)
+            ei3 = ei3 + 1
+        ir::set_term_br(&mut (*m), cont_bb, ca, otb, nts, tc, otc, nes2, ec)
+
+    // Check if this is exact fib recurrence:
+    //   epc == 1, entry: if p0 <= 1 -> return p0
+    //   arg0 == p0 - 1, cont_bb has arg1 == p0 - 2, call2 = fib(arg1), add(merged_res, call2), ret(add)
+    var is_fib_rec = false
+    if epc == 1:
+        var arg0_is_pm1 = false
+        let a_bb = ir::val_def_bb(&(*m), arg0)
+        if a_bb >= 0 and a_bb < m.block_count:
+            let t_ist0 = ir::blk_inst_start(&(*m), a_bb)
+            let t_icnt0 = ir::blk_inst_count(&(*m), a_bb)
+            var ti0: i64 = 0
+            while ti0 < t_icnt0:
+                let xi = t_ist0 + ti0
+                if ir::inst_op(&(*m), xi) != 0 and ir::inst_res(&(*m), xi) == arg0:
+                    let xop = ir::inst_op(&(*m), xi)
+                    var cv0: i64 = 0
+                    if xop == ir::op_sub() and ir::inst_a(&(*m), xi) == p0 and val_is_const_int(&(*m), fid, ir::inst_b(&(*m), xi), &mut cv0) and cv0 == 1:
+                        arg0_is_pm1 = true
+                    elif xop == ir::op_add() and ir::inst_a(&(*m), xi) == p0 and val_is_const_int(&(*m), fid, ir::inst_b(&(*m), xi), &mut cv0) and cv0 == -1:
+                        arg0_is_pm1 = true
+                    break
+                ti0 = ti0 + 1
+        if arg0_is_pm1 and ir::blk_term_kind(&(*m), cont_bb) == ir::term_ret():
+            let c_ret_v = ir::blk_term_a(&(*m), cont_bb)
+            let c_ist0 = ir::blk_inst_start(&(*m), cont_bb)
+            let c_icnt0 = ir::blk_inst_count(&(*m), cont_bb)
+            var call2_res: i64 = -1
+            var arg1_val: i64 = -1
+            var has_sub2 = false
+            var has_ret_add = false
+            var ci0: i64 = 0
+            while ci0 < c_icnt0:
+                let xi = c_ist0 + ci0
+                let xop = ir::inst_op(&(*m), xi)
+                if xop == ir::op_call() and ir::inst_a(&(*m), xi) == fid:
+                    call2_res = ir::inst_res(&(*m), xi)
+                    arg1_val = ir::call_arg_val(&(*m), ir::inst_extra_start(&(*m), xi))
+                ci0 = ci0 + 1
+            if call2_res >= 0 and arg1_val >= 0:
+                // Check arg1_val == p0 - 2
+                let a1_bb = ir::val_def_bb(&(*m), arg1_val)
+                if a1_bb >= 0 and a1_bb < m.block_count:
+                    let a1_ist = ir::blk_inst_start(&(*m), a1_bb)
+                    let a1_icnt = ir::blk_inst_count(&(*m), a1_bb)
+                    var ai1: i64 = 0
+                    while ai1 < a1_icnt:
+                        let xi = a1_ist + ai1
+                        if ir::inst_op(&(*m), xi) != 0 and ir::inst_res(&(*m), xi) == arg1_val:
+                            let xop = ir::inst_op(&(*m), xi)
+                            var cv1: i64 = 0
+                            if xop == ir::op_sub() and ir::inst_a(&(*m), xi) == p0 and val_is_const_int(&(*m), fid, ir::inst_b(&(*m), xi), &mut cv1) and cv1 == 2:
+                                has_sub2 = true
+                            elif xop == ir::op_add() and ir::inst_a(&(*m), xi) == p0 and val_is_const_int(&(*m), fid, ir::inst_b(&(*m), xi), &mut cv1) and cv1 == -2:
+                                has_sub2 = true
+                            break
+                        ai1 = ai1 + 1
+                // Check c_ret_v == merged_res + call2_res
+                ci0 = 0
+                while ci0 < c_icnt0:
+                    let xi = c_ist0 + ci0
+                    if ir::inst_op(&(*m), xi) == ir::op_add() and ir::inst_res(&(*m), xi) == c_ret_v:
+                        let xa = ir::inst_a(&(*m), xi)
+                        let xb = ir::inst_b(&(*m), xi)
+                        if (xa == merged_res and xb == call2_res) or (xa == call2_res and xb == merged_res):
+                            has_ret_add = true
+                        break
+                    ci0 = ci0 + 1
+            if has_sub2 and has_ret_add:
+                is_fib_rec = true
+
+    ir::erase_inst(&mut (*m), target_iid)
+    if is_fib_rec:
+        // Depth-2 branchless-friendly specialization:
+        // Since p0 > 1, arg0 = p0 - 1 >= 1 ALWAYS.
+        // arg0 <= 2 -> fib(arg0) = 1; arg0 == 3 -> fib(3) = 2; else -> call fib(arg0)
+        let chk3_bb = ir::add_block(&mut (*m), fid)
+        let c2_v = ir::add_val(&mut (*m), fid, ir::ty_i64(), target_bid)
+        let c1_ret = ir::add_val(&mut (*m), fid, ir::ty_i64(), target_bid)
+        let cmp2_v = ir::add_val(&mut (*m), fid, ir::ty_i1(), target_bid)
+        let _c2i = ir::append_existing_inst_to_block(&mut (*m), target_bid, ir::op_const_int(), c2_v, ir::ty_i64(), 2, -1, 0, 0)
+        let _c1r = ir::append_existing_inst_to_block(&mut (*m), target_bid, ir::op_const_int(), c1_ret, ir::ty_i64(), 1, -1, 0, 0)
+        let _cmp2 = ir::append_existing_inst_to_block(&mut (*m), target_bid, ir::op_icmp_sle(), cmp2_v, ir::ty_i1(), arg0, c2_v, 0, 0)
+        let ea_1 = ir::add_edge_arg(&mut (*m), c1_ret)
+        ir::set_term_br(&mut (*m), target_bid, cmp2_v, cont_bb, ea_1, 1, chk3_bb, 0, 0)
+
+        let chk4_bb = ir::add_block(&mut (*m), fid)
+        ir::blk_begin_insts(&mut (*m), chk3_bb)
+        let c3_v = ir::add_val(&mut (*m), fid, ir::ty_i64(), chk3_bb)
+        let c2_ret = ir::add_val(&mut (*m), fid, ir::ty_i64(), chk3_bb)
+        let cmp3_v = ir::add_val(&mut (*m), fid, ir::ty_i1(), chk3_bb)
+        let _c3i = ir::add_inst(&mut (*m), ir::op_const_int(), c3_v, ir::ty_i64(), 3, -1, 0, 0)
+        let _c2r = ir::add_inst(&mut (*m), ir::op_const_int(), c2_ret, ir::ty_i64(), 2, -1, 0, 0)
+        let _cmp3 = ir::add_inst(&mut (*m), ir::op_icmp_eq(), cmp3_v, ir::ty_i1(), arg0, c3_v, 0, 0)
+        ir::blk_end_insts(&mut (*m), chk3_bb)
+        let ea_2 = ir::add_edge_arg(&mut (*m), c2_ret)
+        ir::set_term_br(&mut (*m), chk3_bb, cmp3_v, cont_bb, ea_2, 1, chk4_bb, 0, 0)
+
+        ir::blk_begin_insts(&mut (*m), chk4_bb)
+        let c4_v = ir::add_val(&mut (*m), fid, ir::ty_i64(), chk4_bb)
+        let c3_ret = ir::add_val(&mut (*m), fid, ir::ty_i64(), chk4_bb)
+        let cmp4_v = ir::add_val(&mut (*m), fid, ir::ty_i1(), chk4_bb)
+        let _c4i = ir::add_inst(&mut (*m), ir::op_const_int(), c4_v, ir::ty_i64(), 4, -1, 0, 0)
+        let _c3r = ir::add_inst(&mut (*m), ir::op_const_int(), c3_ret, ir::ty_i64(), 3, -1, 0, 0)
+        let _cmp4 = ir::add_inst(&mut (*m), ir::op_icmp_eq(), cmp4_v, ir::ty_i1(), arg0, c4_v, 0, 0)
+        ir::blk_end_insts(&mut (*m), chk4_bb)
+        let ea_3 = ir::add_edge_arg(&mut (*m), c3_ret)
+        ir::set_term_br(&mut (*m), chk4_bb, cmp4_v, cont_bb, ea_3, 1, slow_bb, 0, 0)
+    else:
+        let c1_v = ir::add_val(&mut (*m), fid, ir::ty_i64(), target_bid)
+        let cmp_v = ir::add_val(&mut (*m), fid, ir::ty_i1(), target_bid)
+        let _c1i = ir::append_existing_inst_to_block(&mut (*m), target_bid, ir::op_const_int(), c1_v, ir::ty_i64(), 1, -1, 0, 0)
+        let _cmpi = ir::append_existing_inst_to_block(&mut (*m), target_bid, ir::op_icmp_sle(), cmp_v, ir::ty_i1(), arg0, c1_v, 0, 0)
+        let fast_ea = ir::add_edge_arg(&mut (*m), arg0)
+        ir::set_term_br(&mut (*m), target_bid, cmp_v, cont_bb, fast_ea, 1, slow_bb, 0, 0)
+    ir::fn_finalize(&mut (*m), fid)
+    return true
+
+
+// Pass K5: Dominated Bounds-Check Elimination + Single-Pred Constant-Phi Branch Folding
+// 100% sound: only propagates across single-predecessor chains with zero intervening stores/calls.
+fn kats_dom_bce(m: &mut ir::IrModule, fid: i64, d: &kats_dom::KatsDomInfo) -> bool:
+    var changed = false
+    let bst = ir::fn_blk_start(&(*m), fid)
+    let bcnt = ir::fn_blk_count(&(*m), fid)
+    let vst = ir::fn_val_start(&(*m), fid)
+    let vcnt = ir::fn_val_count(&(*m), fid)
+    if bcnt <= 1 or vcnt <= 0:
+        return false
+
+    // Map values to: (slot_id, byte_off) for slot pointers, and (slot_id, byte_off) for mem_loads from slot fields
+    var ptr_slot = kats_dom::i64buf_filled(vcnt as u64, -1)
+    var ptr_off = vec::i64buf_with_len(vcnt as u64)
+    var ld_slot = kats_dom::i64buf_filled(vcnt as u64, -1)
+    var ld_off = vec::i64buf_with_len(vcnt as u64)
+    var val_is_c = vec::i64buf_with_len(vcnt as u64)
+    var val_c = vec::i64buf_with_len(vcnt as u64)
+
+    // Predecessor counts over reachable blocks ONLY (d.rpo_pos >= 0)
+    var pred_cnt = vec::i64buf_with_len(bcnt as u64)
+    var only_pred = kats_dom::i64buf_filled(bcnt as u64, -1)
+    var blk_has_fx = vec::i64buf_with_len(bcnt as u64)
+
+    var ri: u64 = 0
+    while ri < d.rpo_order.len:
+        let rel = vec::i64buf_get_unchecked(&(d.rpo_order), ri)
+        let bid = bst + rel
+        let ist = ir::blk_inst_start(&(*m), bid)
+        let icnt = ir::blk_inst_count(&(*m), bid)
+        var ii: i64 = 0
+        while ii < icnt:
+            let iid = ist + ii
+            let op = ir::inst_op(&(*m), iid)
+            let res = ir::inst_res(&(*m), iid)
+            if op_has_side_effect(op):
+                vec::i64buf_set_unchecked(&mut blk_has_fx, rel as u64, 1)
+            if op == ir::op_const_int() and res >= vst and res < vst + vcnt:
+                vec::i64buf_set_unchecked(&mut val_is_c, (res - vst) as u64, 1)
+                vec::i64buf_set_unchecked(&mut val_c, (res - vst) as u64, ir::inst_a(&(*m), iid))
+            elif op == ir::op_slot_addr() and res >= vst and res < vst + vcnt:
+                vec::i64buf_set_unchecked(&mut ptr_slot, (res - vst) as u64, ir::inst_a(&(*m), iid))
+                vec::i64buf_set_unchecked(&mut ptr_off, (res - vst) as u64, 0)
+            elif op == ir::op_ptr_add() and res >= vst and res < vst + vcnt:
+                let pa = ir::inst_a(&(*m), iid) - vst
+                let pb = ir::inst_b(&(*m), iid) - vst
+                if pa >= 0 and pa < vcnt and pb >= 0 and pb < vcnt:
+                    let ps = vec::i64buf_get_unchecked(&ptr_slot, pa as u64)
+                    if ps >= 0 and vec::i64buf_get_unchecked(&val_is_c, pb as u64) == 1:
+                        vec::i64buf_set_unchecked(&mut ptr_slot, (res - vst) as u64, ps)
+                        let noff = vec::i64buf_get_unchecked(&ptr_off, pa as u64) + vec::i64buf_get_unchecked(&val_c, pb as u64)
+                        vec::i64buf_set_unchecked(&mut ptr_off, (res - vst) as u64, noff)
+            elif op == ir::op_mem_load() and res >= vst and res < vst + vcnt:
+                let pa = ir::inst_a(&(*m), iid) - vst
+                if pa >= 0 and pa < vcnt:
+                    let ps = vec::i64buf_get_unchecked(&ptr_slot, pa as u64)
+                    if ps >= 0:
+                        vec::i64buf_set_unchecked(&mut ld_slot, (res - vst) as u64, ps)
+                        let lo = vec::i64buf_get_unchecked(&ptr_off, pa as u64)
+                        vec::i64buf_set_unchecked(&mut ld_off, (res - vst) as u64, lo)
+            ii = ii + 1
+
+        let tk = ir::blk_term_kind(&(*m), bid)
+        if tk == ir::term_jmp():
+            let dst = ir::blk_term_a(&(*m), bid) - bst
+            if dst >= 0 and dst < bcnt:
+                let pc = vec::i64buf_get_unchecked(&pred_cnt, dst as u64) + 1
+                vec::i64buf_set_unchecked(&mut pred_cnt, dst as u64, pc)
+                vec::i64buf_set_unchecked(&mut only_pred, dst as u64, bid)
+        elif tk == ir::term_br():
+            let d1 = ir::blk_term_b(&(*m), bid) - bst
+            let d2 = ir::blk_term_c(&(*m), bid) - bst
+            if d1 >= 0 and d1 < bcnt:
+                let pc1 = vec::i64buf_get_unchecked(&pred_cnt, d1 as u64) + 1
+                vec::i64buf_set_unchecked(&mut pred_cnt, d1 as u64, pc1)
+                vec::i64buf_set_unchecked(&mut only_pred, d1 as u64, bid)
+            if d2 >= 0 and d2 < bcnt:
+                let pc2 = vec::i64buf_get_unchecked(&pred_cnt, d2 as u64) + 1
+                vec::i64buf_set_unchecked(&mut pred_cnt, d2 as u64, pc2)
+                vec::i64buf_set_unchecked(&mut only_pred, d2 as u64, bid)
+        ri = ri + 1
+
+    // Part 1: Dominated Bounds-Check Elimination along effect-free single-pred chains
+    ri = 0
+    while ri < d.rpo_order.len:
+        let rel = vec::i64buf_get_unchecked(&(d.rpo_order), ri)
+        let p_bid = bst + rel
+        if ir::blk_term_kind(&(*m), p_bid) == ir::term_br() and vec::i64buf_get_unchecked(&blk_has_fx, rel as u64) == 0:
+            let c1 = ir::blk_term_a(&(*m), p_bid)
+            let p_t = ir::blk_term_b(&(*m), p_bid)
+            // Find c1 = icmp_ult(j, len1) in p_bid where len1 is loaded from (slot, off)
+            var c1_op: i64 = 0
+            var c1_j: i64 = -1
+            var c1_sl: i64 = -1
+            var c1_of: i64 = 0
+            let pist = ir::blk_inst_start(&(*m), p_bid)
+            let picnt = ir::blk_inst_count(&(*m), p_bid)
+            var pii: i64 = 0
+            while pii < picnt:
+                let piid = pist + pii
+                if ir::inst_op(&(*m), piid) != 0 and ir::inst_res(&(*m), piid) == c1:
+                    let xop = ir::inst_op(&(*m), piid)
+                    if xop == ir::op_icmp_ult() or xop == ir::op_icmp_slt():
+                        let xa = ir::inst_a(&(*m), piid)
+                        let xb = ir::inst_b(&(*m), piid) - vst
+                        if xb >= 0 and xb < vcnt:
+                            let sl = vec::i64buf_get_unchecked(&ld_slot, xb as u64)
+                            if sl >= 0:
+                                c1_op = xop
+                                c1_j = xa
+                                c1_sl = sl
+                                c1_of = vec::i64buf_get_unchecked(&ld_off, xb as u64)
+                    break
+                pii = pii + 1
+
+            if c1_sl >= 0:
+                // Walk up to 4 single-pred effect-free blocks starting from p_t (where c1 is KNOWN TRUE)
+                var cur = p_t
+                var steps: i64 = 0
+                while steps < 4 and cur >= bst and cur < bst + bcnt:
+                    let crel = cur - bst
+                    if vec::i64buf_get_unchecked(&pred_cnt, crel as u64) != 1:
+                        break
+                    if vec::i64buf_get_unchecked(&blk_has_fx, crel as u64) != 0:
+                        break
+                    let ctk = ir::blk_term_kind(&(*m), cur)
+                    if ctk == ir::term_jmp():
+                        cur = ir::blk_term_a(&(*m), cur)
+                        steps = steps + 1
+                    elif ctk == ir::term_br():
+                        let c2 = ir::blk_term_a(&(*m), cur)
+                        let cist = ir::blk_inst_start(&(*m), cur)
+                        let cicnt = ir::blk_inst_count(&(*m), cur)
+                        var matched_sense: i64 = 0
+                        var cii: i64 = 0
+                        while cii < cicnt:
+                            let ciid = cist + cii
+                            if ir::inst_op(&(*m), ciid) != 0 and ir::inst_res(&(*m), ciid) == c2:
+                                let xop2 = ir::inst_op(&(*m), ciid)
+                                let xa2 = ir::inst_a(&(*m), ciid)
+                                let xb2 = ir::inst_b(&(*m), ciid) - vst
+                                if xa2 == c1_j and xb2 >= 0 and xb2 < vcnt:
+                                    if vec::i64buf_get_unchecked(&ld_slot, xb2 as u64) == c1_sl and vec::i64buf_get_unchecked(&ld_off, xb2 as u64) == c1_of:
+                                        if xop2 == c1_op:
+                                            matched_sense = 1
+                                        elif (c1_op == ir::op_icmp_ult() and xop2 == ir::op_icmp_uge()) or (c1_op == ir::op_icmp_slt() and xop2 == ir::op_icmp_sge()):
+                                            matched_sense = 2
+                                break
+                            cii = cii + 1
+                        if matched_sense != 0:
+                            let bxi = ir::blk_term_d(&(*m), cur)
+                            if matched_sense == 1:
+                                let dst = ir::blk_term_b(&(*m), cur)
+                                let as0 = ir::br_then_arg_start(&(*m), bxi)
+                                let ac0 = ir::br_then_arg_count(&(*m), bxi)
+                                ir::rewrite_term_jmp(&mut (*m), cur, dst, as0, ac0)
+                            else:
+                                let dst = ir::blk_term_c(&(*m), cur)
+                                let as0 = ir::br_else_arg_start(&(*m), bxi)
+                                let ac0 = ir::br_else_arg_count(&(*m), bxi)
+                                ir::rewrite_term_jmp(&mut (*m), cur, dst, as0, ac0)
+                            changed = true
+                        break
+                    else:
+                        break
+        ri = ri + 1
+
+    // Part 2: Single-Predecessor Constant-Phi Branch Folding (collapses Option::Some after BCE!)
+    ri = 0
+    while ri < d.rpo_order.len:
+        let rel = vec::i64buf_get_unchecked(&(d.rpo_order), ri)
+        let b_bid = bst + rel
+        if vec::i64buf_get_unchecked(&pred_cnt, rel as u64) == 1 and vec::i64buf_get_unchecked(&(d.loop_header), rel as u64) != b_bid:
+            let p_bid = vec::i64buf_get_unchecked(&only_pred, rel as u64)
+            if p_bid >= bst and ir::blk_term_kind(&(*m), p_bid) == ir::term_jmp() and ir::blk_term_kind(&(*m), b_bid) == ir::term_br():
+                let p_est = ir::blk_term_b(&(*m), p_bid)
+                let p_ecnt = ir::blk_term_c(&(*m), p_bid)
+                let b_pst = ir::blk_param_start(&(*m), b_bid)
+                let b_pcnt = ir::blk_param_count(&(*m), b_bid)
+                let cond_v = ir::blk_term_a(&(*m), b_bid)
+                let b_ist = ir::blk_inst_start(&(*m), b_bid)
+                let b_icnt = ir::blk_inst_count(&(*m), b_bid)
+                var known: i64 = -1
+                // Case A: cond_v is a bparam of b_bid
+                var pi: i64 = 0
+                while pi < b_pcnt and pi < p_ecnt:
+                    if ir::bparam_val(&(*m), b_pst + pi) == cond_v:
+                        let av = ir::edge_arg_val(&(*m), p_est + pi) - vst
+                        if av >= 0 and av < vcnt and vec::i64buf_get_unchecked(&val_is_c, av as u64) == 1:
+                            if vec::i64buf_get_unchecked(&val_c, av as u64) != 0:
+                                known = 1
+                            else:
+                                known = 0
+                        break
+                    pi = pi + 1
+                // Case B: cond_v is icmp_eq/ne(bparam, const) in b_bid
+                if known < 0:
+                    var bii: i64 = 0
+                    while bii < b_icnt:
+                        let xiid = b_ist + bii
+                        if ir::inst_op(&(*m), xiid) != 0 and ir::inst_res(&(*m), xiid) == cond_v:
+                            let xop = ir::inst_op(&(*m), xiid)
+                            if xop == ir::op_icmp_eq() or xop == ir::op_icmp_ne():
+                                let xa = ir::inst_a(&(*m), xiid)
+                                let xb = ir::inst_b(&(*m), xiid) - vst
+                                if xb >= 0 and xb < vcnt and vec::i64buf_get_unchecked(&val_is_c, xb as u64) == 1:
+                                    let cb = vec::i64buf_get_unchecked(&val_c, xb as u64)
+                                    var pi2: i64 = 0
+                                    while pi2 < b_pcnt and pi2 < p_ecnt:
+                                        if ir::bparam_val(&(*m), b_pst + pi2) == xa:
+                                            let av = ir::edge_arg_val(&(*m), p_est + pi2) - vst
+                                            if av >= 0 and av < vcnt and vec::i64buf_get_unchecked(&val_is_c, av as u64) == 1:
+                                                let ca = vec::i64buf_get_unchecked(&val_c, av as u64)
+                                                if xop == ir::op_icmp_eq():
+                                                    if ca == cb:
+                                                        known = 1
+                                                    else:
+                                                        known = 0
+                                                else:
+                                                    if ca != cb:
+                                                        known = 1
+                                                    else:
+                                                        known = 0
+                                            break
+                                        pi2 = pi2 + 1
+                            break
+                        bii = bii + 1
+                if known >= 0:
+                    let bxi = ir::blk_term_d(&(*m), b_bid)
+                    if known == 1:
+                        let dst = ir::blk_term_b(&(*m), b_bid)
+                        let as0 = ir::br_then_arg_start(&(*m), bxi)
+                        let ac0 = ir::br_then_arg_count(&(*m), bxi)
+                        ir::rewrite_term_jmp(&mut (*m), b_bid, dst, as0, ac0)
+                    else:
+                        let dst = ir::blk_term_c(&(*m), b_bid)
+                        let as0 = ir::br_else_arg_start(&(*m), bxi)
+                        let ac0 = ir::br_else_arg_count(&(*m), bxi)
+                        ir::rewrite_term_jmp(&mut (*m), b_bid, dst, as0, ac0)
+                    changed = true
+        ri = ri + 1
+
+    vec::i64buf_free(&mut ptr_slot)
+    vec::i64buf_free(&mut ptr_off)
+    vec::i64buf_free(&mut ld_slot)
+    vec::i64buf_free(&mut ld_off)
+    vec::i64buf_free(&mut val_is_c)
+    vec::i64buf_free(&mut val_c)
+    vec::i64buf_free(&mut pred_cnt)
+    vec::i64buf_free(&mut only_pred)
+    vec::i64buf_free(&mut blk_has_fx)
+    return changed
+
+
+// Pass K6: Dead Pure-Instruction Elimination (cleans up dead compares/consts after BCE & GVN)
+fn kats_dce(m: &mut ir::IrModule, fid: i64, d: &kats_dom::KatsDomInfo) -> bool:
+    let bst = ir::fn_blk_start(&(*m), fid)
+    let bcnt = ir::fn_blk_count(&(*m), fid)
+    let vst = ir::fn_val_start(&(*m), fid)
+    let vcnt = ir::fn_val_count(&(*m), fid)
+    if vcnt <= 0:
+        return false
+    var used = vec::i64buf_with_len(vcnt as u64)
+    var ri: u64 = 0
+    while ri < d.rpo_order.len:
+        let rel = vec::i64buf_get_unchecked(&(d.rpo_order), ri)
+        let bid = bst + rel
+        let ist = ir::blk_inst_start(&(*m), bid)
+        let icnt = ir::blk_inst_count(&(*m), bid)
+        var ii: i64 = 0
+        while ii < icnt:
+            let iid = ist + ii
+            let op = ir::inst_op(&(*m), iid)
+            if op != 0:
+                let a = ir::inst_a(&(*m), iid)
+                let b = ir::inst_b(&(*m), iid)
+                if op_uses_val_a(op) and a >= vst and a < vst + vcnt:
+                    vec::i64buf_set_unchecked(&mut used, (a - vst) as u64, 1)
+                if op_uses_val_b(op) and b >= vst and b < vst + vcnt:
+                    vec::i64buf_set_unchecked(&mut used, (b - vst) as u64, 1)
+                if op == ir::op_call() or op == ir::op_call_extern():
+                    let xs = ir::inst_extra_start(&(*m), iid)
+                    let xc = ir::inst_extra_count(&(*m), iid)
+                    var ci: i64 = 0
+                    while ci < xc:
+                        let cv = ir::call_arg_val(&(*m), xs + ci)
+                        if cv >= vst and cv < vst + vcnt:
+                            vec::i64buf_set_unchecked(&mut used, (cv - vst) as u64, 1)
+                        ci = ci + 1
+            ii = ii + 1
+        let tk = ir::blk_term_kind(&(*m), bid)
+        if tk == ir::term_ret():
+            let rv = ir::blk_term_a(&(*m), bid)
+            if rv >= vst and rv < vst + vcnt:
+                vec::i64buf_set_unchecked(&mut used, (rv - vst) as u64, 1)
+        elif tk == ir::term_jmp():
+            let es = ir::blk_term_b(&(*m), bid)
+            let ec = ir::blk_term_c(&(*m), bid)
+            var ei: i64 = 0
+            while ei < ec:
+                let ev = ir::edge_arg_val(&(*m), es + ei)
+                if ev >= vst and ev < vst + vcnt:
+                    vec::i64buf_set_unchecked(&mut used, (ev - vst) as u64, 1)
+                ei = ei + 1
+        elif tk == ir::term_br():
+            let cv = ir::blk_term_a(&(*m), bid)
+            if cv >= vst and cv < vst + vcnt:
+                vec::i64buf_set_unchecked(&mut used, (cv - vst) as u64, 1)
+            let bxi = ir::blk_term_d(&(*m), bid)
+            let ts = ir::br_then_arg_start(&(*m), bxi)
+            let tc = ir::br_then_arg_count(&(*m), bxi)
+            var ti: i64 = 0
+            while ti < tc:
+                let tv = ir::edge_arg_val(&(*m), ts + ti)
+                if tv >= vst and tv < vst + vcnt:
+                    vec::i64buf_set_unchecked(&mut used, (tv - vst) as u64, 1)
+                ti = ti + 1
+            let es = ir::br_else_arg_start(&(*m), bxi)
+            let ec = ir::br_else_arg_count(&(*m), bxi)
+            var ei: i64 = 0
+            while ei < ec:
+                let ev = ir::edge_arg_val(&(*m), es + ei)
+                if ev >= vst and ev < vst + vcnt:
+                    vec::i64buf_set_unchecked(&mut used, (ev - vst) as u64, 1)
+                ei = ei + 1
+        ri = ri + 1
+
+    var changed = false
+    ri = 0
+    while ri < d.rpo_order.len:
+        let rel = vec::i64buf_get_unchecked(&(d.rpo_order), ri)
+        let bid = bst + rel
+        let ist = ir::blk_inst_start(&(*m), bid)
+        let icnt = ir::blk_inst_count(&(*m), bid)
+        var ii: i64 = 0
+        while ii < icnt:
+            let iid = ist + ii
+            let op = ir::inst_op(&(*m), iid)
+            if op != 0 and not op_has_side_effect(op):
+                let res = ir::inst_res(&(*m), iid)
+                if res >= vst and res < vst + vcnt and vec::i64buf_get_unchecked(&used, (res - vst) as u64) == 0:
+                    ir::erase_inst(&mut (*m), iid)
+                    changed = true
+            ii = ii + 1
+        ri = ri + 1
+    vec::i64buf_free(&mut used)
+    return changed
+
+pub fn optimize_module_kats(m: &mut ir::IrModule):
+    // Run baseline module inlining, TRE & constant folding first
+    opt::optimize_module(&mut (*m))
+
+    let fc0 = m.func_count
+    var rfid: i64 = 0
+    while rfid < fc0:
+        let _rs = kats_rec_specialize(&mut (*m), rfid)
+        rfid = rfid + 1
+
+    let fc = m.func_count
+    var fid: i64 = 0
+    while fid < fc:
+        var round: i64 = 0
+        while round < 3:
+            var c1 = false
+            var d = kats_dom::compute_dom_and_loops(&(*m), fid)
+            var c2 = kats_gvn_bce(&mut (*m), fid, &d)
+            var c3 = kats_licm_and_dead_loop(&mut (*m), fid, &d)
+            var c4 = kats_dom_bce(&mut (*m), fid, &d)
+            var c5 = kats_dce(&mut (*m), fid, &d)
+            kats_dom::dom_free(&mut d)
+            if c1 or c2 or c3 or c4 or c5:
+                let _skip_opt = fid
+            else:
+                break
+            round = round + 1
+        fid = fid + 1

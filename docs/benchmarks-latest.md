@@ -33,3 +33,13 @@ Run the fair multi-core HPC comparison (`--native` + `std::sync::par` vs equal-t
 ```bash
 python3 benchmarks/v2_1_hpc/run_hpc_bench.py --wonc ./dist/bin/wonc --trials 15
 ```
+
+## KATS Native Backend (`--backend=kats`)
+
+Live 15-trial median comparison on `bench.won` (`Linux x86_64`, identical checksums `fib=832040`, `fnv=13895577679938383845`, `arr=1999999000000`, `map=14999950000`):
+
+| Backend | `fib_30` (ms) | `fnv1a_5m` (ms) | `array_sum_2m` (ms) | `hashmap_100k` (ms) | Total (ms) |
+|---|---:|---:|---:|---:|---:|
+| **WON (`--backend=kats`)** | **1.067** | **5.127** | 10.690 | 9.988 | 26.872 |
+| **WON (`--backend=native`)** | 2.220 | 5.129 | 16.077 | 13.130 | 36.556 |
+| **GCC `-O3` Reference** | 1.168 | 5.157 | **7.833** | **6.345** | **20.503** |

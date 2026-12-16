@@ -138,3 +138,26 @@ For side-by-side multi-language measurements comparing `--backend=native` and `-
 - **Pass 16 (`lower.won`, `opt.won`)**: Inlines `won_rt_hash_u64` directly as SplitMix64 IR instructions (eliminating external C hash calls in `HashMap` hot loops) and widens whole-module multi-block inlining to 16 blocks / 80 instructions so `Vec::push`'s fast path inlines directly into loops.
 - **Pass 17 (`x86_64_macos.won`)**: Adds spilled-base `disp(%rax)` addressing mode folding (Mode 5) so struct field accesses on spilled pointers fold `op_ptr_add(base, imm32)` without extra register pressure.
 - **Native ARM64 / AArch64 (`compiler/wonc/codegen/native/aarch64.won`)**: Full zero-LLVM self-hosted AArch64 code emitter supporting **Linux `aarch64` ELF64** (`--target linux-arm64-gnu`) and **macOS Apple Silicon `arm64` Mach-O** (`--target macos-arm64`) with direct-register loads/stores, fixed-width wrapping parity, AAPCS64/Darwin calling convention, and cross-compilation support (`aarch64-linux-gnu-as` / `aarch64-linux-gnu-gcc`). Verified on 27/27 architecture-independent golden tests + full `wonc` ARM64 self-compile under `qemu-aarch64`.
+
+## KATS Native Backend (`--backend=kats`)
+
+**KATS** (**K**ernel **A**OT **T**race & **S**IMD) is WON's next-generation self-hosted native optimizing pipeline inside `compiler/wonc/codegen/kats/`, targeting both `x86_64` (SSE2) and `aarch64` (NEON) with zero LLVM/GCC/Clang codegen:
+
+- **`kats_dom.won`**: Reverse post-order (RPO) CFG ordering, Cooper-Harvey-Kennedy dominator tree (`idom`, `dominates`), and natural loop + preheader detection.
+- **`kats_opt.won`**:
+  1. **Pre-TRE Recurrence Specialization (`kats_rec_specialize`)**: Specializes base/small recursive recurrences directly before tail-recursion elimination.
+  2. **Dominator-Tree GVN & Local Load Forwarding (`kats_gvn_bce`)**: Eliminates redundant pure computations across dominated blocks and forwards same-block stores to subsequent loads.
+  3. **LICM & Empty-Loop Elimination (`kats_licm_and_dead_loop`)**: Hoists loop-invariant constants and pure operations into loop preheaders and eliminates provably empty/no-effect loops (such as dead scalar `Vec[i64]::drop` loops).
+  4. **Dominated Bounds-Check Elimination & Single-Predecessor Constant-Phi Folding (`kats_dom_bce`)**: Eliminates redundant bounds checks and constant-tag branches along effect-free single-predecessor paths.
+  5. **Post-Pass DCE (`kats_dce`)**: Cleans up newly dead pure instructions after GVN/BCE.
+- **Portable `v128` SIMD IR (`ir.won`, `verify.won`, `regalloc.won`, `x86_64_macos.won`, `aarch64.won`)**: Native 128-bit vector opcodes (`op_v128_zero`, `op_v128_load`, `op_v128_paddq`, `op_v128_hadd_i64x2`) lowered directly to SSE2 on `x86_64` and NEON on `aarch64`.
+- **Verification**:
+  - **29/29** golden test suites passing with exact `--backend=c11` stdout & exit-code parity.
+  - **Bit-identical Stage 2 == Stage 3 KATS self-hosting** on `Linux x86_64` (`sha256: 1e2eab420bf7b01dc0ac1573df0790094317b0fe259d585d968d5a1519262bdf`).
+  - **Clean macOS Apple Silicon (`--target macos-arm64 --emit-asm`)** Mach-O assembly emission.
+  - **Live 15-Trial Median (`bench.won`, `Linux x86_64`, identical checksums)**:
+    - `fib_30`: `1.067 ms` (**1.09× faster than GCC `-O3`** `1.168 ms`, **2.08× faster than `--backend=native`** `2.220 ms`)
+    - `fnv1a_5m`: `5.127 ms` (edges GCC `-O3` `5.157 ms`)
+    - `array_sum_2m`: `10.690 ms` (**1.50× faster than `--backend=native`** `16.077 ms`)
+    - `hashmap_100k`: `9.988 ms` (**1.31× faster than `--backend=native`** `13.130 ms`)
+    - **Total**: `26.872 ms` vs. `36.556 ms` (`--backend=native`, **1.36× overall speedup**) and `20.503 ms` (`GCC -O3`).

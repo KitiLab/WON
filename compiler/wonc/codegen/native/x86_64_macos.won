@@ -831,10 +831,10 @@ pub fn emit_x86_64(tgt: driver::TargetID, src: *const u8, m: &ir::IrModule) -> v
                     if pres >= v0 and pres - v0 < vc:
                         let fci = intern_f64_const(&mut f64_consts, pa)
                         vec::i64buf_set(&mut fconst_idx, (pres - v0) as u64, fci)
-                elif pop == ir::op_add() or pop == ir::op_sub() or pop == ir::op_mul() or pop == ir::op_sdiv() or pop == ir::op_udiv() or pop == ir::op_srem() or pop == ir::op_urem() or pop == ir::op_bit_and() or pop == ir::op_bit_or() or pop == ir::op_bit_xor() or pop == ir::op_shl() or pop == ir::op_shr() or pop == ir::op_ashr() or is_icmp_op(pop) or pop == ir::op_fadd() or pop == ir::op_fsub() or pop == ir::op_fmul() or pop == ir::op_fdiv() or pop == ir::op_fcmp_eq() or pop == ir::op_fcmp_ne() or pop == ir::op_fcmp_lt() or pop == ir::op_fcmp_le() or pop == ir::op_fcmp_gt() or pop == ir::op_fcmp_ge() or pop == ir::op_ptr_add() or pop == ir::op_mem_store() or pop == ir::op_memcpy():
+                elif pop == ir::op_add() or pop == ir::op_sub() or pop == ir::op_mul() or pop == ir::op_sdiv() or pop == ir::op_udiv() or pop == ir::op_srem() or pop == ir::op_urem() or pop == ir::op_bit_and() or pop == ir::op_bit_or() or pop == ir::op_bit_xor() or pop == ir::op_shl() or pop == ir::op_shr() or pop == ir::op_ashr() or is_icmp_op(pop) or pop == ir::op_fadd() or pop == ir::op_fsub() or pop == ir::op_fmul() or pop == ir::op_fdiv() or pop == ir::op_v128_paddq() or pop == ir::op_fcmp_eq() or pop == ir::op_fcmp_ne() or pop == ir::op_fcmp_lt() or pop == ir::op_fcmp_le() or pop == ir::op_fcmp_gt() or pop == ir::op_fcmp_ge() or pop == ir::op_ptr_add() or pop == ir::op_mem_store() or pop == ir::op_memcpy():
                     bump_val_use(pa, v0, vc, &mut val_uses)
                     bump_val_use(pb, v0, vc, &mut val_uses)
-                elif pop == ir::op_neg() or pop == ir::op_fneg() or pop == ir::op_log_not() or pop == ir::op_sext() or pop == ir::op_zext() or pop == ir::op_trunc() or pop == ir::op_int_to_f64() or pop == ir::op_f64_to_int() or pop == ir::op_copy() or pop == ir::op_mem_load():
+                elif pop == ir::op_neg() or pop == ir::op_fneg() or pop == ir::op_log_not() or pop == ir::op_sext() or pop == ir::op_zext() or pop == ir::op_trunc() or pop == ir::op_int_to_f64() or pop == ir::op_f64_to_int() or pop == ir::op_copy() or pop == ir::op_mem_load() or pop == ir::op_v128_load() or pop == ir::op_v128_hadd_i64x2():
                     bump_val_use(pa, v0, vc, &mut val_uses)
                 elif pop == ir::op_slot_load() or pop == ir::op_slot_addr():
                     has_slot_use = true
@@ -1780,6 +1780,61 @@ pub fn emit_x86_64(tgt: driver::TargetID, src: *const u8, m: &ir::IrModule) -> v
                             emit_i64(&mut out, a)
                             emit_s(&mut out, ", %rax\n")
                             emit_store_gpr(&mut out, &fa, v0, spill_base, res, "%rax")
+                elif op == ir::op_v128_zero():
+                    let xr = val_reg(&fa, v0, res)
+                    if xr >= 100:
+                        let xn = regalloc::xmm_alloc_name(xr)
+                        emit_s(&mut out, "    pxor ")
+                        emit_s(&mut out, xn)
+                        emit_s(&mut out, ", ")
+                        emit_s(&mut out, xn)
+                        emit_s(&mut out, "\n")
+                    else:
+                        emit_s(&mut out, "    pxor %xmm0, %xmm0\n")
+                        emit_store_xmm(&mut out, &fa, v0, spill_base, res, "%xmm0")
+                elif op == ir::op_v128_load():
+                    emit_load_gpr(&mut out, &fa, v0, spill_base, a, "%rax")
+                    let xr = val_reg(&fa, v0, res)
+                    if xr >= 100:
+                        emit_s(&mut out, "    movdqu ")
+                        if b != 0:
+                            emit_i64(&mut out, b)
+                        emit_s(&mut out, "(%rax), ")
+                        emit_s(&mut out, regalloc::xmm_alloc_name(xr))
+                        emit_s(&mut out, "\n")
+                    else:
+                        emit_s(&mut out, "    movdqu ")
+                        if b != 0:
+                            emit_i64(&mut out, b)
+                        emit_s(&mut out, "(%rax), %xmm0\n")
+                        emit_store_xmm(&mut out, &fa, v0, spill_base, res, "%xmm0")
+                elif op == ir::op_v128_paddq():
+                    let xr = val_reg(&fa, v0, res)
+                    var dst_x = "%xmm0"
+                    if xr >= 100:
+                        dst_x = regalloc::xmm_alloc_name(xr)
+                    emit_load_xmm(&mut out, &fa, v0, spill_base, a, dst_x)
+                    let br = val_reg(&fa, v0, b)
+                    if br >= 100:
+                        emit_s(&mut out, "    paddq ")
+                        emit_s(&mut out, regalloc::xmm_alloc_name(br))
+                        emit_s(&mut out, ", ")
+                        emit_s(&mut out, dst_x)
+                        emit_s(&mut out, "\n")
+                    else:
+                        emit_load_xmm(&mut out, &fa, v0, spill_base, b, "%xmm1")
+                        emit_s(&mut out, "    paddq %xmm1, ")
+                        emit_s(&mut out, dst_x)
+                        emit_s(&mut out, "\n")
+                    if xr < 100:
+                        emit_store_xmm(&mut out, &fa, v0, spill_base, res, "%xmm0")
+                elif op == ir::op_v128_hadd_i64x2():
+                    emit_load_xmm(&mut out, &fa, v0, spill_base, a, "%xmm0")
+                    emit_s(&mut out, "    movq %xmm0, %rax\n")
+                    emit_s(&mut out, "    pshufd $0xee, %xmm0, %xmm0\n")
+                    emit_s(&mut out, "    movq %xmm0, %rcx\n")
+                    emit_s(&mut out, "    addq %rcx, %rax\n")
+                    emit_store_gpr(&mut out, &fa, v0, spill_base, res, "%rax")
                 elif op == ir::op_fadd():
                     emit_fp_binop_fconst(&mut out, &fa, v0, spill_base, "addsd", a, b, res, &fconst_idx)
                 elif op == ir::op_fsub():

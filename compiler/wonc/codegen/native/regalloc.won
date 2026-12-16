@@ -135,6 +135,7 @@ pub fn allocate_func(m: &ir::IrModule, fid: i64) -> FuncAlloc:
     var last_read = vec::i64buf_new()
     var be_target = vec::i64buf_new()
     var be_pos = vec::i64buf_new()
+    var be_safe = vec::i64buf_new()
     var vi: i64 = 0
     while vi < vc:
         vec::i64buf_push(&mut val_reg, -1)
@@ -146,6 +147,7 @@ pub fn allocate_func(m: &ir::IrModule, fid: i64) -> FuncAlloc:
         vec::i64buf_push(&mut last_read, -1)
         vec::i64buf_push(&mut be_target, -1)
         vec::i64buf_push(&mut be_pos, -1)
+        vec::i64buf_push(&mut be_safe, 0)
         vi = vi + 1
 
     var blk_start = vec::i64buf_new()
@@ -237,6 +239,42 @@ pub fn allocate_func(m: &ir::IrModule, fid: i64) -> FuncAlloc:
                             vec::i64buf_set(&mut be_target, (eav - v0) as u64, dpv - v0)
                             vec::i64buf_set(&mut be_pos, (eav - v0) as u64, pos)
                             vec::i64buf_set(&mut hint_val, (eav - v0) as u64, dpv - v0)
+                            if ir::val_def_bb(m, eav) == bid:
+                                // Check if dpv is read in bid after eav's def or passed to another bparam slot
+                                var safe = 1
+                                var other_i: i64 = 0
+                                while other_i < acnt:
+                                    if other_i != be_ei and ir::edge_arg_val(m, ast + other_i) == dpv:
+                                        safe = 0
+                                        break
+                                    other_i = other_i + 1
+                                if safe == 1:
+                                    var seen_def = false
+                                    var si: i64 = 0
+                                    while si < icnt:
+                                        let siid = ist + si
+                                        if ir::inst_res(m, siid) == eav:
+                                            seen_def = true
+                                        elif seen_def:
+                                            let sop = ir::inst_op(m, siid)
+                                            if sop != 0:
+                                                if ir::inst_a(m, siid) == dpv or ir::inst_b(m, siid) == dpv:
+                                                    safe = 0
+                                                    break
+                                                if sop == ir::op_call() or sop == ir::op_call_extern():
+                                                    let cex_st = ir::inst_extra_start(m, siid)
+                                                    let cex_cn = ir::inst_extra_count(m, siid)
+                                                    var ci: i64 = 0
+                                                    while ci < cex_cn:
+                                                        if ir::call_arg_val(m, cex_st + ci) == dpv:
+                                                            safe = 0
+                                                            break
+                                                        ci = ci + 1
+                                                    if safe == 0:
+                                                        break
+                                        si = si + 1
+                                if safe == 1:
+                                    vec::i64buf_set(&mut be_safe, (eav - v0) as u64, 1)
                     be_ei = be_ei + 1
         elif tk == ir::term_br():
             let cv = ir::blk_term_a(m, bid)
@@ -497,6 +535,7 @@ pub fn allocate_func(m: &ir::IrModule, fid: i64) -> FuncAlloc:
     vec::i64buf_free(&mut last_read)
     vec::i64buf_free(&mut be_target)
     vec::i64buf_free(&mut be_pos)
+    vec::i64buf_free(&mut be_safe)
     vec::i64buf_free(&mut blk_start)
     vec::i64buf_free(&mut blk_end)
     vec::i64buf_free(&mut call_positions)

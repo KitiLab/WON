@@ -180,20 +180,24 @@ impl[T] Vec[T]:
     pub fn is_empty(&self) -> bool:
         return self.len == 0
 
-    pub fn push(&mut self, val: T):
-        if self.len >= self.cap:
-            var new_cap: u64 = self.cap * 2
-            if new_cap == 0:
-                new_cap = 8
-            unsafe:
-                if self.cap == 0:
-                    self.ptr = won_alloc_array[T](new_cap)
-                else:
-                    self.ptr = won_realloc_array[T](self.ptr, new_cap)
-            self.cap = new_cap
+    fn grow(&mut self):
+        var new_cap: u64 = self.cap * 2
+        if new_cap == 0:
+            new_cap = 8
         unsafe:
-            won_ptr_write[T](self.ptr, self.len, val)
-        self.len = self.len + 1
+            if self.cap == 0:
+                self.ptr = won_alloc_array[T](new_cap)
+            else:
+                self.ptr = won_realloc_array[T](self.ptr, new_cap)
+        self.cap = new_cap
+
+    pub fn push(&mut self, val: T):
+        let idx = self.len
+        if idx >= self.cap:
+            self.grow()
+        unsafe:
+            won_ptr_write[T](self.ptr, idx, val)
+        self.len = idx + 1
 
     pub fn get(&self, idx: u64) -> Option[T]:
         if idx >= self.len:

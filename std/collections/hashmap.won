@@ -243,63 +243,71 @@ impl[K, V] HashMap[K, V]:
             if self.len * 4 < self.cap:
                 ncap = self.cap
             self.rehash(ncap)
-        let mask = self.cap - 1
+        let cap = self.cap
+        let mask = cap - 1
+        let states = self.states
+        let keys = self.keys
+        let vals = self.vals
         var idx: u64 = 0
         unsafe:
             idx = won_hash_val[K](key) & mask
-        var first_tomb: u64 = self.cap
+        var first_tomb: u64 = cap
         var probes: u64 = 0
-        while probes < self.cap:
+        while probes < cap:
             var st: u8 = 0
             unsafe:
-                st = won_rt::won_rt_byte_at(self.states as *const u8, idx)
+                st = won_rt::won_rt_byte_at(states as *const u8, idx)
             if st == (0 as u8):
                 var target = idx
-                if first_tomb < self.cap:
+                if first_tomb < cap:
                     target = first_tomb
                     self.tombstones = self.tombstones - 1
                 unsafe:
-                    won_ptr_write[K](self.keys, target, key)
-                    won_ptr_write[V](self.vals, target, val)
-                    won_rt::won_rt_set_byte(self.states, target, 1 as u8)
+                    won_ptr_write[K](keys, target, key)
+                    won_ptr_write[V](vals, target, val)
+                    won_rt::won_rt_set_byte(states, target, 1 as u8)
                 self.len = self.len + 1
                 return
             elif st == (2 as u8):
-                if first_tomb == self.cap:
+                if first_tomb == cap:
                     first_tomb = idx
             else:
                 var eq = false
                 unsafe:
-                    eq = won_eq_val[K](won_ptr_read[K](self.keys, idx), key)
+                    eq = won_eq_val[K](won_ptr_read[K](keys, idx), key)
                 if eq:
                     unsafe:
-                        won_drop_val[V](won_ptr_addr[V](self.vals, idx))
-                        won_ptr_write[V](self.vals, idx, val)
+                        won_drop_val[V](won_ptr_addr[V](vals, idx))
+                        won_ptr_write[V](vals, idx, val)
                     return
             idx = (idx + 1) & mask
             probes = probes + 1
 
     pub fn get(&self, key: K) -> Option[V]:
-        if self.cap == 0 or self.len == 0:
+        let cap = self.cap
+        if cap == 0 or self.len == 0:
             return None
-        let mask = self.cap - 1
+        let mask = cap - 1
+        let states = self.states
+        let keys = self.keys
+        let vals = self.vals
         var idx: u64 = 0
         unsafe:
             idx = won_hash_val[K](key) & mask
         var probes: u64 = 0
-        while probes < self.cap:
+        while probes < cap:
             var st: u8 = 0
             unsafe:
-                st = won_rt::won_rt_byte_at(self.states as *const u8, idx)
+                st = won_rt::won_rt_byte_at(states as *const u8, idx)
             if st == (0 as u8):
                 return None
             if st == (1 as u8):
                 var eq = false
                 unsafe:
-                    eq = won_eq_val[K](won_ptr_read[K](self.keys, idx), key)
+                    eq = won_eq_val[K](won_ptr_read[K](keys, idx), key)
                 if eq:
                     unsafe:
-                        return Some(won_ptr_read[V](self.vals, idx))
+                        return Some(won_ptr_read[V](vals, idx))
             idx = (idx + 1) & mask
             probes = probes + 1
         return None

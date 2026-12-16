@@ -1,0 +1,300 @@
+#import <won_rt.h>
+import std::collections::vec
+import compiler::wonc::codegen::native::ir
+
+// ============================================================
+// KATS Stage 1: RPO, Cooper-Harvey-Kennedy Dominator Tree & Loops
+// ============================================================
+
+
+pub fn i64buf_filled(n: u64, fill: i64) -> vec::I64Buf:
+    var b = vec::i64buf_with_len(n)
+    if fill != 0:
+        var i: u64 = 0
+        while i < n:
+            vec::i64buf_set_unchecked(&mut b, i, fill)
+            i = i + 1
+    return b
+
+pub struct KatsDomInfo:
+    pub var blk_start: i64
+    pub var blk_count: i64
+    pub var rpo_order: vec::I64Buf
+    pub var rpo_pos: vec::I64Buf
+    pub var idom: vec::I64Buf
+    pub var in_loop: vec::I64Buf
+    pub var loop_header: vec::I64Buf
+    pub var loop_preheader: vec::I64Buf
+
+pub fn dom_free(d: &mut KatsDomInfo):
+    vec::i64buf_free(&mut (d.rpo_order))
+    vec::i64buf_free(&mut (d.rpo_pos))
+    vec::i64buf_free(&mut (d.idom))
+    vec::i64buf_free(&mut (d.in_loop))
+    vec::i64buf_free(&mut (d.loop_header))
+    vec::i64buf_free(&mut (d.loop_preheader))
+
+fn intersect(idom: &vec::I64Buf, rpo_pos: &vec::I64Buf, b1: i64, b2: i64) -> i64:
+    var f1 = b1
+    var f2 = b2
+    while f1 != f2:
+        while vec::i64buf_get_unchecked(rpo_pos, f1 as u64) > vec::i64buf_get_unchecked(rpo_pos, f2 as u64):
+            f1 = vec::i64buf_get_unchecked(idom, f1 as u64)
+        while vec::i64buf_get_unchecked(rpo_pos, f2 as u64) > vec::i64buf_get_unchecked(rpo_pos, f1 as u64):
+            f2 = vec::i64buf_get_unchecked(idom, f2 as u64)
+    return f1
+
+pub fn dominates(d: &KatsDomInfo, a_bid: i64, b_bid: i64) -> bool:
+    let a = a_bid - d.blk_start
+    let b = b_bid - d.blk_start
+    if a < 0 or a >= d.blk_count or b < 0 or b >= d.blk_count:
+        return false
+    if vec::i64buf_get_unchecked(&(d.rpo_pos), a as u64) < 0 or vec::i64buf_get_unchecked(&(d.rpo_pos), b as u64) < 0:
+        return false
+    var cur = b
+    while cur >= 0:
+        if cur == a:
+            return true
+        if cur == 0:
+            return false
+        let next = vec::i64buf_get_unchecked(&(d.idom), cur as u64)
+        if next == cur or next < 0:
+            return false
+        cur = next
+    return false
+
+pub fn compute_dom_and_loops(m: &ir::IrModule, fid: i64) -> KatsDomInfo:
+    let bst = ir::fn_blk_start(m, fid)
+    let bcnt = ir::fn_blk_count(m, fid)
+    var d = KatsDomInfo {
+        blk_start: bst,
+        blk_count: bcnt,
+        rpo_order: vec::i64buf_new(),
+        rpo_pos: i64buf_filled(bcnt as u64, -1),
+        idom: i64buf_filled(bcnt as u64, -1),
+        in_loop: vec::i64buf_with_len(bcnt as u64),
+        loop_header: i64buf_filled(bcnt as u64, -1),
+        loop_preheader: i64buf_filled(bcnt as u64, -1),
+    }
+    if bcnt <= 0:
+        return d
+
+    // Iterative DFS for postorder
+    var visited = vec::i64buf_with_len(bcnt as u64)
+    var stack_blk = vec::i64buf_new()
+    var stack_st = vec::i64buf_new()
+    var post = vec::i64buf_new()
+
+    vec::i64buf_set_unchecked(&mut visited, 0, 1)
+    vec::i64buf_push(&mut stack_blk, 0)
+    vec::i64buf_push(&mut stack_st, 0)
+
+    while stack_blk.len > 0:
+        let sbl = stack_blk.len - 1
+        let top = sbl as u64
+        let rel = vec::i64buf_get_unchecked(&stack_blk, top)
+        let st = vec::i64buf_get_unchecked(&stack_st, top)
+        let bid = bst + rel
+        let tk = ir::blk_term_kind(m, bid)
+        var pushed = false
+        if tk == ir::term_jmp():
+            if st == 0:
+                vec::i64buf_set_unchecked(&mut stack_st, top, 1)
+                let dst = ir::blk_term_a(m, bid) - bst
+                if dst >= 0 and dst < bcnt and vec::i64buf_get_unchecked(&visited, dst as u64) == 0:
+                    vec::i64buf_set_unchecked(&mut visited, dst as u64, 1)
+                    vec::i64buf_push(&mut stack_blk, dst)
+                    vec::i64buf_push(&mut stack_st, 0)
+                    pushed = true
+        elif tk == ir::term_br():
+            if st == 0:
+                vec::i64buf_set_unchecked(&mut stack_st, top, 1)
+                let dst = ir::blk_term_b(m, bid) - bst
+                if dst >= 0 and dst < bcnt and vec::i64buf_get_unchecked(&visited, dst as u64) == 0:
+                    vec::i64buf_set_unchecked(&mut visited, dst as u64, 1)
+                    vec::i64buf_push(&mut stack_blk, dst)
+                    vec::i64buf_push(&mut stack_st, 0)
+                    pushed = true
+            elif st == 1:
+                vec::i64buf_set_unchecked(&mut stack_st, top, 2)
+                let dst = ir::blk_term_c(m, bid) - bst
+                if dst >= 0 and dst < bcnt and vec::i64buf_get_unchecked(&visited, dst as u64) == 0:
+                    vec::i64buf_set_unchecked(&mut visited, dst as u64, 1)
+                    vec::i64buf_push(&mut stack_blk, dst)
+                    vec::i64buf_push(&mut stack_st, 0)
+                    pushed = true
+        if not pushed:
+            vec::i64buf_push(&mut post, rel)
+            stack_blk.len = stack_blk.len - 1
+            stack_st.len = stack_st.len - 1
+
+    var ri: i64 = (post.len as i64) - 1
+    while ri >= 0:
+        let rel = vec::i64buf_get_unchecked(&post, ri as u64)
+        let rpo_len = d.rpo_order.len as i64
+        vec::i64buf_set_unchecked(&mut (d.rpo_pos), rel as u64, rpo_len)
+        vec::i64buf_push(&mut (d.rpo_order), rel)
+        ri = ri - 1
+
+    vec::i64buf_free(&mut visited)
+    vec::i64buf_free(&mut stack_blk)
+    vec::i64buf_free(&mut stack_st)
+    vec::i64buf_free(&mut post)
+
+    // Build flat predecessor lists per relative block
+    var pred_cnt = vec::i64buf_with_len(bcnt as u64)
+    var bi: i64 = 0
+    while bi < bcnt:
+        if vec::i64buf_get_unchecked(&(d.rpo_pos), bi as u64) >= 0:
+            let bid = bst + bi
+            let tk = ir::blk_term_kind(m, bid)
+            if tk == ir::term_jmp():
+                let dst = ir::blk_term_a(m, bid) - bst
+                if dst >= 0 and dst < bcnt:
+                    let pc = vec::i64buf_get_unchecked(&pred_cnt, dst as u64) + 1
+                    vec::i64buf_set_unchecked(&mut pred_cnt, dst as u64, pc)
+            elif tk == ir::term_br():
+                let d1 = ir::blk_term_b(m, bid) - bst
+                let d2 = ir::blk_term_c(m, bid) - bst
+                if d1 >= 0 and d1 < bcnt:
+                    let pc1 = vec::i64buf_get_unchecked(&pred_cnt, d1 as u64) + 1
+                    vec::i64buf_set_unchecked(&mut pred_cnt, d1 as u64, pc1)
+                if d2 >= 0 and d2 < bcnt:
+                    let pc2 = vec::i64buf_get_unchecked(&pred_cnt, d2 as u64) + 1
+                    vec::i64buf_set_unchecked(&mut pred_cnt, d2 as u64, pc2)
+        bi = bi + 1
+
+    var pred_off = vec::i64buf_with_len(bcnt as u64)
+    var total_preds: i64 = 0
+    bi = 0
+    while bi < bcnt:
+        vec::i64buf_set_unchecked(&mut pred_off, bi as u64, total_preds)
+        total_preds = total_preds + vec::i64buf_get_unchecked(&pred_cnt, bi as u64)
+        bi = bi + 1
+
+    var pred_cur = vec::i64buf_with_len(bcnt as u64)
+    var preds = vec::i64buf_with_len(total_preds as u64)
+    bi = 0
+    while bi < bcnt:
+        if vec::i64buf_get_unchecked(&(d.rpo_pos), bi as u64) >= 0:
+            let bid = bst + bi
+            let tk = ir::blk_term_kind(m, bid)
+            if tk == ir::term_jmp():
+                let dst = ir::blk_term_a(m, bid) - bst
+                if dst >= 0 and dst < bcnt:
+                    let c = vec::i64buf_get_unchecked(&pred_cur, dst as u64)
+                    vec::i64buf_set_unchecked(&mut preds, (vec::i64buf_get_unchecked(&pred_off, dst as u64) + c) as u64, bi)
+                    vec::i64buf_set_unchecked(&mut pred_cur, dst as u64, c + 1)
+            elif tk == ir::term_br():
+                let d1 = ir::blk_term_b(m, bid) - bst
+                let d2 = ir::blk_term_c(m, bid) - bst
+                if d1 >= 0 and d1 < bcnt:
+                    let c1 = vec::i64buf_get_unchecked(&pred_cur, d1 as u64)
+                    vec::i64buf_set_unchecked(&mut preds, (vec::i64buf_get_unchecked(&pred_off, d1 as u64) + c1) as u64, bi)
+                    vec::i64buf_set_unchecked(&mut pred_cur, d1 as u64, c1 + 1)
+                if d2 >= 0 and d2 < bcnt:
+                    let c2 = vec::i64buf_get_unchecked(&pred_cur, d2 as u64)
+                    vec::i64buf_set_unchecked(&mut preds, (vec::i64buf_get_unchecked(&pred_off, d2 as u64) + c2) as u64, bi)
+                    vec::i64buf_set_unchecked(&mut pred_cur, d2 as u64, c2 + 1)
+        bi = bi + 1
+
+    // Cooper-Harvey-Kennedy iterative dominator solver
+    vec::i64buf_set_unchecked(&mut (d.idom), 0, 0)
+    var changed = true
+    while changed:
+        changed = false
+        var idx: u64 = 1
+        while idx < d.rpo_order.len:
+            let b = vec::i64buf_get_unchecked(&(d.rpo_order), idx)
+            let p_st = vec::i64buf_get_unchecked(&pred_off, b as u64)
+            let p_cn = vec::i64buf_get_unchecked(&pred_cnt, b as u64)
+            var new_idom: i64 = -1
+            var pi: i64 = 0
+            while pi < p_cn:
+                let p = vec::i64buf_get_unchecked(&preds, (p_st + pi) as u64)
+                if vec::i64buf_get_unchecked(&(d.idom), p as u64) >= 0:
+                    if new_idom < 0:
+                        new_idom = p
+                    else:
+                        new_idom = intersect(&(d.idom), &(d.rpo_pos), p, new_idom)
+                pi = pi + 1
+            if new_idom >= 0 and new_idom != vec::i64buf_get_unchecked(&(d.idom), b as u64):
+                vec::i64buf_set_unchecked(&mut (d.idom), b as u64, new_idom)
+                changed = true
+            idx = idx + 1
+
+    // Natural loop detection via backedges (u -> h where h dominates u)
+    var work = vec::i64buf_new()
+    var r_idx: u64 = 0
+    while r_idx < d.rpo_order.len:
+        let u = vec::i64buf_get_unchecked(&(d.rpo_order), r_idx)
+        let u_bid = bst + u
+        let tk = ir::blk_term_kind(m, u_bid)
+        var s_i: i64 = 0
+        while s_i < 2:
+            var h: i64 = -1
+            if tk == ir::term_jmp() and s_i == 0:
+                h = ir::blk_term_a(m, u_bid) - bst
+            elif tk == ir::term_br():
+                if s_i == 0:
+                    h = ir::blk_term_b(m, u_bid) - bst
+                else:
+                    h = ir::blk_term_c(m, u_bid) - bst
+            if h >= 0 and dominates(&d, bst + h, u_bid):
+                // Find unique outside predecessor (preheader candidate)
+                var out_pred: i64 = -1
+                var out_cnt: i64 = 0
+                let hp_st = vec::i64buf_get_unchecked(&pred_off, h as u64)
+                let hp_cn = vec::i64buf_get_unchecked(&pred_cnt, h as u64)
+                var hpi: i64 = 0
+                while hpi < hp_cn:
+                    let hp = vec::i64buf_get_unchecked(&preds, (hp_st + hpi) as u64)
+                    if not dominates(&d, bst + h, bst + hp):
+                        out_pred = bst + hp
+                        out_cnt = out_cnt + 1
+                    hpi = hpi + 1
+                var pre_bid: i64 = -1
+                if out_cnt == 1 and ir::blk_term_kind(m, out_pred) == ir::term_jmp():
+                    pre_bid = out_pred
+
+                let cur_hl = vec::i64buf_get_unchecked(&(d.in_loop), h as u64) + 1
+                vec::i64buf_set_unchecked(&mut (d.in_loop), h as u64, cur_hl)
+                vec::i64buf_set_unchecked(&mut (d.loop_header), h as u64, bst + h)
+                if pre_bid >= 0:
+                    vec::i64buf_set_unchecked(&mut (d.loop_preheader), h as u64, pre_bid)
+
+                if u != h:
+                    work.len = 0
+                    vec::i64buf_push(&mut work, u)
+                    var seen = vec::i64buf_with_len(bcnt as u64)
+                    vec::i64buf_set_unchecked(&mut seen, h as u64, 1)
+                    vec::i64buf_set_unchecked(&mut seen, u as u64, 1)
+                    while work.len > 0:
+                        let wlen = work.len - 1
+                        let cur = vec::i64buf_get_unchecked(&work, wlen)
+                        work.len = work.len - 1
+                        let cur_il = vec::i64buf_get_unchecked(&(d.in_loop), cur as u64) + 1
+                        vec::i64buf_set_unchecked(&mut (d.in_loop), cur as u64, cur_il)
+                        if vec::i64buf_get_unchecked(&(d.loop_header), cur as u64) < 0:
+                            vec::i64buf_set_unchecked(&mut (d.loop_header), cur as u64, bst + h)
+                        if pre_bid >= 0 and vec::i64buf_get_unchecked(&(d.loop_preheader), cur as u64) < 0:
+                            vec::i64buf_set_unchecked(&mut (d.loop_preheader), cur as u64, pre_bid)
+                        let cp_st = vec::i64buf_get_unchecked(&pred_off, cur as u64)
+                        let cp_cn = vec::i64buf_get_unchecked(&pred_cnt, cur as u64)
+                        var cpi: i64 = 0
+                        while cpi < cp_cn:
+                            let cp = vec::i64buf_get_unchecked(&preds, (cp_st + cpi) as u64)
+                            if vec::i64buf_get_unchecked(&seen, cp as u64) == 0:
+                                vec::i64buf_set_unchecked(&mut seen, cp as u64, 1)
+                                vec::i64buf_push(&mut work, cp)
+                            cpi = cpi + 1
+                    vec::i64buf_free(&mut seen)
+            s_i = s_i + 1
+        r_idx = r_idx + 1
+
+    vec::i64buf_free(&mut work)
+    vec::i64buf_free(&mut pred_cnt)
+    vec::i64buf_free(&mut pred_off)
+    vec::i64buf_free(&mut pred_cur)
+    vec::i64buf_free(&mut preds)
+    return d

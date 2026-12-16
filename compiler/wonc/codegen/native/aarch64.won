@@ -103,6 +103,43 @@ fn arm_gpr_w(r: i64) -> &str:
         return "w11"
     return "w12"
 
+
+fn arm_v128(r: i64) -> &str:
+    let k = r - 100
+    if k == 0:
+        return "v16"
+    if k == 1:
+        return "v17"
+    if k == 2:
+        return "v18"
+    if k == 3:
+        return "v19"
+    if k == 4:
+        return "v20"
+    if k == 5:
+        return "v21"
+    if k == 6:
+        return "v22"
+    return "v23"
+
+fn arm_qreg(r: i64) -> &str:
+    let k = r - 100
+    if k == 0:
+        return "q16"
+    if k == 1:
+        return "q17"
+    if k == 2:
+        return "q18"
+    if k == 3:
+        return "q19"
+    if k == 4:
+        return "q20"
+    if k == 5:
+        return "q21"
+    if k == 6:
+        return "q22"
+    return "q23"
+
 fn arm_fpr(r: i64) -> &str:
     let k = r - 100
     if k == 0:
@@ -1054,6 +1091,71 @@ pub fn emit_aarch64(t: driver::TargetID, src: *const u8, m: &ir::IrModule) -> ve
                             emit_narrow_wrap(&mut out, "x13", "w13", sty)
                         if ty == ir::ty_u16() or ty == ir::ty_u32():
                             emit_narrow_wrap(&mut out, "x13", "w13", ty)
+                    emit_store_gpr(&mut out, &fa, v0, spill_base, res, "x13")
+                elif op == ir::op_v128_zero():
+                    let xr = val_reg(&fa, v0, res)
+                    if xr >= 100:
+                        emit_s(&mut out, "    movi ")
+                        emit_s(&mut out, arm_v128(xr))
+                        emit_s(&mut out, ".2d, #0\n")
+                    else:
+                        emit_s(&mut out, "    movi v0.2d, #0\n")
+                        emit_store_fpr(&mut out, &fa, v0, spill_base, res, "d0")
+                elif op == ir::op_v128_load():
+                    emit_load_gpr(&mut out, &fa, v0, spill_base, a, "x13")
+                    let xr = val_reg(&fa, v0, res)
+                    if xr >= 100:
+                        emit_s(&mut out, "    ldr ")
+                        emit_s(&mut out, arm_qreg(xr))
+                        emit_s(&mut out, ", [x13")
+                        if b != 0:
+                            emit_s(&mut out, ", #")
+                            emit_i64(&mut out, b)
+                        emit_s(&mut out, "]\n")
+                    else:
+                        emit_s(&mut out, "    ldr q0, [x13")
+                        if b != 0:
+                            emit_s(&mut out, ", #")
+                            emit_i64(&mut out, b)
+                        emit_s(&mut out, "]\n")
+                        emit_store_fpr(&mut out, &fa, v0, spill_base, res, "d0")
+                elif op == ir::op_v128_paddq():
+                    let xr = val_reg(&fa, v0, res)
+                    var dst_v = "v0"
+                    if xr >= 100:
+                        dst_v = arm_v128(xr)
+                    let ar = val_reg(&fa, v0, a)
+                    var av = "v0"
+                    if ar >= 100:
+                        av = arm_v128(ar)
+                    else:
+                        emit_load_fpr(&mut out, &fa, v0, spill_base, a, "d0")
+                    let br = val_reg(&fa, v0, b)
+                    var bv = "v1"
+                    if br >= 100:
+                        bv = arm_v128(br)
+                    else:
+                        emit_load_fpr(&mut out, &fa, v0, spill_base, b, "d1")
+                    emit_s(&mut out, "    add ")
+                    emit_s(&mut out, dst_v)
+                    emit_s(&mut out, ".2d, ")
+                    emit_s(&mut out, av)
+                    emit_s(&mut out, ".2d, ")
+                    emit_s(&mut out, bv)
+                    emit_s(&mut out, ".2d\n")
+                    if xr < 100:
+                        emit_store_fpr(&mut out, &fa, v0, spill_base, res, "d0")
+                elif op == ir::op_v128_hadd_i64x2():
+                    let ar = val_reg(&fa, v0, a)
+                    var av = "v0"
+                    if ar >= 100:
+                        av = arm_v128(ar)
+                    else:
+                        emit_load_fpr(&mut out, &fa, v0, spill_base, a, "d0")
+                    emit_s(&mut out, "    addp d0, ")
+                    emit_s(&mut out, av)
+                    emit_s(&mut out, ".2d\n")
+                    emit_s(&mut out, "    fmov x13, d0\n")
                     emit_store_gpr(&mut out, &fa, v0, spill_base, res, "x13")
                 elif op == ir::op_fadd():
                     emit_load_fpr(&mut out, &fa, v0, spill_base, a, "d0")

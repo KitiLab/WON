@@ -19,6 +19,7 @@ import compiler::wonc::codegen::native::verify
 import compiler::wonc::codegen::native::lower
 import compiler::wonc::codegen::native::x86_64_macos
 import compiler::wonc::codegen::native::aarch64
+import compiler::wonc::codegen::kats::kats_opt
 import compiler::wonc::modules::loader
 import compiler::wonc::bindgen::bindgen
 import compiler::wonc::cache::cache
@@ -586,7 +587,7 @@ fn main() -> i32:
         println("wonc — WON Self-Hosted Compiler (Stage 1/2)")
         println("Usage: wonc <command> [options] <file.won>")
         println("Commands: version | check | build | inspect | parse | query | audit | bindings")
-        println("Options:  -o <out> | --backend=c11|native|llvm|qbe | --emit-c | --emit-asm | --emit-llvm | --emit-qbe | --release | --native | --lto | --debug | --hardened | --format=json | --target <triple> | --allow-caps=<csv>")
+        println("Options:  -o <out> | --backend=c11|native|kats|llvm|qbe | --emit-c | --emit-asm | --emit-llvm | --emit-qbe | --release | --native | --lto | --debug | --hardened | --format=json | --target <triple> | --allow-caps=<csv>")
         return 0
 
     if arg_eq(1, "version") or arg_eq(1, "--version"):
@@ -670,9 +671,12 @@ fn main() -> i32:
             backend_mode = 0
         elif arg_eq(i, "--backend=native"):
             backend_mode = 3
+        elif arg_eq(i, "--backend=kats"):
+            backend_mode = 4
         elif arg_eq(i, "--emit-asm"):
             emit_asm_only = true
-            backend_mode = 3
+            if backend_mode != 4:
+                backend_mode = 3
         elif arg_eq(i, "--allow-unverified-ownership"):
             allow_unverified_ownership = true
         elif arg_eq(i, "--strict-ownership"):
@@ -1243,7 +1247,7 @@ fn main() -> i32:
         write_stdout_buf(&tb)
         vec::bytebuf_free(&mut tb)
 
-    if backend_mode == 3:
+    if backend_mode == 3 or backend_mode == 4:
         var n_out_ptr: *const u8
         var n_out_len: u64 = 0
         if out_idx >= 0:
@@ -1293,6 +1297,8 @@ fn main() -> i32:
             diag::report_free(&mut rep)
             vec::bytebuf_free(&mut merged_src)
             return 1
+        if backend_mode == 4:
+            kats_opt::optimize_module_kats(&mut (lr.module))
         let vr = verify::verify_module(&(lr.module))
         if not vr.ok:
             let ec_nv = "WON-NAT-003"

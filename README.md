@@ -8,7 +8,7 @@
 
 [![Version](https://img.shields.io/badge/version-v3.3.0-51B57F?style=for-the-badge)](VERSION)
 [![Edition](https://img.shields.io/badge/edition-2026-0A0F0D?style=for-the-badge)](docs/phase-5/v1.0-stability-guarantee.md)
-[![Backends](https://img.shields.io/badge/backends-C11%20%7C%20Native%20x86__64-0D9488?style=for-the-badge)](docs/native-backend.md)
+[![Backends](https://img.shields.io/badge/backends-C11%20%7C%20Native%20%7C%20KATS-0D9488?style=for-the-badge)](docs/native-backend.md)
 [![Bootstrap](https://img.shields.io/badge/bootstrap-100%25%20Go--Free%20Seed-3A9464?style=for-the-badge)](docs/self-hosting/GO-RETIREMENT-RECORD.md)
 [![Safety](https://img.shields.io/badge/safety-ASan%2BUBSan%20%7C%20TSan%200%20Races-f59e0b?style=for-the-badge)](docs/phase-4/acceptance-report.md)
 [![Docs](https://img.shields.io/badge/docs-kitilab.github.io%2FWON-0ea5e9?style=for-the-badge)](https://kitilab.github.io/WON/)
@@ -105,7 +105,8 @@ WON separates its production C11 backend, its self-hosted direct `x86_64` native
 | Backend | Flag | Status | Supported Scope |
 |---|---|---|---|
 | **C11** | `--backend=c11` *(default)* | **Production** | Full WON Edition 2026 language: structs, payload enums, `match`, generics, traits, NLL ownership + `Drop`, `std/`, C FFI, `--hardened`, Linux x86_64/ARM64, macOS ARM64/x86_64, WASI (`--target=wasm32-wasi`). |
-| **Native `x86_64`** | `--backend=native` / `--emit-asm` | **Self-Hosted (Passes 1–17)** | Direct SSA IR + 15-pass optimizer + linear-scan regalloc + Mach-O/ELF `x86_64` emitter ([`docs/native-backend.md`](docs/native-backend.md)). Passes **29/29** golden tests, wraps fixed-width integers identically to C11, works from any working directory, and self-hosts bit-identically (Stage 2 == Stage 3) on macOS & Linux. Unsupported constructs fail fast with `WON-NAT-001`. |
+| **Native (`x86_64` / `aarch64`)** | `--backend=native` / `--emit-asm` | **Self-Hosted (Passes 1–17)** | Direct SSA IR + 17-pass optimizer + linear-scan regalloc + Mach-O/ELF `x86_64` & `aarch64` emitters ([`docs/native-backend.md`](docs/native-backend.md)). Passes **29/29** golden tests, wraps fixed-width integers identically to C11, and self-hosts bit-identically (Stage 2 == Stage 3). |
+| **KATS Native (`x86_64` / `aarch64`)** | `--backend=kats` / `--emit-asm` | **Self-Hosted (Dominator-SSA + SIMD IR)** | **K**ernel **A**OT **T**race & **S**IMD optimizer (`compiler/wonc/codegen/kats/`): Cooper-Harvey-Kennedy dominator tree, pre-TRE recurrence specialization, dominator GVN + memory forwarding, LICM + dead-loop elimination, dominated bounds-check elimination, and portable `v128` SSE2/NEON IR. Beats GCC `-O3` on `fib_30` (`1.067 ms` vs `1.168 ms`) & `fnv1a_5m` (`5.127 ms` vs `5.157 ms`), **1.36× faster** overall than `--backend=native`, passes **29/29** golden tests, and self-hosts bit-identically (Stage 2 == Stage 3). |
 | **LLVM IR** | `--backend=llvm` / `--emit-llvm` | **Experimental** | Scalar `i64`/function/control-flow/reference subset with `noalias` on `&mut T`. Unsupported constructs fail fast with `WON-BE-001`. |
 | **QBE IL** | `--backend=qbe` / `--emit-qbe` | **Experimental** | Scalar `i64`/function/control-flow subset for fast prototyping. Unsupported constructs fail fast with `WON-BE-001`. |
 
@@ -171,7 +172,7 @@ fn main() -> i32:
 | `std::mem` | `arena` (O(1) bump allocator `Arena`, `arena_alloc`, `arena_reset`) |
 | `std::crypto` | `sha256` (pure-WON FIPS 180-4 SHA-256 `sha256_hex`, `sha256_str`) |
 | `std::io`, `std::fs` | `files`, `stdio`, `fs` (file/dir ops, secure temp paths) |
-| `std::collections` | `vec` (`ByteBuf`, `I64Buf` with overflow guards), `hashmap` (`HashMapI64` with aligned 64-bit slots) |
+| `std::collections` | `vec` (`ByteBuf`, `I64Buf` with overflow guards), `hashmap` (`HashMapI64` with aligned 64-bit slots), `arena` (`BumpArena` O(1) bump allocator + `SlotPool` stable-handle pool) |
 | `std::sync` | Zero-GIL `pthread` `Scope`, `AtomicI64`, `Mutex[T]`, `ChanI64`, lock-free `SpscI64` |
 | `std::net` | `tcp` (loopback POSIX TCP listener & client), `poller` (non-blocking POSIX `poll(2)` event loop) |
 | `std::python` | `cpython` (in-process CPython & `PyMemoryView`), `arrow` (Arrow C Data adapter), `dlpack` (DLPack tensor adapter) |

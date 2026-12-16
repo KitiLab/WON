@@ -630,3 +630,76 @@ pub fn append_block_param(m: &mut IrModule, fid: i64, bid: i64, ty: i64) -> i64:
     vec::i64buf_set(&mut (m.blocks), (bid * 10 + 1) as u64, new_st)
     vec::i64buf_set(&mut (m.blocks), (bid * 10 + 2) as u64, old_cnt + 1)
     return vid
+
+// ============================================================
+// KATS Portable v128 SIMD Opcodes & IR Mutation Helpers
+// ============================================================
+
+pub fn op_v128_zero() -> i64:
+    return 56
+pub fn op_v128_load() -> i64:
+    return 57
+pub fn op_v128_paddq() -> i64:
+    return 58
+pub fn op_v128_hadd_i64x2() -> i64:
+    return 59
+
+pub fn set_blk_term_b(m: &mut IrModule, bid: i64, b: i64):
+    vec::i64buf_set(&mut (m.blocks), (bid * 10 + 7) as u64, b)
+
+pub fn set_blk_term_c(m: &mut IrModule, bid: i64, c: i64):
+    vec::i64buf_set(&mut (m.blocks), (bid * 10 + 8) as u64, c)
+
+pub fn set_val_def_bb(m: &mut IrModule, vid: i64, def_bb: i64):
+    vec::i64buf_set(&mut (m.vals), (vid * 3 + 2) as u64, def_bb)
+
+pub fn append_existing_inst_to_block(m: &mut IrModule, dst_bid: i64, op: i64, res_val: i64, ty: i64, a: i64, b: i64, ex_st: i64, ex_cnt: i64) -> i64:
+    let old_st = blk_inst_start(&(*m), dst_bid)
+    let old_cnt = blk_inst_count(&(*m), dst_bid)
+    if old_cnt == 0:
+        vec::i64buf_set(&mut (m.blocks), (dst_bid * 10 + 3) as u64, m.inst_count)
+        let nid = add_inst(&mut (*m), op, res_val, ty, a, b, ex_st, ex_cnt)
+        vec::i64buf_set(&mut (m.blocks), (dst_bid * 10 + 4) as u64, 1)
+        if res_val >= 0:
+            set_val_def_bb(&mut (*m), res_val, dst_bid)
+        return nid
+    if old_st + old_cnt == m.inst_count:
+        let nid = add_inst(&mut (*m), op, res_val, ty, a, b, ex_st, ex_cnt)
+        vec::i64buf_set(&mut (m.blocks), (dst_bid * 10 + 4) as u64, old_cnt + 1)
+        if res_val >= 0:
+            set_val_def_bb(&mut (*m), res_val, dst_bid)
+        return nid
+    let new_st = m.inst_count
+    var i: i64 = 0
+    var kept: i64 = 0
+    while i < old_cnt:
+        let iid = old_st + i
+        let o_op = inst_op(&(*m), iid)
+        if o_op != 0:
+            let o_res = inst_res(&(*m), iid)
+            let o_ty = inst_ty(&(*m), iid)
+            let o_a = inst_a(&(*m), iid)
+            let o_b = inst_b(&(*m), iid)
+            let o_xs = inst_extra_start(&(*m), iid)
+            let o_xc = inst_extra_count(&(*m), iid)
+            let _c = add_inst(&mut (*m), o_op, o_res, o_ty, o_a, o_b, o_xs, o_xc)
+            kept = kept + 1
+        i = i + 1
+    let nid = add_inst(&mut (*m), op, res_val, ty, a, b, ex_st, ex_cnt)
+    vec::i64buf_set(&mut (m.blocks), (dst_bid * 10 + 3) as u64, new_st)
+    vec::i64buf_set(&mut (m.blocks), (dst_bid * 10 + 4) as u64, kept + 1)
+    if res_val >= 0:
+        set_val_def_bb(&mut (*m), res_val, dst_bid)
+    return nid
+
+pub fn hoist_inst_to_block(m: &mut IrModule, src_iid: i64, dst_bid: i64) -> i64:
+    let op = inst_op(&(*m), src_iid)
+    let res = inst_res(&(*m), src_iid)
+    let ty = inst_ty(&(*m), src_iid)
+    let a = inst_a(&(*m), src_iid)
+    let b = inst_b(&(*m), src_iid)
+    let ex_st = inst_extra_start(&(*m), src_iid)
+    let ex_cnt = inst_extra_count(&(*m), src_iid)
+    let nid = append_existing_inst_to_block(&mut (*m), dst_bid, op, res, ty, a, b, ex_st, ex_cnt)
+    erase_inst(&mut (*m), src_iid)
+    return nid
