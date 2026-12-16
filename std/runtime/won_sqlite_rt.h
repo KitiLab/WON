@@ -1,6 +1,10 @@
 #ifndef WON_SQLITE_RT_H
 #define WON_SQLITE_RT_H
 
+#ifndef WON_RT_API
+#define WON_RT_API static inline
+#endif
+
 /*
  * WON v1.3 Official SQLite3 C-API Runtime Binding
  */
@@ -21,7 +25,7 @@
 
 typedef int (*won_sqlite_exec_cb_fn)(void *, int, char **, char **);
 
-static inline char *won_sqlite_dup_cstr(const uint8_t *s, uint64_t len) {
+WON_RT_API char *won_sqlite_dup_cstr(const uint8_t *s, uint64_t len) {
     if (len > (uint64_t)(SIZE_MAX - 1u)) return NULL;
     char *out = (char *)malloc((size_t)len + 1u);
     if (!out) return NULL;
@@ -92,13 +96,13 @@ static void won_sqlite_init_once(void) {
     apip->last_insert_rowid = (int64_t (*)(won_sqlite3_t *))dlsym(apip->dl, "sqlite3_last_insert_rowid");
     apip->loaded = 1;
 }
-static inline won_sqlite_api_t *won_sqlite_api(void) {
+WON_RT_API won_sqlite_api_t *won_sqlite_api(void) {
     pthread_once(&won_sqlite_g_once, won_sqlite_init_once);
     return &won_sqlite_g_api;
 }
 #endif
 
-static inline bool won_sqlite_available(void) {
+WON_RT_API bool won_sqlite_available(void) {
 #ifdef WON_SQLITE_DIRECT
     return true;
 #else
@@ -107,7 +111,7 @@ static inline bool won_sqlite_available(void) {
 #endif
 }
 
-static inline uint8_t *won_sqlite_version(uint64_t *out_len) {
+WON_RT_API uint8_t *won_sqlite_version(uint64_t *out_len) {
     if (out_len) *out_len = 0;
 #ifdef WON_SQLITE_DIRECT
     const char *v = sqlite3_libversion();
@@ -125,7 +129,7 @@ static inline uint8_t *won_sqlite_version(uint64_t *out_len) {
     return buf;
 }
 
-static inline void *won_sqlite_open(const uint8_t *path, uint64_t plen) {
+WON_RT_API void *won_sqlite_open(const uint8_t *path, uint64_t plen) {
     char *cp = won_sqlite_dup_cstr(path, plen);
     if (!cp) return NULL;
 #ifdef WON_SQLITE_DIRECT
@@ -152,7 +156,7 @@ static inline void *won_sqlite_open(const uint8_t *path, uint64_t plen) {
 #endif
 }
 
-static inline int32_t won_sqlite_close(void *db) {
+WON_RT_API int32_t won_sqlite_close(void *db) {
     if (!db) return 0;
 #ifdef WON_SQLITE_DIRECT
     return (int32_t)sqlite3_close_v2((sqlite3 *)db);
@@ -163,7 +167,7 @@ static inline int32_t won_sqlite_close(void *db) {
 #endif
 }
 
-static inline int32_t won_sqlite_exec(void *db, const uint8_t *sql, uint64_t slen) {
+WON_RT_API int32_t won_sqlite_exec(void *db, const uint8_t *sql, uint64_t slen) {
     if (!db) return -1;
     char *cs = won_sqlite_dup_cstr(sql, slen);
     if (!cs) return -1;
@@ -181,7 +185,7 @@ static inline int32_t won_sqlite_exec(void *db, const uint8_t *sql, uint64_t sle
     return (int32_t)rc;
 }
 
-static inline void *won_sqlite_prepare(void *db, const uint8_t *sql, uint64_t slen) {
+WON_RT_API void *won_sqlite_prepare(void *db, const uint8_t *sql, uint64_t slen) {
     if (!db || (slen > 0 && !sql) || slen > (uint64_t)INT_MAX) return NULL;
 #ifdef WON_SQLITE_DIRECT
     sqlite3_stmt *stmt = NULL;
@@ -196,7 +200,7 @@ static inline void *won_sqlite_prepare(void *db, const uint8_t *sql, uint64_t sl
 #endif
 }
 
-static inline int32_t won_sqlite_bind_i64(void *stmt, int32_t idx, int64_t val) {
+WON_RT_API int32_t won_sqlite_bind_i64(void *stmt, int32_t idx, int64_t val) {
     if (!stmt) return -1;
 #ifdef WON_SQLITE_DIRECT
     return (int32_t)sqlite3_bind_int64((sqlite3_stmt *)stmt, idx, val);
@@ -207,7 +211,7 @@ static inline int32_t won_sqlite_bind_i64(void *stmt, int32_t idx, int64_t val) 
 #endif
 }
 
-static inline int32_t won_sqlite_bind_text(void *stmt, int32_t idx, const uint8_t *txt, uint64_t len) {
+WON_RT_API int32_t won_sqlite_bind_text(void *stmt, int32_t idx, const uint8_t *txt, uint64_t len) {
     if (!stmt || len > (uint64_t)INT_MAX) return -1;
     const char *p = txt ? (const char *)txt : "";
 #ifdef WON_SQLITE_DIRECT
@@ -219,7 +223,7 @@ static inline int32_t won_sqlite_bind_text(void *stmt, int32_t idx, const uint8_
 #endif
 }
 
-static inline int32_t won_sqlite_step(void *stmt) {
+WON_RT_API int32_t won_sqlite_step(void *stmt) {
     if (!stmt) return -1;
 #ifdef WON_SQLITE_DIRECT
     return (int32_t)sqlite3_step((sqlite3_stmt *)stmt);
@@ -230,7 +234,7 @@ static inline int32_t won_sqlite_step(void *stmt) {
 #endif
 }
 
-static inline int64_t won_sqlite_column_i64(void *stmt, int32_t col) {
+WON_RT_API int64_t won_sqlite_column_i64(void *stmt, int32_t col) {
     if (!stmt) return 0;
 #ifdef WON_SQLITE_DIRECT
     return (int64_t)sqlite3_column_int64((sqlite3_stmt *)stmt, col);
@@ -241,7 +245,7 @@ static inline int64_t won_sqlite_column_i64(void *stmt, int32_t col) {
 #endif
 }
 
-static inline uint8_t *won_sqlite_column_text(void *stmt, int32_t col, uint64_t *out_len) {
+WON_RT_API uint8_t *won_sqlite_column_text(void *stmt, int32_t col, uint64_t *out_len) {
     if (out_len) *out_len = 0;
     if (!stmt) return NULL;
 #ifdef WON_SQLITE_DIRECT
@@ -262,7 +266,7 @@ static inline uint8_t *won_sqlite_column_text(void *stmt, int32_t col, uint64_t 
     return buf;
 }
 
-static inline int32_t won_sqlite_finalize(void *stmt) {
+WON_RT_API int32_t won_sqlite_finalize(void *stmt) {
     if (!stmt) return 0;
 #ifdef WON_SQLITE_DIRECT
     return (int32_t)sqlite3_finalize((sqlite3_stmt *)stmt);
@@ -273,7 +277,7 @@ static inline int32_t won_sqlite_finalize(void *stmt) {
 #endif
 }
 
-static inline int32_t won_sqlite_changes(void *db) {
+WON_RT_API int32_t won_sqlite_changes(void *db) {
     if (!db) return 0;
 #ifdef WON_SQLITE_DIRECT
     return (int32_t)sqlite3_changes((sqlite3 *)db);
@@ -284,7 +288,7 @@ static inline int32_t won_sqlite_changes(void *db) {
 #endif
 }
 
-static inline int64_t won_sqlite_last_insert_rowid(void *db) {
+WON_RT_API int64_t won_sqlite_last_insert_rowid(void *db) {
     if (!db) return 0;
 #ifdef WON_SQLITE_DIRECT
     return (int64_t)sqlite3_last_insert_rowid((sqlite3 *)db);

@@ -1,0 +1,626 @@
+#import <won_rt.h>
+import std::collections::vec
+
+// ============================================================
+// WON Native Backend: Typed SSA IR with Block Parameters
+// ============================================================
+
+// IR value types
+pub fn ty_void() -> i64:
+    return 0
+pub fn ty_i1() -> i64:
+    return 1
+pub fn ty_i8() -> i64:
+    return 2
+pub fn ty_i16() -> i64:
+    return 3
+pub fn ty_i32() -> i64:
+    return 4
+pub fn ty_i64() -> i64:
+    return 5
+pub fn ty_u8() -> i64:
+    return 6
+pub fn ty_u16() -> i64:
+    return 7
+pub fn ty_u32() -> i64:
+    return 8
+pub fn ty_u64() -> i64:
+    return 9
+pub fn ty_ptr() -> i64:
+    return 10
+pub fn ty_f32() -> i64:
+    return 11
+pub fn ty_f64() -> i64:
+    return 12
+
+pub fn ty_is_int(t: i64) -> bool:
+    return t >= ty_i1() and t <= ty_u64()
+
+pub fn ty_is_unsigned(t: i64) -> bool:
+    return (t >= ty_u8() and t <= ty_u64()) or t == ty_ptr()
+
+pub fn ty_is_float(t: i64) -> bool:
+    return t == ty_f32() or t == ty_f64()
+
+// IR instruction opcodes
+pub fn op_const_int() -> i64:
+    return 1
+pub fn op_slot_load() -> i64:
+    return 2
+pub fn op_slot_store() -> i64:
+    return 3
+pub fn op_add() -> i64:
+    return 4
+pub fn op_sub() -> i64:
+    return 5
+pub fn op_mul() -> i64:
+    return 6
+pub fn op_sdiv() -> i64:
+    return 7
+pub fn op_srem() -> i64:
+    return 8
+pub fn op_neg() -> i64:
+    return 9
+pub fn op_bit_and() -> i64:
+    return 10
+pub fn op_bit_or() -> i64:
+    return 11
+pub fn op_bit_xor() -> i64:
+    return 12
+pub fn op_shl() -> i64:
+    return 13
+pub fn op_ashr() -> i64:
+    return 14
+pub fn op_icmp_eq() -> i64:
+    return 15
+pub fn op_icmp_ne() -> i64:
+    return 16
+pub fn op_icmp_slt() -> i64:
+    return 17
+pub fn op_icmp_sle() -> i64:
+    return 18
+pub fn op_icmp_sgt() -> i64:
+    return 19
+pub fn op_icmp_sge() -> i64:
+    return 20
+pub fn op_log_not() -> i64:
+    return 21
+pub fn op_call() -> i64:
+    return 22
+pub fn op_copy() -> i64:
+    return 23
+pub fn op_zext() -> i64:
+    return 24
+pub fn op_trunc() -> i64:
+    return 25
+pub fn op_slot_addr() -> i64:
+    return 26
+pub fn op_ptr_add() -> i64:
+    return 27
+pub fn op_mem_load() -> i64:
+    return 28
+pub fn op_mem_store() -> i64:
+    return 29
+pub fn op_memcpy() -> i64:
+    return 30
+pub fn op_str_ptr() -> i64:
+    return 31
+pub fn op_call_extern() -> i64:
+    return 32
+pub fn op_udiv() -> i64:
+    return 33
+pub fn op_urem() -> i64:
+    return 34
+pub fn op_shr() -> i64:
+    return 35
+pub fn op_icmp_ult() -> i64:
+    return 36
+pub fn op_icmp_ule() -> i64:
+    return 37
+pub fn op_icmp_ugt() -> i64:
+    return 38
+pub fn op_icmp_uge() -> i64:
+    return 39
+pub fn op_sext() -> i64:
+    return 40
+pub fn op_const_f64() -> i64:
+    return 41
+pub fn op_fadd() -> i64:
+    return 42
+pub fn op_fsub() -> i64:
+    return 43
+pub fn op_fmul() -> i64:
+    return 44
+pub fn op_fdiv() -> i64:
+    return 45
+pub fn op_fneg() -> i64:
+    return 46
+pub fn op_fcmp_eq() -> i64:
+    return 47
+pub fn op_fcmp_ne() -> i64:
+    return 48
+pub fn op_fcmp_lt() -> i64:
+    return 49
+pub fn op_fcmp_le() -> i64:
+    return 50
+pub fn op_fcmp_gt() -> i64:
+    return 51
+pub fn op_fcmp_ge() -> i64:
+    return 52
+pub fn op_int_to_f64() -> i64:
+    return 53
+pub fn op_f64_to_int() -> i64:
+    return 54
+pub fn op_fn_addr() -> i64:
+    return 55
+
+// Block terminators
+pub fn term_none() -> i64:
+    return 0
+pub fn term_ret() -> i64:
+    return 1
+pub fn term_jmp() -> i64:
+    return 2
+pub fn term_br() -> i64:
+    return 3
+
+// Flat arena strides:
+// funcs  (12 * i64): [0:name_off, 1:name_len, 2:is_main, 3:ret_ty,
+//                     4:param_start, 5:param_count,
+//                     6:blk_start, 7:blk_count,
+//                     8:slot_start, 9:slot_count,
+//                     10:val_start, 11:val_count]
+// blocks (10 * i64): [0:fn_id, 1:bparam_start, 2:bparam_count,
+//                     3:inst_start, 4:inst_count,
+//                     5:term_kind, 6:term_a, 7:term_b, 8:term_c, 9:term_d]
+//   For term_ret: term_a = val_id (-1 if void)
+//   For term_jmp: term_a = dst_bb, term_b = edge_arg_start, term_c = edge_arg_count
+//   For term_br:  term_a = cond_val, term_b = then_bb, term_c = else_bb, term_d = br_extra_idx
+//                 br_extras (4 * i64): [then_arg_start, then_arg_count, else_arg_start, else_arg_count]
+// insts  (7 * i64):  [0:op, 1:res_val, 2:ty, 3:a, 4:b, 5:extra_start, 6:extra_count]
+// vals   (3 * i64):  [0:fn_id, 1:ty, 2:def_bb]
+// slots  (3 * i64):  [0:fn_id, 1:ty, 2:size_bytes]
+// bparams(2 * i64):  [0:val_id, 1:ty]
+// fparams(1 * i64):  [0:ty]
+// edge_args (1 * i64): [val_id]
+// call_args (1 * i64): [val_id]
+
+pub struct IrModule:
+    pub var funcs: vec::I64Buf
+    pub var func_count: i64
+    pub var blocks: vec::I64Buf
+    pub var block_count: i64
+    pub var insts: vec::I64Buf
+    pub var inst_count: i64
+    pub var vals: vec::I64Buf
+    pub var val_count: i64
+    pub var slots: vec::I64Buf
+    pub var slot_count: i64
+    pub var bparams: vec::I64Buf
+    pub var bparam_count: i64
+    pub var fparams: vec::I64Buf
+    pub var fparam_count: i64
+    pub var edge_args: vec::I64Buf
+    pub var edge_arg_count: i64
+    pub var br_extras: vec::I64Buf
+    pub var br_extra_count: i64
+    pub var call_args: vec::I64Buf
+    pub var call_arg_count: i64
+    pub var str_bytes: vec::ByteBuf
+    pub var str_meta: vec::I64Buf
+    pub var str_count: i64
+    pub var ext_bytes: vec::ByteBuf
+    pub var ext_meta: vec::I64Buf
+    pub var ext_count: i64
+    pub var sym_bytes: vec::ByteBuf
+    pub var sym_meta: vec::I64Buf
+    pub var sym_count: i64
+
+pub fn module_new() -> IrModule:
+    return IrModule {
+        funcs: vec::i64buf_new(),
+        func_count: 0,
+        blocks: vec::i64buf_new(),
+        block_count: 0,
+        insts: vec::i64buf_new(),
+        inst_count: 0,
+        vals: vec::i64buf_new(),
+        val_count: 0,
+        slots: vec::i64buf_new(),
+        slot_count: 0,
+        bparams: vec::i64buf_new(),
+        bparam_count: 0,
+        fparams: vec::i64buf_new(),
+        fparam_count: 0,
+        edge_args: vec::i64buf_new(),
+        edge_arg_count: 0,
+        br_extras: vec::i64buf_new(),
+        br_extra_count: 0,
+        call_args: vec::i64buf_new(),
+        call_arg_count: 0,
+        str_bytes: vec::bytebuf_new(),
+        str_meta: vec::i64buf_new(),
+        str_count: 0,
+        ext_bytes: vec::bytebuf_new(),
+        ext_meta: vec::i64buf_new(),
+        ext_count: 0,
+        sym_bytes: vec::bytebuf_new(),
+        sym_meta: vec::i64buf_new(),
+        sym_count: 0,
+    }
+
+pub fn module_free(m: &mut IrModule):
+    vec::i64buf_free(&mut (m.funcs))
+    vec::i64buf_free(&mut (m.blocks))
+    vec::i64buf_free(&mut (m.insts))
+    vec::i64buf_free(&mut (m.vals))
+    vec::i64buf_free(&mut (m.slots))
+    vec::i64buf_free(&mut (m.bparams))
+    vec::i64buf_free(&mut (m.fparams))
+    vec::i64buf_free(&mut (m.edge_args))
+    vec::i64buf_free(&mut (m.br_extras))
+    vec::i64buf_free(&mut (m.call_args))
+    vec::bytebuf_free(&mut (m.str_bytes))
+    vec::i64buf_free(&mut (m.str_meta))
+    vec::bytebuf_free(&mut (m.ext_bytes))
+    vec::i64buf_free(&mut (m.ext_meta))
+    vec::bytebuf_free(&mut (m.sym_bytes))
+    vec::i64buf_free(&mut (m.sym_meta))
+
+// ---- Function helpers ----
+pub fn add_func(m: &mut IrModule, name_off: i64, name_len: i64, is_main: i64, ret_ty: i64, param_start: i64, param_count: i64) -> i64:
+    let fid = m.func_count
+    vec::i64buf_push(&mut (m.funcs), name_off)
+    vec::i64buf_push(&mut (m.funcs), name_len)
+    vec::i64buf_push(&mut (m.funcs), is_main)
+    vec::i64buf_push(&mut (m.funcs), ret_ty)
+    vec::i64buf_push(&mut (m.funcs), param_start)
+    vec::i64buf_push(&mut (m.funcs), param_count)
+    vec::i64buf_push(&mut (m.funcs), m.block_count)
+    vec::i64buf_push(&mut (m.funcs), 0)
+    vec::i64buf_push(&mut (m.funcs), m.slot_count)
+    vec::i64buf_push(&mut (m.funcs), 0)
+    vec::i64buf_push(&mut (m.funcs), m.val_count)
+    vec::i64buf_push(&mut (m.funcs), 0)
+    m.func_count = m.func_count + 1
+    return fid
+
+pub fn fn_name_off(m: &IrModule, fid: i64) -> i64:
+    return vec::i64buf_get(&(m.funcs), (fid * 12) as u64)
+pub fn fn_name_len(m: &IrModule, fid: i64) -> i64:
+    return vec::i64buf_get(&(m.funcs), (fid * 12 + 1) as u64)
+pub fn fn_is_main(m: &IrModule, fid: i64) -> i64:
+    return vec::i64buf_get(&(m.funcs), (fid * 12 + 2) as u64)
+pub fn fn_ret_ty(m: &IrModule, fid: i64) -> i64:
+    return vec::i64buf_get(&(m.funcs), (fid * 12 + 3) as u64)
+pub fn fn_param_start(m: &IrModule, fid: i64) -> i64:
+    return vec::i64buf_get(&(m.funcs), (fid * 12 + 4) as u64)
+pub fn fn_param_count(m: &IrModule, fid: i64) -> i64:
+    return vec::i64buf_get(&(m.funcs), (fid * 12 + 5) as u64)
+pub fn fn_blk_start(m: &IrModule, fid: i64) -> i64:
+    return vec::i64buf_get(&(m.funcs), (fid * 12 + 6) as u64)
+pub fn fn_blk_count(m: &IrModule, fid: i64) -> i64:
+    return vec::i64buf_get(&(m.funcs), (fid * 12 + 7) as u64)
+pub fn fn_slot_start(m: &IrModule, fid: i64) -> i64:
+    return vec::i64buf_get(&(m.funcs), (fid * 12 + 8) as u64)
+pub fn fn_slot_count(m: &IrModule, fid: i64) -> i64:
+    return vec::i64buf_get(&(m.funcs), (fid * 12 + 9) as u64)
+pub fn fn_val_start(m: &IrModule, fid: i64) -> i64:
+    return vec::i64buf_get(&(m.funcs), (fid * 12 + 10) as u64)
+pub fn fn_val_count(m: &IrModule, fid: i64) -> i64:
+    return vec::i64buf_get(&(m.funcs), (fid * 12 + 11) as u64)
+
+pub fn fn_finalize(m: &mut IrModule, fid: i64):
+    let b0 = fn_blk_start(&(*m), fid)
+    let s0 = fn_slot_start(&(*m), fid)
+    let v0 = fn_val_start(&(*m), fid)
+    vec::i64buf_set(&mut (m.funcs), (fid * 12 + 7) as u64, m.block_count - b0)
+    vec::i64buf_set(&mut (m.funcs), (fid * 12 + 9) as u64, m.slot_count - s0)
+    vec::i64buf_set(&mut (m.funcs), (fid * 12 + 11) as u64, m.val_count - v0)
+
+pub fn add_fparam(m: &mut IrModule, ty: i64) -> i64:
+    let idx = m.fparam_count
+    vec::i64buf_push(&mut (m.fparams), ty)
+    m.fparam_count = m.fparam_count + 1
+    return idx
+
+pub fn fparam_ty(m: &IrModule, idx: i64) -> i64:
+    return vec::i64buf_get(&(m.fparams), idx as u64)
+
+// ---- Block helpers ----
+pub fn add_block(m: &mut IrModule, fid: i64) -> i64:
+    let bid = m.block_count
+    vec::i64buf_push(&mut (m.blocks), fid)
+    vec::i64buf_push(&mut (m.blocks), m.bparam_count)
+    vec::i64buf_push(&mut (m.blocks), 0)
+    vec::i64buf_push(&mut (m.blocks), m.inst_count)
+    vec::i64buf_push(&mut (m.blocks), 0)
+    vec::i64buf_push(&mut (m.blocks), term_none())
+    vec::i64buf_push(&mut (m.blocks), -1)
+    vec::i64buf_push(&mut (m.blocks), -1)
+    vec::i64buf_push(&mut (m.blocks), -1)
+    vec::i64buf_push(&mut (m.blocks), -1)
+    m.block_count = m.block_count + 1
+    return bid
+
+pub fn blk_fn(m: &IrModule, bid: i64) -> i64:
+    return vec::i64buf_get(&(m.blocks), (bid * 10) as u64)
+pub fn blk_param_start(m: &IrModule, bid: i64) -> i64:
+    return vec::i64buf_get(&(m.blocks), (bid * 10 + 1) as u64)
+pub fn blk_param_count(m: &IrModule, bid: i64) -> i64:
+    return vec::i64buf_get(&(m.blocks), (bid * 10 + 2) as u64)
+pub fn blk_inst_start(m: &IrModule, bid: i64) -> i64:
+    return vec::i64buf_get(&(m.blocks), (bid * 10 + 3) as u64)
+pub fn blk_inst_count(m: &IrModule, bid: i64) -> i64:
+    return vec::i64buf_get(&(m.blocks), (bid * 10 + 4) as u64)
+pub fn blk_term_kind(m: &IrModule, bid: i64) -> i64:
+    return vec::i64buf_get(&(m.blocks), (bid * 10 + 5) as u64)
+pub fn blk_term_a(m: &IrModule, bid: i64) -> i64:
+    return vec::i64buf_get(&(m.blocks), (bid * 10 + 6) as u64)
+pub fn blk_term_b(m: &IrModule, bid: i64) -> i64:
+    return vec::i64buf_get(&(m.blocks), (bid * 10 + 7) as u64)
+pub fn blk_term_c(m: &IrModule, bid: i64) -> i64:
+    return vec::i64buf_get(&(m.blocks), (bid * 10 + 8) as u64)
+pub fn blk_term_d(m: &IrModule, bid: i64) -> i64:
+    return vec::i64buf_get(&(m.blocks), (bid * 10 + 9) as u64)
+
+pub fn blk_begin_insts(m: &mut IrModule, bid: i64):
+    vec::i64buf_set(&mut (m.blocks), (bid * 10 + 3) as u64, m.inst_count)
+    vec::i64buf_set(&mut (m.blocks), (bid * 10 + 4) as u64, 0)
+
+pub fn blk_end_insts(m: &mut IrModule, bid: i64):
+    let st = blk_inst_start(&(*m), bid)
+    vec::i64buf_set(&mut (m.blocks), (bid * 10 + 4) as u64, m.inst_count - st)
+
+// ---- Value & Block Param helpers ----
+pub fn add_val(m: &mut IrModule, fid: i64, ty: i64, def_bb: i64) -> i64:
+    let vid = m.val_count
+    vec::i64buf_push(&mut (m.vals), fid)
+    vec::i64buf_push(&mut (m.vals), ty)
+    vec::i64buf_push(&mut (m.vals), def_bb)
+    m.val_count = m.val_count + 1
+    return vid
+
+pub fn val_fn(m: &IrModule, vid: i64) -> i64:
+    return vec::i64buf_get(&(m.vals), (vid * 3) as u64)
+pub fn val_ty(m: &IrModule, vid: i64) -> i64:
+    return vec::i64buf_get(&(m.vals), (vid * 3 + 1) as u64)
+pub fn val_def_bb(m: &IrModule, vid: i64) -> i64:
+    return vec::i64buf_get(&(m.vals), (vid * 3 + 2) as u64)
+
+pub fn add_block_param(m: &mut IrModule, fid: i64, bid: i64, ty: i64) -> i64:
+    let vid = add_val(&mut (*m), fid, ty, bid)
+    if blk_param_count(&(*m), bid) == 0:
+        vec::i64buf_set(&mut (m.blocks), (bid * 10 + 1) as u64, m.bparam_count)
+    vec::i64buf_push(&mut (m.bparams), vid)
+    vec::i64buf_push(&mut (m.bparams), ty)
+    m.bparam_count = m.bparam_count + 1
+    let cnt = blk_param_count(&(*m), bid)
+    vec::i64buf_set(&mut (m.blocks), (bid * 10 + 2) as u64, cnt + 1)
+    return vid
+
+pub fn bparam_val(m: &IrModule, idx: i64) -> i64:
+    return vec::i64buf_get(&(m.bparams), (idx * 2) as u64)
+pub fn bparam_ty(m: &IrModule, idx: i64) -> i64:
+    return vec::i64buf_get(&(m.bparams), (idx * 2 + 1) as u64)
+
+// ---- Stack slot helpers ----
+pub fn add_slot(m: &mut IrModule, fid: i64, ty: i64, size_bytes: i64) -> i64:
+    let sid = m.slot_count
+    vec::i64buf_push(&mut (m.slots), fid)
+    vec::i64buf_push(&mut (m.slots), ty)
+    vec::i64buf_push(&mut (m.slots), size_bytes)
+    m.slot_count = m.slot_count + 1
+    return sid
+
+pub fn slot_fn(m: &IrModule, sid: i64) -> i64:
+    return vec::i64buf_get(&(m.slots), (sid * 3) as u64)
+pub fn slot_ty(m: &IrModule, sid: i64) -> i64:
+    return vec::i64buf_get(&(m.slots), (sid * 3 + 1) as u64)
+pub fn slot_size(m: &IrModule, sid: i64) -> i64:
+    return vec::i64buf_get(&(m.slots), (sid * 3 + 2) as u64)
+
+// ---- Instruction helpers ----
+pub fn add_inst(m: &mut IrModule, op: i64, res_val: i64, ty: i64, a: i64, b: i64, ex_st: i64, ex_cnt: i64) -> i64:
+    let iid = m.inst_count
+    vec::i64buf_push(&mut (m.insts), op)
+    vec::i64buf_push(&mut (m.insts), res_val)
+    vec::i64buf_push(&mut (m.insts), ty)
+    vec::i64buf_push(&mut (m.insts), a)
+    vec::i64buf_push(&mut (m.insts), b)
+    vec::i64buf_push(&mut (m.insts), ex_st)
+    vec::i64buf_push(&mut (m.insts), ex_cnt)
+    m.inst_count = m.inst_count + 1
+    return iid
+
+pub fn inst_op(m: &IrModule, iid: i64) -> i64:
+    return vec::i64buf_get(&(m.insts), (iid * 7) as u64)
+pub fn inst_res(m: &IrModule, iid: i64) -> i64:
+    return vec::i64buf_get(&(m.insts), (iid * 7 + 1) as u64)
+pub fn inst_ty(m: &IrModule, iid: i64) -> i64:
+    return vec::i64buf_get(&(m.insts), (iid * 7 + 2) as u64)
+pub fn inst_a(m: &IrModule, iid: i64) -> i64:
+    return vec::i64buf_get(&(m.insts), (iid * 7 + 3) as u64)
+pub fn inst_b(m: &IrModule, iid: i64) -> i64:
+    return vec::i64buf_get(&(m.insts), (iid * 7 + 4) as u64)
+pub fn inst_extra_start(m: &IrModule, iid: i64) -> i64:
+    return vec::i64buf_get(&(m.insts), (iid * 7 + 5) as u64)
+pub fn inst_extra_count(m: &IrModule, iid: i64) -> i64:
+    return vec::i64buf_get(&(m.insts), (iid * 7 + 6) as u64)
+
+pub fn add_call_arg(m: &mut IrModule, val_id: i64) -> i64:
+    let idx = m.call_arg_count
+    vec::i64buf_push(&mut (m.call_args), val_id)
+    m.call_arg_count = m.call_arg_count + 1
+    return idx
+
+pub fn call_arg_val(m: &IrModule, idx: i64) -> i64:
+    return vec::i64buf_get(&(m.call_args), idx as u64)
+
+pub fn add_edge_arg(m: &mut IrModule, val_id: i64) -> i64:
+    let idx = m.edge_arg_count
+    vec::i64buf_push(&mut (m.edge_args), val_id)
+    m.edge_arg_count = m.edge_arg_count + 1
+    return idx
+
+pub fn edge_arg_val(m: &IrModule, idx: i64) -> i64:
+    return vec::i64buf_get(&(m.edge_args), idx as u64)
+
+// ---- Terminator helpers ----
+pub fn set_term_ret(m: &mut IrModule, bid: i64, val_id: i64):
+    blk_end_insts(&mut (*m), bid)
+    vec::i64buf_set(&mut (m.blocks), (bid * 10 + 5) as u64, term_ret())
+    vec::i64buf_set(&mut (m.blocks), (bid * 10 + 6) as u64, val_id)
+
+pub fn set_term_jmp(m: &mut IrModule, bid: i64, dst_bb: i64, arg_start: i64, arg_count: i64):
+    blk_end_insts(&mut (*m), bid)
+    vec::i64buf_set(&mut (m.blocks), (bid * 10 + 5) as u64, term_jmp())
+    vec::i64buf_set(&mut (m.blocks), (bid * 10 + 6) as u64, dst_bb)
+    vec::i64buf_set(&mut (m.blocks), (bid * 10 + 7) as u64, arg_start)
+    vec::i64buf_set(&mut (m.blocks), (bid * 10 + 8) as u64, arg_count)
+
+pub fn set_term_br(m: &mut IrModule, bid: i64, cond_val: i64, then_bb: i64, then_st: i64, then_cnt: i64, else_bb: i64, else_st: i64, else_cnt: i64):
+    blk_end_insts(&mut (*m), bid)
+    let bxi = m.br_extra_count
+    vec::i64buf_push(&mut (m.br_extras), then_st)
+    vec::i64buf_push(&mut (m.br_extras), then_cnt)
+    vec::i64buf_push(&mut (m.br_extras), else_st)
+    vec::i64buf_push(&mut (m.br_extras), else_cnt)
+    m.br_extra_count = m.br_extra_count + 1
+    vec::i64buf_set(&mut (m.blocks), (bid * 10 + 5) as u64, term_br())
+    vec::i64buf_set(&mut (m.blocks), (bid * 10 + 6) as u64, cond_val)
+    vec::i64buf_set(&mut (m.blocks), (bid * 10 + 7) as u64, then_bb)
+    vec::i64buf_set(&mut (m.blocks), (bid * 10 + 8) as u64, else_bb)
+    vec::i64buf_set(&mut (m.blocks), (bid * 10 + 9) as u64, bxi)
+
+pub fn br_then_arg_start(m: &IrModule, bxi: i64) -> i64:
+    return vec::i64buf_get(&(m.br_extras), (bxi * 4) as u64)
+pub fn br_then_arg_count(m: &IrModule, bxi: i64) -> i64:
+    return vec::i64buf_get(&(m.br_extras), (bxi * 4 + 1) as u64)
+pub fn br_else_arg_start(m: &IrModule, bxi: i64) -> i64:
+    return vec::i64buf_get(&(m.br_extras), (bxi * 4 + 2) as u64)
+pub fn br_else_arg_count(m: &IrModule, bxi: i64) -> i64:
+    return vec::i64buf_get(&(m.br_extras), (bxi * 4 + 3) as u64)
+
+// ---- String, Extern C, and Synthetic Symbol Pool helpers ----
+pub fn add_str_bytes(m: &mut IrModule, ptr: *const u8, len: u64) -> i64:
+    let sid = m.str_count
+    let off = m.str_bytes.len as i64
+    if len > 0:
+        let _ok = vec::bytebuf_append(&mut (m.str_bytes), ptr, len)
+    vec::i64buf_push(&mut (m.str_meta), off)
+    vec::i64buf_push(&mut (m.str_meta), len as i64)
+    m.str_count = m.str_count + 1
+    return sid
+
+pub fn str_off(m: &IrModule, sid: i64) -> i64:
+    return vec::i64buf_get(&(m.str_meta), (sid * 2) as u64)
+pub fn str_len(m: &IrModule, sid: i64) -> i64:
+    return vec::i64buf_get(&(m.str_meta), (sid * 2 + 1) as u64)
+
+pub fn add_extern_sym(m: &mut IrModule, ptr: *const u8, len: u64, ret_ty: i64) -> i64:
+    let eid = m.ext_count
+    let off = m.ext_bytes.len as i64
+    if len > 0:
+        let _ok = vec::bytebuf_append(&mut (m.ext_bytes), ptr, len)
+    vec::i64buf_push(&mut (m.ext_meta), off)
+    vec::i64buf_push(&mut (m.ext_meta), len as i64)
+    vec::i64buf_push(&mut (m.ext_meta), ret_ty)
+    m.ext_count = m.ext_count + 1
+    return eid
+
+pub fn ext_off(m: &IrModule, eid: i64) -> i64:
+    return vec::i64buf_get(&(m.ext_meta), (eid * 3) as u64)
+pub fn ext_len(m: &IrModule, eid: i64) -> i64:
+    return vec::i64buf_get(&(m.ext_meta), (eid * 3 + 1) as u64)
+pub fn ext_ret_ty(m: &IrModule, eid: i64) -> i64:
+    return vec::i64buf_get(&(m.ext_meta), (eid * 3 + 2) as u64)
+
+pub fn add_synth_sym(m: &mut IrModule, ptr: *const u8, len: u64) -> i64:
+    let idx = m.sym_count
+    let off = m.sym_bytes.len as i64
+    if len > 0:
+        let _ok = vec::bytebuf_append(&mut (m.sym_bytes), ptr, len)
+    vec::i64buf_push(&mut (m.sym_meta), off)
+    vec::i64buf_push(&mut (m.sym_meta), len as i64)
+    m.sym_count = m.sym_count + 1
+    return -(idx + 1)
+
+pub fn sym_off(m: &IrModule, neg_off: i64) -> i64:
+    let idx = (0 - neg_off) - 1
+    return vec::i64buf_get(&(m.sym_meta), (idx * 2) as u64)
+pub fn sym_len(m: &IrModule, neg_off: i64) -> i64:
+    let idx = (0 - neg_off) - 1
+    return vec::i64buf_get(&(m.sym_meta), (idx * 2 + 1) as u64)
+
+// ---- Stage 5 Optimizer Mutator Helpers ----
+pub fn set_inst(m: &mut IrModule, iid: i64, op: i64, res_val: i64, ty: i64, a: i64, b: i64):
+    vec::i64buf_set(&mut (m.insts), (iid * 7) as u64, op)
+    vec::i64buf_set(&mut (m.insts), (iid * 7 + 1) as u64, res_val)
+    vec::i64buf_set(&mut (m.insts), (iid * 7 + 2) as u64, ty)
+    vec::i64buf_set(&mut (m.insts), (iid * 7 + 3) as u64, a)
+    vec::i64buf_set(&mut (m.insts), (iid * 7 + 4) as u64, b)
+
+pub fn set_inst_a(m: &mut IrModule, iid: i64, a: i64):
+    vec::i64buf_set(&mut (m.insts), (iid * 7 + 3) as u64, a)
+
+pub fn set_inst_b(m: &mut IrModule, iid: i64, b: i64):
+    vec::i64buf_set(&mut (m.insts), (iid * 7 + 4) as u64, b)
+
+pub fn erase_inst(m: &mut IrModule, iid: i64):
+    vec::i64buf_set(&mut (m.insts), (iid * 7) as u64, 0)
+    vec::i64buf_set(&mut (m.insts), (iid * 7 + 1) as u64, -1)
+
+pub fn set_call_arg_val(m: &mut IrModule, idx: i64, val_id: i64):
+    vec::i64buf_set(&mut (m.call_args), idx as u64, val_id)
+
+pub fn set_edge_arg_val(m: &mut IrModule, idx: i64, val_id: i64):
+    vec::i64buf_set(&mut (m.edge_args), idx as u64, val_id)
+
+pub fn set_blk_term_a(m: &mut IrModule, bid: i64, a: i64):
+    vec::i64buf_set(&mut (m.blocks), (bid * 10 + 6) as u64, a)
+
+pub fn set_blk_term_jmp_args(m: &mut IrModule, bid: i64, arg_st: i64, arg_cnt: i64):
+    vec::i64buf_set(&mut (m.blocks), (bid * 10 + 7) as u64, arg_st)
+    vec::i64buf_set(&mut (m.blocks), (bid * 10 + 8) as u64, arg_cnt)
+
+pub fn set_br_then_args(m: &mut IrModule, bxi: i64, st: i64, cnt: i64):
+    vec::i64buf_set(&mut (m.br_extras), (bxi * 4) as u64, st)
+    vec::i64buf_set(&mut (m.br_extras), (bxi * 4 + 1) as u64, cnt)
+
+pub fn set_br_else_args(m: &mut IrModule, bxi: i64, st: i64, cnt: i64):
+    vec::i64buf_set(&mut (m.br_extras), (bxi * 4 + 2) as u64, st)
+    vec::i64buf_set(&mut (m.br_extras), (bxi * 4 + 3) as u64, cnt)
+
+pub fn append_block_param(m: &mut IrModule, fid: i64, bid: i64, ty: i64) -> i64:
+    let vid = add_val(&mut (*m), fid, ty, bid)
+    let old_st = blk_param_start(&(*m), bid)
+    let old_cnt = blk_param_count(&(*m), bid)
+    if old_cnt == 0:
+        vec::i64buf_set(&mut (m.blocks), (bid * 10 + 1) as u64, m.bparam_count)
+        vec::i64buf_push(&mut (m.bparams), vid)
+        vec::i64buf_push(&mut (m.bparams), ty)
+        m.bparam_count = m.bparam_count + 1
+        vec::i64buf_set(&mut (m.blocks), (bid * 10 + 2) as u64, 1)
+        return vid
+    if old_st + old_cnt == m.bparam_count:
+        vec::i64buf_push(&mut (m.bparams), vid)
+        vec::i64buf_push(&mut (m.bparams), ty)
+        m.bparam_count = m.bparam_count + 1
+        vec::i64buf_set(&mut (m.blocks), (bid * 10 + 2) as u64, old_cnt + 1)
+        return vid
+    let new_st = m.bparam_count
+    var i: i64 = 0
+    while i < old_cnt:
+        let pv = bparam_val(&(*m), old_st + i)
+        let pt = bparam_ty(&(*m), old_st + i)
+        vec::i64buf_push(&mut (m.bparams), pv)
+        vec::i64buf_push(&mut (m.bparams), pt)
+        m.bparam_count = m.bparam_count + 1
+        i = i + 1
+    vec::i64buf_push(&mut (m.bparams), vid)
+    vec::i64buf_push(&mut (m.bparams), ty)
+    m.bparam_count = m.bparam_count + 1
+    vec::i64buf_set(&mut (m.blocks), (bid * 10 + 1) as u64, new_st)
+    vec::i64buf_set(&mut (m.blocks), (bid * 10 + 2) as u64, old_cnt + 1)
+    return vid

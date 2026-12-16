@@ -330,3 +330,150 @@ pub fn compile_qbe_native(t: TargetID, ssa_path: *const u8, ssa_len: u64, out_pa
     vec::bytebuf_free(&mut cargs)
     vec::bytebuf_free(&mut asm_path)
     return crc
+
+pub fn compile_native_asm(t: TargetID, asm_path: *const u8, asm_len: u64, out_path: *const u8, out_len: u64) -> i32:
+    var obj_path = vec::bytebuf_new()
+    vec::bytebuf_append(&mut obj_path, out_path, out_len)
+    let o_ext = ".o"
+    vec::bytebuf_append(&mut obj_path, o_ext.as_bytes().as_ptr(), 2)
+
+    let is_macos = match t:
+        TargetID::MacOSX86_64 => true
+        _ => false
+
+    // Step 1: System assembler (as)
+    var as_args = vec::bytebuf_new()
+    if is_macos:
+        let fa = "-arch"
+        let fx = "x86_64"
+        append_arg(&mut as_args, fa.as_bytes().as_ptr(), 5)
+        append_arg(&mut as_args, fx.as_bytes().as_ptr(), 6)
+    let f_o = "-o"
+    append_arg(&mut as_args, f_o.as_bytes().as_ptr(), 2)
+    append_arg(&mut as_args, obj_path.ptr as *const u8, obj_path.len)
+    append_arg(&mut as_args, asm_path, asm_len)
+    let as_bin = "as"
+    let aeo = process::run_exec(as_bin.as_bytes().as_ptr(), 2, as_args.ptr as *const u8, as_args.len)
+    let arc = aeo.exit_code
+    if arc != 0 and aeo.out_len > 0:
+        unsafe:
+            won_rt::won_rt_write_stderr(aeo.out_ptr as *const u8, aeo.out_len)
+    process::free_exec_output(aeo)
+    vec::bytebuf_free(&mut as_args)
+    if arc != 0:
+        vec::bytebuf_free(&mut obj_path)
+        return arc
+
+    // Step 1b: Build C runtime object (std/runtime/won_rt_native.c) if present
+    var rt_obj = vec::bytebuf_new()
+    let rt_src = "std/runtime/won_rt_native.c"
+    var has_rt_obj = false
+    var rt_exists: i32 = 0
+    unsafe:
+        rt_exists = won_rt::won_rt_file_exists(rt_src.as_bytes().as_ptr(), 27)
+    if rt_exists != 0:
+        let rt_o_path = "/tmp/won_rt_native_x86_64.o"
+        vec::bytebuf_append(&mut rt_obj, rt_o_path.as_bytes().as_ptr(), 27)
+        var rto_exists: i32 = 0
+        unsafe:
+            rto_exists = won_rt::won_rt_file_exists(rt_obj.ptr as *const u8, rt_obj.len)
+        if rto_exists == 0:
+            var rc_args = vec::bytebuf_new()
+            let fc = "-c"
+            let fo2 = "-O2"
+            let finc = "-Istd/runtime"
+            append_arg(&mut rc_args, fc.as_bytes().as_ptr(), 2)
+            append_arg(&mut rc_args, fo2.as_bytes().as_ptr(), 3)
+            append_arg(&mut rc_args, finc.as_bytes().as_ptr(), 13)
+            append_arg(&mut rc_args, rt_src.as_bytes().as_ptr(), 27)
+            append_arg(&mut rc_args, f_o.as_bytes().as_ptr(), 2)
+            append_arg(&mut rc_args, rt_obj.ptr as *const u8, rt_obj.len)
+            let cc_rt = "cc"
+            let reo = process::run_exec(cc_rt.as_bytes().as_ptr(), 2, rc_args.ptr as *const u8, rc_args.len)
+            let rrc = reo.exit_code
+            process::free_exec_output(reo)
+            vec::bytebuf_free(&mut rc_args)
+            if rrc == 0:
+                has_rt_obj = true
+        else:
+            has_rt_obj = true
+
+    // Step 2: System linker
+    if is_macos:
+        var x_args = vec::bytebuf_new()
+        let xs = "--show-sdk-path"
+        append_arg(&mut x_args, xs.as_bytes().as_ptr(), 15)
+        let xbin = "xcrun"
+        let xeo = process::run_exec(xbin.as_bytes().as_ptr(), 5, x_args.ptr as *const u8, x_args.len)
+        vec::bytebuf_free(&mut x_args)
+        var sdk_len = xeo.out_len
+        while sdk_len > 0:
+            var lb: u8 = 0
+            unsafe:
+                lb = won_rt::won_rt_byte_at(xeo.out_ptr as *const u8, sdk_len - 1)
+            if lb == 10 or lb == 13 or lb == 32:
+                sdk_len = sdk_len - 1
+            else:
+                break
+
+        var ld_args = vec::bytebuf_new()
+        let fa = "-arch"
+        let fx = "x86_64"
+        let fp = "-platform_version"
+        let fm = "macos"
+        let fv = "13.0"
+        let fl = "-lSystem"
+        append_arg(&mut ld_args, fa.as_bytes().as_ptr(), 5)
+        append_arg(&mut ld_args, fx.as_bytes().as_ptr(), 6)
+        append_arg(&mut ld_args, fp.as_bytes().as_ptr(), 17)
+        append_arg(&mut ld_args, fm.as_bytes().as_ptr(), 5)
+        append_arg(&mut ld_args, fv.as_bytes().as_ptr(), 4)
+        append_arg(&mut ld_args, fv.as_bytes().as_ptr(), 4)
+        if xeo.exit_code == 0 and sdk_len > 0:
+            let fs = "-syslibroot"
+            append_arg(&mut ld_args, fs.as_bytes().as_ptr(), 11)
+            append_arg(&mut ld_args, xeo.out_ptr as *const u8, sdk_len)
+        append_arg(&mut ld_args, fl.as_bytes().as_ptr(), 8)
+        append_arg(&mut ld_args, f_o.as_bytes().as_ptr(), 2)
+        append_arg(&mut ld_args, out_path, out_len)
+        append_arg(&mut ld_args, obj_path.ptr as *const u8, obj_path.len)
+        if has_rt_obj:
+            append_arg(&mut ld_args, rt_obj.ptr as *const u8, rt_obj.len)
+        let ld_bin = "ld"
+        let leo = process::run_exec(ld_bin.as_bytes().as_ptr(), 2, ld_args.ptr as *const u8, ld_args.len)
+        let lrc = leo.exit_code
+        if lrc != 0 and leo.out_len > 0:
+            unsafe:
+                won_rt::won_rt_write_stderr(leo.out_ptr as *const u8, leo.out_len)
+        process::free_exec_output(leo)
+        process::free_exec_output(xeo)
+        vec::bytebuf_free(&mut ld_args)
+        vec::bytebuf_free(&mut rt_obj)
+        vec::bytebuf_free(&mut obj_path)
+        return lrc
+
+    var l_args = vec::bytebuf_new()
+    let fnp = "-no-pie"
+    append_arg(&mut l_args, fnp.as_bytes().as_ptr(), 7)
+    append_arg(&mut l_args, f_o.as_bytes().as_ptr(), 2)
+    append_arg(&mut l_args, out_path, out_len)
+    append_arg(&mut l_args, obj_path.ptr as *const u8, obj_path.len)
+    if has_rt_obj:
+        append_arg(&mut l_args, rt_obj.ptr as *const u8, rt_obj.len)
+    let fpth = "-pthread"
+    let fdl = "-ldl"
+    let fm_l = "-lm"
+    append_arg(&mut l_args, fpth.as_bytes().as_ptr(), 8)
+    append_arg(&mut l_args, fdl.as_bytes().as_ptr(), 4)
+    append_arg(&mut l_args, fm_l.as_bytes().as_ptr(), 3)
+    let cc = "cc"
+    let leo = process::run_exec(cc.as_bytes().as_ptr(), 2, l_args.ptr as *const u8, l_args.len)
+    let lrc = leo.exit_code
+    if lrc != 0 and leo.out_len > 0:
+        unsafe:
+            won_rt::won_rt_write_stderr(leo.out_ptr as *const u8, leo.out_len)
+    process::free_exec_output(leo)
+    vec::bytebuf_free(&mut l_args)
+    vec::bytebuf_free(&mut rt_obj)
+    vec::bytebuf_free(&mut obj_path)
+    return lrc

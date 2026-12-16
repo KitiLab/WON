@@ -1,0 +1,282 @@
+#import <won_rt.h>
+import std::collections::vec
+import compiler::wonc::codegen::native::ir
+
+// ============================================================
+// WON Native Backend: Typed SSA IR Verifier
+// ============================================================
+
+pub struct VerifyResult:
+    pub var ok: bool
+    pub var err_fn: i64
+    pub var err_bb: i64
+    pub var err_code: i64
+
+fn fail(fid: i64, bid: i64, code: i64) -> VerifyResult:
+    return VerifyResult { ok: false, err_fn: fid, err_bb: bid, err_code: code }
+
+pub fn err_message(code: i64) -> &str:
+    if code == 1:
+        return "function has no basic blocks"
+    if code == 2:
+        return "entry block parameter count/type mismatch with function signature"
+    if code == 3:
+        return "basic block missing terminator"
+    if code == 4:
+        return "jump target block out of bounds for function"
+    if code == 5:
+        return "edge argument count does not match target block parameter count"
+    if code == 6:
+        return "edge argument value out of bounds or wrong function"
+    if code == 7:
+        return "edge argument type does not match target block parameter type"
+    if code == 8:
+        return "branch condition must have type i1"
+    if code == 9:
+        return "return value type does not match function return type"
+    if code == 10:
+        return "instruction operand out of bounds or wrong function"
+    if code == 11:
+        return "binary/unary instruction operand type mismatch"
+    if code == 12:
+        return "stack slot index out of bounds or wrong function"
+    if code == 13:
+        return "call callee function index out of bounds"
+    if code == 14:
+        return "call argument count or type mismatch"
+    if code == 15:
+        return "value used before definition in same block"
+    if code == 16:
+        return "memory instruction requires ptr address operand"
+    if code == 17:
+        return "memcpy byte size must be positive and 8-byte aligned"
+    if code == 18:
+        return "string literal index out of bounds or wrong result type"
+    if code == 19:
+        return "extern C call symbol index out of bounds"
+    return "unknown IR verification failure"
+
+fn is_blk_param(m: &ir::IrModule, bid: i64, vid: i64) -> bool:
+    let ps = ir::blk_param_start(m, bid)
+    let pc = ir::blk_param_count(m, bid)
+    var i: i64 = 0
+    while i < pc:
+        if ir::bparam_val(m, ps + i) == vid:
+            return true
+        i = i + 1
+    return false
+
+fn val_valid_in_fn(m: &ir::IrModule, fid: i64, vid: i64) -> bool:
+    if vid < 0 or vid >= m.val_count:
+        return false
+    return ir::val_fn(m, vid) == fid
+
+fn check_edge(m: &ir::IrModule, fid: i64, src_bb: i64, dst_bb: i64, arg_st: i64, arg_cnt: i64) -> i64:
+    let b0 = ir::fn_blk_start(m, fid)
+    let bc = ir::fn_blk_count(m, fid)
+    if dst_bb < b0 or dst_bb >= b0 + bc:
+        return 4
+    let pcnt = ir::blk_param_count(m, dst_bb)
+    let pst = ir::blk_param_start(m, dst_bb)
+    if arg_cnt != pcnt:
+        return 5
+    var i: i64 = 0
+    while i < arg_cnt:
+        let av = ir::edge_arg_val(m, arg_st + i)
+        if not val_valid_in_fn(m, fid, av):
+            return 6
+        let expected_ty = ir::bparam_ty(m, pst + i)
+        if ir::val_ty(m, av) != expected_ty:
+            return 7
+        i = i + 1
+    return 0
+
+pub fn verify_module(m: &ir::IrModule) -> VerifyResult:
+    var fid: i64 = 0
+    while fid < m.func_count:
+        let b0 = ir::fn_blk_start(m, fid)
+        let bc = ir::fn_blk_count(m, fid)
+        if bc <= 0:
+            return fail(fid, -1, 1)
+
+        // Check entry block params match function params
+        let fpc = ir::fn_param_count(m, fid)
+        let fps = ir::fn_param_start(m, fid)
+        if ir::blk_param_count(m, b0) != fpc:
+            return fail(fid, b0, 2)
+        let eb_ps = ir::blk_param_start(m, b0)
+        var pi: i64 = 0
+        while pi < fpc:
+            if ir::bparam_ty(m, eb_ps + pi) != ir::fparam_ty(m, fps + pi):
+                return fail(fid, b0, 2)
+            pi = pi + 1
+
+        let s0 = ir::fn_slot_start(m, fid)
+        let sc = ir::fn_slot_count(m, fid)
+        let ret_ty = ir::fn_ret_ty(m, fid)
+
+        // Verify each block
+        var bi: i64 = 0
+        while bi < bc:
+            let bid = b0 + bi
+            let ist = ir::blk_inst_start(m, bid)
+            let icnt = ir::blk_inst_count(m, bid)
+            var ii: i64 = 0
+            while ii < icnt:
+                let iid = ist + ii
+                let op = ir::inst_op(m, iid)
+                let res = ir::inst_res(m, iid)
+                let ty = ir::inst_ty(m, iid)
+                let a = ir::inst_a(m, iid)
+                let b = ir::inst_b(m, iid)
+
+                if op == 0:
+                    let _nop = 0
+                elif op == ir::op_slot_load():
+                    if a < s0 or a >= s0 + sc:
+                        return fail(fid, bid, 12)
+                    if ir::slot_ty(m, a) != ty and not (ir::ty_is_float(ir::slot_ty(m, a)) and ir::ty_is_float(ty)):
+                        return fail(fid, bid, 11)
+                elif op == ir::op_slot_store():
+                    if a < s0 or a >= s0 + sc:
+                        return fail(fid, bid, 12)
+                    if not val_valid_in_fn(m, fid, b):
+                        return fail(fid, bid, 10)
+                    if ir::val_ty(m, b) != ir::slot_ty(m, a) and not (ir::ty_is_float(ir::val_ty(m, b)) and ir::ty_is_float(ir::slot_ty(m, a))):
+                        return fail(fid, bid, 11)
+                elif op == ir::op_add() or op == ir::op_sub() or op == ir::op_mul() or op == ir::op_sdiv() or op == ir::op_srem() or op == ir::op_udiv() or op == ir::op_urem() or op == ir::op_bit_and() or op == ir::op_bit_or() or op == ir::op_bit_xor() or op == ir::op_shl() or op == ir::op_ashr() or op == ir::op_shr() or op == ir::op_fadd() or op == ir::op_fsub() or op == ir::op_fmul() or op == ir::op_fdiv():
+                    if not val_valid_in_fn(m, fid, a) or not val_valid_in_fn(m, fid, b):
+                        return fail(fid, bid, 10)
+                    if ir::val_def_bb(m, a) == bid and res >= 0 and a == res:
+                        return fail(fid, bid, 15)
+                    if ir::val_def_bb(m, b) == bid and res >= 0 and b == res:
+                        return fail(fid, bid, 15)
+                    if (ir::val_ty(m, a) != ty and not (ir::ty_is_float(ir::val_ty(m, a)) and ir::ty_is_float(ty))) or (ir::val_ty(m, b) != ty and not (ir::ty_is_float(ir::val_ty(m, b)) and ir::ty_is_float(ty))):
+                        return fail(fid, bid, 11)
+                elif op == ir::op_icmp_eq() or op == ir::op_icmp_ne() or op == ir::op_icmp_slt() or op == ir::op_icmp_sle() or op == ir::op_icmp_sgt() or op == ir::op_icmp_sge() or op == ir::op_icmp_ult() or op == ir::op_icmp_ule() or op == ir::op_icmp_ugt() or op == ir::op_icmp_uge() or op == ir::op_fcmp_eq() or op == ir::op_fcmp_ne() or op == ir::op_fcmp_lt() or op == ir::op_fcmp_le() or op == ir::op_fcmp_gt() or op == ir::op_fcmp_ge():
+                    if not val_valid_in_fn(m, fid, a) or not val_valid_in_fn(m, fid, b):
+                        return fail(fid, bid, 10)
+                    if (ir::val_ty(m, a) != ir::val_ty(m, b) and not (ir::ty_is_float(ir::val_ty(m, a)) and ir::ty_is_float(ir::val_ty(m, b)))) or ty != ir::ty_i1():
+                        return fail(fid, bid, 11)
+                elif op == ir::op_neg() or op == ir::op_fneg() or op == ir::op_copy():
+                    if not val_valid_in_fn(m, fid, a):
+                        return fail(fid, bid, 10)
+                    if ir::val_ty(m, a) != ty:
+                        return fail(fid, bid, 11)
+                elif op == ir::op_log_not():
+                    if not val_valid_in_fn(m, fid, a):
+                        return fail(fid, bid, 10)
+                    if ty != ir::ty_i1():
+                        return fail(fid, bid, 11)
+                elif op == ir::op_zext() or op == ir::op_sext() or op == ir::op_trunc() or op == ir::op_int_to_f64() or op == ir::op_f64_to_int():
+                    if not val_valid_in_fn(m, fid, a):
+                        return fail(fid, bid, 10)
+                elif op == ir::op_slot_addr():
+                    if a < s0 or a >= s0 + sc:
+                        return fail(fid, bid, 12)
+                    if ty != ir::ty_ptr():
+                        return fail(fid, bid, 16)
+                elif op == ir::op_ptr_add():
+                    if not val_valid_in_fn(m, fid, a) or not val_valid_in_fn(m, fid, b):
+                        return fail(fid, bid, 10)
+                    if ir::val_ty(m, a) != ir::ty_ptr() or not ir::ty_is_int(ir::val_ty(m, b)) or ty != ir::ty_ptr():
+                        return fail(fid, bid, 16)
+                elif op == ir::op_mem_load():
+                    if not val_valid_in_fn(m, fid, a):
+                        return fail(fid, bid, 10)
+                    if ir::val_ty(m, a) != ir::ty_ptr() or ty == ir::ty_void():
+                        return fail(fid, bid, 16)
+                elif op == ir::op_mem_store():
+                    if not val_valid_in_fn(m, fid, a) or not val_valid_in_fn(m, fid, b):
+                        return fail(fid, bid, 10)
+                    if ir::val_ty(m, a) != ir::ty_ptr() or ir::val_ty(m, b) == ir::ty_void():
+                        return fail(fid, bid, 16)
+                elif op == ir::op_memcpy():
+                    if not val_valid_in_fn(m, fid, a) or not val_valid_in_fn(m, fid, b):
+                        return fail(fid, bid, 10)
+                    if ir::val_ty(m, a) != ir::ty_ptr() or ir::val_ty(m, b) != ir::ty_ptr():
+                        return fail(fid, bid, 16)
+                    let nbytes = ir::inst_extra_start(m, iid)
+                    if nbytes <= 0 or (nbytes % 8) != 0:
+                        return fail(fid, bid, 17)
+                elif op == ir::op_fn_addr():
+                    if a < 0 or a >= m.func_count or ty != ir::ty_ptr():
+                        return fail(fid, bid, 13)
+                elif op == ir::op_str_ptr():
+                    if a < 0 or a >= m.str_count or ty != ir::ty_ptr():
+                        return fail(fid, bid, 18)
+                elif op == ir::op_call_extern():
+                    if a < 0 or a >= m.ext_count:
+                        return fail(fid, bid, 19)
+                    let ex_st = ir::inst_extra_start(m, iid)
+                    let ex_cnt = ir::inst_extra_count(m, iid)
+                    var ci: i64 = 0
+                    while ci < ex_cnt:
+                        let cv = ir::call_arg_val(m, ex_st + ci)
+                        if not val_valid_in_fn(m, fid, cv):
+                            return fail(fid, bid, 10)
+                        ci = ci + 1
+                elif op == ir::op_call():
+                    let callee = a
+                    if callee < 0 or callee >= m.func_count:
+                        return fail(fid, bid, 13)
+                    let ex_st = ir::inst_extra_start(m, iid)
+                    let ex_cnt = ir::inst_extra_count(m, iid)
+                    let c_pc = ir::fn_param_count(m, callee)
+                    let c_ps = ir::fn_param_start(m, callee)
+                    if ex_cnt != c_pc:
+                        return fail(fid, bid, 14)
+                    var ci: i64 = 0
+                    while ci < ex_cnt:
+                        let cv = ir::call_arg_val(m, ex_st + ci)
+                        if not val_valid_in_fn(m, fid, cv):
+                            return fail(fid, bid, 10)
+                        let vt_c = ir::val_ty(m, cv)
+                        let pt_c = ir::fparam_ty(m, c_ps + ci)
+                        if vt_c != pt_c and (not (ir::ty_is_float(vt_c) and ir::ty_is_float(pt_c))):
+                            return fail(fid, bid, 14)
+                        ci = ci + 1
+                    let crt = ir::fn_ret_ty(m, callee)
+                    if ty != crt and (not (ir::ty_is_float(ty) and ir::ty_is_float(crt))):
+                        return fail(fid, bid, 14)
+                ii = ii + 1
+
+            // Verify terminator
+            let tk = ir::blk_term_kind(m, bid)
+            if tk == ir::term_none():
+                return fail(fid, bid, 3)
+            elif tk == ir::term_ret():
+                let rv = ir::blk_term_a(m, bid)
+                if ret_ty == ir::ty_void():
+                    if rv >= 0:
+                        return fail(fid, bid, 9)
+                else:
+                    if not val_valid_in_fn(m, fid, rv):
+                        return fail(fid, bid, 10)
+                    if ir::val_ty(m, rv) != ret_ty:
+                        return fail(fid, bid, 9)
+            elif tk == ir::term_jmp():
+                let dst = ir::blk_term_a(m, bid)
+                let ast = ir::blk_term_b(m, bid)
+                let acnt = ir::blk_term_c(m, bid)
+                let ec = check_edge(m, fid, bid, dst, ast, acnt)
+                if ec != 0:
+                    return fail(fid, bid, ec)
+            elif tk == ir::term_br():
+                let cv = ir::blk_term_a(m, bid)
+                let tbb = ir::blk_term_b(m, bid)
+                let ebb = ir::blk_term_c(m, bid)
+                let bxi = ir::blk_term_d(m, bid)
+                if not val_valid_in_fn(m, fid, cv):
+                    return fail(fid, bid, 10)
+                if ir::val_ty(m, cv) != ir::ty_i1():
+                    return fail(fid, bid, 8)
+                let ec1 = check_edge(m, fid, bid, tbb, ir::br_then_arg_start(m, bxi), ir::br_then_arg_count(m, bxi))
+                if ec1 != 0:
+                    return fail(fid, bid, ec1)
+                let ec2 = check_edge(m, fid, bid, ebb, ir::br_else_arg_start(m, bxi), ir::br_else_arg_count(m, bxi))
+                if ec2 != 0:
+                    return fail(fid, bid, ec2)
+            bi = bi + 1
+        fid = fid + 1
+    return VerifyResult { ok: true, err_fn: -1, err_bb: -1, err_code: 0 }

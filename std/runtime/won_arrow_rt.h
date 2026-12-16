@@ -1,6 +1,10 @@
 #ifndef WON_ARROW_RT_H
 #define WON_ARROW_RT_H
 
+#ifndef WON_RT_API
+#define WON_RT_API static inline
+#endif
+
 /*
  * WON v2.2 Embedded Python v2: Official Apache Arrow C Data Interface (ABI-compliant)
  * Memory-safe, reference-counted ArrowSchema + ArrowArray exchange between WON and PyArrow/Polars/DuckDB.
@@ -76,7 +80,7 @@ static void won_arrow_array_release(struct ArrowArray *a) {
     won_arrow_batch_decref(b);
 }
 
-static inline void *won_arrow_export_i64(const int64_t *src_ptr, int64_t len) {
+WON_RT_API void *won_arrow_export_i64(const int64_t *src_ptr, int64_t len) {
     if (!src_ptr || len < 0) return NULL;
     if ((uint64_t)len > (uint64_t)(SIZE_MAX / sizeof(int64_t))) return NULL;
     WonArrowBatch *b = (WonArrowBatch *)calloc(1, sizeof(WonArrowBatch));
@@ -118,7 +122,7 @@ static inline void *won_arrow_export_i64(const int64_t *src_ptr, int64_t len) {
     return (void *)b;
 }
 
-static inline void *won_arrow_export_i64_view(const int64_t *borrowed_ptr, int64_t len) {
+WON_RT_API void *won_arrow_export_i64_view(const int64_t *borrowed_ptr, int64_t len) {
     if (!borrowed_ptr || len < 0) return NULL;
     WonArrowBatch *b = (WonArrowBatch *)calloc(1, sizeof(WonArrowBatch));
     if (!b) return NULL;
@@ -151,31 +155,31 @@ static inline void *won_arrow_export_i64_view(const int64_t *borrowed_ptr, int64
     return (void *)b;
 }
 
-static inline int64_t won_arrow_batch_data_addr(const void *handle) {
+WON_RT_API int64_t won_arrow_batch_data_addr(const void *handle) {
     if (!handle) return 0;
     const WonArrowBatch *b = (const WonArrowBatch *)handle;
     return (int64_t)(uintptr_t)b->buf_ptrs[1];
 }
 
-static inline int64_t won_arrow_batch_len(const void *handle) {
+WON_RT_API int64_t won_arrow_batch_len(const void *handle) {
     if (!handle) return 0;
     const WonArrowBatch *b = (const WonArrowBatch *)handle;
     return b->array.length;
 }
 
-static inline int64_t won_arrow_batch_schema_addr(const void *handle) {
+WON_RT_API int64_t won_arrow_batch_schema_addr(const void *handle) {
     if (!handle) return 0;
     const WonArrowBatch *b = (const WonArrowBatch *)handle;
     return (int64_t)(uintptr_t)&b->schema;
 }
 
-static inline int64_t won_arrow_batch_array_addr(const void *handle) {
+WON_RT_API int64_t won_arrow_batch_array_addr(const void *handle) {
     if (!handle) return 0;
     const WonArrowBatch *b = (const WonArrowBatch *)handle;
     return (int64_t)(uintptr_t)&b->array;
 }
 
-static inline int64_t won_arrow_import_i64_sum(const void *handle) {
+WON_RT_API int64_t won_arrow_import_i64_sum(const void *handle) {
     if (!handle) return 0;
     const WonArrowBatch *b = (const WonArrowBatch *)handle;
     if (b->array.n_buffers < 2 || !b->array.buffers || !b->array.buffers[1]) return 0;
@@ -187,7 +191,7 @@ static inline int64_t won_arrow_import_i64_sum(const void *handle) {
     return (int64_t)total;
 }
 
-static inline void won_arrow_release_batch(void *handle) {
+WON_RT_API void won_arrow_release_batch(void *handle) {
     if (!handle) return;
     WonArrowBatch *b = (WonArrowBatch *)handle;
     void (*arr_rel)(struct ArrowArray *) = b->array.release;

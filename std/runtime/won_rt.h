@@ -1,6 +1,10 @@
 #ifndef WON_RUNTIME_RT_H
 #define WON_RUNTIME_RT_H
 
+#ifndef WON_RT_API
+#define WON_RT_API static inline
+#endif
+
 #ifdef __APPLE__
 #ifndef _DARWIN_C_SOURCE
 #define _DARWIN_C_SOURCE
@@ -43,14 +47,14 @@
 
 extern char **environ;
 
-static inline void *won_rt_alloc(uint64_t bytes) {
+WON_RT_API void *won_rt_alloc(uint64_t bytes) {
     if (bytes == 0) {
         return NULL;
     }
     return calloc(1, (size_t)bytes);
 }
 
-static inline void *won_rt_realloc(void *ptr, uint64_t new_bytes) {
+WON_RT_API void *won_rt_realloc(void *ptr, uint64_t new_bytes) {
     if (new_bytes == 0) {
         free(ptr);
         return NULL;
@@ -58,17 +62,17 @@ static inline void *won_rt_realloc(void *ptr, uint64_t new_bytes) {
     return realloc(ptr, (size_t)new_bytes);
 }
 
-static inline void won_rt_free(void *ptr) {
+WON_RT_API void won_rt_free(void *ptr) {
     free(ptr);
 }
 
-static inline void won_rt_memcpy(void *dst, const void *src, uint64_t n) {
+WON_RT_API void won_rt_memcpy(void *dst, const void *src, uint64_t n) {
     if (n > 0 && dst != NULL && src != NULL) {
         memcpy(dst, src, (size_t)n);
     }
 }
 
-static inline int32_t won_rt_memcmp(const void *a, const void *b, uint64_t n) {
+WON_RT_API int32_t won_rt_memcmp(const void *a, const void *b, uint64_t n) {
     if (n == 0) {
         return 0;
     }
@@ -76,33 +80,33 @@ static inline int32_t won_rt_memcmp(const void *a, const void *b, uint64_t n) {
     return r < 0 ? -1 : (r > 0 ? 1 : 0);
 }
 
-static inline uint8_t won_rt_byte_at(const uint8_t *p, uint64_t idx) {
+WON_RT_API uint8_t won_rt_byte_at(const uint8_t *p, uint64_t idx) {
     return p[idx];
 }
 
-static inline void won_rt_set_byte(uint8_t *p, uint64_t idx, uint8_t v) {
+WON_RT_API void won_rt_set_byte(uint8_t *p, uint64_t idx, uint8_t v) {
     p[idx] = v;
 }
 
-static inline int64_t won_rt_load_i64(const uint8_t *p, uint64_t idx) {
+WON_RT_API int64_t won_rt_load_i64(const uint8_t *p, uint64_t idx) {
     int64_t v = 0;
     memcpy(&v, p + (idx * 8u), sizeof(int64_t));
     return v;
 }
 
-static inline void won_rt_store_i64(uint8_t *p, uint64_t idx, int64_t v) {
+WON_RT_API void won_rt_store_i64(uint8_t *p, uint64_t idx, int64_t v) {
     memcpy(p + (idx * 8u), &v, sizeof(int64_t));
 }
 
-static inline void *won_rt_ptr_add(void *p, uint64_t offset_bytes) {
+WON_RT_API void *won_rt_ptr_add(void *p, uint64_t offset_bytes) {
     return (void *)(((uint8_t *)p) + offset_bytes);
 }
 
-static inline bool won_rt_ptr_is_null(const void *p) {
+WON_RT_API bool won_rt_ptr_is_null(const void *p) {
     return p == NULL;
 }
 
-static inline char *won_rt_cstr_dup(const uint8_t *s, uint64_t len) {
+WON_RT_API char *won_rt_cstr_dup(const uint8_t *s, uint64_t len) {
     if (len > (uint64_t)(SIZE_MAX - 1u)) {
         return NULL;
     }
@@ -117,7 +121,7 @@ static inline char *won_rt_cstr_dup(const uint8_t *s, uint64_t len) {
     return buf;
 }
 
-static inline bool won_rt_file_exists(const uint8_t *path, uint64_t path_len) {
+WON_RT_API bool won_rt_file_exists(const uint8_t *path, uint64_t path_len) {
     char *cpath = won_rt_cstr_dup(path, path_len);
     if (!cpath) {
         return false;
@@ -128,7 +132,7 @@ static inline bool won_rt_file_exists(const uint8_t *path, uint64_t path_len) {
     return rc == 0;
 }
 
-static inline int32_t won_rt_mkdir_p(const uint8_t *path, uint64_t path_len) {
+WON_RT_API int32_t won_rt_mkdir_p(const uint8_t *path, uint64_t path_len) {
     char *cpath = won_rt_cstr_dup(path, path_len);
     if (!cpath) {
         return ENOMEM;
@@ -161,7 +165,7 @@ static inline int32_t won_rt_mkdir_p(const uint8_t *path, uint64_t path_len) {
     return 0;
 }
 
-static inline uint8_t *won_rt_file_read(const uint8_t *path, uint64_t path_len, uint64_t *out_len) {
+WON_RT_API uint8_t *won_rt_file_read(const uint8_t *path, uint64_t path_len, uint64_t *out_len) {
     *out_len = 0;
     char *cpath = won_rt_cstr_dup(path, path_len);
     if (!cpath) {
@@ -194,7 +198,7 @@ static inline uint8_t *won_rt_file_read(const uint8_t *path, uint64_t path_len, 
     return buf;
 }
 
-static inline int32_t won_rt_file_write(const uint8_t *path, uint64_t path_len, const uint8_t *data, uint64_t data_len) {
+WON_RT_API int32_t won_rt_file_write(const uint8_t *path, uint64_t path_len, const uint8_t *data, uint64_t data_len) {
     char *cpath = won_rt_cstr_dup(path, path_len);
     if (!cpath) {
         return ENOMEM;
@@ -221,7 +225,7 @@ static inline int32_t won_rt_file_write(const uint8_t *path, uint64_t path_len, 
 }
 
 /* args_nul: NUL-separated argument list (excluding argv[0]), prog is argv[0]. */
-static inline uint8_t *won_rt_exec(
+WON_RT_API uint8_t *won_rt_exec(
     const uint8_t *prog, uint64_t prog_len,
     const uint8_t *args_nul, uint64_t args_len,
     uint64_t *out_len, uint64_t *out_exit
@@ -352,13 +356,13 @@ static inline uint8_t *won_rt_exec(
     return buf;
 }
 
-static inline uint64_t won_rt_now_ns(void) {
+WON_RT_API uint64_t won_rt_now_ns(void) {
     struct timespec ts;
     clock_gettime(CLOCK_MONOTONIC, &ts);
     return (uint64_t)ts.tv_sec * UINT64_C(1000000000) + (uint64_t)ts.tv_nsec;
 }
 
-static inline int32_t won_rt_argc(void) {
+WON_RT_API int32_t won_rt_argc(void) {
 #ifdef __APPLE__
     return (int32_t)(*_NSGetArgc());
 #else
@@ -378,7 +382,7 @@ static inline int32_t won_rt_argc(void) {
 #endif
 }
 
-static inline const uint8_t *won_rt_argv_ptr(int32_t idx) {
+WON_RT_API const uint8_t *won_rt_argv_ptr(int32_t idx) {
     if (idx < 0) {
         return (const uint8_t *)"";
     }
@@ -425,12 +429,12 @@ static inline const uint8_t *won_rt_argv_ptr(int32_t idx) {
 #endif
 }
 
-static inline uint64_t won_rt_argv_len(int32_t idx) {
+WON_RT_API uint64_t won_rt_argv_len(int32_t idx) {
     const char *s = (const char *)won_rt_argv_ptr(idx);
     return (uint64_t)strlen(s);
 }
 
-static inline int32_t won_rt_host_target_code(void) {
+WON_RT_API int32_t won_rt_host_target_code(void) {
 #if defined(__APPLE__) && defined(__aarch64__)
     return 3; /* macos-arm64 */
 #elif defined(__APPLE__) && defined(__x86_64__)
@@ -442,7 +446,7 @@ static inline int32_t won_rt_host_target_code(void) {
 #endif
 }
 
-static inline void won_rt_write_stdout(const uint8_t *buf, uint64_t len) {
+WON_RT_API void won_rt_write_stdout(const uint8_t *buf, uint64_t len) {
     if (buf != NULL && len > 0) {
         fwrite(buf, 1, (size_t)len, stdout);
     }
@@ -457,7 +461,7 @@ typedef struct {
     int64_t val;
 } won_rt_atomic_i64_t;
 
-static inline void *won_rt_atomic_new(int64_t init) {
+WON_RT_API void *won_rt_atomic_new(int64_t init) {
     won_rt_atomic_i64_t *a = (won_rt_atomic_i64_t *)calloc(1, sizeof(won_rt_atomic_i64_t));
     if (a) {
         __atomic_store_n(&a->val, init, __ATOMIC_SEQ_CST);
@@ -465,22 +469,22 @@ static inline void *won_rt_atomic_new(int64_t init) {
     return (void *)a;
 }
 
-static inline int64_t won_rt_atomic_load(void *p) {
+WON_RT_API int64_t won_rt_atomic_load(void *p) {
     if (!p) return 0;
     return __atomic_load_n(&((won_rt_atomic_i64_t *)p)->val, __ATOMIC_SEQ_CST);
 }
 
-static inline void won_rt_atomic_store(void *p, int64_t v) {
+WON_RT_API void won_rt_atomic_store(void *p, int64_t v) {
     if (!p) return;
     __atomic_store_n(&((won_rt_atomic_i64_t *)p)->val, v, __ATOMIC_SEQ_CST);
 }
 
-static inline int64_t won_rt_atomic_fetch_add(void *p, int64_t delta) {
+WON_RT_API int64_t won_rt_atomic_fetch_add(void *p, int64_t delta) {
     if (!p) return 0;
     return __atomic_fetch_add(&((won_rt_atomic_i64_t *)p)->val, delta, __ATOMIC_SEQ_CST);
 }
 
-static inline void won_rt_atomic_free(void *p) {
+WON_RT_API void won_rt_atomic_free(void *p) {
     free(p);
 }
 
@@ -489,7 +493,7 @@ typedef struct {
     int64_t val;
 } won_rt_mutex_i64_t;
 
-static inline void *won_rt_mutex_new(int64_t init) {
+WON_RT_API void *won_rt_mutex_new(int64_t init) {
     won_rt_mutex_i64_t *m = (won_rt_mutex_i64_t *)calloc(1, sizeof(won_rt_mutex_i64_t));
     if (m) {
         pthread_mutex_init(&m->mu, NULL);
@@ -498,7 +502,7 @@ static inline void *won_rt_mutex_new(int64_t init) {
     return (void *)m;
 }
 
-static inline int64_t won_rt_mutex_get(void *p) {
+WON_RT_API int64_t won_rt_mutex_get(void *p) {
     if (!p) return 0;
     won_rt_mutex_i64_t *m = (won_rt_mutex_i64_t *)p;
     pthread_mutex_lock(&m->mu);
@@ -507,7 +511,7 @@ static inline int64_t won_rt_mutex_get(void *p) {
     return v;
 }
 
-static inline int64_t won_rt_mutex_add(void *p, int64_t delta) {
+WON_RT_API int64_t won_rt_mutex_add(void *p, int64_t delta) {
     if (!p) return 0;
     won_rt_mutex_i64_t *m = (won_rt_mutex_i64_t *)p;
     pthread_mutex_lock(&m->mu);
@@ -517,7 +521,7 @@ static inline int64_t won_rt_mutex_add(void *p, int64_t delta) {
     return v;
 }
 
-static inline void won_rt_mutex_free(void *p) {
+WON_RT_API void won_rt_mutex_free(void *p) {
     if (!p) return;
     won_rt_mutex_i64_t *m = (won_rt_mutex_i64_t *)p;
     pthread_mutex_destroy(&m->mu);
@@ -536,7 +540,7 @@ typedef struct {
     bool closed;
 } won_rt_chan_i64_t;
 
-static inline void *won_rt_chan_new(uint64_t cap) {
+WON_RT_API void *won_rt_chan_new(uint64_t cap) {
     if (cap == 0) cap = 1;
     won_rt_chan_i64_t *c = (won_rt_chan_i64_t *)calloc(1, sizeof(won_rt_chan_i64_t));
     if (!c) return NULL;
@@ -552,7 +556,7 @@ static inline void *won_rt_chan_new(uint64_t cap) {
     return (void *)c;
 }
 
-static inline bool won_rt_chan_send(void *p, int64_t v) {
+WON_RT_API bool won_rt_chan_send(void *p, int64_t v) {
     if (!p) return false;
     won_rt_chan_i64_t *c = (won_rt_chan_i64_t *)p;
     pthread_mutex_lock(&c->mu);
@@ -571,7 +575,7 @@ static inline bool won_rt_chan_send(void *p, int64_t v) {
     return true;
 }
 
-static inline bool won_rt_chan_recv(void *p, int64_t *out) {
+WON_RT_API bool won_rt_chan_recv(void *p, int64_t *out) {
     if (!p) return false;
     won_rt_chan_i64_t *c = (won_rt_chan_i64_t *)p;
     pthread_mutex_lock(&c->mu);
@@ -591,7 +595,7 @@ static inline bool won_rt_chan_recv(void *p, int64_t *out) {
     return true;
 }
 
-static inline void won_rt_chan_close(void *p) {
+WON_RT_API void won_rt_chan_close(void *p) {
     if (!p) return;
     won_rt_chan_i64_t *c = (won_rt_chan_i64_t *)p;
     pthread_mutex_lock(&c->mu);
@@ -601,7 +605,7 @@ static inline void won_rt_chan_close(void *p) {
     pthread_mutex_unlock(&c->mu);
 }
 
-static inline void won_rt_chan_free(void *p) {
+WON_RT_API void won_rt_chan_free(void *p) {
     if (!p) return;
     won_rt_chan_i64_t *c = (won_rt_chan_i64_t *)p;
     pthread_mutex_destroy(&c->mu);
@@ -623,7 +627,7 @@ typedef struct {
     int64_t result;
 } won_rt_task_t;
 
-static inline void *won_rt_task_trampoline(void *raw) {
+WON_RT_API void *won_rt_task_trampoline(void *raw) {
     won_rt_task_t *t = (won_rt_task_t *)raw;
     if (t->ptr_fn) {
         t->ptr_fn(t->ptr_arg);
@@ -634,7 +638,7 @@ static inline void *won_rt_task_trampoline(void *raw) {
     return NULL;
 }
 
-static inline void *won_rt_spawn_ptr(won_rt_ptr_worker_fn fn, void *arg) {
+WON_RT_API void *won_rt_spawn_ptr(won_rt_ptr_worker_fn fn, void *arg) {
     won_rt_task_t *t = (won_rt_task_t *)calloc(1, sizeof(won_rt_task_t));
     if (!t) return NULL;
     t->ptr_fn = fn;
@@ -646,7 +650,7 @@ static inline void *won_rt_spawn_ptr(won_rt_ptr_worker_fn fn, void *arg) {
     return (void *)t;
 }
 
-static inline void *won_rt_spawn(won_rt_worker_fn fn, int64_t arg) {
+WON_RT_API void *won_rt_spawn(won_rt_worker_fn fn, int64_t arg) {
     won_rt_task_t *t = (won_rt_task_t *)calloc(1, sizeof(won_rt_task_t));
     if (!t) return NULL;
     t->fn = fn;
@@ -658,7 +662,7 @@ static inline void *won_rt_spawn(won_rt_worker_fn fn, int64_t arg) {
     return (void *)t;
 }
 
-static inline int64_t won_rt_join(void *raw) {
+WON_RT_API int64_t won_rt_join(void *raw) {
     if (!raw) return 0;
     won_rt_task_t *t = (won_rt_task_t *)raw;
     pthread_join(t->tid, NULL);
@@ -673,11 +677,11 @@ typedef struct {
     uint64_t cap;
 } won_rt_scope_t;
 
-static inline void *won_rt_scope_new(void) {
+WON_RT_API void *won_rt_scope_new(void) {
     return calloc(1, sizeof(won_rt_scope_t));
 }
 
-static inline bool won_rt_scope_spawn(void *raw, won_rt_worker_fn fn, int64_t arg) {
+WON_RT_API bool won_rt_scope_spawn(void *raw, won_rt_worker_fn fn, int64_t arg) {
     if (!raw) return false;
     won_rt_scope_t *s = (won_rt_scope_t *)raw;
     won_rt_task_t *t = (won_rt_task_t *)won_rt_spawn(fn, arg);
@@ -696,7 +700,7 @@ static inline bool won_rt_scope_spawn(void *raw, won_rt_worker_fn fn, int64_t ar
     return true;
 }
 
-static inline bool won_rt_scope_spawn_ptr(void *raw, won_rt_ptr_worker_fn fn, void *arg) {
+WON_RT_API bool won_rt_scope_spawn_ptr(void *raw, won_rt_ptr_worker_fn fn, void *arg) {
     if (!raw) return false;
     won_rt_scope_t *s = (won_rt_scope_t *)raw;
     won_rt_task_t *t = (won_rt_task_t *)won_rt_spawn_ptr(fn, arg);
@@ -715,7 +719,7 @@ static inline bool won_rt_scope_spawn_ptr(void *raw, won_rt_ptr_worker_fn fn, vo
     return true;
 }
 
-static inline int64_t won_rt_scope_join_all(void *raw) {
+WON_RT_API int64_t won_rt_scope_join_all(void *raw) {
     if (!raw) return 0;
     won_rt_scope_t *s = (won_rt_scope_t *)raw;
     int64_t sum = 0;
@@ -727,7 +731,7 @@ static inline int64_t won_rt_scope_join_all(void *raw) {
     return sum;
 }
 
-static inline uint8_t *won_rt_getenv(const uint8_t *name, uint64_t name_len, uint64_t *out_len) {
+WON_RT_API uint8_t *won_rt_getenv(const uint8_t *name, uint64_t name_len, uint64_t *out_len) {
     if (out_len) *out_len = 0;
     char *cname = won_rt_cstr_dup(name, name_len);
     if (!cname) return NULL;
@@ -742,7 +746,7 @@ static inline uint8_t *won_rt_getenv(const uint8_t *name, uint64_t name_len, uin
     return buf;
 }
 
-static inline uint8_t *won_rt_getcwd(uint64_t *out_len) {
+WON_RT_API uint8_t *won_rt_getcwd(uint64_t *out_len) {
     if (out_len) *out_len = 0;
     char tmp[4096];
     if (!getcwd(tmp, sizeof(tmp))) return NULL;
@@ -754,7 +758,7 @@ static inline uint8_t *won_rt_getcwd(uint64_t *out_len) {
     return buf;
 }
 
-static inline int32_t won_rt_tcp_listen(int32_t port, int32_t *out_port) {
+WON_RT_API int32_t won_rt_tcp_listen(int32_t port, int32_t *out_port) {
     int fd = socket(AF_INET, SOCK_STREAM, 0);
     if (fd < 0) return -1;
     int opt = 1;
@@ -781,12 +785,12 @@ static inline int32_t won_rt_tcp_listen(int32_t port, int32_t *out_port) {
     return fd;
 }
 
-static inline int32_t won_rt_tcp_accept(int32_t listen_fd) {
+WON_RT_API int32_t won_rt_tcp_accept(int32_t listen_fd) {
     if (listen_fd < 0) return -1;
     return accept(listen_fd, NULL, NULL);
 }
 
-static inline int32_t won_rt_tcp_connect(int32_t port) {
+WON_RT_API int32_t won_rt_tcp_connect(int32_t port) {
     int fd = socket(AF_INET, SOCK_STREAM, 0);
     if (fd < 0) return -1;
     struct sockaddr_in addr;
@@ -801,17 +805,17 @@ static inline int32_t won_rt_tcp_connect(int32_t port) {
     return fd;
 }
 
-static inline int64_t won_rt_tcp_send(int32_t fd, const uint8_t *buf, uint64_t len) {
+WON_RT_API int64_t won_rt_tcp_send(int32_t fd, const uint8_t *buf, uint64_t len) {
     if (fd < 0 || !buf) return -1;
     return (int64_t)send(fd, buf, (size_t)len, 0);
 }
 
-static inline int64_t won_rt_tcp_recv(int32_t fd, uint8_t *buf, uint64_t cap) {
+WON_RT_API int64_t won_rt_tcp_recv(int32_t fd, uint8_t *buf, uint64_t cap) {
     if (fd < 0 || !buf || cap == 0) return -1;
     return (int64_t)recv(fd, buf, (size_t)cap, 0);
 }
 
-static inline void won_rt_tcp_close(int32_t fd) {
+WON_RT_API void won_rt_tcp_close(int32_t fd) {
     if (fd >= 0) close(fd);
 }
 
@@ -820,12 +824,12 @@ static inline void won_rt_tcp_close(int32_t fd) {
  * Phase 4 Runtime: OS Process Hardening & Sandboxing (Linux prctl/rlimit, macOS rlimit)
  * ============================================================================ */
 
-static inline int *won_rt_sandbox_state_ptr(void) {
+WON_RT_API int *won_rt_sandbox_state_ptr(void) {
     static int hardened = 0;
     return &hardened;
 }
 
-static inline bool won_rt_sandbox_no_new_privs(void) {
+WON_RT_API bool won_rt_sandbox_no_new_privs(void) {
 #if defined(__linux__) && defined(PR_SET_NO_NEW_PRIVS)
     if (prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) == 0) {
         __atomic_store_n(won_rt_sandbox_state_ptr(), 1, __ATOMIC_RELEASE);
@@ -844,7 +848,7 @@ static inline bool won_rt_sandbox_no_new_privs(void) {
 #endif
 }
 
-static inline bool won_rt_sandbox_harden_process(void) {
+WON_RT_API bool won_rt_sandbox_harden_process(void) {
     bool ok = won_rt_sandbox_no_new_privs();
     struct rlimit rl;
     rl.rlim_cur = 0;
@@ -857,11 +861,11 @@ static inline bool won_rt_sandbox_harden_process(void) {
     return ok;
 }
 
-static inline bool won_rt_sandbox_is_hardened(void) {
+WON_RT_API bool won_rt_sandbox_is_hardened(void) {
     return __atomic_load_n(won_rt_sandbox_state_ptr(), __ATOMIC_ACQUIRE) != 0;
 }
 
-static inline int32_t won_rt_sandbox_backend_code(void) {
+WON_RT_API int32_t won_rt_sandbox_backend_code(void) {
 #if defined(__linux__) && defined(PR_SET_NO_NEW_PRIVS)
     return 1; /* linux-prctl-rlimit */
 #elif defined(__APPLE__)
@@ -872,7 +876,7 @@ static inline int32_t won_rt_sandbox_backend_code(void) {
 }
 
 /* v1.1 Ergonomics: stdin line reader & numeric string formatting/parsing */
-static inline uint8_t *won_rt_read_stdin_line(uint64_t *out_len) {
+WON_RT_API uint8_t *won_rt_read_stdin_line(uint64_t *out_len) {
     if (out_len) *out_len = 0;
     size_t cap = 128;
     size_t len = 0;
@@ -901,7 +905,7 @@ static inline uint8_t *won_rt_read_stdin_line(uint64_t *out_len) {
     return buf;
 }
 
-static inline uint8_t *won_rt_read_stdin_exact(uint64_t n, uint64_t *out_len) {
+WON_RT_API uint8_t *won_rt_read_stdin_exact(uint64_t n, uint64_t *out_len) {
     if (out_len) *out_len = 0;
     if (n > (uint64_t)(SIZE_MAX - 1u)) return NULL;
     uint8_t *buf = (uint8_t *)malloc((size_t)n + 1u);
@@ -915,7 +919,7 @@ static inline uint8_t *won_rt_read_stdin_exact(uint64_t n, uint64_t *out_len) {
     return buf;
 }
 
-static inline uint64_t won_rt_i64_to_str(int64_t v, uint8_t *buf, uint64_t cap) {
+WON_RT_API uint64_t won_rt_i64_to_str(int64_t v, uint8_t *buf, uint64_t cap) {
     if (!buf || cap == 0) return 0;
     int n = snprintf((char *)buf, (size_t)cap, "%lld", (long long)v);
     if (n < 0) return 0;
@@ -923,7 +927,7 @@ static inline uint64_t won_rt_i64_to_str(int64_t v, uint8_t *buf, uint64_t cap) 
     return (uint64_t)n;
 }
 
-static inline uint64_t won_rt_f64_to_str(double v, uint8_t *buf, uint64_t cap) {
+WON_RT_API uint64_t won_rt_f64_to_str(double v, uint8_t *buf, uint64_t cap) {
     if (!buf || cap == 0) return 0;
     int n = snprintf((char *)buf, (size_t)cap, "%g", v);
     if (n < 0) return 0;
@@ -931,7 +935,7 @@ static inline uint64_t won_rt_f64_to_str(double v, uint8_t *buf, uint64_t cap) {
     return (uint64_t)n;
 }
 
-static inline bool won_rt_parse_i64(const uint8_t *p, uint64_t len, int64_t *out) {
+WON_RT_API bool won_rt_parse_i64(const uint8_t *p, uint64_t len, int64_t *out) {
     if (!p || len == 0 || len > 63 || !out) return false;
     char tmp[64];
     memcpy(tmp, p, (size_t)len);
@@ -944,7 +948,7 @@ static inline bool won_rt_parse_i64(const uint8_t *p, uint64_t len, int64_t *out
     return true;
 }
 
-static inline bool won_rt_parse_f64(const uint8_t *p, uint64_t len, double *out) {
+WON_RT_API bool won_rt_parse_f64(const uint8_t *p, uint64_t len, double *out) {
     if (!p || len == 0 || len > 127 || !out) return false;
     char tmp[128];
     memcpy(tmp, p, (size_t)len);
@@ -959,13 +963,13 @@ static inline bool won_rt_parse_f64(const uint8_t *p, uint64_t len, double *out)
 
 
 /* v1.2 Generics Runtime: Raw Mutex/Condvar, Atomic Arc Refcount, Generic Hashing */
-static inline uint64_t won_rt_hash_u64(uint64_t x) {
+WON_RT_API uint64_t won_rt_hash_u64(uint64_t x) {
     x = (x ^ (x >> 30)) * UINT64_C(0xbf58476d1ce4e5b9);
     x = (x ^ (x >> 27)) * UINT64_C(0x94d049bb133111eb);
     return x ^ (x >> 31);
 }
 
-static inline uint64_t won_rt_hash_bytes(const uint8_t *p, uint64_t len) {
+WON_RT_API uint64_t won_rt_hash_bytes(const uint8_t *p, uint64_t len) {
     uint64_t h = UINT64_C(14695981039346656037);
     for (uint64_t i = 0; i < len; i++) {
         h ^= (uint64_t)p[i];
@@ -974,61 +978,61 @@ static inline uint64_t won_rt_hash_bytes(const uint8_t *p, uint64_t len) {
     return h;
 }
 
-static inline void *won_rt_raw_mutex_new(void) {
+WON_RT_API void *won_rt_raw_mutex_new(void) {
     pthread_mutex_t *m = (pthread_mutex_t *)calloc(1, sizeof(pthread_mutex_t));
     if (!m) return NULL;
     pthread_mutex_init(m, NULL);
     return (void *)m;
 }
 
-static inline void won_rt_raw_mutex_lock(void *raw) {
+WON_RT_API void won_rt_raw_mutex_lock(void *raw) {
     if (raw) pthread_mutex_lock((pthread_mutex_t *)raw);
 }
 
-static inline void won_rt_raw_mutex_unlock(void *raw) {
+WON_RT_API void won_rt_raw_mutex_unlock(void *raw) {
     if (raw) pthread_mutex_unlock((pthread_mutex_t *)raw);
 }
 
-static inline void won_rt_raw_mutex_free(void *raw) {
+WON_RT_API void won_rt_raw_mutex_free(void *raw) {
     if (!raw) return;
     pthread_mutex_destroy((pthread_mutex_t *)raw);
     free(raw);
 }
 
-static inline void *won_rt_raw_cond_new(void) {
+WON_RT_API void *won_rt_raw_cond_new(void) {
     pthread_cond_t *c = (pthread_cond_t *)calloc(1, sizeof(pthread_cond_t));
     if (!c) return NULL;
     pthread_cond_init(c, NULL);
     return (void *)c;
 }
 
-static inline void won_rt_raw_cond_wait(void *c, void *m) {
+WON_RT_API void won_rt_raw_cond_wait(void *c, void *m) {
     if (c && m) pthread_cond_wait((pthread_cond_t *)c, (pthread_mutex_t *)m);
 }
 
-static inline void won_rt_raw_cond_signal(void *c) {
+WON_RT_API void won_rt_raw_cond_signal(void *c) {
     if (c) pthread_cond_signal((pthread_cond_t *)c);
 }
 
-static inline void won_rt_raw_cond_broadcast(void *c) {
+WON_RT_API void won_rt_raw_cond_broadcast(void *c) {
     if (c) pthread_cond_broadcast((pthread_cond_t *)c);
 }
 
-static inline void won_rt_raw_cond_free(void *c) {
+WON_RT_API void won_rt_raw_cond_free(void *c) {
     if (!c) return;
     pthread_cond_destroy((pthread_cond_t *)c);
     free(c);
 }
 
-static inline uint64_t won_rt_arc_inc(uint64_t *rc) {
+WON_RT_API uint64_t won_rt_arc_inc(uint64_t *rc) {
     return __atomic_fetch_add(rc, UINT64_C(1), __ATOMIC_RELAXED);
 }
 
-static inline uint64_t won_rt_arc_dec(uint64_t *rc) {
+WON_RT_API uint64_t won_rt_arc_dec(uint64_t *rc) {
     return __atomic_fetch_sub(rc, UINT64_C(1), __ATOMIC_ACQ_REL);
 }
 
-static inline uint64_t won_rt_arc_load(const uint64_t *rc) {
+WON_RT_API uint64_t won_rt_arc_load(const uint64_t *rc) {
     return __atomic_load_n(rc, __ATOMIC_ACQUIRE);
 }
 
@@ -1037,32 +1041,32 @@ static inline uint64_t won_rt_arc_load(const uint64_t *rc) {
  * v1.3 Runtime: Time, Rand (CSPRNG), Extended Filesystem, DNS/TCP/UDP Sockets
  * ============================================================================ */
 
-static inline int64_t won_rt_time_unix_ms(void) {
+WON_RT_API int64_t won_rt_time_unix_ms(void) {
     struct timespec ts;
     if (clock_gettime(CLOCK_REALTIME, &ts) != 0) return 0;
     return (int64_t)ts.tv_sec * INT64_C(1000) + (int64_t)(ts.tv_nsec / 1000000L);
 }
 
-static inline int64_t won_rt_time_unix_ns(void) {
+WON_RT_API int64_t won_rt_time_unix_ns(void) {
     struct timespec ts;
     if (clock_gettime(CLOCK_REALTIME, &ts) != 0) return 0;
     return (int64_t)ts.tv_sec * INT64_C(1000000000) + (int64_t)ts.tv_nsec;
 }
 
-static inline int64_t won_rt_time_monotonic_ns(void) {
+WON_RT_API int64_t won_rt_time_monotonic_ns(void) {
     struct timespec ts;
     if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0) return 0;
     return (int64_t)ts.tv_sec * INT64_C(1000000000) + (int64_t)ts.tv_nsec;
 }
 
-static inline void won_rt_time_sleep_ms(uint64_t ms) {
+WON_RT_API void won_rt_time_sleep_ms(uint64_t ms) {
     struct timespec req;
     req.tv_sec = (time_t)(ms / 1000ULL);
     req.tv_nsec = (long)((ms % 1000ULL) * 1000000ULL);
     while (nanosleep(&req, &req) == -1 && errno == EINTR) {}
 }
 
-static inline bool won_rt_rand_os_bytes(uint8_t *buf, uint64_t len) {
+WON_RT_API bool won_rt_rand_os_bytes(uint8_t *buf, uint64_t len) {
     if (!buf && len > 0) return false;
     if (len == 0) return true;
     int fd = open("/dev/urandom", O_RDONLY);
@@ -1081,7 +1085,7 @@ static inline bool won_rt_rand_os_bytes(uint8_t *buf, uint64_t len) {
     return true;
 }
 
-static inline bool won_rt_rand_os_u64(uint64_t *out) {
+WON_RT_API bool won_rt_rand_os_u64(uint64_t *out) {
     if (!out) return false;
     uint64_t v = 0;
     if (!won_rt_rand_os_bytes((uint8_t *)&v, sizeof(v))) return false;
@@ -1089,7 +1093,7 @@ static inline bool won_rt_rand_os_u64(uint64_t *out) {
     return true;
 }
 
-static inline bool won_rt_fs_is_file(const uint8_t *path, uint64_t plen) {
+WON_RT_API bool won_rt_fs_is_file(const uint8_t *path, uint64_t plen) {
     char *cp = won_rt_cstr_dup(path, plen);
     if (!cp) return false;
     struct stat st;
@@ -1098,7 +1102,7 @@ static inline bool won_rt_fs_is_file(const uint8_t *path, uint64_t plen) {
     return ok;
 }
 
-static inline bool won_rt_fs_is_dir(const uint8_t *path, uint64_t plen) {
+WON_RT_API bool won_rt_fs_is_dir(const uint8_t *path, uint64_t plen) {
     char *cp = won_rt_cstr_dup(path, plen);
     if (!cp) return false;
     struct stat st;
@@ -1107,7 +1111,7 @@ static inline bool won_rt_fs_is_dir(const uint8_t *path, uint64_t plen) {
     return ok;
 }
 
-static inline int64_t won_rt_fs_file_size(const uint8_t *path, uint64_t plen) {
+WON_RT_API int64_t won_rt_fs_file_size(const uint8_t *path, uint64_t plen) {
     char *cp = won_rt_cstr_dup(path, plen);
     if (!cp) return -1;
     struct stat st;
@@ -1116,7 +1120,7 @@ static inline int64_t won_rt_fs_file_size(const uint8_t *path, uint64_t plen) {
     return sz;
 }
 
-static inline int32_t won_rt_fs_remove(const uint8_t *path, uint64_t plen) {
+WON_RT_API int32_t won_rt_fs_remove(const uint8_t *path, uint64_t plen) {
     char *cp = won_rt_cstr_dup(path, plen);
     if (!cp) return -1;
     int rc = unlink(cp);
@@ -1125,7 +1129,7 @@ static inline int32_t won_rt_fs_remove(const uint8_t *path, uint64_t plen) {
     return rc == 0 ? 0 : -1;
 }
 
-static inline int32_t won_rt_fs_rename(const uint8_t *oldp, uint64_t olen, const uint8_t *newp, uint64_t nlen) {
+WON_RT_API int32_t won_rt_fs_rename(const uint8_t *oldp, uint64_t olen, const uint8_t *newp, uint64_t nlen) {
     char *co = won_rt_cstr_dup(oldp, olen);
     char *cn = won_rt_cstr_dup(newp, nlen);
     if (!co || !cn) {
@@ -1139,7 +1143,7 @@ static inline int32_t won_rt_fs_rename(const uint8_t *oldp, uint64_t olen, const
     return rc == 0 ? 0 : -1;
 }
 
-static inline int32_t won_rt_fs_append(const uint8_t *path, uint64_t plen, const uint8_t *data, uint64_t dlen) {
+WON_RT_API int32_t won_rt_fs_append(const uint8_t *path, uint64_t plen, const uint8_t *data, uint64_t dlen) {
     char *cp = won_rt_cstr_dup(path, plen);
     if (!cp) return -1;
     FILE *fp = fopen(cp, "ab");
@@ -1150,13 +1154,13 @@ static inline int32_t won_rt_fs_append(const uint8_t *path, uint64_t plen, const
     return (w == (size_t)dlen && rc == 0) ? 0 : -1;
 }
 
-static inline int won_rt_cstr_cmp(const void *a, const void *b) {
+WON_RT_API int won_rt_cstr_cmp(const void *a, const void *b) {
     const char *sa = *(const char *const *)a;
     const char *sb = *(const char *const *)b;
     return strcmp(sa, sb);
 }
 
-static inline uint8_t *won_rt_fs_list_dir(const uint8_t *path, uint64_t plen, uint64_t *out_len) {
+WON_RT_API uint8_t *won_rt_fs_list_dir(const uint8_t *path, uint64_t plen, uint64_t *out_len) {
     if (out_len) *out_len = 0;
     char *cp = won_rt_cstr_dup(path, plen);
     if (!cp) return NULL;
@@ -1221,7 +1225,7 @@ static inline uint8_t *won_rt_fs_list_dir(const uint8_t *path, uint64_t plen, ui
     return buf;
 }
 
-static inline uint8_t *won_rt_fs_temp_path(const uint8_t *prefix, uint64_t plen, uint64_t *out_len) {
+WON_RT_API uint8_t *won_rt_fs_temp_path(const uint8_t *prefix, uint64_t plen, uint64_t *out_len) {
     if (out_len) *out_len = 0;
     const char *base_tmp = getenv("TMPDIR");
     if (!base_tmp || base_tmp[0] == '\0') base_tmp = "/tmp";
@@ -1268,7 +1272,7 @@ static inline uint8_t *won_rt_fs_temp_path(const uint8_t *prefix, uint64_t plen,
     return buf;
 }
 
-static inline int32_t won_rt_tcp_set_timeout(int32_t fd, int32_t read_ms, int32_t write_ms) {
+WON_RT_API int32_t won_rt_tcp_set_timeout(int32_t fd, int32_t read_ms, int32_t write_ms) {
     if (fd < 0) return -1;
     if (read_ms >= 0) {
         struct timeval tv;
@@ -1285,7 +1289,7 @@ static inline int32_t won_rt_tcp_set_timeout(int32_t fd, int32_t read_ms, int32_
     return 0;
 }
 
-static inline uint8_t *won_rt_dns_resolve(const uint8_t *host, uint64_t hlen, uint64_t *out_len) {
+WON_RT_API uint8_t *won_rt_dns_resolve(const uint8_t *host, uint64_t hlen, uint64_t *out_len) {
     if (out_len) *out_len = 0;
     char *ch = won_rt_cstr_dup(host, hlen);
     if (!ch) return NULL;
@@ -1323,7 +1327,7 @@ static inline uint8_t *won_rt_dns_resolve(const uint8_t *host, uint64_t hlen, ui
     return buf;
 }
 
-static inline int32_t won_rt_tcp_listen_host(const uint8_t *host, uint64_t hlen, int32_t port, int32_t *out_port) {
+WON_RT_API int32_t won_rt_tcp_listen_host(const uint8_t *host, uint64_t hlen, int32_t port, int32_t *out_port) {
     char *ch = won_rt_cstr_dup(host, hlen);
     if (!ch) return -1;
     char pstr[16];
@@ -1360,7 +1364,7 @@ static inline int32_t won_rt_tcp_listen_host(const uint8_t *host, uint64_t hlen,
     return fd;
 }
 
-static inline int32_t won_rt_tcp_connect_host(const uint8_t *host, uint64_t hlen, int32_t port, int32_t timeout_ms) {
+WON_RT_API int32_t won_rt_tcp_connect_host(const uint8_t *host, uint64_t hlen, int32_t port, int32_t timeout_ms) {
     char *ch = won_rt_cstr_dup(host, hlen);
     if (!ch) return -1;
     char pstr[16];
@@ -1386,7 +1390,7 @@ static inline int32_t won_rt_tcp_connect_host(const uint8_t *host, uint64_t hlen
     return fd;
 }
 
-static inline int32_t won_rt_udp_bind(const uint8_t *host, uint64_t hlen, int32_t port, int32_t *out_port) {
+WON_RT_API int32_t won_rt_udp_bind(const uint8_t *host, uint64_t hlen, int32_t port, int32_t *out_port) {
     char *ch = won_rt_cstr_dup(host, hlen);
     if (!ch) return -1;
     char pstr[16];
@@ -1421,7 +1425,7 @@ static inline int32_t won_rt_udp_bind(const uint8_t *host, uint64_t hlen, int32_
     return fd;
 }
 
-static inline int64_t won_rt_udp_send_to(int32_t fd, const uint8_t *host, uint64_t hlen, int32_t port, const uint8_t *buf, uint64_t len) {
+WON_RT_API int64_t won_rt_udp_send_to(int32_t fd, const uint8_t *host, uint64_t hlen, int32_t port, const uint8_t *buf, uint64_t len) {
     if (fd < 0 || !buf) return -1;
     char *ch = won_rt_cstr_dup(host, hlen);
     if (!ch) return -1;
@@ -1446,7 +1450,7 @@ static inline int64_t won_rt_udp_send_to(int32_t fd, const uint8_t *host, uint64
     return (int64_t)sendto(fd, buf, (size_t)len, 0, (struct sockaddr *)&addr, sizeof(addr));
 }
 
-static inline int64_t won_rt_udp_recv_from(int32_t fd, uint8_t *buf, uint64_t cap, int32_t *out_port) {
+WON_RT_API int64_t won_rt_udp_recv_from(int32_t fd, uint8_t *buf, uint64_t cap, int32_t *out_port) {
     if (fd < 0 || !buf || cap == 0) return -1;
     struct sockaddr_in addr;
     socklen_t alen = sizeof(addr);
@@ -1457,14 +1461,14 @@ static inline int64_t won_rt_udp_recv_from(int32_t fd, uint8_t *buf, uint64_t ca
 
 /* ==================== v2.1 SIMD & Multi-Core Parallel Runtime Helpers ==================== */
 
-static inline void *won_rt_malloc_uninit(uint64_t bytes) {
+WON_RT_API void *won_rt_malloc_uninit(uint64_t bytes) {
     if (bytes == 0) {
         return NULL;
     }
     return malloc((size_t)bytes);
 }
 
-static inline uint64_t won_rt_cpu_count(void) {
+WON_RT_API uint64_t won_rt_cpu_count(void) {
 #if defined(_SC_NPROCESSORS_ONLN)
     long n = sysconf(_SC_NPROCESSORS_ONLN);
 #elif defined(__APPLE__)
@@ -1477,7 +1481,7 @@ static inline uint64_t won_rt_cpu_count(void) {
     return (uint64_t)n;
 }
 
-static inline void won_rt_fill_iota_i64(uint8_t *p, uint64_t n) {
+WON_RT_API void won_rt_fill_iota_i64(uint8_t *p, uint64_t n) {
     if (!p || n == 0) return;
     int64_t * restrict a = (int64_t *)p;
     for (uint64_t i = 0; i < n; i++) {
@@ -1485,7 +1489,7 @@ static inline void won_rt_fill_iota_i64(uint8_t *p, uint64_t n) {
     }
 }
 
-static inline int64_t won_rt_sum_i64(const uint8_t *p, uint64_t n) {
+WON_RT_API int64_t won_rt_sum_i64(const uint8_t *p, uint64_t n) {
     if (!p || n == 0) return 0;
     const int64_t * restrict a = (const int64_t *)p;
     uint64_t s0 = 0, s1 = 0, s2 = 0, s3 = 0;
@@ -1504,7 +1508,7 @@ static inline int64_t won_rt_sum_i64(const uint8_t *p, uint64_t n) {
     return (int64_t)sum;
 }
 
-static inline int64_t won_rt_dot_i64(const uint8_t *a_p, const uint8_t *b_p, uint64_t n) {
+WON_RT_API int64_t won_rt_dot_i64(const uint8_t *a_p, const uint8_t *b_p, uint64_t n) {
     if (!a_p || !b_p || n == 0) return 0;
     const int64_t * restrict a = (const int64_t *)a_p;
     const int64_t * restrict b = (const int64_t *)b_p;
@@ -1551,14 +1555,14 @@ static void *won_rt_par_worker(void *arg) {
     return NULL;
 }
 
-static inline uint64_t won_rt_clamp_threads(uint64_t threads) {
+WON_RT_API uint64_t won_rt_clamp_threads(uint64_t threads) {
     if (threads == 0) threads = won_rt_cpu_count();
     if (threads < 1) return 1u;
     if (threads > 64) return 64u;
     return threads;
 }
 
-static inline int64_t won_rt_par_sum_i64(const uint8_t *p, uint64_t n, uint64_t threads) {
+WON_RT_API int64_t won_rt_par_sum_i64(const uint8_t *p, uint64_t n, uint64_t threads) {
     if (!p || n == 0) return 0;
     uint64_t nt = won_rt_clamp_threads(threads);
     if (nt <= 1 || n < 65536ULL) return won_rt_sum_i64(p, n);
@@ -1592,7 +1596,7 @@ static inline int64_t won_rt_par_sum_i64(const uint8_t *p, uint64_t n, uint64_t 
     return (int64_t)total;
 }
 
-static inline int64_t won_rt_par_dot_i64(const uint8_t *a_p, const uint8_t *b_p, uint64_t n, uint64_t threads) {
+WON_RT_API int64_t won_rt_par_dot_i64(const uint8_t *a_p, const uint8_t *b_p, uint64_t n, uint64_t threads) {
     if (!a_p || !b_p || n == 0) return 0;
     uint64_t nt = won_rt_clamp_threads(threads);
     if (nt <= 1 || n < 65536ULL) return won_rt_dot_i64(a_p, b_p, n);
@@ -1626,7 +1630,7 @@ static inline int64_t won_rt_par_dot_i64(const uint8_t *a_p, const uint8_t *b_p,
     return (int64_t)total;
 }
 
-static inline uint64_t won_rt_par_fnv1a_u64(uint64_t total_iters, uint64_t threads) {
+WON_RT_API uint64_t won_rt_par_fnv1a_u64(uint64_t total_iters, uint64_t threads) {
     uint64_t nt = won_rt_clamp_threads(threads);
     if (nt > total_iters && total_iters > 0) nt = total_iters;
     pthread_t th[64];
@@ -1658,7 +1662,7 @@ static inline uint64_t won_rt_par_fnv1a_u64(uint64_t total_iters, uint64_t threa
     return acc;
 }
 
-static inline void won_rt_write_stderr(const uint8_t *buf, uint64_t len) {
+WON_RT_API void won_rt_write_stderr(const uint8_t *buf, uint64_t len) {
     if (!buf || len == 0) return;
     (void)fwrite(buf, 1, (size_t)len, stderr);
 }
@@ -1672,7 +1676,7 @@ typedef struct won_rt_arena_s {
     uint64_t used;
 } won_rt_arena_t;
 
-static inline void *won_rt_arena_new(uint64_t cap) {
+WON_RT_API void *won_rt_arena_new(uint64_t cap) {
     if (cap == 0) cap = 65536ULL;
     if (cap > (1ULL << 31)) return NULL;
     won_rt_arena_t *a = (won_rt_arena_t *)calloc(1, sizeof(won_rt_arena_t));
@@ -1687,7 +1691,7 @@ static inline void *won_rt_arena_new(uint64_t cap) {
     return (void *)a;
 }
 
-static inline void *won_rt_arena_alloc(void *arena_ptr, uint64_t size, uint64_t align) {
+WON_RT_API void *won_rt_arena_alloc(void *arena_ptr, uint64_t size, uint64_t align) {
     if (!arena_ptr) return NULL;
     won_rt_arena_t *a = (won_rt_arena_t *)arena_ptr;
     if (align == 0 || (align & (align - 1)) != 0) align = 8;
@@ -1704,27 +1708,27 @@ static inline void *won_rt_arena_alloc(void *arena_ptr, uint64_t size, uint64_t 
     return res;
 }
 
-static inline void *won_rt_arena_alloc_i64(void *arena_ptr, uint64_t count) {
+WON_RT_API void *won_rt_arena_alloc_i64(void *arena_ptr, uint64_t count) {
     if (count > UINT64_MAX / 8ULL) return NULL;
     return won_rt_arena_alloc(arena_ptr, count * 8ULL, 8ULL);
 }
 
-static inline uint64_t won_rt_arena_used(void *arena_ptr) {
+WON_RT_API uint64_t won_rt_arena_used(void *arena_ptr) {
     if (!arena_ptr) return 0;
     return ((won_rt_arena_t *)arena_ptr)->used;
 }
 
-static inline uint64_t won_rt_arena_cap(void *arena_ptr) {
+WON_RT_API uint64_t won_rt_arena_cap(void *arena_ptr) {
     if (!arena_ptr) return 0;
     return ((won_rt_arena_t *)arena_ptr)->cap;
 }
 
-static inline void won_rt_arena_reset(void *arena_ptr) {
+WON_RT_API void won_rt_arena_reset(void *arena_ptr) {
     if (!arena_ptr) return;
     ((won_rt_arena_t *)arena_ptr)->used = 0;
 }
 
-static inline void won_rt_arena_free(void *arena_ptr) {
+WON_RT_API void won_rt_arena_free(void *arena_ptr) {
     if (!arena_ptr) return;
     won_rt_arena_t *a = (won_rt_arena_t *)arena_ptr;
     free(a->base);
@@ -1743,7 +1747,7 @@ typedef struct won_rt_spsc_s {
     uint8_t _pad2[56];
 } won_rt_spsc_t;
 
-static inline void *won_rt_spsc_new(uint64_t min_cap) {
+WON_RT_API void *won_rt_spsc_new(uint64_t min_cap) {
     uint64_t cap = 2;
     if (min_cap > (1ULL << 24)) min_cap = (1ULL << 24);
     while (cap < min_cap) cap <<= 1;
@@ -1760,7 +1764,7 @@ static inline void *won_rt_spsc_new(uint64_t min_cap) {
     return (void *)q;
 }
 
-static inline bool won_rt_spsc_try_push(void *q_ptr, int64_t val) {
+WON_RT_API bool won_rt_spsc_try_push(void *q_ptr, int64_t val) {
     if (!q_ptr) return false;
     won_rt_spsc_t *q = (won_rt_spsc_t *)q_ptr;
     uint64_t t = atomic_load_explicit(&q->tail, memory_order_relaxed);
@@ -1771,7 +1775,7 @@ static inline bool won_rt_spsc_try_push(void *q_ptr, int64_t val) {
     return true;
 }
 
-static inline bool won_rt_spsc_try_pop(void *q_ptr, int64_t *out_val) {
+WON_RT_API bool won_rt_spsc_try_pop(void *q_ptr, int64_t *out_val) {
     if (!q_ptr || !out_val) return false;
     won_rt_spsc_t *q = (won_rt_spsc_t *)q_ptr;
     uint64_t h = atomic_load_explicit(&q->head, memory_order_relaxed);
@@ -1782,7 +1786,7 @@ static inline bool won_rt_spsc_try_pop(void *q_ptr, int64_t *out_val) {
     return true;
 }
 
-static inline uint64_t won_rt_spsc_len(void *q_ptr) {
+WON_RT_API uint64_t won_rt_spsc_len(void *q_ptr) {
     if (!q_ptr) return 0;
     won_rt_spsc_t *q = (won_rt_spsc_t *)q_ptr;
     uint64_t t = atomic_load_explicit(&q->tail, memory_order_acquire);
@@ -1790,7 +1794,7 @@ static inline uint64_t won_rt_spsc_len(void *q_ptr) {
     return t - h;
 }
 
-static inline void won_rt_spsc_free(void *q_ptr) {
+WON_RT_API void won_rt_spsc_free(void *q_ptr) {
     if (!q_ptr) return;
     won_rt_spsc_t *q = (won_rt_spsc_t *)q_ptr;
     free(q->buf);
@@ -1800,7 +1804,7 @@ static inline void won_rt_spsc_free(void *q_ptr) {
 
 /* ==================== v2.4: AI Numeric Primitives (bf16 / f16 / Vector Math) ==================== */
 
-static inline uint16_t won_rt_f32_to_bf16(float f) {
+WON_RT_API uint16_t won_rt_f32_to_bf16(float f) {
     uint32_t u = 0;
     memcpy(&u, &f, sizeof(u));
     /* Round-to-nearest-even for bfloat16 */
@@ -1810,14 +1814,14 @@ static inline uint16_t won_rt_f32_to_bf16(float f) {
     return (uint16_t)((u + rounding_bias) >> 16);
 }
 
-static inline float won_rt_bf16_to_f32(uint16_t h) {
+WON_RT_API float won_rt_bf16_to_f32(uint16_t h) {
     uint32_t u = ((uint32_t)h) << 16;
     float f = 0.0f;
     memcpy(&f, &u, sizeof(f));
     return f;
 }
 
-static inline uint16_t won_rt_f32_to_f16(float f) {
+WON_RT_API uint16_t won_rt_f32_to_f16(float f) {
     uint32_t u = 0;
     memcpy(&u, &f, sizeof(u));
     uint32_t sign = (u >> 16) & 0x8000u;
@@ -1847,7 +1851,7 @@ static inline uint16_t won_rt_f32_to_f16(float f) {
     return (uint16_t)(sign | ((uint32_t)exp << 10) | (rounded >> 13));
 }
 
-static inline float won_rt_f16_to_f32(uint16_t h) {
+WON_RT_API float won_rt_f16_to_f32(uint16_t h) {
     uint32_t sign = ((uint32_t)(h & 0x8000u)) << 16;
     uint32_t exp = (h >> 10) & 0x1Fu;
     uint32_t mant = h & 0x03FFu;
@@ -1878,7 +1882,7 @@ static inline float won_rt_f16_to_f32(uint16_t h) {
 #include <arm_neon.h>
 #endif
 
-static inline double won_rt_f64_dot(const double *a, const double *b, uint64_t n) {
+WON_RT_API double won_rt_f64_dot(const double *a, const double *b, uint64_t n) {
     if (!a || !b || n == 0) return 0.0;
     uint64_t i = 0;
     double acc = 0.0;
@@ -1918,7 +1922,7 @@ static inline double won_rt_f64_dot(const double *a, const double *b, uint64_t n
     return acc;
 }
 
-static inline float won_rt_f32_dot(const float *a, const float *b, uint64_t n) {
+WON_RT_API float won_rt_f32_dot(const float *a, const float *b, uint64_t n) {
     if (!a || !b || n == 0) return 0.0f;
     uint64_t i = 0;
     float acc = 0.0f;
@@ -1960,7 +1964,7 @@ static inline float won_rt_f32_dot(const float *a, const float *b, uint64_t n) {
     return acc;
 }
 
-static inline void won_rt_f64_axpy(double alpha, const double *x, double *y, uint64_t n) {
+WON_RT_API void won_rt_f64_axpy(double alpha, const double *x, double *y, uint64_t n) {
     if (!x || !y || n == 0) return;
     uint64_t i = 0;
 #if defined(__AVX2__)
@@ -1994,7 +1998,7 @@ static inline void won_rt_f64_axpy(double alpha, const double *x, double *y, uin
     for (; i < n; i++) y[i] += alpha * x[i];
 }
 
-static inline void won_rt_f64_matmul(const double *a, const double *b, double *c, uint64_t m, uint64_t k, uint64_t n) {
+WON_RT_API void won_rt_f64_matmul(const double *a, const double *b, double *c, uint64_t m, uint64_t k, uint64_t n) {
     if (!a || !b || !c || m == 0 || k == 0 || n == 0) return;
     if (m > (uint64_t)SIZE_MAX / sizeof(double) / n) return;
     memset(c, 0, (size_t)m * (size_t)n * sizeof(double));
@@ -2017,7 +2021,7 @@ static inline void won_rt_f64_matmul(const double *a, const double *b, double *c
     }
 }
 
-static inline double won_rt_sqrt_f64(double x) {
+WON_RT_API double won_rt_sqrt_f64(double x) {
     if (!(x > 0.0)) return 0.0;
     uint64_t bits = 0;
     memcpy(&bits, &x, sizeof(bits));
@@ -2030,7 +2034,7 @@ static inline double won_rt_sqrt_f64(double x) {
     return g;
 }
 
-static inline double won_rt_f64_cosine_sim(const double *a, const double *b, uint64_t n) {
+WON_RT_API double won_rt_f64_cosine_sim(const double *a, const double *b, uint64_t n) {
     if (!a || !b || n == 0) return 0.0;
     double dot = won_rt_f64_dot(a, b, n);
     double na = won_rt_f64_dot(a, a, n);
@@ -2051,7 +2055,7 @@ typedef struct won_rt_poller_s {
     uint64_t ready_len;
 } won_rt_poller_t;
 
-static inline void *won_rt_poller_new(uint64_t init_cap) {
+WON_RT_API void *won_rt_poller_new(uint64_t init_cap) {
     if (init_cap < 16) init_cap = 16;
     if (init_cap > 65536) init_cap = 65536;
     won_rt_poller_t *pl = (won_rt_poller_t *)calloc(1, sizeof(won_rt_poller_t));
@@ -2067,7 +2071,7 @@ static inline void *won_rt_poller_new(uint64_t init_cap) {
     return (void *)pl;
 }
 
-static inline bool won_rt_poller_add(void *ptr, int32_t fd, int32_t events) {
+WON_RT_API bool won_rt_poller_add(void *ptr, int32_t fd, int32_t events) {
     if (!ptr || fd < 0) return false;
     won_rt_poller_t *pl = (won_rt_poller_t *)ptr;
     short pev = 0;
@@ -2087,7 +2091,7 @@ static inline bool won_rt_poller_add(void *ptr, int32_t fd, int32_t events) {
     return true;
 }
 
-static inline bool won_rt_poller_remove(void *ptr, int32_t fd) {
+WON_RT_API bool won_rt_poller_remove(void *ptr, int32_t fd) {
     if (!ptr) return false;
     won_rt_poller_t *pl = (won_rt_poller_t *)ptr;
     for (uint64_t i = 0; i < pl->len; i++) {
@@ -2100,7 +2104,7 @@ static inline bool won_rt_poller_remove(void *ptr, int32_t fd) {
     return false;
 }
 
-static inline int64_t won_rt_poller_wait(void *ptr, int32_t timeout_ms) {
+WON_RT_API int64_t won_rt_poller_wait(void *ptr, int32_t timeout_ms) {
     if (!ptr) return -1;
     won_rt_poller_t *pl = (won_rt_poller_t *)ptr;
     pl->ready_len = 0;
@@ -2121,21 +2125,21 @@ static inline int64_t won_rt_poller_wait(void *ptr, int32_t timeout_ms) {
     return (int64_t)pl->ready_len;
 }
 
-static inline int32_t won_rt_poller_ready_fd(void *ptr, uint64_t idx) {
+WON_RT_API int32_t won_rt_poller_ready_fd(void *ptr, uint64_t idx) {
     if (!ptr) return -1;
     won_rt_poller_t *pl = (won_rt_poller_t *)ptr;
     if (idx >= pl->ready_len) return -1;
     return pl->ready_fds[idx];
 }
 
-static inline int32_t won_rt_poller_ready_events(void *ptr, uint64_t idx) {
+WON_RT_API int32_t won_rt_poller_ready_events(void *ptr, uint64_t idx) {
     if (!ptr) return 0;
     won_rt_poller_t *pl = (won_rt_poller_t *)ptr;
     if (idx >= pl->ready_len) return 0;
     return pl->ready_ev[idx];
 }
 
-static inline void won_rt_poller_free(void *ptr) {
+WON_RT_API void won_rt_poller_free(void *ptr) {
     if (!ptr) return;
     won_rt_poller_t *pl = (won_rt_poller_t *)ptr;
     free(pl->fds);
@@ -2144,7 +2148,7 @@ static inline void won_rt_poller_free(void *ptr) {
     free(pl);
 }
 
-static inline bool won_rt_pipe_pair(int32_t *rfd, int32_t *wfd) {
+WON_RT_API bool won_rt_pipe_pair(int32_t *rfd, int32_t *wfd) {
     if (!rfd || !wfd) return false;
     int pfd[2];
     if (pipe(pfd) != 0) return false;
@@ -2155,18 +2159,91 @@ static inline bool won_rt_pipe_pair(int32_t *rfd, int32_t *wfd) {
     return true;
 }
 
-static inline int64_t won_rt_fd_write_u8(int32_t fd, uint8_t b) {
+WON_RT_API int64_t won_rt_fd_write_u8(int32_t fd, uint8_t b) {
     return (int64_t)write(fd, &b, 1);
 }
 
-static inline int32_t won_rt_fd_read_u8(int32_t fd) {
+WON_RT_API int32_t won_rt_fd_read_u8(int32_t fd) {
     uint8_t b = 0;
     ssize_t n = read(fd, &b, 1);
     return (n == 1) ? (int32_t)b : -1;
 }
 
-static inline void won_rt_fd_close(int32_t fd) {
+WON_RT_API void won_rt_fd_close(int32_t fd) {
     if (fd >= 0) (void)close(fd);
+}
+
+
+WON_RT_API int64_t won_rt_parse_f64_bits(const uint8_t *p, uint64_t n) {
+    char tmp[128];
+    uint64_t m = n < 127 ? n : 127;
+    memcpy(tmp, p, (size_t)m);
+    tmp[m] = '\0';
+    double d = strtod(tmp, NULL);
+    int64_t bits = 0;
+    memcpy(&bits, &d, sizeof(bits));
+    return bits;
+}
+
+typedef struct {
+    uint8_t *ptr;
+    uint64_t len;
+    uint64_t cap;
+} _won_native_fstr_t;
+
+WON_RT_API void *won_rt_fstr_new(void) {
+    _won_native_fstr_t *b = (_won_native_fstr_t *)calloc(1, sizeof(_won_native_fstr_t));
+    b->cap = 64;
+    b->ptr = (uint8_t *)calloc(1, b->cap);
+    b->len = 0;
+    return b;
+}
+
+WON_RT_API void won_rt_fstr_push_str(void *vp, const uint8_t *p, uint64_t n) {
+    _won_native_fstr_t *b = (_won_native_fstr_t *)vp;
+    if (!b || !p || n == 0) return;
+    if (b->len + n + 1 > b->cap) {
+        uint64_t nc = b->cap * 2;
+        while (nc < b->len + n + 1) nc *= 2;
+        b->ptr = (uint8_t *)realloc(b->ptr, (size_t)nc);
+        b->cap = nc;
+    }
+    memcpy(b->ptr + b->len, p, (size_t)n);
+    b->len += n;
+    b->ptr[b->len] = '\0';
+}
+
+WON_RT_API void won_rt_fstr_push_i64(void *vp, int64_t v) {
+    char tmp[64];
+    int n = snprintf(tmp, sizeof(tmp), "%lld", (long long)v);
+    if (n > 0) won_rt_fstr_push_str(vp, (const uint8_t *)tmp, (uint64_t)n);
+}
+
+WON_RT_API void won_rt_fstr_push_u64(void *vp, uint64_t v) {
+    char tmp[64];
+    int n = snprintf(tmp, sizeof(tmp), "%llu", (unsigned long long)v);
+    if (n > 0) won_rt_fstr_push_str(vp, (const uint8_t *)tmp, (uint64_t)n);
+}
+
+WON_RT_API void won_rt_fstr_push_f64(void *vp, double v) {
+    char tmp[64];
+    int n = snprintf(tmp, sizeof(tmp), "%g", v);
+    if (n > 0) won_rt_fstr_push_str(vp, (const uint8_t *)tmp, (uint64_t)n);
+}
+
+WON_RT_API void won_rt_fstr_push_bool(void *vp, int64_t v) {
+    if (v) won_rt_fstr_push_str(vp, (const uint8_t *)"true", 4);
+    else won_rt_fstr_push_str(vp, (const uint8_t *)"false", 5);
+}
+
+WON_RT_API const uint8_t *won_rt_fstr_ptr(void *vp) {
+    _won_native_fstr_t *b = (_won_native_fstr_t *)vp;
+    return (b && b->ptr) ? b->ptr : (const uint8_t *)"";
+}
+
+WON_RT_API uint64_t won_rt_fstr_len(void *vp) {
+    _won_native_fstr_t *b = (_won_native_fstr_t *)vp;
+    return b ? b->len : 0;
 }
 
 #endif

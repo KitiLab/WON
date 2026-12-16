@@ -1,6 +1,10 @@
 #ifndef WON_BRIDGE_CPP_MATH_H
 #define WON_BRIDGE_CPP_MATH_H
 
+#ifndef WON_RT_API
+#define WON_RT_API static inline
+#endif
+
 #include <dlfcn.h>
 #include <pthread.h>
 #include <stdint.h>
@@ -19,12 +23,12 @@ static void won_cpp_math_init_once(void) {
     }
 }
 
-static inline void *won_cpp_math_dl(void) {
+WON_RT_API void *won_cpp_math_dl(void) {
     pthread_once(&won_cpp_math_g_once, won_cpp_math_init_once);
     return won_cpp_math_g_handle;
 }
 
-static inline int64_t won_bridge_cpp_weighted_sum(int64_t n) {
+WON_RT_API int64_t won_bridge_cpp_weighted_sum(int64_t n) {
     void *h = won_cpp_math_dl();
     if (!h) return -1;
     won_cpp_wsum_fn fn = (won_cpp_wsum_fn)dlsym(h, "won_cpp_weighted_sum");
@@ -32,7 +36,7 @@ static inline int64_t won_bridge_cpp_weighted_sum(int64_t n) {
     return fn(n);
 }
 
-static inline int64_t won_bridge_cpp_dot_product(const int64_t *a, const int64_t *b, int64_t len) {
+WON_RT_API int64_t won_bridge_cpp_dot_product(const int64_t *a, const int64_t *b, int64_t len) {
     void *h = won_cpp_math_dl();
     if (!h) return -1;
     won_cpp_dot_fn fn = (won_cpp_dot_fn)dlsym(h, "won_cpp_dot_product");

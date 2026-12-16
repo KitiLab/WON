@@ -1,6 +1,10 @@
 #ifndef WON_CURL_RT_H
 #define WON_CURL_RT_H
 
+#ifndef WON_RT_API
+#define WON_RT_API static inline
+#endif
+
 /*
  * WON v1.3 Official libcurl C-API Runtime Binding
  */
@@ -20,7 +24,7 @@
 #include <dlfcn.h>
 #endif
 
-static inline char *won_curl_dup_cstr(const uint8_t *s, uint64_t len) {
+WON_RT_API char *won_curl_dup_cstr(const uint8_t *s, uint64_t len) {
     if (len > (uint64_t)(SIZE_MAX - 1u)) return NULL;
     char *out = (char *)malloc((size_t)len + 1u);
     if (!out) return NULL;
@@ -35,7 +39,7 @@ typedef struct {
     size_t cap;
 } won_curl_buf_t;
 
-static inline size_t won_curl_write_cb(char *ptr, size_t size, size_t nmemb, void *userdata) {
+WON_RT_API size_t won_curl_write_cb(char *ptr, size_t size, size_t nmemb, void *userdata) {
     if (size != 0 && nmemb > SIZE_MAX / size) return 0;
     size_t total = size * nmemb;
     won_curl_buf_t *b = (won_curl_buf_t *)userdata;
@@ -126,13 +130,13 @@ static void won_curl_init_once(void) {
     if (apip->global_init) apip->global_init(3L); /* CURL_GLOBAL_DEFAULT */
     apip->loaded = 1;
 }
-static inline won_curl_api_t *won_curl_api(void) {
+WON_RT_API won_curl_api_t *won_curl_api(void) {
     pthread_once(&won_curl_g_once, won_curl_init_once);
     return &won_curl_g_api;
 }
 #endif
 
-static inline bool won_curl_available(void) {
+WON_RT_API bool won_curl_available(void) {
 #ifdef WON_CURL_DIRECT
     return true;
 #else
@@ -141,7 +145,7 @@ static inline bool won_curl_available(void) {
 #endif
 }
 
-static inline uint8_t *won_curl_version(uint64_t *out_len) {
+WON_RT_API uint8_t *won_curl_version(uint64_t *out_len) {
     if (out_len) *out_len = 0;
 #ifdef WON_CURL_DIRECT
     const char *v = curl_version();
@@ -159,7 +163,7 @@ static inline uint8_t *won_curl_version(uint64_t *out_len) {
     return buf;
 }
 
-static inline void *won_curl_easy_init(void) {
+WON_RT_API void *won_curl_easy_init(void) {
 #ifdef WON_CURL_DIRECT
     return (void *)curl_easy_init();
 #else
@@ -169,7 +173,7 @@ static inline void *won_curl_easy_init(void) {
 #endif
 }
 
-static inline void won_curl_easy_cleanup(void *handle) {
+WON_RT_API void won_curl_easy_cleanup(void *handle) {
     if (!handle) return;
 #ifdef WON_CURL_DIRECT
     curl_easy_cleanup((CURL *)handle);
@@ -179,7 +183,7 @@ static inline void won_curl_easy_cleanup(void *handle) {
 #endif
 }
 
-static inline uint8_t *won_curl_perform(
+WON_RT_API uint8_t *won_curl_perform(
     void *handle,
     const uint8_t *method, uint64_t mlen,
     const uint8_t *url, uint64_t ulen,

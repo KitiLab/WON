@@ -14,6 +14,10 @@ import compiler::wonc::tir::tir
 import compiler::wonc::codegen::c11
 import compiler::wonc::codegen::llvm
 import compiler::wonc::codegen::qbe
+import compiler::wonc::codegen::native::ir
+import compiler::wonc::codegen::native::verify
+import compiler::wonc::codegen::native::lower
+import compiler::wonc::codegen::native::x86_64_macos
 import compiler::wonc::modules::loader
 import compiler::wonc::bindgen::bindgen
 import compiler::wonc::cache::cache
@@ -581,7 +585,7 @@ fn main() -> i32:
         println("wonc — WON Self-Hosted Compiler (Stage 1/2)")
         println("Usage: wonc <command> [options] <file.won>")
         println("Commands: version | check | build | inspect | parse | query | audit | bindings")
-        println("Options:  -o <out> | --backend=c11|llvm|qbe | --emit-c | --emit-llvm | --emit-qbe | --release | --native | --lto | --debug | --hardened | --format=json | --target <triple> | --allow-caps=<csv>")
+        println("Options:  -o <out> | --backend=c11|native|llvm|qbe | --emit-c | --emit-asm | --emit-llvm | --emit-qbe | --release | --native | --lto | --debug | --hardened | --format=json | --target <triple> | --allow-caps=<csv>")
         return 0
 
     if arg_eq(1, "version") or arg_eq(1, "--version"):
@@ -633,6 +637,7 @@ fn main() -> i32:
     var emit_c: bool = false
     var emit_llvm_only: bool = false
     var emit_qbe_only: bool = false
+    var emit_asm_only: bool = false
     var backend_mode: i32 = 0
     var allow_unverified_ownership: bool = false
     var strict_ownership: bool = false
@@ -662,6 +667,11 @@ fn main() -> i32:
             backend_mode = 2
         elif arg_eq(i, "--backend=c11"):
             backend_mode = 0
+        elif arg_eq(i, "--backend=native"):
+            backend_mode = 3
+        elif arg_eq(i, "--emit-asm"):
+            emit_asm_only = true
+            backend_mode = 3
         elif arg_eq(i, "--allow-unverified-ownership"):
             allow_unverified_ownership = true
         elif arg_eq(i, "--strict-ownership"):
@@ -1231,6 +1241,112 @@ fn main() -> i32:
         jb_str(&mut tb, ")\n")
         write_stdout_buf(&tb)
         vec::bytebuf_free(&mut tb)
+
+    if backend_mode == 3:
+        var n_out_ptr: *const u8
+        var n_out_len: u64 = 0
+        if out_idx >= 0:
+            unsafe:
+                n_out_ptr = won_rt::won_rt_argv_ptr(out_idx)
+                n_out_len = won_rt::won_rt_argv_len(out_idx)
+        else:
+            let def_n = "a.out"
+            n_out_ptr = def_n.as_bytes().as_ptr()
+            n_out_len = 5
+        if not x86_64_macos::is_supported_x86_64_target(tgt):
+            let ec_nt = "WON-NAT-002"
+            let em_nt = "native backend currently supports x86_64 macOS and x86_64 Linux targets only"
+            diag::report_add_error(&mut rep, ec_nt.as_bytes().as_ptr(), ec_nt.len() as u64, em_nt.as_bytes().as_ptr(), em_nt.len() as u64, 1, 1)
+            if json_mode:
+                emit_json_result("build", "error", tname, merged_src.ptr as *const u8, &(p.ar), prog_id, &sem, &tp, &rep, false, entry_line_off)
+            else:
+                println("[ERROR] WON-NAT-002: native backend currently supports x86_64 macOS and x86_64 Linux targets only")
+            tir::tir_free(&mut tp)
+            checker::semantic_free(&mut sem)
+            ast::arena_free(&mut (p.ar))
+            lexer::ts_free(&mut (p.ts))
+            diag::report_free(&mut rep)
+            vec::bytebuf_free(&mut merged_src)
+            return 1
+        var lr = lower::lower_program(merged_src.ptr as *const u8, &(p.ar), prog_id)
+        if not lr.ok:
+            let ec_nl = "WON-NAT-001"
+            diag::report_add_error(&mut rep, ec_nl.as_bytes().as_ptr(), ec_nl.len() as u64, lr.err_msg.ptr as *const u8, lr.err_msg.len, 1, 1)
+            if json_mode:
+                emit_json_result("build", "error", tname, merged_src.ptr as *const u8, &(p.ar), prog_id, &sem, &tp, &rep, false, entry_line_off)
+            else:
+                let pfx = "[ERROR] "
+                unsafe:
+                    won_rt::won_rt_write_stderr(pfx.as_bytes().as_ptr(), 8)
+                    won_rt::won_rt_write_stderr(lr.err_msg.ptr as *const u8, lr.err_msg.len)
+                    let nl = "\n"
+                    won_rt::won_rt_write_stderr(nl.as_bytes().as_ptr(), 1)
+            ir::module_free(&mut (lr.module))
+            vec::bytebuf_free(&mut (lr.err_msg))
+            tir::tir_free(&mut tp)
+            checker::semantic_free(&mut sem)
+            ast::arena_free(&mut (p.ar))
+            lexer::ts_free(&mut (p.ts))
+            diag::report_free(&mut rep)
+            vec::bytebuf_free(&mut merged_src)
+            return 1
+        let vr = verify::verify_module(&(lr.module))
+        if not vr.ok:
+            let ec_nv = "WON-NAT-003"
+            let em_nv = verify::err_message(vr.err_code)
+            diag::report_add_error(&mut rep, ec_nv.as_bytes().as_ptr(), ec_nv.len() as u64, em_nv.as_bytes().as_ptr(), em_nv.len() as u64, 1, 1)
+            if json_mode:
+                emit_json_result("build", "error", tname, merged_src.ptr as *const u8, &(p.ar), prog_id, &sem, &tp, &rep, false, entry_line_off)
+            else:
+                println("[ERROR] WON-NAT-003:", em_nv, "fn=", vr.err_fn, "blk=", vr.err_bb, "code=", vr.err_code)
+            ir::module_free(&mut (lr.module))
+            vec::bytebuf_free(&mut (lr.err_msg))
+            tir::tir_free(&mut tp)
+            checker::semantic_free(&mut sem)
+            ast::arena_free(&mut (p.ar))
+            lexer::ts_free(&mut (p.ts))
+            diag::report_free(&mut rep)
+            vec::bytebuf_free(&mut merged_src)
+            return 1
+        var asm_path = vec::bytebuf_new()
+        vec::bytebuf_append(&mut asm_path, n_out_ptr, n_out_len)
+        let s_ext = ".s"
+        vec::bytebuf_append(&mut asm_path, s_ext.as_bytes().as_ptr(), 2)
+        var asm_buf = x86_64_macos::emit_x86_64(tgt, merged_src.ptr as *const u8, &(lr.module))
+        let wr_asm = files::write_file_bytes(asm_path.ptr as *const u8, asm_path.len, asm_buf.ptr as *const u8, asm_buf.len)
+        var n_rc: i32 = 0
+        if wr_asm != 0:
+            println("wonc error: failed to write native assembly file")
+            n_rc = 1
+        elif emit_asm_only:
+            if json_mode:
+                emit_json_result("build", "ok", tname, merged_src.ptr as *const u8, &(p.ar), prog_id, &sem, &tp, &rep, false, entry_line_off)
+            else:
+                println("wonc build: OK")
+        else:
+            n_rc = driver::compile_native_asm(tgt, asm_path.ptr as *const u8, asm_path.len, n_out_ptr, n_out_len)
+            if n_rc != 0:
+                if json_mode:
+                    emit_json_result("build", "error", tname, merged_src.ptr as *const u8, &(p.ar), prog_id, &sem, &tp, &rep, false, entry_line_off)
+                else:
+                    println("wonc error: native assembly/link failed")
+            elif json_mode:
+                emit_json_result("build", "ok", tname, merged_src.ptr as *const u8, &(p.ar), prog_id, &sem, &tp, &rep, false, entry_line_off)
+            else:
+                println("wonc build: OK")
+        vec::bytebuf_free(&mut asm_path)
+        vec::bytebuf_free(&mut asm_buf)
+        ir::module_free(&mut (lr.module))
+        vec::bytebuf_free(&mut (lr.err_msg))
+        tir::tir_free(&mut tp)
+        checker::semantic_free(&mut sem)
+        ast::arena_free(&mut (p.ar))
+        lexer::ts_free(&mut (p.ts))
+        diag::report_free(&mut rep)
+        vec::bytebuf_free(&mut merged_src)
+        if n_rc != 0:
+            return 1
+        return 0
 
     if backend_mode == 1 or backend_mode == 2:
         var b_out_ptr: *const u8

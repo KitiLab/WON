@@ -1,6 +1,10 @@
 #ifndef WON_GPU_RT_H
 #define WON_GPU_RT_H
 
+#ifndef WON_RT_API
+#define WON_RT_API static inline
+#endif
+
 #include <stdint.h>
 #include <stddef.h>
 #include <stdbool.h>
@@ -15,12 +19,12 @@
  *   3. Portable AVX2 / NEON / C11 SIMD CPU fallback (guaranteed identical results everywhere)
  */
 
-static inline uint64_t won_gpu_cstr_len(const uint8_t *s) {
+WON_RT_API uint64_t won_gpu_cstr_len(const uint8_t *s) {
     if (!s) return 0;
     return (uint64_t)strlen((const char *)s);
 }
 
-static inline int32_t won_gpu_backend_code(void) {
+WON_RT_API int32_t won_gpu_backend_code(void) {
 #if defined(__APPLE__) && (defined(__aarch64__) || defined(__arm64__))
     return 1; /* Apple Metal (MSL) */
 #elif defined(__linux__) || defined(_WIN32)
@@ -30,7 +34,7 @@ static inline int32_t won_gpu_backend_code(void) {
 #endif
 }
 
-static inline const char *won_gpu_backend_name(void) {
+WON_RT_API const char *won_gpu_backend_name(void) {
     int32_t c = won_gpu_backend_code();
     if (c == 1) return "metal-msl+cpu-simd";
     if (c == 2) return "wgsl-vulkan+cpu-simd";
@@ -38,7 +42,7 @@ static inline const char *won_gpu_backend_name(void) {
 }
 
 /* Emit portable Apple Metal Shading Language (MSL) compute kernel source */
-static inline const char *won_gpu_msl_source(int32_t kernel_kind) {
+WON_RT_API const char *won_gpu_msl_source(int32_t kernel_kind) {
     if (kernel_kind == 1) {
         return
             "#include <metal_stdlib>\n"
@@ -92,7 +96,7 @@ static inline const char *won_gpu_msl_source(int32_t kernel_kind) {
 }
 
 /* Emit portable cross-vendor WebGPU / Vulkan WGSL compute kernel source */
-static inline const char *won_gpu_wgsl_source(int32_t kernel_kind) {
+WON_RT_API const char *won_gpu_wgsl_source(int32_t kernel_kind) {
     if (kernel_kind == 1) {
         return
             "@group(0) @binding(0) var<storage, read> a: array<f32>;\n"
@@ -143,21 +147,21 @@ static inline const char *won_gpu_wgsl_source(int32_t kernel_kind) {
 }
 
 /* Portable SIMD-friendly C11 execution kernels */
-static inline void won_gpu_dispatch_vec_add_f32(const float * restrict a, const float * restrict b, float * restrict out, uint64_t n) {
+WON_RT_API void won_gpu_dispatch_vec_add_f32(const float * restrict a, const float * restrict b, float * restrict out, uint64_t n) {
     if (!a || !b || !out) return;
     for (uint64_t i = 0; i < n; i++) {
         out[i] = a[i] + b[i];
     }
 }
 
-static inline void won_gpu_dispatch_saxpy_f32(float alpha, const float * restrict x, float * restrict y, uint64_t n) {
+WON_RT_API void won_gpu_dispatch_saxpy_f32(float alpha, const float * restrict x, float * restrict y, uint64_t n) {
     if (!x || !y) return;
     for (uint64_t i = 0; i < n; i++) {
         y[i] = alpha * x[i] + y[i];
     }
 }
 
-static inline void won_gpu_dispatch_relu_f32(const float * restrict x, float * restrict out, uint64_t n) {
+WON_RT_API void won_gpu_dispatch_relu_f32(const float * restrict x, float * restrict out, uint64_t n) {
     if (!x || !out) return;
     for (uint64_t i = 0; i < n; i++) {
         float v = x[i];
@@ -165,7 +169,7 @@ static inline void won_gpu_dispatch_relu_f32(const float * restrict x, float * r
     }
 }
 
-static inline void won_gpu_dispatch_matmul_f32(const float * restrict a, const float * restrict b, float * restrict c, uint64_t m, uint64_t k, uint64_t n) {
+WON_RT_API void won_gpu_dispatch_matmul_f32(const float * restrict a, const float * restrict b, float * restrict c, uint64_t m, uint64_t k, uint64_t n) {
     if (!a || !b || !c) return;
     for (uint64_t i = 0; i < m * n; i++) c[i] = 0.0f;
     const uint64_t BSIZE = 32;

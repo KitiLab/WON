@@ -1,0 +1,476 @@
+import std::collections::vec
+import compiler::wonc::codegen::native::ir
+
+// ============================================================
+// WON Native Backend (Stage 5): Linear-Scan Register Allocator
+//
+// Physical register encoding:
+//   -1      : spilled to stack (see spill_slot[v - v0])
+//   0..4    : callee-saved GPRs (%rbx, %r12, %r13, %r14, %r15)
+//             (survive all function calls without caller-save!)
+//   5..8    : caller-saved GPRs (%r8, %r9, %r10, %r11)
+//             (allocated only to intervals that do NOT overlap any call)
+//   100..107: caller-saved XMMs (%xmm8..%xmm15)
+//             (allocated only to float intervals that do NOT overlap any call)
+// ============================================================
+
+pub struct FuncAlloc:
+    pub var val_reg: vec::I64Buf
+    pub var val_spill: vec::I64Buf
+    pub var spill_count: i64
+    pub var used_callee_mask: i64
+
+pub fn alloc_free(fa: &mut FuncAlloc):
+    vec::i64buf_free(&mut (fa.val_reg))
+    vec::i64buf_free(&mut (fa.val_spill))
+
+pub fn gpr_name(r: i64) -> &str:
+    if r == 0:
+        return "%rbx"
+    if r == 1:
+        return "%r12"
+    if r == 2:
+        return "%r13"
+    if r == 3:
+        return "%r14"
+    if r == 4:
+        return "%r15"
+    if r == 5:
+        return "%r8"
+    if r == 6:
+        return "%r9"
+    if r == 7:
+        return "%r10"
+    return "%r11"
+
+pub fn xmm_alloc_name(r: i64) -> &str:
+    let k = r - 100
+    if k == 0:
+        return "%xmm8"
+    if k == 1:
+        return "%xmm9"
+    if k == 2:
+        return "%xmm10"
+    if k == 3:
+        return "%xmm11"
+    if k == 4:
+        return "%xmm12"
+    if k == 5:
+        return "%xmm13"
+    if k == 6:
+        return "%xmm14"
+    return "%xmm15"
+
+fn mark_use(v: i64, v0: i64, vc: i64, pos: i64, start_pos: &mut vec::I64Buf, end_pos: &mut vec::I64Buf):
+    if v < v0:
+        return
+    let idx = v - v0
+    if idx >= vc:
+        return
+    let cur_st = vec::i64buf_get(&(*start_pos), idx as u64)
+    if cur_st < 0 or pos < cur_st:
+        vec::i64buf_set(&mut (*start_pos), idx as u64, pos)
+    if pos > vec::i64buf_get(&(*end_pos), idx as u64):
+        vec::i64buf_set(&mut (*end_pos), idx as u64, pos)
+
+fn mark_def(v: i64, v0: i64, vc: i64, pos: i64, start_pos: &mut vec::I64Buf, end_pos: &mut vec::I64Buf):
+    if v < v0:
+        return
+    let idx = v - v0
+    if idx >= vc:
+        return
+    let cur_st = vec::i64buf_get(&(*start_pos), idx as u64)
+    if cur_st < 0 or pos < cur_st:
+        vec::i64buf_set(&mut (*start_pos), idx as u64, pos)
+    if pos > vec::i64buf_get(&(*end_pos), idx as u64):
+        vec::i64buf_set(&mut (*end_pos), idx as u64, pos)
+
+fn mark_edge_dst_writes(m: &ir::IrModule, dst: i64, acnt: i64, v0: i64, vc: i64, pos: i64, start_pos: &mut vec::I64Buf, end_pos: &mut vec::I64Buf):
+    let pst = ir::blk_param_start(m, dst)
+    var ei: i64 = 0
+    while ei < acnt:
+        let pv = ir::bparam_val(m, pst + ei)
+        if pv >= v0 and pv - v0 < vc:
+            let idx = (pv - v0) as u64
+            let cur_st = vec::i64buf_get(&(*start_pos), idx)
+            if cur_st < 0 or pos < cur_st:
+                vec::i64buf_set(&mut (*start_pos), idx, pos)
+            if pos > vec::i64buf_get(&(*end_pos), idx):
+                vec::i64buf_set(&mut (*end_pos), idx, pos)
+        ei = ei + 1
+
+fn has_call_in_interval(call_pos: &vec::I64Buf, st: i64, en: i64) -> i64:
+    // Returns 2 if strictly crosses a call (cp > st and cp < en),
+    // 1 if ends at a call (cp == en, safe for %r10/%r11), 0 otherwise.
+    var res: i64 = 0
+    var i: u64 = 0
+    while i < call_pos.len:
+        let cp = vec::i64buf_get(call_pos, i)
+        if cp > st and cp < en:
+            return 2
+        if cp > st and cp == en:
+            res = 1
+        if cp > en:
+            return res
+        i = i + 1
+    return res
+
+pub fn allocate_func(m: &ir::IrModule, fid: i64) -> FuncAlloc:
+    let v0 = ir::fn_val_start(m, fid)
+    let vc = ir::fn_val_count(m, fid)
+    let b0 = ir::fn_blk_start(m, fid)
+    let bc = ir::fn_blk_count(m, fid)
+
+    var val_reg = vec::i64buf_new()
+    var val_spill = vec::i64buf_new()
+    var start_pos = vec::i64buf_new()
+    var end_pos = vec::i64buf_new()
+    var is_entry_param = vec::i64buf_new()
+    var hint_val = vec::i64buf_new()
+    var vi: i64 = 0
+    while vi < vc:
+        vec::i64buf_push(&mut val_reg, -1)
+        vec::i64buf_push(&mut val_spill, -1)
+        vec::i64buf_push(&mut start_pos, -1)
+        vec::i64buf_push(&mut end_pos, -1)
+        vec::i64buf_push(&mut is_entry_param, 0)
+        vec::i64buf_push(&mut hint_val, -1)
+        vi = vi + 1
+
+    var blk_start = vec::i64buf_new()
+    var blk_end = vec::i64buf_new()
+    var call_positions = vec::i64buf_new()
+    var back_edges = vec::i64buf_new()
+
+    // Pass 1: Linear numbering & def/use interval collection
+    var pos: i64 = 1
+    var bi: i64 = 0
+    while bi < bc:
+        let bid = b0 + bi
+        vec::i64buf_push(&mut blk_start, pos)
+        let bps = ir::blk_param_start(m, bid)
+        let bpc = ir::blk_param_count(m, bid)
+        var pi: i64 = 0
+        while pi < bpc:
+            let pv = ir::bparam_val(m, bps + pi)
+            mark_def(pv, v0, vc, pos, &mut start_pos, &mut end_pos)
+            if bi == 0 and pv >= v0 and pv - v0 < vc:
+                vec::i64buf_set(&mut is_entry_param, (pv - v0) as u64, 1)
+            pi = pi + 1
+        pos = pos + 1
+
+        let ist = ir::blk_inst_start(m, bid)
+        let icnt = ir::blk_inst_count(m, bid)
+        var ii: i64 = 0
+        while ii < icnt:
+            let iid = ist + ii
+            let op = ir::inst_op(m, iid)
+            let res = ir::inst_res(m, iid)
+            let a = ir::inst_a(m, iid)
+            let b = ir::inst_b(m, iid)
+
+            // Mark operand uses at `pos`
+            if op == ir::op_add() or op == ir::op_sub() or op == ir::op_mul() or op == ir::op_sdiv() or op == ir::op_udiv() or op == ir::op_srem() or op == ir::op_urem() or op == ir::op_bit_and() or op == ir::op_bit_or() or op == ir::op_bit_xor() or op == ir::op_shl() or op == ir::op_shr() or op == ir::op_ashr() or op == ir::op_icmp_eq() or op == ir::op_icmp_ne() or op == ir::op_icmp_slt() or op == ir::op_icmp_sle() or op == ir::op_icmp_sgt() or op == ir::op_icmp_sge() or op == ir::op_icmp_ult() or op == ir::op_icmp_ule() or op == ir::op_icmp_ugt() or op == ir::op_icmp_uge() or op == ir::op_fadd() or op == ir::op_fsub() or op == ir::op_fmul() or op == ir::op_fdiv() or op == ir::op_fcmp_eq() or op == ir::op_fcmp_ne() or op == ir::op_fcmp_lt() or op == ir::op_fcmp_le() or op == ir::op_fcmp_gt() or op == ir::op_fcmp_ge() or op == ir::op_ptr_add() or op == ir::op_mem_store() or op == ir::op_memcpy():
+                mark_use(a, v0, vc, pos, &mut start_pos, &mut end_pos)
+                mark_use(b, v0, vc, pos, &mut start_pos, &mut end_pos)
+            elif op == ir::op_neg() or op == ir::op_fneg() or op == ir::op_log_not() or op == ir::op_sext() or op == ir::op_zext() or op == ir::op_trunc() or op == ir::op_int_to_f64() or op == ir::op_f64_to_int() or op == ir::op_copy() or op == ir::op_mem_load():
+                mark_use(a, v0, vc, pos, &mut start_pos, &mut end_pos)
+            elif op == ir::op_slot_store():
+                mark_use(b, v0, vc, pos, &mut start_pos, &mut end_pos)
+            elif op == ir::op_call() or op == ir::op_call_extern():
+                let ex_st = ir::inst_extra_start(m, iid)
+                let ex_cnt = ir::inst_extra_count(m, iid)
+                var ci: i64 = 0
+                while ci < ex_cnt:
+                    mark_use(ir::call_arg_val(m, ex_st + ci), v0, vc, pos, &mut start_pos, &mut end_pos)
+                    ci = ci + 1
+                vec::i64buf_push(&mut call_positions, pos)
+
+            // Coalescing hint: prefer reusing operand `a`'s register when `a` dies here
+            if res >= v0 and res - v0 < vc and a >= v0 and a - v0 < vc:
+                if op == ir::op_add() or op == ir::op_sub() or op == ir::op_mul() or op == ir::op_bit_and() or op == ir::op_bit_or() or op == ir::op_bit_xor() or op == ir::op_ptr_add() or op == ir::op_fadd() or op == ir::op_fsub() or op == ir::op_fmul() or op == ir::op_fdiv() or op == ir::op_copy() or op == ir::op_neg():
+                    if vec::i64buf_get(&hint_val, (res - v0) as u64) < 0:
+                        vec::i64buf_set(&mut hint_val, (res - v0) as u64, a - v0)
+            // Mark result def at `pos`
+            if res >= 0:
+                mark_def(res, v0, vc, pos, &mut start_pos, &mut end_pos)
+            pos = pos + 1
+            ii = ii + 1
+
+        // Terminator uses
+        let tk = ir::blk_term_kind(m, bid)
+        if tk == ir::term_ret():
+            let rv = ir::blk_term_a(m, bid)
+            if rv >= 0:
+                mark_use(rv, v0, vc, pos, &mut start_pos, &mut end_pos)
+        elif tk == ir::term_jmp():
+            let dst = ir::blk_term_a(m, bid)
+            let ast = ir::blk_term_b(m, bid)
+            let acnt = ir::blk_term_c(m, bid)
+            var ei: i64 = 0
+            while ei < acnt:
+                mark_use(ir::edge_arg_val(m, ast + ei), v0, vc, pos, &mut start_pos, &mut end_pos)
+                ei = ei + 1
+            mark_edge_dst_writes(m, dst, acnt, v0, vc, pos, &mut start_pos, &mut end_pos)
+            if dst <= bid:
+                vec::i64buf_push(&mut back_edges, dst - b0)
+                vec::i64buf_push(&mut back_edges, pos)
+        elif tk == ir::term_br():
+            let cv = ir::blk_term_a(m, bid)
+            let tbb = ir::blk_term_b(m, bid)
+            let ebb = ir::blk_term_c(m, bid)
+            let bxi = ir::blk_term_d(m, bid)
+            mark_use(cv, v0, vc, pos, &mut start_pos, &mut end_pos)
+            let tst = ir::br_then_arg_start(m, bxi)
+            let tcnt = ir::br_then_arg_count(m, bxi)
+            var ti: i64 = 0
+            while ti < tcnt:
+                mark_use(ir::edge_arg_val(m, tst + ti), v0, vc, pos, &mut start_pos, &mut end_pos)
+                ti = ti + 1
+            let est = ir::br_else_arg_start(m, bxi)
+            let ecnt = ir::br_else_arg_count(m, bxi)
+            var ei: i64 = 0
+            while ei < ecnt:
+                mark_use(ir::edge_arg_val(m, est + ei), v0, vc, pos, &mut start_pos, &mut end_pos)
+                ei = ei + 1
+            mark_edge_dst_writes(m, tbb, tcnt, v0, vc, pos, &mut start_pos, &mut end_pos)
+            mark_edge_dst_writes(m, ebb, ecnt, v0, vc, pos, &mut start_pos, &mut end_pos)
+            if tbb <= bid:
+                vec::i64buf_push(&mut back_edges, tbb - b0)
+                vec::i64buf_push(&mut back_edges, pos)
+            if ebb <= bid:
+                vec::i64buf_push(&mut back_edges, ebb - b0)
+                vec::i64buf_push(&mut back_edges, pos)
+
+        vec::i64buf_push(&mut blk_end, pos)
+        pos = pos + 1
+        bi = bi + 1
+
+    // Pass 2: Extend live ranges across loops (back-edges)
+    // Any value defined before or at loop header start and still live inside the loop
+    // must remain live until the back-edge terminator position.
+    var bei: u64 = 0
+    while bei < back_edges.len:
+        let hdr_idx = vec::i64buf_get(&back_edges, bei)
+        let loop_end = vec::i64buf_get(&back_edges, bei + 1)
+        let hdr_pos = vec::i64buf_get(&blk_start, hdr_idx as u64)
+        var k: i64 = 0
+        while k < vc:
+            let st = vec::i64buf_get(&start_pos, k as u64)
+            let en = vec::i64buf_get(&end_pos, k as u64)
+            if st >= 0 and st <= hdr_pos and en >= hdr_pos and en < loop_end:
+                vec::i64buf_set(&mut end_pos, k as u64, loop_end)
+            k = k + 1
+        bei = bei + 2
+
+    // Pass 3: Linear Scan Allocation
+    // Track owner (val_idx or -1) for GPR 0..8 and XMM 0..7
+    var gpr_owner = vec::i64buf_new()
+    var gi: i64 = 0
+    while gi < 9:
+        vec::i64buf_push(&mut gpr_owner, -1)
+        gi = gi + 1
+    var xmm_owner = vec::i64buf_new()
+    var xi: i64 = 0
+    while xi < 8:
+        vec::i64buf_push(&mut xmm_owner, -1)
+        xi = xi + 1
+
+    var spill_count: i64 = 0
+    var used_callee_mask: i64 = 0
+
+    // Collect indices sorted by start_pos (SSA values are nearly sorted; use simple insertion order for block params/defs)
+    // Since lower.won emits values monotonically with block order, start_pos is already non-decreasing!
+    // Still, handle out-of-order block params safely via a small index array sorted by start_pos when needed.
+    var order = vec::i64buf_new()
+    vi = 0
+    var is_sorted = true
+    var prev_st: i64 = -1
+    while vi < vc:
+        let st = vec::i64buf_get(&start_pos, vi as u64)
+        if st >= 0:
+            vec::i64buf_push(&mut order, vi)
+            if st < prev_st:
+                is_sorted = false
+            prev_st = st
+        vi = vi + 1
+
+    if not is_sorted:
+        // Insertion sort on `order` by start_pos (fast on nearly-sorted SSA)
+        var oi: u64 = 1
+        while oi < order.len:
+            let cur_v = vec::i64buf_get(&order, oi)
+            let cur_st = vec::i64buf_get(&start_pos, cur_v as u64)
+            var oj = oi
+            while oj > 0:
+                let pv = vec::i64buf_get(&order, oj - 1)
+                if vec::i64buf_get(&start_pos, pv as u64) <= cur_st:
+                    break
+                vec::i64buf_set(&mut order, oj, pv)
+                oj = oj - 1
+            vec::i64buf_set(&mut order, oj, cur_v)
+            oi = oi + 1
+
+    var oi: u64 = 0
+    while oi < order.len:
+        let idx = vec::i64buf_get(&order, oi)
+        let st = vec::i64buf_get(&start_pos, idx as u64)
+        let en = vec::i64buf_get(&end_pos, idx as u64)
+        let vty = ir::val_ty(m, v0 + idx)
+
+        // Expire finished intervals (strictly before `st`)
+        var r: i64 = 0
+        while r < 9:
+            let own = vec::i64buf_get(&gpr_owner, r as u64)
+            if own >= 0 and vec::i64buf_get(&end_pos, own as u64) < st:
+                vec::i64buf_set(&mut gpr_owner, r as u64, -1)
+            r = r + 1
+        var xr: i64 = 0
+        while xr < 8:
+            let own = vec::i64buf_get(&xmm_owner, xr as u64)
+            if own >= 0 and vec::i64buf_get(&end_pos, own as u64) < st:
+                vec::i64buf_set(&mut xmm_owner, xr as u64, -1)
+            xr = xr + 1
+
+        let call_kind = has_call_in_interval(&call_positions, st, en)
+        let is_ep = vec::i64buf_get(&is_entry_param, idx as u64) != 0
+        let crosses = call_kind == 2 or is_ep
+        let crosses_any = call_kind != 0 or is_ep
+
+        if ir::ty_is_float(vty):
+            if not crosses_any:
+                var free_x: i64 = -1
+                let hv_x = vec::i64buf_get(&hint_val, idx as u64)
+                if hv_x >= 0:
+                    let hr_x = vec::i64buf_get(&val_reg, hv_x as u64)
+                    if hr_x >= 100:
+                        let x_slot = hr_x - 100
+                        let x_own = vec::i64buf_get(&xmm_owner, x_slot as u64)
+                        if x_own < 0 or (x_own == hv_x and vec::i64buf_get(&end_pos, hv_x as u64) == st):
+                            free_x = x_slot
+                var xk: i64 = 0
+                if free_x >= 0:
+                    xk = 8
+                while xk < 8:
+                    if vec::i64buf_get(&xmm_owner, xk as u64) < 0:
+                        free_x = xk
+                        break
+                    xk = xk + 1
+                if free_x >= 0:
+                    vec::i64buf_set(&mut xmm_owner, free_x as u64, idx)
+                    vec::i64buf_set(&mut val_reg, idx as u64, 100 + free_x)
+                else:
+                    // Spill furthest-ending active XMM if > en
+                    var far_x: i64 = -1
+                    var far_en = en
+                    xk = 0
+                    while xk < 8:
+                        let own = vec::i64buf_get(&xmm_owner, xk as u64)
+                        let oen = vec::i64buf_get(&end_pos, own as u64)
+                        if oen > far_en:
+                            far_en = oen
+                            far_x = xk
+                        xk = xk + 1
+                    if far_x >= 0:
+                        let victim = vec::i64buf_get(&xmm_owner, far_x as u64)
+                        vec::i64buf_set(&mut val_reg, victim as u64, -1)
+                        vec::i64buf_set(&mut val_spill, victim as u64, spill_count)
+                        spill_count = spill_count + 1
+                        vec::i64buf_set(&mut xmm_owner, far_x as u64, idx)
+                        vec::i64buf_set(&mut val_reg, idx as u64, 100 + far_x)
+                    else:
+                        vec::i64buf_set(&mut val_spill, idx as u64, spill_count)
+                        spill_count = spill_count + 1
+            else:
+                vec::i64buf_set(&mut val_spill, idx as u64, spill_count)
+                spill_count = spill_count + 1
+        else:
+            // GPR allocation: try coalescing hint first, then caller-saved, then callee-saved
+            var free_r: i64 = -1
+            let hv_g = vec::i64buf_get(&hint_val, idx as u64)
+            if hv_g >= 0:
+                let hr_g = vec::i64buf_get(&val_reg, hv_g as u64)
+                if hr_g >= 0 and hr_g < 100:
+                    let elig = (hr_g < 5) or (not crosses and (call_kind == 0 or hr_g >= 7))
+                    if elig:
+                        let g_own = vec::i64buf_get(&gpr_owner, hr_g as u64)
+                        if g_own < 0 or (g_own == hv_g and vec::i64buf_get(&end_pos, hv_g as u64) == st):
+                            free_r = hr_g
+            if free_r < 0:
+                if not crosses:
+                    var rk: i64 = 5
+                    if call_kind == 1:
+                        rk = 7
+                    while rk < 9:
+                        if vec::i64buf_get(&gpr_owner, rk as u64) < 0:
+                            free_r = rk
+                            break
+                        rk = rk + 1
+            if free_r < 0:
+                var rk: i64 = 0
+                while rk < 5:
+                    if vec::i64buf_get(&gpr_owner, rk as u64) < 0:
+                        free_r = rk
+                        break
+                    rk = rk + 1
+            if free_r >= 0:
+                vec::i64buf_set(&mut gpr_owner, free_r as u64, idx)
+                vec::i64buf_set(&mut val_reg, idx as u64, free_r)
+                if free_r < 5:
+                    used_callee_mask = used_callee_mask | (1 << free_r)
+            else:
+                // Spill furthest-ending eligible GPR
+                var max_r: i64 = 5
+                if not crosses_any:
+                    max_r = 9
+                var far_r: i64 = -1
+                var far_en = en
+                var rk: i64 = 0
+                while rk < max_r:
+                    let own = vec::i64buf_get(&gpr_owner, rk as u64)
+                    if own >= 0:
+                        let oen = vec::i64buf_get(&end_pos, own as u64)
+                        if oen > far_en:
+                            far_en = oen
+                            far_r = rk
+                    rk = rk + 1
+                if far_r >= 0:
+                    let victim = vec::i64buf_get(&gpr_owner, far_r as u64)
+                    vec::i64buf_set(&mut val_reg, victim as u64, -1)
+                    vec::i64buf_set(&mut val_spill, victim as u64, spill_count)
+                    spill_count = spill_count + 1
+                    vec::i64buf_set(&mut gpr_owner, far_r as u64, idx)
+                    vec::i64buf_set(&mut val_reg, idx as u64, far_r)
+                    if far_r < 5:
+                        used_callee_mask = used_callee_mask | (1 << far_r)
+                else:
+                    vec::i64buf_set(&mut val_spill, idx as u64, spill_count)
+                    spill_count = spill_count + 1
+        oi = oi + 1
+
+    // Only live spilled values need spill slots (dead/erased values keep val_spill = -1)
+    vi = 0
+    while vi < vc:
+        if vec::i64buf_get(&start_pos, vi as u64) >= 0 and vec::i64buf_get(&val_reg, vi as u64) < 0 and vec::i64buf_get(&val_spill, vi as u64) < 0:
+            vec::i64buf_set(&mut val_spill, vi as u64, spill_count)
+            spill_count = spill_count + 1
+        vi = vi + 1
+
+    vec::i64buf_free(&mut start_pos)
+    vec::i64buf_free(&mut end_pos)
+    vec::i64buf_free(&mut is_entry_param)
+    vec::i64buf_free(&mut hint_val)
+    vec::i64buf_free(&mut blk_start)
+    vec::i64buf_free(&mut blk_end)
+    vec::i64buf_free(&mut call_positions)
+    vec::i64buf_free(&mut back_edges)
+    vec::i64buf_free(&mut gpr_owner)
+    vec::i64buf_free(&mut xmm_owner)
+    vec::i64buf_free(&mut order)
+
+    return FuncAlloc {
+        val_reg: val_reg,
+        val_spill: val_spill,
+        spill_count: spill_count,
+        used_callee_mask: used_callee_mask,
+    }
