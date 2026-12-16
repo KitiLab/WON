@@ -113,7 +113,7 @@ WON ships two production, 100% self-hosted backends with exact language and fixe
 Measured on `Linux x86_64` (15-trial median, equal `-O3` + symbol stripping across compiled languages, direct `--backend=kats` for `WON (KATS)`, pure-WON `Vec[i64]` & `HashMap[i64, i64]` loops with zero C-intrinsic shortcuts). Reproducible via `python3 benchmarks/v1_5_suite/run_benchmarks.py --wonc ./dist/bin/wonc --trials 15`.
 
 <p align="center">
-  <img src="docs/assets/won-benchmarks.svg" alt="WON v4.0.1 AETHER Turbo Benchmarks — Vertical Bar Chart (WON KATS & C11 vs C, C++, Rust, Python)" width="100%" />
+  <img src="docs/assets/won-benchmarks.svg" alt="WON v4.0.1 AETHER Turbo Benchmarks — Bar Charts (WON KATS &amp; C11 vs C, C++, Rust across fib_30, fnv1a_5m, array_sum_2m, hashmap_100k, startup, compile time, and binary size; Python 3 off-scale)" width="100%" />
 </p>
 
 | Language | `fib_30` (ms) | `fnv1a_5m` (ms) | `array_sum_2m` (ms) | `hashmap_100k` (ms) | Startup (ms) | Compile (ms) | Binary (B) |
