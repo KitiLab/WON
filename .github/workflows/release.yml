@@ -4,12 +4,16 @@ on:
   push:
     tags:
       - "v*"
+    branches:
+      - main
+    paths:
+      - "VERSION"
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag to build & publish (e.g. v3.3.0)"
+        description: "Release tag to build & publish (e.g. v4.0.0)"
         required: true
-        default: "v3.3.0"
+        default: "v4.0.0"
 
 permissions:
   contents: read
@@ -54,8 +58,10 @@ jobs:
           set -euo pipefail
           if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ]; then
             TAG="${INPUT_TAG}"
-          else
+          elif [ "${GITHUB_REF_TYPE}" = "tag" ]; then
             TAG="${GITHUB_REF_NAME}"
+          else
+            TAG="v$(tr -d '[:space:]' < VERSION)"
           fi
           if ! [[ "${TAG}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9.-]+)?$ ]]; then
             echo "ERROR: invalid release tag '${TAG}'" >&2
@@ -143,8 +149,10 @@ jobs:
           set -euo pipefail
           if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ]; then
             TAG="${INPUT_TAG}"
-          else
+          elif [ "${GITHUB_REF_TYPE}" = "tag" ]; then
             TAG="${GITHUB_REF_NAME}"
+          else
+            TAG="v$(tr -d '[:space:]' < VERSION)"
           fi
           if ! [[ "${TAG}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9.-]+)?$ ]]; then
             echo "ERROR: invalid release tag '${TAG}'" >&2
@@ -161,6 +169,7 @@ jobs:
             gh release upload "${TAG}" release-assets/* --clobber
           else
             gh release create "${TAG}" release-assets/* \
+              --target "${GITHUB_SHA}" \
               --title "WON ${TAG}" \
               --notes "${NOTES}"
           fi

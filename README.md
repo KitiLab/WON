@@ -43,7 +43,6 @@ WON requires **only a standard C11 compiler (`clang` or `gcc`)**: no Go, no Pyth
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/KitiLab/WON/main/install.sh | sh
-export PATH="$HOME/.won/bin:$PATH"
 ```
 
 <details>

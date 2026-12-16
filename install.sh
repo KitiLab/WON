@@ -1,7 +1,7 @@
 #!/bin/sh
 #   curl -fsSL https://raw.githubusercontent.com/KitiLab/WON/main/install.sh | sh
-#   curl -fsSL https://raw.githubusercontent.com/KitiLab/WON/main/install.sh | sh -s -- --version v3.3.0 --verify
-#   sh install.sh [--prefix "$HOME/.won"] [--version latest|v3.3.0] [--from-source .] [--verify] [--skip-checksum]
+#   curl -fsSL https://raw.githubusercontent.com/KitiLab/WON/main/install.sh | sh -s -- --version v4.0.0 --verify
+#   sh install.sh [--prefix "$HOME/.won"] [--version latest|v4.0.0] [--from-source .] [--verify] [--skip-checksum] [--no-modify-path]
 set -eu
 
 REPO="${WON_REPO:-KitiLab/WON}"
@@ -11,11 +11,14 @@ SRC_DIR=""
 DO_VERIFY=0
 FORCE_SOURCE=0
 SKIP_CHECKSUM=0
+CUSTOM_PREFIX=0
+NO_MODIFY_PATH="${WON_NO_MODIFY_PATH:-0}"
 
 while [ $# -gt 0 ]; do
     case "$1" in
         --prefix)
             PREFIX="$2"
+            CUSTOM_PREFIX=1
             shift 2
             ;;
         --version)
@@ -35,8 +38,12 @@ while [ $# -gt 0 ]; do
             SKIP_CHECKSUM=1
             shift 1
             ;;
+        --no-modify-path)
+            NO_MODIFY_PATH=1
+            shift 1
+            ;;
         -h|--help)
-            echo "Usage: sh install.sh [--prefix DIR] [--version latest|vX.Y.Z] [--from-source REPO_DIR] [--verify]"
+            echo "Usage: sh install.sh [--prefix DIR] [--version latest|vX.Y.Z] [--from-source REPO_DIR] [--verify] [--no-modify-path]"
             exit 0
             ;;
         *)
@@ -206,6 +213,66 @@ try_install_prebuilt() {
     return 0
 }
 
+dir_in_path() {
+    case ":${PATH:-}:" in
+        *":$1:"*) return 0 ;;
+        *)        return 1 ;;
+    esac
+}
+
+append_path_to_rc() {
+    rc_file="$1"
+    if [ -f "${rc_file}" ] && grep -q 'WON toolchain' "${rc_file}" 2>/dev/null; then
+        return 0
+    fi
+    {
+        echo ""
+        echo "# WON toolchain"
+        echo "export WON_HOME=\"${PREFIX}\""
+        echo "export PATH=\"\$WON_HOME/bin:\$PATH\""
+    } >> "${rc_file}" 2>/dev/null || return 1
+    return 0
+}
+
+configure_path_and_symlinks() {
+    LINKED_DIR=""
+    for cand in /opt/homebrew/bin /usr/local/bin "${HOME}/.local/bin"; do
+        if [ -d "${cand}" ] && [ -w "${cand}" ] && dir_in_path "${cand}"; then
+            ln -sf "${PREFIX}/bin/wonc" "${cand}/wonc" 2>/dev/null || continue
+            if [ -x "${PREFIX}/bin/won" ]; then
+                ln -sf "${PREFIX}/bin/won" "${cand}/won" 2>/dev/null || true
+            fi
+            LINKED_DIR="${cand}"
+            break
+        fi
+    done
+
+    UPDATED_RC=""
+    case "${SHELL:-}" in
+        */zsh)
+            if append_path_to_rc "${HOME}/.zshrc"; then
+                UPDATED_RC="${HOME}/.zshrc"
+            fi
+            [ -f "${HOME}/.zprofile" ] && append_path_to_rc "${HOME}/.zprofile" || true
+            ;;
+        */bash)
+            if append_path_to_rc "${HOME}/.bashrc"; then
+                UPDATED_RC="${HOME}/.bashrc"
+            fi
+            if [ -f "${HOME}/.bash_profile" ]; then
+                append_path_to_rc "${HOME}/.bash_profile" || true
+            elif [ -f "${HOME}/.profile" ]; then
+                append_path_to_rc "${HOME}/.profile" || true
+            fi
+            ;;
+        *)
+            if append_path_to_rc "${HOME}/.profile"; then
+                UPDATED_RC="${HOME}/.profile"
+            fi
+            ;;
+    esac
+}
+
 TMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/won_install_XXXXXX")"
 trap 'rm -rf "${TMP_DIR}"' EXIT
 
@@ -251,13 +318,24 @@ if [ "${DO_VERIFY}" -eq 1 ]; then
     WON_HOME="${PREFIX}" WONC_BIN="${PREFIX}/bin/wonc" "${PREFIX}/bin/won" doctor --format=json
 fi
 
-SHELL_RC="~/.profile"
-case "${SHELL:-}" in
-    */zsh)  SHELL_RC="~/.zshrc" ;;
-    */bash) SHELL_RC="~/.bashrc" ;;
-esac
+LINKED_DIR=""
+UPDATED_RC=""
+if [ "${NO_MODIFY_PATH}" -ne 1 ] && [ "${CUSTOM_PREFIX}" -eq 0 ]; then
+    configure_path_and_symlinks
+fi
 
 echo ""
-echo "Add WON to your PATH (${SHELL_RC}):"
-echo "    export WON_HOME=\"${PREFIX}\""
-echo "    export PATH=\"${PREFIX}/bin:\$PATH\""
+if [ -n "${LINKED_DIR}" ]; then
+    echo "Ready to use immediately (symlinked into ${LINKED_DIR}):"
+    echo "    won version && won doctor"
+    if [ -n "${UPDATED_RC}" ]; then
+        echo "Also persisted WON_HOME & PATH in ${UPDATED_RC}."
+    fi
+elif [ -n "${UPDATED_RC}" ]; then
+    echo "Added WON to ${UPDATED_RC}. Reload your shell or run:"
+    echo "    source \"${UPDATED_RC}\" && won version"
+else
+    echo "Add WON to your PATH:"
+    echo "    export WON_HOME=\"${PREFIX}\""
+    echo "    export PATH=\"${PREFIX}/bin:\$PATH\""
+fi

@@ -53,7 +53,6 @@ WON requires only a C11 compiler (`clang` or `gcc`):
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/KitiLab/WON/main/install.sh | sh
-export PATH="$HOME/.won/bin:$PATH"
 won version && won doctor
 ```
 
