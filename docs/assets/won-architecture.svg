@@ -1,108 +1,100 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 548" width="960" height="548" role="img" aria-label="WON v3.3.0 Self-Hosted Compiler and Native Backend Architecture">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1160 400" width="1160" height="400" role="img" aria-label="WON v3.3.0 Self-Hosted Compiler Architecture (C11 and KATS Native Backends)">
   <defs>
-    <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-      <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#475569"/>
+    <linearGradient id="archBg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#0B1220"/>
+      <stop offset="100%" stop-color="#111827"/>
+    </linearGradient>
+    <linearGradient id="katsCard" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#064E3B"/>
+      <stop offset="100%" stop-color="#0F172A"/>
+    </linearGradient>
+    <linearGradient id="c11Card" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0C4A6E"/>
+      <stop offset="100%" stop-color="#0F172A"/>
+    </linearGradient>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#64748B"/>
     </marker>
-    <marker id="arrow-green" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-      <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#16A34A"/>
+    <marker id="arrowGreen" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#10B981"/>
     </marker>
-    <marker id="arrow-teal" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-      <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#0D9488"/>
+    <marker id="arrowBlue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#38BDF8"/>
     </marker>
+    <style>
+      .t-h1 { font: 700 20px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; fill: #F8FAFC; }
+      .t-sub { font: 400 12px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; fill: #94A3B8; }
+      .b-title { font: 700 13.5px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; fill: #F8FAFC; }
+      .b-meta { font: 500 11px ui-monospace, SFMono-Regular, Menlo, monospace; fill: #94A3B8; }
+      .b-kats { font: 700 14px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; fill: #34D399; }
+      .b-c11 { font: 700 14px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; fill: #38BDF8; }
+      .pill { font: 600 10.5px ui-monospace, SFMono-Regular, Menlo, monospace; fill: #E2E8F0; }
+    </style>
   </defs>
 
-  <!-- Clean white technical canvas -->
-  <rect x="1" y="1" width="958" height="546" rx="10" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.2"/>
+  <rect x="0" y="0" width="1160" height="400" rx="16" fill="url(#archBg)"/>
+  <rect x="0.75" y="0.75" width="1158.5" height="398.5" rx="15.5" fill="none" stroke="#1E293B" stroke-width="1.5"/>
 
-  <!-- Header -->
-  <text x="32" y="38" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="19" font-weight="700" fill="#0F172A">WON v3.3.0 Self-Hosted Compiler &amp; Runtime Architecture</text>
-  <text x="32" y="59" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="12" fill="#475569">Zero-GC Systems Language · Go-Free C11 Bootstrap · Dual C11 (Default) + Self-Hosted Native x86_64 Backends</text>
-  <rect x="786" y="20" width="142" height="26" rx="5" fill="#F0FDF4" stroke="#86EFAC" stroke-width="1"/>
-  <text x="857" y="37" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11" font-weight="700" fill="#166534">EDITION 2026 · v3.3</text>
+  <text x="32" y="38" class="t-h1">WON v3.3.0 Self-Hosted Compiler Pipeline</text>
+  <text x="32" y="57" class="t-sub">100% written in WON · Zero LLVM · Two production backends: KATS Native (x86_64 / aarch64) &amp; Portable C11</text>
 
-  <!-- Divider -->
-  <line x1="32" y1="74" x2="928" y2="74" stroke="#E2E8F0" stroke-width="1"/>
+  <!-- Frontend Row -->
+  <rect x="32" y="84" width="160" height="72" rx="10" fill="#1E293B" stroke="#334155" stroke-width="1.2"/>
+  <text x="112" y="114" text-anchor="middle" class="b-title">.won Source</text>
+  <text x="112" y="134" text-anchor="middle" class="b-meta">Lexer + Parser</text>
 
-  <!-- Section 1: Frontend -->
-  <text x="32" y="96" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11" font-weight="700" fill="#475569">1. SELF-HOSTED FRONTEND &amp; SEMANTIC PIPELINE (compiler/wonc/*.won)</text>
+  <line x1="192" y1="120" x2="230" y2="120" stroke="#64748B" stroke-width="2" marker-end="url(#arrow)"/>
 
-  <!-- Stage 1 -->
-  <rect x="32" y="108" width="280" height="74" rx="7" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.2"/>
-  <text x="48" y="131" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="13" font-weight="700" fill="#0F172A">Lexer, Parser &amp; Modules</text>
-  <text x="48" y="150" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="11.5" fill="#475569">Indentation grammar · Arena AST</text>
-  <text x="48" y="167" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="11.5" fill="#475569">CWD-independent std/ &amp; runtime resolver</text>
+  <rect x="234" y="84" width="210" height="72" rx="10" fill="#1E293B" stroke="#334155" stroke-width="1.2"/>
+  <text x="339" y="114" text-anchor="middle" class="b-title">Type &amp; NLL Borrow</text>
+  <text x="339" y="134" text-anchor="middle" class="b-meta">Traits · Ownership · Cap Audit</text>
 
-  <line x1="312" y1="145" x2="338" y2="145" stroke="#475569" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <line x1="444" y1="120" x2="482" y2="120" stroke="#64748B" stroke-width="2" marker-end="url(#arrow)"/>
 
-  <!-- Stage 2 -->
-  <rect x="340" y="108" width="280" height="74" rx="7" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.2"/>
-  <text x="356" y="131" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="13" font-weight="700" fill="#0F172A">Type, Trait &amp; NLL Borrow Checker</text>
-  <text x="356" y="150" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="11.5" fill="#475569">Backward-CFG NLL (WON-MEM-001..006)</text>
-  <text x="356" y="167" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="11.5" fill="#475569">Call-move disarm, DropPlan &amp; MonoTable</text>
+  <rect x="486" y="84" width="210" height="72" rx="10" fill="#1E293B" stroke="#334155" stroke-width="1.2"/>
+  <text x="591" y="114" text-anchor="middle" class="b-title">Mono + DropPlan</text>
+  <text x="591" y="134" text-anchor="middle" class="b-meta">Generics · Typed IR (TIR)</text>
 
-  <line x1="620" y1="145" x2="646" y2="145" stroke="#475569" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <!-- Split to KATS and C11 -->
+  <path d="M 696 108 L 732 108 L 732 108 L 764 108" fill="none" stroke="#10B981" stroke-width="2.2" marker-end="url(#arrowGreen)"/>
+  <path d="M 591 156 L 591 256 L 764 256" fill="none" stroke="#38BDF8" stroke-width="2.2" marker-end="url(#arrowBlue)"/>
 
-  <!-- Stage 3 -->
-  <rect x="648" y="108" width="280" height="74" rx="7" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.2"/>
-  <text x="664" y="131" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="13" font-weight="700" fill="#0F172A">Verified TIR &amp; Capability Audit</text>
-  <text x="664" y="150" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="11.5" fill="#475569">Monomorphized Typed IR · Fixed-width int</text>
-  <text x="664" y="167" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="11.5" fill="#475569">Static security audit (WON-CAP-001)</text>
+  <!-- KATS Native Backend Box -->
+  <rect x="768" y="76" width="360" height="142" rx="12" fill="url(#katsCard)" stroke="#10B981" stroke-width="1.6"/>
+  <text x="788" y="103" class="b-kats">KATS Native Backend (--backend=kats)</text>
+  <text x="788" y="123" class="b-meta">Typed SSA IR → Dominator-SSA Optimizer (kats_opt)</text>
+  <text x="788" y="142" class="b-meta">Recurrence Spec · GVN · LICM · BCE · DCE · v128 SIMD</text>
+  <text x="788" y="161" class="b-meta">Linear-Scan RegAlloc → Native Mach-O / ELF Emitter</text>
 
-  <!-- Branch arrows down to Dual Backends -->
-  <path d="M 788 182 L 788 198 L 250 198 L 250 222" fill="none" stroke="#16A34A" stroke-width="1.5" marker-end="url(#arrow-green)"/>
-  <path d="M 788 182 L 788 198 L 710 198 L 710 222" fill="none" stroke="#0D9488" stroke-width="1.5" marker-end="url(#arrow-teal)"/>
+  <rect x="788" y="176" width="114" height="26" rx="6" fill="#065F46" stroke="#10B981" stroke-width="1"/>
+  <text x="845" y="193" text-anchor="middle" class="pill">x86_64 (SSE2)</text>
 
-  <!-- Section 2: Dual Codegen Backends -->
-  <text x="32" y="216" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11" font-weight="700" fill="#475569">2. DUAL CODEGEN BACKENDS (29/29 GOLDEN PARITY · BIT-IDENTICAL STAGE 2 == STAGE 3)</text>
+  <rect x="912" y="176" width="122" height="26" rx="6" fill="#065F46" stroke="#10B981" stroke-width="1"/>
+  <text x="973" y="193" text-anchor="middle" class="pill">aarch64 (NEON)</text>
 
-  <!-- Backend A: Production C11 -->
-  <rect x="32" y="226" width="436" height="96" rx="8" fill="#F0FDF4" stroke="#86EFAC" stroke-width="1.3"/>
-  <rect x="332" y="236" width="124" height="20" rx="4" fill="#16A34A"/>
-  <text x="394" y="250" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10" font-weight="700" fill="#FFFFFF">DEFAULT · PRODUCTION</text>
-  <text x="48" y="250" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="13.5" font-weight="700" fill="#14532D">C11 Backend (--backend=c11)</text>
-  <text x="48" y="272" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11" fill="#166534">TIR -&gt; restrict C11 -&gt; clang / gcc -O3 -&gt; Stripped Native</text>
-  <text x="48" y="292" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="11.5" fill="#334155">Linux x64/ARM64 · macOS · WASI · 14.5 KB · 0.39 ms startup</text>
-  <text x="48" y="310" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="11" fill="#475569">Full Edition 2026, std/, C FFI, --hardened, ASan/UBSan/TSan</text>
+  <rect x="1044" y="176" width="68" height="26" rx="6" fill="#065F46" stroke="#10B981" stroke-width="1"/>
+  <text x="1078" y="193" text-anchor="middle" class="pill">35.6 ms</text>
 
-  <!-- Backend B: Self-Hosted Native x86_64 -->
-  <rect x="492" y="226" width="436" height="96" rx="8" fill="#F0FDFA" stroke="#5EEAD4" stroke-width="1.3"/>
-  <rect x="786" y="236" width="130" height="20" rx="4" fill="#0D9488"/>
-  <text x="851" y="250" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10" font-weight="700" fill="#FFFFFF">ZERO C/LLVM CODEGEN</text>
-  <text x="508" y="250" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="13.5" font-weight="700" fill="#134E4A">Native x86_64 (--backend=native)</text>
-  <text x="508" y="272" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11" fill="#115E59">SSA IR -&gt; Opt (1–15) -&gt; Verify -&gt; RegAlloc -&gt; Mach-O / ELF</text>
-  <text x="508" y="292" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="11.5" fill="#334155">~5x faster builds · 4.17x opt speedup · Cached won_rt_native.o</text>
-  <text x="508" y="310" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="11" fill="#475569">Experimental IR backends: --backend=llvm &amp; --backend=qbe (WON-BE-001)</text>
+  <!-- C11 Backend Box -->
+  <rect x="768" y="236" width="360" height="132" rx="12" fill="url(#c11Card)" stroke="#38BDF8" stroke-width="1.6"/>
+  <text x="788" y="263" class="b-c11">C11 Portable Backend (--backend=c11)</text>
+  <text x="788" y="283" class="b-meta">TIR → restrict-annotated C11 + won_rt.h</text>
+  <text x="788" y="302" class="b-meta">cc -O3 / clang / gcc → Stripped Native or WASI</text>
 
-  <!-- Section 3: Bootstrap & Convergence -->
-  <text x="32" y="348" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11" font-weight="700" fill="#475569">3. GO-FREE BOOTSTRAP &amp; BIT-IDENTICAL CONVERGENCE (ADR-010)</text>
+  <rect x="788" y="320" width="118" height="26" rx="6" fill="#075985" stroke="#38BDF8" stroke-width="1"/>
+  <text x="847" y="337" text-anchor="middle" class="pill">14.5 KB Binary</text>
 
-  <rect x="32" y="358" width="896" height="44" rx="7" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.2"/>
-  <text x="48" y="384" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11.5" fill="#1E293B">bootstrap/seed/wonc.won.c -&gt; wonc_seed -&gt; Stage 2 == Stage 3 (bit-identical C11 &amp; Native x86_64 on Linux &amp; macOS)</text>
+  <rect x="916" y="320" width="118" height="26" rx="6" fill="#075985" stroke="#38BDF8" stroke-width="1"/>
+  <text x="975" y="337" text-anchor="middle" class="pill">Bootstrap Seed</text>
 
-  <!-- Section 4: Ecosystem -->
-  <text x="32" y="428" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11" font-weight="700" fill="#475569">4. STANDARD LIBRARY, INTEROP, HARDENING &amp; NATIVE TOOLCHAIN</text>
+  <rect x="1044" y="320" width="68" height="26" rx="6" fill="#075985" stroke="#38BDF8" stroke-width="1"/>
+  <text x="1078" y="337" text-anchor="middle" class="pill">WASI</text>
 
-  <!-- Bottom 4 boxes -->
-  <rect x="32" y="438" width="212" height="76" rx="7" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.2"/>
-  <text x="46" y="460" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="12.5" font-weight="700" fill="#0F172A">Standard Library (std/)</text>
-  <text x="46" y="479" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="11" fill="#475569">Vec, HashMap, Arena, SHA-256</text>
-  <text x="46" y="496" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="11" fill="#475569">SIMD Tensor, Metal/WGSL, SpscI64</text>
-
-  <rect x="260" y="438" width="212" height="76" rx="7" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.2"/>
-  <text x="274" y="460" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="12.5" font-weight="700" fill="#0F172A">Embedded Python &amp; FFI</text>
-  <text x="274" y="479" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="11" fill="#475569">In-process CPython PyMemoryView</text>
-  <text x="274" y="496" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="11" fill="#475569">Arrow, DLPack &amp; won bridge</text>
-
-  <rect x="488" y="438" width="212" height="76" rx="7" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.2"/>
-  <text x="502" y="460" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="12.5" font-weight="700" fill="#0F172A">Runtime &amp; Hardening</text>
-  <text x="502" y="479" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="11" fill="#475569">Checked won_rt.h &amp; won_rt_native.c</text>
-  <text x="502" y="496" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="11" fill="#475569">NO_NEW_PRIVS, RLIMIT, 0 TSan races</text>
-
-  <rect x="716" y="438" width="212" height="76" rx="7" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.2"/>
-  <text x="730" y="460" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="12.5" font-weight="700" fill="#0F172A">Native Zero-Python CLI</text>
-  <text x="730" y="479" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="11" fill="#475569">won build/test/fmt/publish/add</text>
-  <text x="730" y="496" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="11" fill="#475569">JSON diag, query, fix, explain, LSP</text>
-
-  <!-- Footer -->
-  <text x="32" y="534" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5" fill="#64748B">Verified: 8/8 Go-Free CI Gates | 29/29 Golden Suites (C11 + Native x86_64 + ASan/UBSan) | 0 TSan Races | 0 Go Dependencies</text>
+  <!-- Bottom Left Verification Card -->
+  <rect x="32" y="236" width="520" height="132" rx="12" fill="#0F172A" stroke="#1E293B" stroke-width="1.2"/>
+  <text x="52" y="264" class="b-title">Self-Hosting &amp; Verification Guarantees</text>
+  <text x="52" y="288" class="b-meta">✓  Bit-identical Stage 2 == Stage 3 convergence on KATS &amp; C11</text>
+  <text x="52" y="310" class="b-meta">✓  29/29 Golden Tests with exact KATS == C11 stdout &amp; wrap parity</text>
+  <text x="52" y="332" class="b-meta">✓  Zero-GIL Concurrency (TSan 0 races) · ASan + UBSan clean</text>
+  <text x="52" y="354" class="b-meta">✓  Native CLI (won), LSP, JSON diagnostics, Embedded Python</text>
 </svg>

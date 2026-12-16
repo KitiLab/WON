@@ -1,11 +1,11 @@
 # WON Language Specification: Ownership and Borrowing (Normative Proposal)
 
 > **Specification Version**: Draft 0.2.1 (Phase 2B.0.1 Design Closure; ADR-011 Approved)  
-> **Status**: `ACCEPTED` (Architectural Direction **ACCEPTED** via [ADR-011](../decisions/ADR-011-ownership-and-borrow-checking-semantics.md) & [Owner Approval](../decisions/OWNER-APPROVAL-ADR-011-2026-11-25.md))  
+> **Status**: `ACCEPTED` (Architectural Direction **ACCEPTED** via ADR-011 & Owner Approval)  
 > **Compiler Implementation Status**: Phase 2B.1–2B.3 (`Ownership CFG`, `@derive(Copy)`, Uninitialized `let`/`var`, Move/Init, Borrow Exclusivity, Explicit `AccessAuthority`, Mandatory Parent-Loan Type/Identity & `ParamPaths` Fail-Closed Closure, NLL Regions, Reborrowing, Per-Field/Candidate Provenance, and Deterministic Drop Elaboration + FFI Contract Lifecycle `WON-MEM-001`..`008`, `010`, `011`, `WON-INT-001`) `IMPLEMENTED`; Phase 2C TIR/C11 Drop Codegen & General Traits/`impl Drop` Remain `SPECIFIED`/`PLANNED`  
-> **Architecture & Closure Details**: [phase-2b.0-ownership-architecture.md](../compiler/phase-2b.0-ownership-architecture.md), [phase-2b.1.1-cfg-soundness-closure.md](../compiler/phase-2b.1.1-cfg-soundness-closure.md), [phase-2b.1.2-match-pattern-ownership-closure.md](../compiler/phase-2b.1.2-match-pattern-ownership-closure.md), [phase-2b.2-borrow-checker-nll-provenance.md](../compiler/phase-2b.2-borrow-checker-nll-provenance.md), [phase-2b.2.1-mutability-and-provenance-closure.md](../compiler/phase-2b.2.1-mutability-and-provenance-closure.md), [phase-2b.2.2-authority-and-invariant-closure.md](../compiler/phase-2b.2.2-authority-and-invariant-closure.md), [phase-2b.3-drop-elaboration.md](../compiler/phase-2b.3-drop-elaboration.md)
-> **Governing Architecture**: [Phase 2B.0 / 2B.0.1 Ownership Architecture](../compiler/phase-2b.0-ownership-architecture.md)  
-> **Related Core Spec**: [Ownership and Memory Overview](ownership-and-memory.md), [Syntax & Grammar](syntax-and-grammar.md), [ADR-003](../decisions/ADR-003-ownership-lite-memory-model.md)
+> **Architecture & Closure Details**: phase-2b.0-ownership-architecture.md, phase-2b.1.1-cfg-soundness-closure.md, phase-2b.1.2-match-pattern-ownership-closure.md, phase-2b.2-borrow-checker-nll-provenance.md, phase-2b.2.1-mutability-and-provenance-closure.md, phase-2b.2.2-authority-and-invariant-closure.md, phase-2b.3-drop-elaboration.md
+> **Governing Architecture**: Phase 2B.0 / 2B.0.1 Ownership Architecture  
+> **Related Core Spec**: [Ownership and Memory Overview](ownership-and-memory.md), [Syntax & Grammar](syntax-and-grammar.md), ADR-003
 
 ---
 

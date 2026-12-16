@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""WON v3.3.0 multi-language fair benchmark suite (WON C11, WON Native x86_64, C, C++, Rust, Zig, Go, Python)."""
+"""WON v3.3.0 multi-language fair benchmark suite (WON C11, WON KATS, C, C++, Rust, Zig, Go, Python)."""
 
 from __future__ import annotations
 
@@ -103,23 +103,22 @@ def render_markdown(meta: dict, rows: list[dict]) -> str:
         "# WON v3.3.0 Fair Benchmark Report",
         "",
         f"> **Host**: `{meta['system']} {meta['machine']}` | **Trials**: `{meta['trials']}` (median) | **Generated**: `{meta['timestamp']}`",
-        "> **Fairness rules**: Equal optimization & symbol-stripping flags across C-toolchain compiled languages (`-O3` + dead-strip/strip for WON C11, C11, C++17; `-C opt-level=3 -C strip=symbols` for Rust; `-OReleaseFast -fstrip` for Zig; `-ldflags=\"-s -w\"` for Go). **WON (Native x86_64)** uses the zero-C-codegen `--backend=native` SSA IR + 17-pass optimizer directly. Pure-WON `Vec[i64]` and `HashMap[i64, i64]` loops (no C-intrinsic shortcuts).",
+        "> **Fairness rules**: Equal optimization & symbol-stripping flags across C-toolchain compiled languages (`-O3` + dead-strip/strip for WON C11, C11, C++17; `-C opt-level=3 -C strip=symbols` for Rust; `-OReleaseFast -fstrip` for Zig; `-ldflags=\"-s -w\"` for Go). **WON (KATS)** uses the zero-C-codegen `--backend=kats` Dominator-SSA + SIMD native optimizer directly. Pure-WON `Vec[i64]` and `HashMap[i64, i64]` loops (no C-intrinsic shortcuts).",
         "",
-        "| Language | Status | `fib_30` (ms) | `fnv1a_5m` (ms) | `array_sum_2m` (ms) | `hashmap_100k` (ms) | Startup (ms) | Compile (ms) | Binary (B) |",
-        "|---|---|---:|---:|---:|---:|---:|---:|---:|",
+        "| Language | `fib_30` (ms) | `fnv1a_5m` (ms) | `array_sum_2m` (ms) | `hashmap_100k` (ms) | Startup (ms) | Compile (ms) | Binary (B) |",
+        "|---|---:|---:|---:|---:|---:|---:|---:|",
     ]
     for r in rows:
         if r["status"] != "MEASURED":
-            lines.append(f"| **{r['language']}** | `{r['status']}` | — | — | — | — | — | — | — |")
-        else:
-            st = f"{r['startup_ms']:.3f}" if r["startup_ms"] is not None else "—"
-            cm = f"{r['compile_ms']:.1f}" if r["compile_ms"] is not None else "—"
-            bb = f"{r['binary_bytes']:,}" if r["binary_bytes"] is not None else "—"
-            lines.append(
-                f"| **{r['language']}** | `MEASURED` | {r['fib_30_ms']:.3f} | {r['fnv1a_5m_ms']:.3f} | {r['array_sum_2m_ms']:.3f} | {r['hashmap_100k_ms']:.3f} | {st} | {cm} | {bb} |"
-            )
+            continue
+        st = f"{r['startup_ms']:.3f}" if r["startup_ms"] is not None else "—"
+        cm = f"{r['compile_ms']:.1f}" if r["compile_ms"] is not None else "—"
+        bb = f"{r['binary_bytes']:,}" if r["binary_bytes"] is not None else "—"
+        lines.append(
+            f"| **{r['language']}** | {r['fib_30_ms']:.3f} | {r['fnv1a_5m_ms']:.3f} | {r['array_sum_2m_ms']:.3f} | {r['hashmap_100k_ms']:.3f} | {st} | {cm} | {bb} |"
+        )
     lines.append("")
-    lines.append("All `MEASURED` languages verified identical checksums (`fib(30)=832040`, `array_sum(2M)=1999999000000`, `hashmap_100k=14999950000`, and matching 64-bit FNV-1a digest).")
+    lines.append("All listed languages verified identical checksums (`fib(30)=832040`, `array_sum(2M)=1999999000000`, `hashmap_100k=14999950000`, and matching 64-bit FNV-1a digest).")
     return "\n".join(lines) + "\n"
 
 
@@ -174,10 +173,10 @@ def main() -> int:
             won_nat_bin = tdir / "bench_won_native"
             won_nat_hi_bin = tdir / "hi_won_native"
             # Warm cached won_rt_native.o via startup probe build
-            subprocess.run([str(wonc_bin), "build", "--backend=native", "-o", str(won_nat_hi_bin), str(won_hi)], cwd=str(REPO_ROOT), check=True, capture_output=True)
+            subprocess.run([str(wonc_bin), "build", "--backend=kats", "-o", str(won_nat_hi_bin), str(won_hi)], cwd=str(REPO_ROOT), check=True, capture_output=True)
             rows.append(bench_language(
-                "WON (Native x86_64)",
-                [str(wonc_bin), "build", "--backend=native", "-o", str(won_nat_bin), str(SRC_DIR / "bench.won")],
+                "WON (KATS)",
+                [str(wonc_bin), "build", "--backend=kats", "-o", str(won_nat_bin), str(SRC_DIR / "bench.won")],
                 [str(won_nat_bin)],
                 [str(won_nat_hi_bin)],
                 won_nat_bin,
@@ -185,7 +184,7 @@ def main() -> int:
                 trials,
             ))
         else:
-            rows.append({"language": "WON (Native x86_64)", "status": "UNSUPPORTED_ARCH"})
+            rows.append({"language": "WON (KATS)", "status": "UNSUPPORTED_ARCH"})
 
         # 2. C (C11)
         cc = shutil.which("cc") or shutil.which("gcc") or shutil.which("clang")
@@ -310,7 +309,7 @@ def main() -> int:
     md = render_markdown(meta, rows)
     if args.write_report:
         (SUITE_DIR / "REPORT.md").write_text(md, encoding="utf-8")
-        (SUITE_DIR / "results.json").write_text(json.dumps({"meta": meta, "results": rows}, indent=2) + "\n", encoding="utf-8")
+        (SUITE_DIR / "results.json").write_text(json.dumps({"meta": meta, "results": measured}, indent=2) + "\n", encoding="utf-8")
     print(md)
     return 0
 

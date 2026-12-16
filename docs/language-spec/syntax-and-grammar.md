@@ -45,7 +45,7 @@ fn main() -> i32 {
 }
 ```
 
-Conversely, the founding design documents ([`docs/vision.md`](../vision.md) and [`docs/language-design.md`](../language-design.md)) consistently specified a Python-inspired, indentation-oriented syntax with `let` and `var`:
+Conversely, the founding design documents (`docs/vision.md` and [`docs/language-design.md`](../language-design.md)) consistently specified a Python-inspired, indentation-oriented syntax with `let` and `var`:
 
 ```won
 // Master Blueprint Target Syntax
@@ -396,7 +396,7 @@ SlicePattern    = "[" , [ Pattern , { "," , Pattern } ] , "]" ;
 ### 4.1 Ownership Grammar Extensions (`SPECIFIED` — Authorized for Phase 2B.1 via ADR-011)
 
 > [!NOTE]
-> Approved in [OWNER-APPROVAL-ADR-011-2026-11-25.md](../decisions/OWNER-APPROVAL-ADR-011-2026-11-25.md) for Phase 2B.1: exact `@derive(Copy)` attribute on concrete `struct`/`enum`, plus explicitly typed uninitialized simple-identifier `let`/`var`. `@repr(...)` and destructuring without `=` remain excluded from Phase 2B.1.
+> Approved in OWNER-APPROVAL-ADR-011-2026-11-25.md for Phase 2B.1: exact `@derive(Copy)` attribute on concrete `struct`/`enum`, plus explicitly typed uninitialized simple-identifier `let`/`var`. `@repr(...)` and destructuring without `=` remain excluded from Phase 2B.1.
 
 ```ebnf
 (* Attribute syntax for @derive(Copy) and @repr(C) / @repr(packed) *)

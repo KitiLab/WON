@@ -2,5 +2,5 @@ PASS: simd_dot_f64
 PASS: simd_axpy_f64
 PASS: simd_matmul_f64
 PASS: simd_dot_f32
-PASS: llvm_ir_noalias_and_triple
-PASS: qbe_il_emission
+PASS: kats_arm64_emission
+PASS: kats_x86_64_emission

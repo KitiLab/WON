@@ -1,7 +1,7 @@
 # Phase 3 Structured Concurrency & Zero-GIL Runtime
 
 Date: 2026-12-13  
-Governing ADR: [ADR-008](../decisions/ADR-008-structured-concurrency-and-zero-gil.md)  
+Governing ADR: ADR-008  
 Status: `IMPLEMENTED` (Verified in `std/runtime/won_rt.h`, `std/sync/sync.won`, `tests/golden/phase3_concurrency`, and `examples/phase3_concurrent_server/main.won` under native, ASan+UBSan, and strict Clang).
 
 ## 1. Core Guarantees (Preserving ADR-008)

@@ -1,6 +1,6 @@
 #import <won_rt.h>
 import std::collections::vec
-import compiler::wonc::codegen::native::ir
+import compiler::wonc::codegen::kats::ir
 
 // ============================================================
 // WON Native Backend (Stage 5): SSA Optimizer (opt.won)

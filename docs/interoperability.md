@@ -60,7 +60,7 @@ To achieve direct header importing, the compiler utilizes an automated C header 
    - Structs with C alignment (`#[repr(C)]`).
 3. **Safety Isolation**: All foreign C functions are marked `unsafe`, requiring developers to wrap raw C calls in safe, idiomatic WON abstractions.
 
-*(The choice between a libclang-based parser and a lightweight native C header parser is currently evaluated under [ADR-006](decisions/ADR-006-c-header-parsing-strategy.md).)*
+*(The choice between a libclang-based parser and a lightweight native C header parser is currently evaluated under ADR-006.)*
 
 ---
 

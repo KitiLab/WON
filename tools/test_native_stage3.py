@@ -3,7 +3,7 @@
 Generics (fn + struct monomorphization), strings + println + .len(),
 pointers/borrows (&x, &mut x, *p), inherent/trait methods, Drop with
 LIFO order + move disarming + reassignment drop, and C FFI (#import + unsafe).
-Compares --backend=native vs --backend=c11 on both exit code AND stdout.
+Compares --backend=kats vs --backend=c11 on both exit code AND stdout.
 """
 import os
 import subprocess
@@ -201,7 +201,7 @@ def main():
     passed = 0
     failed = 0
     with tempfile.TemporaryDirectory(prefix="won_nat_s3_") as tmp:
-        print("=== Stage 3 Differential Tests (--backend=native vs --backend=c11) ===")
+        print("=== Stage 3 Differential Tests (--backend=kats vs --backend=c11) ===")
         for name, code in STAGE3_TESTS:
             src = os.path.join(tmp, f"{name}.won")
             c_bin = os.path.join(tmp, f"{name}_c11")
@@ -209,7 +209,7 @@ def main():
             with open(src, "w") as f:
                 f.write(code)
             r_c = run([WONC, "build", "--backend=c11", src, "-o", c_bin])
-            r_n = run([WONC, "build", "--backend=native", src, "-o", n_bin])
+            r_n = run([WONC, "build", "--backend=kats", src, "-o", n_bin])
             if r_c.returncode != 0:
                 print(f"[FAIL] {name}: c11 build failed: {r_c.stdout}{r_c.stderr}")
                 failed += 1
@@ -230,7 +230,7 @@ def main():
         print("\n=== Stage 3 macOS x86_64 Mach-O Assembly Check (Strings + C FFI) ===")
         ffi_src = os.path.join(tmp, "c_ffi_stdlib_string_stdio.won")
         mac_out = os.path.join(tmp, "ffi_macos")
-        r_m = run([WONC, "build", "--backend=native", "--target", "macos-x86_64", "--emit-asm", ffi_src, "-o", mac_out])
+        r_m = run([WONC, "build", "--backend=kats", "--target", "macos-x86_64", "--emit-asm", ffi_src, "-o", mac_out])
         asm_file = mac_out + ".s"
         if r_m.returncode != 0 or not os.path.exists(asm_file):
             print(f"[FAIL] macos_x86_64_stage3_asm: failed: {r_m.stdout}{r_m.stderr}")
@@ -259,7 +259,7 @@ def main():
             n_bin = os.path.join(tmp, f"{name}_nat")
             with open(src, "w") as f:
                 f.write(code)
-            r_n = run([WONC, "build", "--backend=native", src, "-o", n_bin])
+            r_n = run([WONC, "build", "--backend=kats", src, "-o", n_bin])
             combined = r_n.stdout + r_n.stderr
             if r_n.returncode != 0 and "WON-NAT-001" in combined:
                 print(f"[PASS] {name}: rejected cleanly with WON-NAT-001")

@@ -703,3 +703,33 @@ pub fn hoist_inst_to_block(m: &mut IrModule, src_iid: i64, dst_bid: i64) -> i64:
     let nid = append_existing_inst_to_block(&mut (*m), dst_bid, op, res, ty, a, b, ex_st, ex_cnt)
     erase_inst(&mut (*m), src_iid)
     return nid
+
+pub fn set_blk_params(m: &mut IrModule, bid: i64, st: i64, cnt: i64):
+    let base = (bid * 10) as u64
+    vec::i64buf_set(&mut (m.blocks), base + 1, st)
+    vec::i64buf_set(&mut (m.blocks), base + 2, cnt)
+
+pub fn push_raw_bparam(m: &mut IrModule, val_id: i64, ty: i64) -> i64:
+    let idx = m.bparam_count
+    let _p1 = vec::i64buf_push(&mut (m.bparams), val_id)
+    let _p2 = vec::i64buf_push(&mut (m.bparams), ty)
+    m.bparam_count = idx + 1
+    return idx
+
+pub fn clear_blk_insts(m: &mut IrModule, bid: i64):
+    let base = (bid * 10) as u64
+    vec::i64buf_set(&mut (m.blocks), base + 4, 0)
+
+pub fn copy_blk_term(m: &mut IrModule, src_bid: i64, dst_bid: i64):
+    let sb = (src_bid * 10) as u64
+    let db = (dst_bid * 10) as u64
+    let v5 = vec::i64buf_get(&(m.blocks), sb + 5)
+    let v6 = vec::i64buf_get(&(m.blocks), sb + 6)
+    let v7 = vec::i64buf_get(&(m.blocks), sb + 7)
+    let v8 = vec::i64buf_get(&(m.blocks), sb + 8)
+    let v9 = vec::i64buf_get(&(m.blocks), sb + 9)
+    vec::i64buf_set(&mut (m.blocks), db + 5, v5)
+    vec::i64buf_set(&mut (m.blocks), db + 6, v6)
+    vec::i64buf_set(&mut (m.blocks), db + 7, v7)
+    vec::i64buf_set(&mut (m.blocks), db + 8, v8)
+    vec::i64buf_set(&mut (m.blocks), db + 9, v9)

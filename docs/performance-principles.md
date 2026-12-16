@@ -42,7 +42,7 @@ The compiler pipeline is designed to emit C constructs that mature native compil
 
 ## 3. Empirical Benchmarking Methodology
 
-To ensure integrity and scientific rigor, WON adopts the following public benchmarking rules (formalized in [ADR-005](decisions/ADR-005-public-benchmark-methodology.md)):
+To ensure integrity and scientific rigor, WON adopts the following public benchmarking rules (formalized in ADR-005):
 
 1. **Equivalent Implementations**: Competing benchmark implementations in C, C++, Go, and Rust must implement identical algorithms, use identical data structures, and use equivalent buffering/allocation strategies.
 2. **Release Optimizations**: All implementations must be compiled with their respective standard production flags (e.g., `gcc -O3 -flto`, `clang -O3 -flto`, `go build`, `cargo build --release`).

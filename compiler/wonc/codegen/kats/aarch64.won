@@ -1,7 +1,7 @@
 #import <won_rt.h>
 import std::collections::vec
-import compiler::wonc::codegen::native::ir
-import compiler::wonc::codegen::native::regalloc
+import compiler::wonc::codegen::kats::ir
+import compiler::wonc::codegen::kats::regalloc
 import compiler::wonc::toolchain::driver
 
 // ============================================================
@@ -426,11 +426,11 @@ fn emit_move_val(out: &mut vec::ByteBuf, fa: &regalloc::FuncAlloc, v0: i64, spil
         if ss == sd:
             return
     if rs >= 100 and rd >= 100:
-        emit_s(&mut (*out), "    fmov ")
-        emit_s(&mut (*out), arm_fpr(rd))
-        emit_s(&mut (*out), ", ")
-        emit_s(&mut (*out), arm_fpr(rs))
-        emit_s(&mut (*out), "\n")
+        emit_s(&mut (*out), "    mov ")
+        emit_s(&mut (*out), arm_v128(rd))
+        emit_s(&mut (*out), ".16b, ")
+        emit_s(&mut (*out), arm_v128(rs))
+        emit_s(&mut (*out), ".16b\n")
     elif rs >= 0 and rs < 100 and rd >= 0 and rd < 100:
         emit_s(&mut (*out), "    mov ")
         emit_s(&mut (*out), arm_gpr(rd))

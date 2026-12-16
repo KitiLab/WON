@@ -12,13 +12,11 @@ import compiler::wonc::borrow::borrow
 import compiler::wonc::drop::drop
 import compiler::wonc::tir::tir
 import compiler::wonc::codegen::c11
-import compiler::wonc::codegen::llvm
-import compiler::wonc::codegen::qbe
-import compiler::wonc::codegen::native::ir
-import compiler::wonc::codegen::native::verify
-import compiler::wonc::codegen::native::lower
-import compiler::wonc::codegen::native::x86_64_macos
-import compiler::wonc::codegen::native::aarch64
+import compiler::wonc::codegen::kats::ir
+import compiler::wonc::codegen::kats::verify
+import compiler::wonc::codegen::kats::lower
+import compiler::wonc::codegen::kats::x86_64_macos
+import compiler::wonc::codegen::kats::aarch64
 import compiler::wonc::codegen::kats::kats_opt
 import compiler::wonc::modules::loader
 import compiler::wonc::bindgen::bindgen
@@ -587,7 +585,7 @@ fn main() -> i32:
         println("wonc — WON Self-Hosted Compiler (Stage 1/2)")
         println("Usage: wonc <command> [options] <file.won>")
         println("Commands: version | check | build | inspect | parse | query | audit | bindings")
-        println("Options:  -o <out> | --backend=c11|native|kats|llvm|qbe | --emit-c | --emit-asm | --emit-llvm | --emit-qbe | --release | --native | --lto | --debug | --hardened | --format=json | --target <triple> | --allow-caps=<csv>")
+        println("Options:  -o <out> | --backend=c11|kats | --emit-c | --emit-asm | --release | --native | --lto | --debug | --hardened | --format=json | --target <triple> | --allow-caps=<csv>")
         return 0
 
     if arg_eq(1, "version") or arg_eq(1, "--version"):
@@ -637,8 +635,6 @@ fn main() -> i32:
         return 1
 
     var emit_c: bool = false
-    var emit_llvm_only: bool = false
-    var emit_qbe_only: bool = false
     var emit_asm_only: bool = false
     var backend_mode: i32 = 0
     var allow_unverified_ownership: bool = false
@@ -657,26 +653,13 @@ fn main() -> i32:
     while i < argc:
         if arg_eq(i, "--emit-c"):
             emit_c = true
-        elif arg_eq(i, "--emit-llvm"):
-            emit_llvm_only = true
-            backend_mode = 1
-        elif arg_eq(i, "--emit-qbe"):
-            emit_qbe_only = true
-            backend_mode = 2
-        elif arg_eq(i, "--backend=llvm"):
-            backend_mode = 1
-        elif arg_eq(i, "--backend=qbe"):
-            backend_mode = 2
         elif arg_eq(i, "--backend=c11"):
             backend_mode = 0
-        elif arg_eq(i, "--backend=native"):
-            backend_mode = 3
         elif arg_eq(i, "--backend=kats"):
-            backend_mode = 4
+            backend_mode = 1
         elif arg_eq(i, "--emit-asm"):
             emit_asm_only = true
-            if backend_mode != 4:
-                backend_mode = 3
+            backend_mode = 1
         elif arg_eq(i, "--allow-unverified-ownership"):
             allow_unverified_ownership = true
         elif arg_eq(i, "--strict-ownership"):
@@ -1247,7 +1230,7 @@ fn main() -> i32:
         write_stdout_buf(&tb)
         vec::bytebuf_free(&mut tb)
 
-    if backend_mode == 3 or backend_mode == 4:
+    if backend_mode == 1:
         var n_out_ptr: *const u8
         var n_out_len: u64 = 0
         if out_idx >= 0:
@@ -1297,8 +1280,7 @@ fn main() -> i32:
             diag::report_free(&mut rep)
             vec::bytebuf_free(&mut merged_src)
             return 1
-        if backend_mode == 4:
-            kats_opt::optimize_module_kats(&mut (lr.module))
+        kats_opt::optimize_module_kats(&mut (lr.module))
         let vr = verify::verify_module(&(lr.module))
         if not vr.ok:
             let ec_nv = "WON-NAT-003"
@@ -1369,87 +1351,6 @@ fn main() -> i32:
         diag::report_free(&mut rep)
         vec::bytebuf_free(&mut merged_src)
         if n_rc != 0:
-            return 1
-        return 0
-
-    if backend_mode == 1 or backend_mode == 2:
-        var b_out_ptr: *const u8
-        var b_out_len: u64 = 0
-        if out_idx >= 0:
-            unsafe:
-                b_out_ptr = won_rt::won_rt_argv_ptr(out_idx)
-                b_out_len = won_rt::won_rt_argv_len(out_idx)
-        else:
-            let def_b = "a.out"
-            b_out_ptr = def_b.as_bytes().as_ptr()
-            b_out_len = 5
-        var be_unsupported = false
-        var bi_chk: i64 = 0
-        while bi_chk < p.ar.node_count:
-            let bnk = ast::node_kind(&(p.ar), bi_chk)
-            if bnk == ast::nk_struct_decl() or bnk == ast::nk_enum_decl() or bnk == ast::nk_match() or bnk == ast::nk_for() or bnk == ast::nk_str() or bnk == ast::nk_float() or bnk == ast::nk_fstr() or bnk == ast::nk_array_lit() or bnk == ast::nk_impl_trait() or bnk == ast::nk_c_import() or bnk == ast::nk_unsafe():
-                be_unsupported = true
-                break
-            bi_chk = bi_chk + 1
-        if be_unsupported:
-            let ec_be = "WON-BE-001"
-            let em_be = "experimental LLVM/QBE backend only supports the core integer/function subset; use --backend=c11 for full language support"
-            diag::report_add_error(&mut rep, ec_be.as_bytes().as_ptr(), ec_be.len() as u64, em_be.as_bytes().as_ptr(), em_be.len() as u64, 1, 1)
-            if json_mode:
-                emit_json_result("build", "error", tname, merged_src.ptr as *const u8, &(p.ar), prog_id, &sem, &tp, &rep, false, entry_line_off)
-            else:
-                println("[ERROR] WON-BE-001: experimental LLVM/QBE backend only supports the core integer/function subset; use --backend=c11")
-            tir::tir_free(&mut tp)
-            checker::semantic_free(&mut sem)
-            ast::arena_free(&mut (p.ar))
-            lexer::ts_free(&mut (p.ts))
-            diag::report_free(&mut rep)
-            vec::bytebuf_free(&mut merged_src)
-            return 1
-        var ir_path = vec::bytebuf_new()
-        vec::bytebuf_append(&mut ir_path, b_out_ptr, b_out_len)
-        var ir_buf = vec::bytebuf_new()
-        if backend_mode == 1:
-            let ll_ext = ".ll"
-            vec::bytebuf_append(&mut ir_path, ll_ext.as_bytes().as_ptr(), 3)
-            ir_buf = llvm::emit_llvm(tgt, merged_src.ptr as *const u8, &(p.ar), prog_id, &tp)
-        else:
-            let q_ext = ".ssa"
-            vec::bytebuf_append(&mut ir_path, q_ext.as_bytes().as_ptr(), 4)
-            ir_buf = qbe::emit_qbe(tgt, merged_src.ptr as *const u8, &(p.ar), prog_id, &tp)
-        let wr_ir = files::write_file_bytes(ir_path.ptr as *const u8, ir_path.len, ir_buf.ptr as *const u8, ir_buf.len)
-        var b_rc: i32 = 0
-        if wr_ir != 0:
-            println("wonc error: failed to write intermediate IR file")
-            b_rc = 1
-        elif emit_llvm_only or emit_qbe_only:
-            if json_mode:
-                emit_json_result("build", "ok", tname, merged_src.ptr as *const u8, &(p.ar), prog_id, &sem, &tp, &rep, false, entry_line_off)
-            else:
-                println("wonc build: OK")
-        else:
-            if backend_mode == 1:
-                b_rc = driver::compile_llvm_native(tgt, ir_path.ptr as *const u8, ir_path.len, b_out_ptr, b_out_len, opt_level)
-            else:
-                b_rc = driver::compile_qbe_native(tgt, ir_path.ptr as *const u8, ir_path.len, b_out_ptr, b_out_len)
-            if b_rc != 0:
-                if json_mode:
-                    emit_json_result("build", "error", tname, merged_src.ptr as *const u8, &(p.ar), prog_id, &sem, &tp, &rep, false, entry_line_off)
-                else:
-                    println("wonc error: native LLVM/QBE compilation failed")
-            elif json_mode:
-                emit_json_result("build", "ok", tname, merged_src.ptr as *const u8, &(p.ar), prog_id, &sem, &tp, &rep, false, entry_line_off)
-            else:
-                println("wonc build: OK")
-        vec::bytebuf_free(&mut ir_path)
-        vec::bytebuf_free(&mut ir_buf)
-        tir::tir_free(&mut tp)
-        checker::semantic_free(&mut sem)
-        ast::arena_free(&mut (p.ar))
-        lexer::ts_free(&mut (p.ts))
-        diag::report_free(&mut rep)
-        vec::bytebuf_free(&mut merged_src)
-        if b_rc != 0:
             return 1
         return 0
 

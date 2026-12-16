@@ -4,9 +4,11 @@ import compiler::wonc::diagnostics::diag
 import compiler::wonc::lexer::lexer
 import compiler::wonc::parser::parser
 import compiler::wonc::ast::ast
-import compiler::wonc::tir::tir
-import compiler::wonc::codegen::llvm
-import compiler::wonc::codegen::qbe
+import compiler::wonc::codegen::kats::ir
+import compiler::wonc::codegen::kats::lower
+import compiler::wonc::codegen::kats::kats_opt
+import compiler::wonc::codegen::kats::aarch64
+import compiler::wonc::codegen::kats::x86_64_macos
 import compiler::wonc::toolchain::driver
 
 
@@ -70,30 +72,31 @@ fn main() -> i32:
     else:
         return 4
 
-    // 5. Direct LLVM IR & QBE IL backend emission with borrow-checker noalias attributes
-    let sample = "fn add_ref(x: &i64, y: &mut i64) -> i64:\n    return 42\nfn main() -> i32:\n    return 0\n"
+    // 5. Direct KATS ARM64 & x86_64 native codegen emission
+    let sample = "fn add_two(x: i64) -> i64:\n    return x + 2\nfn main() -> i32:\n    return 0\n"
     var rep = diag::report_new()
     var ts = lexer::tokenize(sample.as_bytes().as_ptr(), sample.len() as u64, &mut rep)
     var p = parser::parser_new(sample.as_bytes().as_ptr(), sample.len() as u64, ts)
     let prog = parser::parse_program(&mut p, &mut rep)
-    var tp = tir::tir_new(true, true)
-    tp.verified = true
-    tp.fn_count = 2
-    var ll_buf = llvm::emit_llvm(driver::TargetID::MacOSARM64, sample.as_bytes().as_ptr(), &(p.ar), prog, &tp)
-    if buf_contains(&ll_buf, "arm64-apple-macosx14.0.0") and buf_contains(&ll_buf, "ptr %arg_x") and buf_contains(&ll_buf, "ptr noalias %arg_y"):
-        println("PASS: llvm_ir_noalias_and_triple")
+    var lr = lower::lower_program(sample.as_bytes().as_ptr(), &(p.ar), prog)
+    kats_opt::optimize_module_kats(&mut (lr.module))
+
+    var arm_buf = aarch64::emit_aarch64(driver::TargetID::MacOSARM64, sample.as_bytes().as_ptr(), &(lr.module))
+    if buf_contains(&arm_buf, "_main:") and buf_contains(&arm_buf, "ret"):
+        println("PASS: kats_arm64_emission")
     else:
         return 5
 
-    var qbe_buf = qbe::emit_qbe(driver::TargetID::LinuxX86_64GNU, sample.as_bytes().as_ptr(), &(p.ar), prog, &tp)
-    if buf_contains(&qbe_buf, "export function w $main"):
-        println("PASS: qbe_il_emission")
+    var x64_buf = x86_64_macos::emit_x86_64(driver::TargetID::LinuxX86_64GNU, sample.as_bytes().as_ptr(), &(lr.module))
+    if buf_contains(&x64_buf, "main:") and buf_contains(&x64_buf, "ret"):
+        println("PASS: kats_x86_64_emission")
     else:
         return 6
 
-    vec::bytebuf_free(&mut ll_buf)
-    vec::bytebuf_free(&mut qbe_buf)
-    tir::tir_free(&mut tp)
+    vec::bytebuf_free(&mut arm_buf)
+    vec::bytebuf_free(&mut x64_buf)
+    ir::module_free(&mut (lr.module))
+    vec::bytebuf_free(&mut (lr.err_msg))
     ast::arena_free(&mut (p.ar))
     lexer::ts_free(&mut (p.ts))
     diag::report_free(&mut rep)

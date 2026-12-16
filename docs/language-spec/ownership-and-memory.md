@@ -1,10 +1,10 @@
 # WON Language Specification: Ownership and Memory Model
 
 > **Specification Version**: Draft 0.1 (Historical Design Baseline; Superseded on Implementation Status by [Draft 0.2.1](ownership-and-borrowing.md))  
-> **Status**: `SPECIFIED` (Governing Ownership-Lite Architecture `ACCEPTED` via [ADR-011](../decisions/ADR-011-ownership-and-borrow-checking-semantics.md); Phase 2B.1–2B.3 `IMPLEMENTED` in `wonc`)  
+> **Status**: `SPECIFIED` (Governing Ownership-Lite Architecture `ACCEPTED` via ADR-011; Phase 2B.1–2B.3 `IMPLEMENTED` in `wonc`)  
 > **Module**: Ownership-Lite & Memory Safety  
 > **Date**: November 2026  
-> **Phase 2B Architecture & Normative Spec**: [Ownership and Borrowing Normative Spec](ownership-and-borrowing.md) (`ACCEPTED`), [Phase 2B.0 Ownership Architecture](../compiler/phase-2b.0-ownership-architecture.md), [Phase 2B.3 Drop Elaboration](../compiler/phase-2b.3-drop-elaboration.md)
+> **Phase 2B Architecture & Normative Spec**: [Ownership and Borrowing Normative Spec](ownership-and-borrowing.md) (`ACCEPTED`), Phase 2B.0 Ownership Architecture, Phase 2B.3 Drop Elaboration
 
 ---
 
@@ -87,7 +87,7 @@ WON specifies an alternative approach: eliminating explicit `'a` or `'static` li
 
 > [!NOTE]
 > **Soundness & Design Closure Status**:  
-> Phase 2B.0 / 2B.0.1 closed the formal Ownership CFG architecture and conservative candidate-origin provenance design in [ownership-and-borrowing.md](ownership-and-borrowing.md) and [ADR-011](../decisions/ADR-011-ownership-and-borrow-checking-semantics.md) (`Proposed / Awaiting Owner Approval`). Implementation is scheduled across Phases 2B.1–2B.3; until complete, static borrow checking remains `SPECIFIED` (not yet active in `wonc`).
+> Phase 2B.0 / 2B.0.1 closed the formal Ownership CFG architecture and conservative candidate-origin provenance design in [ownership-and-borrowing.md](ownership-and-borrowing.md) and ADR-011 (`Proposed / Awaiting Owner Approval`). Implementation is scheduled across Phases 2B.1–2B.3; until complete, static borrow checking remains `SPECIFIED` (not yet active in `wonc`).
 
 ### 4.1 Non-Lexical Borrow Regions Within Scopes
 Rather than keeping references locked until closing indentation (`DEDENT`), borrows remain active from loan creation through the last Control-Flow Graph (CFG) point where the reference region is live, while owned values drop deterministically at lexical block exits. A reference **MUST NOT** escape the scope of the referenced value (`WON-MEM-003`).
@@ -133,7 +133,7 @@ $$\text{Prov}(e) \subseteq \text{Params} \cup \text{Globals} \cup \text{Locals}$
 
 ### 4.4 Conceptual Borrow Analysis Stages
 
-The concrete Phase 2B.1–2B.3 CFG dataflow formulation (Places, Projections, Init/Move DFA, NLL Liveness, Candidate Provenance, and Drop Elaboration) is specified in [`docs/compiler/phase-2b.0-ownership-architecture.md`](../compiler/phase-2b.0-ownership-architecture.md). Conceptually:
+The concrete Phase 2B.1–2B.3 CFG dataflow formulation (Places, Projections, Init/Move DFA, NLL Liveness, Candidate Provenance, and Drop Elaboration) is specified in `docs/compiler/phase-2b.0-ownership-architecture.md`. Conceptually:
 
 ```text
 Algorithm: Ownership-CFG Move, Borrow, and Provenance Checker

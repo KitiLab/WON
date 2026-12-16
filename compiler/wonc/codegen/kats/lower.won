@@ -6,8 +6,8 @@ import compiler::wonc::diagnostics::diag
 import compiler::wonc::lexer::lexer
 import compiler::wonc::ast::ast
 import compiler::wonc::parser::parser
-import compiler::wonc::codegen::native::ir
-import compiler::wonc::codegen::native::opt
+import compiler::wonc::codegen::kats::ir
+import compiler::wonc::codegen::kats::opt
 
 // ============================================================
 // WON Native Backend: Checked AST -> Typed SSA IR Lowering

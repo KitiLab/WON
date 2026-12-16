@@ -1,6 +1,6 @@
 #import <won_rt.h>
 import std::collections::vec
-import compiler::wonc::codegen::native::ir
+import compiler::wonc::codegen::kats::ir
 
 // ============================================================
 // KATS Stage 1: RPO, Cooper-Harvey-Kennedy Dominator Tree & Loops
@@ -107,15 +107,17 @@ pub fn compute_dom_and_loops(m: &ir::IrModule, fid: i64) -> KatsDomInfo:
                     vec::i64buf_push(&mut stack_st, 0)
                     pushed = true
         elif tk == ir::term_br():
-            if st == 0:
+            var cur_st = st
+            if cur_st == 0:
                 vec::i64buf_set_unchecked(&mut stack_st, top, 1)
+                cur_st = 1
                 let dst = ir::blk_term_b(m, bid) - bst
                 if dst >= 0 and dst < bcnt and vec::i64buf_get_unchecked(&visited, dst as u64) == 0:
                     vec::i64buf_set_unchecked(&mut visited, dst as u64, 1)
                     vec::i64buf_push(&mut stack_blk, dst)
                     vec::i64buf_push(&mut stack_st, 0)
                     pushed = true
-            elif st == 1:
+            if (not pushed) and cur_st == 1:
                 vec::i64buf_set_unchecked(&mut stack_st, top, 2)
                 let dst = ir::blk_term_c(m, bid) - bst
                 if dst >= 0 and dst < bcnt and vec::i64buf_get_unchecked(&visited, dst as u64) == 0:

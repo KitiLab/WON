@@ -108,7 +108,7 @@ To ensure the language specification suite is completely cohesive, rigorous, and
 ## 3. Design Decision Register & Owner Approval Matrix
 
 Governance in the WON project strictly distinguishes between three distinct architectural tiers:
-1. **Accepted Architectural Foundations (ADR-001 through ADR-012)**: Foundational design directions formally approved by KitiLab project leadership (ADR-001 through ADR-006 in Phase 0; ADR-007 through ADR-010 ratified on November 24, 2026 via [OWNER-APPROVAL-2026-11-24.md](../decisions/OWNER-APPROVAL-2026-11-24.md); ADR-011 ratified on November 25, 2026 via [OWNER-APPROVAL-ADR-011-2026-11-25.md](../decisions/OWNER-APPROVAL-ADR-011-2026-11-25.md); ADR-012 ratified on November 28, 2026 via [OWNER-APPROVAL-ADR-012-2026-11-28.md](../decisions/OWNER-APPROVAL-ADR-012-2026-11-28.md)).
+1. **Accepted Architectural Foundations (ADR-001 through ADR-012)**: Foundational design directions formally approved by KitiLab project leadership (ADR-001 through ADR-006 in Phase 0; ADR-007 through ADR-010 ratified on November 24, 2026 via OWNER-APPROVAL-2026-11-24.md; ADR-011 ratified on November 25, 2026 via OWNER-APPROVAL-ADR-011-2026-11-25.md; ADR-012 ratified on November 28, 2026 via OWNER-APPROVAL-ADR-012-2026-11-28.md).
 2. **Phase 1–2C Detailed Specifications**: Elaborations (such as reference provenance analysis $\text{Prov}(e)$, the 3-tier string model, native layout/allocator contracts, and sidecar `.wonbind` contracts) that flesh out the accepted foundations. Implementation guarantees follow explicit CI verification gates in the compiler.
 3. **Implementation & Verification Boundaries**: An `ACCEPTED` ADR authorizes design direction and implementation effort; it is NOT proof of implemented functionality or verified safety guarantees.
 
@@ -131,6 +131,6 @@ Governance in the WON project strictly distinguishes between three distinct arch
 
 > [!IMPORTANT]
 > **Ratification Notices**:
-> - **Nov 24, 2026 ([OWNER-APPROVAL-2026-11-24.md](../decisions/OWNER-APPROVAL-2026-11-24.md))**: ADR-007 through ADR-010 ratified (M:N scheduler is implementation strategy; C11 initial codegen; Go bootstrap active until 10 retirement criteria pass).
-> - **Nov 25, 2026 ([OWNER-APPROVAL-ADR-011-2026-11-25.md](../decisions/OWNER-APPROVAL-ADR-011-2026-11-25.md))**: ADR-011 ratified (authorizing Phase 2B.1–2B.3 ownership/borrow/drop pipeline).
-> - **Nov 28, 2026 ([OWNER-APPROVAL-ADR-012-2026-11-28.md](../decisions/OWNER-APPROVAL-ADR-012-2026-11-28.md))**: ADR-012 ratified (D1–D7, including L2 struct layout and 8/16/32/64-bit enum tags, authorizing Phase 2C.2.1+ staged implementation; Phase 2C.2.1 native aggregates and Phase 2C.2.2 owned String runtime implemented, keeping `@repr` gated behind future milestone Phase 2C.2.3).
+> - **Nov 24, 2026 (OWNER-APPROVAL-2026-11-24.md)**: ADR-007 through ADR-010 ratified (M:N scheduler is implementation strategy; C11 initial codegen; Go bootstrap active until 10 retirement criteria pass).
+> - **Nov 25, 2026 (OWNER-APPROVAL-ADR-011-2026-11-25.md)**: ADR-011 ratified (authorizing Phase 2B.1–2B.3 ownership/borrow/drop pipeline).
+> - **Nov 28, 2026 (OWNER-APPROVAL-ADR-012-2026-11-28.md)**: ADR-012 ratified (D1–D7, including L2 struct layout and 8/16/32/64-bit enum tags, authorizing Phase 2C.2.1+ staged implementation; Phase 2C.2.1 native aggregates and Phase 2C.2.2 owned String runtime implemented, keeping `@repr` gated behind future milestone Phase 2C.2.3).

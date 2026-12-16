@@ -51,7 +51,7 @@ The WON language specification is organized into modular topic specifications:
 | **[safety-and-security-semantics.md](safety-and-security-semantics.md)** | Safe vs unsafe boundaries, compile-time capability analysis, and OS sandboxing (Landlock/Seatbelt) | `SPECIFIED` |
 | **[versioning-and-compatibility.md](versioning-and-compatibility.md)** | Language editions, ABI/API stability, compiler release lifecycle, and deprecation protocols | `SPECIFIED` |
 | **[reconciliation-and-glossary.md](reconciliation-and-glossary.md)** | Cross-document consistency review, architectural glossary, and design decision register | `SPECIFIED` |
-| **[phase-1a.1-semantic-closure.md](phase-1a.1-semantic-closure.md)** | Semantic closure audit log, defect resolutions, and formal soundness models | `SPECIFIED` |
+| **phase-1a.1-semantic-closure.md** | Semantic closure audit log, defect resolutions, and formal soundness models | `SPECIFIED` |
 
 ---
 
@@ -81,4 +81,4 @@ To ensure complete transparency and prevent confusion between design targets and
 | `NOT IMPLEMENTED` | Rejected, indefinitely deferred, or explicitly outside the scope of current language phases. |
 
 > [!IMPORTANT]
-> A feature marked as `SPECIFIED` is a formal specification commitment, **not an existing compiler feature**. The bootstrap compiler (`wonc0` under `compiler/poc/`) implements the verified Phase 1B and Phase 2A–2C.4 subset documented in [`docs/roadmap.md`](../roadmap.md), while unimplemented Draft 0.1 features remain fail-closed (`WON-GEN-002`).
+> A feature marked as `SPECIFIED` is a formal specification commitment, **not an existing compiler feature**. The bootstrap compiler (`wonc0` under `compiler/poc/`) implements the verified Phase 1B and Phase 2A–2C.4 subset documented in `docs/roadmap.md`, while unimplemented Draft 0.1 features remain fail-closed (`WON-GEN-002`).

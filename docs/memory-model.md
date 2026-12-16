@@ -78,5 +78,5 @@ When interacting with C libraries, operating system drivers, or ultra-low-level 
 ## 3. Research & Resolved Design Topics
 
 1. **Cycle Detection for `Shared[T]`**: Provided via weak references (`Weak[T]`); optional cycle collector remains `UNDER INVESTIGATION`.
-2. **Borrow Splitting on Struct Fields**: Closed in [Phase 2B.0.1 Ownership Architecture](compiler/phase-2b.0-ownership-architecture.md) via `Place`/`ProjField` disjointness (`&mut a.field1` and `&mut a.field2` permitted concurrently once Phase 2B.2 ships).
+2. **Borrow Splitting on Struct Fields**: Closed in Phase 2B.0.1 Ownership Architecture via `Place`/`ProjField` disjointness (`&mut a.field1` and `&mut a.field2` permitted concurrently once Phase 2B.2 ships).
 3. **Cross-Thread Asynchronous Borrows**: Guarded by `Send` / `Sync` auto-traits and `scope s:` nursery bounds (`SPECIFIED` in `ADR-008` / [concurrency-model.md](language-spec/concurrency-model.md), deferred to Phase 3).

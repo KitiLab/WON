@@ -1,8 +1,8 @@
 #import <won_rt.h>
 import std::collections::vec
 import compiler::wonc::toolchain::driver
-import compiler::wonc::codegen::native::ir
-import compiler::wonc::codegen::native::regalloc
+import compiler::wonc::codegen::kats::ir
+import compiler::wonc::codegen::kats::regalloc
 
 // ============================================================
 // WON Native Backend: x86_64 System V AMD64 Assembly Emitter
@@ -137,7 +137,7 @@ fn emit_store_gpr(out: &mut vec::ByteBuf, fa: &regalloc::FuncAlloc, v0: i64, spi
 fn emit_load_xmm(out: &mut vec::ByteBuf, fa: &regalloc::FuncAlloc, v0: i64, spill_base: i64, vid: i64, dst_xmm: &str):
     let r = val_reg(fa, v0, vid)
     if r >= 100:
-        emit_s(&mut (*out), "    movsd ")
+        emit_s(&mut (*out), "    movdqa ")
         emit_s(&mut (*out), regalloc::xmm_alloc_name(r))
         emit_s(&mut (*out), ", ")
         emit_s(&mut (*out), dst_xmm)
@@ -158,7 +158,7 @@ fn emit_load_xmm(out: &mut vec::ByteBuf, fa: &regalloc::FuncAlloc, v0: i64, spil
 fn emit_store_xmm(out: &mut vec::ByteBuf, fa: &regalloc::FuncAlloc, v0: i64, spill_base: i64, vid: i64, src_xmm: &str):
     let r = val_reg(fa, v0, vid)
     if r >= 100:
-        emit_s(&mut (*out), "    movsd ")
+        emit_s(&mut (*out), "    movdqa ")
         emit_s(&mut (*out), src_xmm)
         emit_s(&mut (*out), ", ")
         emit_s(&mut (*out), regalloc::xmm_alloc_name(r))
@@ -182,7 +182,7 @@ fn emit_move_val(out: &mut vec::ByteBuf, fa: &regalloc::FuncAlloc, v0: i64, spil
     if rs >= 0 and rs == rd:
         return
     if rs >= 100 and rd >= 100:
-        emit_s(&mut (*out), "    movsd ")
+        emit_s(&mut (*out), "    movdqa ")
         emit_s(&mut (*out), regalloc::xmm_alloc_name(rs))
         emit_s(&mut (*out), ", ")
         emit_s(&mut (*out), regalloc::xmm_alloc_name(rd))
@@ -894,7 +894,7 @@ pub fn emit_x86_64(tgt: driver::TargetID, src: *const u8, m: &ir::IrModule) -> v
                     if vec::i64buf_get(&imm_ok, (pb - v0) as u64) != 0:
                         if is_icmp_op(pop):
                             bump_val_use(pb, v0, vc, &mut folded_uses)
-                        elif pop == ir::op_add() or pop == ir::op_mul():
+                        elif pop == ir::op_add() or pop == ir::op_mul() or pop == ir::op_bit_and() or pop == ir::op_bit_or() or pop == ir::op_bit_xor():
                             let ra_p = val_reg(&fa, v0, pa)
                             let rd_p = val_reg(&fa, v0, pres)
                             if ra_p >= 0 and ra_p < 100 and rd_p >= 0 and rd_p < 100:
@@ -1261,7 +1261,7 @@ pub fn emit_x86_64(tgt: driver::TargetID, src: *const u8, m: &ir::IrModule) -> v
         while bi < bc:
             let bid = b0 + bi
             if vec::i64buf_get(&is_loop_hdr, bi as u64) != 0:
-                emit_s(&mut out, ".p2align 4\n")
+                emit_s(&mut out, ".p2align 5\n")
             emit_bb_label(&mut out, fid, bid)
             emit_s(&mut out, ":\n")
 
@@ -1507,12 +1507,34 @@ pub fn emit_x86_64(tgt: driver::TargetID, src: *const u8, m: &ir::IrModule) -> v
                         emit_load_gpr(&mut out, &fa, v0, spill_base, a, "%rax")
                         emit_s(&mut out, "    negq %rax\n")
                         emit_store_gpr(&mut out, &fa, v0, spill_base, res, "%rax")
-                elif op == ir::op_bit_and():
-                    emit_alu_binop(&mut out, &fa, v0, spill_base, "andq", a, b, res)
-                elif op == ir::op_bit_or():
-                    emit_alu_binop(&mut out, &fa, v0, spill_base, "orq", a, b, res)
-                elif op == ir::op_bit_xor():
-                    emit_alu_binop(&mut out, &fa, v0, spill_base, "xorq", a, b, res)
+                elif op == ir::op_bit_and() or op == ir::op_bit_or() or op == ir::op_bit_xor():
+                    let ra = val_reg(&fa, v0, a)
+                    let rd = val_reg(&fa, v0, res)
+                    if b >= v0 and b - v0 < vc and vec::i64buf_get(&imm_ok, (b - v0) as u64) != 0 and ra >= 0 and ra < 100 and rd >= 0 and rd < 100:
+                        let iv = vec::i64buf_get(&imm_val, (b - v0) as u64)
+                        if ra != rd:
+                            emit_s(&mut out, "    movq ")
+                            emit_s(&mut out, regalloc::gpr_name(ra))
+                            emit_s(&mut out, ", ")
+                            emit_s(&mut out, regalloc::gpr_name(rd))
+                            emit_s(&mut out, "\n")
+                        if op == ir::op_bit_and():
+                            emit_s(&mut out, "    andq $")
+                        elif op == ir::op_bit_or():
+                            emit_s(&mut out, "    orq $")
+                        else:
+                            emit_s(&mut out, "    xorq $")
+                        emit_i64(&mut out, iv)
+                        emit_s(&mut out, ", ")
+                        emit_s(&mut out, regalloc::gpr_name(rd))
+                        emit_s(&mut out, "\n")
+                    else:
+                        if op == ir::op_bit_and():
+                            emit_alu_binop(&mut out, &fa, v0, spill_base, "andq", a, b, res)
+                        elif op == ir::op_bit_or():
+                            emit_alu_binop(&mut out, &fa, v0, spill_base, "orq", a, b, res)
+                        else:
+                            emit_alu_binop(&mut out, &fa, v0, spill_base, "xorq", a, b, res)
                 elif op == ir::op_shl() or op == ir::op_ashr() or op == ir::op_shr():
                     let sh_skip = op == ir::op_shl() and res >= v0 and res - v0 < vc and vec::i64buf_get(&val_uses, (res - v0) as u64) > 0 and vec::i64buf_get(&folded_uses, (res - v0) as u64) >= vec::i64buf_get(&val_uses, (res - v0) as u64)
                     let rd = val_reg(&fa, v0, res)

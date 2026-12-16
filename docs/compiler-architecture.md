@@ -4,7 +4,7 @@
 > **Author**: KitiLab Engineering  
 > **Normative Specification**: [docs/language-spec/compiler-and-ir-requirements.md](language-spec/compiler-and-ir-requirements.md)  
 > **Native Backend Deep-Dive**: [docs/native-backend.md](native-backend.md)  
-> **Detailed Design Records**: [Typed Semantic Model](compiler/phase-2a-typed-semantic-model.md) · [Semantic Analysis Pipeline](compiler/phase-2a-semantic-analysis.md) · [Backend Capability Matrix](compiler/phase-2a.2-backend-capability-matrix.md) · [Ownership & CFG](compiler/phase-2b.0-ownership-architecture.md) · [Borrow Checker & NLL](compiler/phase-2b.2-borrow-checker-nll-provenance.md) · [Drop Elaboration](compiler/phase-2b.3-drop-elaboration.md) · [TIR Foundation](compiler/phase-2c.0-tir-foundation.md) · [TIR C11 Backend](compiler/phase-2c.1-tir-c11-backend.md) · [Native Layout](compiler/phase-2c.2-native-layout-and-resource-representation.md) · [ADR-010](decisions/ADR-010-compiler-self-hosting-bootstrap-pipeline.md) · [ADR-012](decisions/ADR-012-native-string-aggregate-layout-and-allocator.md)
+> **Detailed Design Records**: Typed Semantic Model · Semantic Analysis Pipeline · Backend Capability Matrix · Ownership & CFG · Borrow Checker & NLL · Drop Elaboration · TIR Foundation · TIR C11 Backend · Native Layout · ADR-010 · ADR-012
 
 ---
 
@@ -66,7 +66,7 @@ TIR is the central semantic boundary between the WON frontend and downstream bac
 
 | Backend | Flag | Status | Architecture & Trade-offs |
 |---|---|---|---|
-| **C11** | `--backend=c11` *(default)* | **Production** | Emits `restrict`-annotated ISO C11 compiled by `clang` or `gcc` (`-O3`). Delivers maximum runtime optimization, universal portability (Linux x86_64/ARM64, macOS ARM64/x86_64, WASI), seamless C FFI validation, and ~14.5 KB stripped binaries ([ADR-001](decisions/ADR-001-c-codegen-backend.md)). |
+| **C11** | `--backend=c11` *(default)* | **Production** | Emits `restrict`-annotated ISO C11 compiled by `clang` or `gcc` (`-O3`). Delivers maximum runtime optimization, universal portability (Linux x86_64/ARM64, macOS ARM64/x86_64, WASI), seamless C FFI validation, and ~14.5 KB stripped binaries (ADR-001). |
 | **Native `x86_64`** | `--backend=native` / `--emit-asm` | **Self-Hosted (Passes 1–15)** | Direct `.won -> SSA IR -> Opt (1–15) -> Verify -> RegAlloc -> x86_64` codegen in `compiler/wonc/codegen/native/`. Zero LLVM/Clang/GCC/QBE codegen, **~5× faster builds**, **29/29** golden tests passing, and bit-identical Stage 2 == Stage 3 self-hosting on Linux & macOS ([native-backend.md](native-backend.md)). |
 | **LLVM IR** | `--backend=llvm` / `--emit-llvm` | **Experimental** | Scalar `i64`/function/control-flow/reference subset with `noalias` on `&mut T`. Unsupported constructs fail fast with `WON-BE-001`. |
 | **QBE IL** | `--backend=qbe` / `--emit-qbe` | **Experimental** | Scalar `i64`/function/control-flow subset for prototyping. Unsupported constructs fail fast with `WON-BE-001`. |
@@ -89,4 +89,4 @@ WON has zero Go dependencies and zero checked-in binary blobs. Cold bootstrap bu
 The compiler frontend is structured cleanly for both human engineers and AI coding agents:
 
 - **Native Zero-Python CLI (`compiler/won/main.won`)**: `won new`, `won check`, `won build`, `won run`, `won test`, `won fmt`, `won doctor`, `won publish` / `won add` / `won update`, `won bridge`, and `won lsp`.
-- **Vendor-Agnostic JSON Diagnostics**: `won check --format=json`, `won query`, `won explain <code>`, and `won fix` expose structured diagnostics, source spans, and symbol tables with zero AI-provider lock-in ([ADR-004](decisions/ADR-004-ai-independent-compiler-query-interface.md)).
+- **Vendor-Agnostic JSON Diagnostics**: `won check --format=json`, `won query`, `won explain <code>`, and `won fix` expose structured diagnostics, source spans, and symbol tables with zero AI-provider lock-in (ADR-004).
