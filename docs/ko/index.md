@@ -6,7 +6,7 @@
 
 </div>
 
-WON(`v3.0.0`, Edition 2026)은 **100% 자체 호스팅(self-hosted), Go 의존성 없는 시스템 프로그래밍 언어**입니다. 검증된 Typed IR(TIR)을 거쳐 `.won` 소스를 이식성 높은 **C11**(`--backend=c11`), borrow-checker `noalias` 힌트가 포함된 직접 **LLVM IR**(`--backend=llvm`), 또는 빠른 **QBE IL**(`--backend=qbe`) 네이티브 바이너리로 컴파일합니다.
+WON(`v3.1.0`, Edition 2026)은 **100% 자체 호스팅(self-hosted), Go 의존성 없는 시스템 프로그래밍 언어**입니다. 검증된 Typed IR(TIR)을 거쳐 `.won` 소스를 이식성 높은 **C11**(`--backend=c11`), borrow-checker `noalias` 힌트가 포함된 직접 **LLVM IR**(`--backend=llvm`), 또는 빠른 **QBE IL**(`--backend=qbe`) 네이티브 바이너리로 컴파일합니다.
 
 ## 한 줄 설치
 
@@ -22,7 +22,7 @@ won version
 won doctor
 ```
 
-## 30초 만에 살펴보는 WON (`v3.0.0`)
+## 30초 만에 살펴보는 WON (`v3.1.0`)
 
 ```python
 enum Shape:
@@ -38,7 +38,7 @@ fn area(s: Shape) -> i64:
 
 fn main() -> i32:
     let o: Option[i64] = Option::Some(area(Shape::Rect(6, 7)))
-    println(f"Hello from WON v3.0! area={o.unwrap()}")
+    println(f"Hello from WON v3.1! area={o.unwrap()}")
     return 0
 ```
 
@@ -46,13 +46,11 @@ C11, LLVM IR 또는 QBE 백엔드로 빌드 및 실행:
 
 ```bash
 wonc build --release -o /tmp/hello hello.won && /tmp/hello
-wonc build --backend=llvm --release -o /tmp/hello_llvm hello.won
-wonc build --emit-qbe -o /tmp/hello hello.won
 ```
 
-## 공정 검증 벤치마크 (`v3.0.0`)
+## 공정 검증 벤치마크 (`v3.1.0`)
 
-![WON v3.0 Fair Benchmarks](../assets/won-benchmarks.svg)
+![WON v3.1 Fair Benchmarks](../assets/won-benchmarks.svg)
 
 전체 7개 언어 비교 및 멀티코어 HPC 결과는 [실시간 벤치마크](../benchmarks-latest.md) 페이지에서 확인하세요.
 

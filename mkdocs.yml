@@ -4,11 +4,15 @@ site_url: https://kitilab.github.io/WON/
 repo_url: https://github.com/KitiLab/WON
 repo_name: KitiLab/WON
 edit_uri: edit/main/docs/
+copyright: Copyright &copy; 2026 KitiLab — WON Programming Language (Apache-2.0 / MIT)
 
 theme:
   name: material
   logo: assets/won-logo.svg
   favicon: assets/won-favicon.svg
+  font:
+    text: Inter
+    code: JetBrains Mono
   palette:
     - media: "(prefers-color-scheme: light)"
       scheme: default
@@ -25,14 +29,27 @@ theme:
         icon: material/brightness-4
         name: Switch to light mode
   features:
+    - navigation.instant
+    - navigation.tracking
     - navigation.tabs
+    - navigation.tabs.sticky
     - navigation.sections
+    - navigation.path
     - navigation.top
+    - navigation.footer
     - search.suggest
     - search.highlight
+    - search.share
     - content.code.copy
+    - content.code.annotate
+    - content.tabs.link
 
 extra:
+  generator: false
+  social:
+    - icon: fontawesome/brands/github
+      link: https://github.com/KitiLab/WON
+      name: KitiLab/WON on GitHub
   alternate:
     - name: English
       link: /WON/
@@ -61,12 +78,19 @@ extra_css:
 
 markdown_extensions:
   - admonition
+  - attr_list
+  - def_list
   - md_in_html
   - pymdownx.details
   - pymdownx.superfences
+  - pymdownx.tabbed:
+      alternate_style: true
   - pymdownx.highlight:
       anchor_linenums: true
+      line_spans: __span
+      pygments_lang_class: true
   - pymdownx.inlinehilite
+  - pymdownx.snippets
   - tables
   - toc:
       permalink: true
@@ -88,7 +112,7 @@ nav:
   - Standard Library:
       - Overview (std/): stdlib.md
       - Polyglot & C Interop: interoperability.md
-      - Embedded Python & Zero-Copy: phase-6/acceptance-report.md
+      - Embedded Python & Interop: phase-6/acceptance-report.md
   - Toolchain & AI:
       - CLI & Toolchain: toolchain/CLI-AND-TOOLCHAIN.md
       - Sparse Registry & LSP: registry.md
@@ -102,7 +126,7 @@ nav:
       - Go Retirement Record: self-hosting/GO-RETIREMENT-RECORD.md
       - Roadmap: roadmap.md
   - Benchmarks:
-      - Fair v3.0 Benchmarks: benchmarks-latest.md
+      - Fair v3.1 Benchmarks: benchmarks-latest.md
       - Methodology: benchmarking.md
       - Performance Principles: performance-principles.md
       - Historical v1.0 Archive: performance/V1.0-BENCHMARKS.md

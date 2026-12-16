@@ -6,7 +6,7 @@
 
 </div>
 
-WON (`v3.0.0`, Edition 2026) ist eine **zu 100 % selbstgehostete, Go-freie Systemprogrammiersprache**, die `.won`-Quellcode über eine verifizierte Typed IR (TIR) in portables **C11** (`--backend=c11`), direktes **LLVM IR** mit `noalias`-Hinweisen des Borrow Checkers (`--backend=llvm`) oder schnelle **QBE IL**-Native-Binaries (`--backend=qbe`) kompiliert.
+WON (`v3.1.0`, Edition 2026) ist eine **zu 100 % selbstgehostete, Go-freie Systemprogrammiersprache**, die `.won`-Quellcode über eine verifizierte Typed IR (TIR) in portables **C11** (`--backend=c11`), direktes **LLVM IR** mit `noalias`-Hinweisen des Borrow Checkers (`--backend=llvm`) oder schnelle **QBE IL**-Native-Binaries (`--backend=qbe`) kompiliert.
 
 ## Einzeiler-Installation
 
@@ -22,7 +22,7 @@ won version
 won doctor
 ```
 
-## 30-Sekunden-Überblick (`v3.0.0`)
+## 30-Sekunden-Überblick (`v3.1.0`)
 
 ```python
 enum Shape:
@@ -38,7 +38,7 @@ fn area(s: Shape) -> i64:
 
 fn main() -> i32:
     let o: Option[i64] = Option::Some(area(Shape::Rect(6, 7)))
-    println(f"Hello from WON v3.0! area={o.unwrap()}")
+    println(f"Hello from WON v3.1! area={o.unwrap()}")
     return 0
 ```
 
@@ -46,13 +46,11 @@ Mit C11, LLVM IR oder QBE bauen und ausführen:
 
 ```bash
 wonc build --release -o /tmp/hello hello.won && /tmp/hello
-wonc build --backend=llvm --release -o /tmp/hello_llvm hello.won
-wonc build --emit-qbe -o /tmp/hello hello.won
 ```
 
-## Verifizierte Benchmarks (`v3.0.0`)
+## Verifizierte Benchmarks (`v3.1.0`)
 
-![WON v3.0 Fair Benchmarks](../assets/won-benchmarks.svg)
+![WON v3.1 Fair Benchmarks](../assets/won-benchmarks.svg)
 
 Den vollständigen 7-Sprachen-Bericht sowie die Multi-Core-HPC-Suite findest du auf der Seite [Live-Benchmarks](../benchmarks-latest.md).
 

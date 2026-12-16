@@ -15,7 +15,9 @@ pub fn host_target() -> TargetID:
     var code: i32 = 1
     unsafe:
         code = won_rt::won_rt_host_target_code()
-    if code == 3:
+    if code == 4:
+        return TargetID::LinuxARM64GNU
+    elif code == 3:
         return TargetID::MacOSARM64
     elif code == 2:
         return TargetID::MacOSX86_64
@@ -187,17 +189,24 @@ pub fn compile_c_native(t: TargetID, c_path: *const u8, c_len: u64, out_path: *c
         append_arg(&mut args, rt_inc, rt_inc_len)
     append_arg(&mut args, f_out.as_bytes().as_ptr(), 2)
     append_arg(&mut args, out_path, out_len)
+    let is_wasm = match t:
+        TargetID::Wasm32WASI => true
+        _ => false
+    if is_wasm:
+        let f_wt = "--target=wasm32-wasi"
+        append_arg(&mut args, f_wt.as_bytes().as_ptr(), 20)
     append_arg(&mut args, c_path, c_len)
-    let f_pth = "-pthread"
-    append_arg(&mut args, f_pth.as_bytes().as_ptr(), 8)
-    var host_c: i32 = 1
-    unsafe:
-        host_c = won_rt::won_rt_host_target_code()
-    if host_c == 1:
-        let f_dl = "-ldl"
-        let f_m = "-lm"
-        append_arg(&mut args, f_dl.as_bytes().as_ptr(), 4)
-        append_arg(&mut args, f_m.as_bytes().as_ptr(), 3)
+    if !is_wasm:
+        let f_pth = "-pthread"
+        append_arg(&mut args, f_pth.as_bytes().as_ptr(), 8)
+        var host_c: i32 = 1
+        unsafe:
+            host_c = won_rt::won_rt_host_target_code()
+        if host_c == 1 or host_c == 4:
+            let f_dl = "-ldl"
+            let f_m = "-lm"
+            append_arg(&mut args, f_dl.as_bytes().as_ptr(), 4)
+            append_arg(&mut args, f_m.as_bytes().as_ptr(), 3)
     if link_zlib:
         let lz = "-lz"
         append_arg(&mut args, lz.as_bytes().as_ptr(), 3)

@@ -177,7 +177,7 @@ pub fn enforce_manifest(aud: &mut AuditReport, allowed_mask: u64, rep: &mut diag
     let viol = aud.caps_mask - allowed_used
     aud.violation_mask = viol
     if viol != 0:
-        let ec = "WON-SEC-001"
+        let ec = "WON-CAP-001"
         let em = "undeclared capability used outside manifest allow-list"
         diag::report_add_error(&mut (*rep), ec.as_bytes().as_ptr(), ec.len() as u64, em.as_bytes().as_ptr(), em.len() as u64, 1, 1)
         return false

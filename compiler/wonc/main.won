@@ -859,6 +859,28 @@ fn main() -> i32:
                 unsafe:
                     c_ptr = won_rt::won_rt_ptr_add(rep.pool.ptr as *mut unit, rep.first_code_off) as *const u8
             render_caret_snippet(merged_src.ptr as *const u8, merged_src.len, rep.first_line + entry_line_off, rep.first_line, rep.first_col, c_ptr, rep.first_code_len)
+            let total_diags = diag::report_entry_count(&rep)
+            var di_idx: u64 = 1
+            while di_idx < total_diags and di_idx < 20:
+                let d_co = diag::report_entry_code_off(&rep, di_idx)
+                let d_cl = diag::report_entry_code_len(&rep, di_idx)
+                let d_mo = diag::report_entry_msg_off(&rep, di_idx)
+                let d_ml = diag::report_entry_msg_len(&rep, di_idx)
+                var eb2 = vec::bytebuf_new()
+                jb_str(&mut eb2, "[ERROR] ")
+                if d_cl > 0:
+                    unsafe:
+                        let p_c = won_rt::won_rt_ptr_add(rep.pool.ptr as *mut unit, d_co) as *const u8
+                        vec::bytebuf_append(&mut eb2, p_c, d_cl)
+                jb_str(&mut eb2, ": ")
+                if d_ml > 0:
+                    unsafe:
+                        let p_m = won_rt::won_rt_ptr_add(rep.pool.ptr as *mut unit, d_mo) as *const u8
+                        vec::bytebuf_append(&mut eb2, p_m, d_ml)
+                jb_str(&mut eb2, "\n")
+                write_stdout_buf(&eb2)
+                vec::bytebuf_free(&mut eb2)
+                di_idx = di_idx + 1
             println("wonc check/build failed with diagnostics")
         tir::tir_free(&mut tp)
         checker::semantic_free(&mut sem)
@@ -1221,6 +1243,29 @@ fn main() -> i32:
             let def_b = "a.out"
             b_out_ptr = def_b.as_bytes().as_ptr()
             b_out_len = 5
+        var be_unsupported = false
+        var bi_chk: i64 = 0
+        while bi_chk < p.ar.node_count:
+            let bnk = ast::node_kind(&(p.ar), bi_chk)
+            if bnk == ast::nk_struct_decl() or bnk == ast::nk_enum_decl() or bnk == ast::nk_match() or bnk == ast::nk_for() or bnk == ast::nk_str() or bnk == ast::nk_float() or bnk == ast::nk_fstr() or bnk == ast::nk_array_lit() or bnk == ast::nk_impl_trait() or bnk == ast::nk_c_import() or bnk == ast::nk_unsafe():
+                be_unsupported = true
+                break
+            bi_chk = bi_chk + 1
+        if be_unsupported:
+            let ec_be = "WON-BE-001"
+            let em_be = "experimental LLVM/QBE backend only supports the core integer/function subset; use --backend=c11 for full language support"
+            diag::report_add_error(&mut rep, ec_be.as_bytes().as_ptr(), ec_be.len() as u64, em_be.as_bytes().as_ptr(), em_be.len() as u64, 1, 1)
+            if json_mode:
+                emit_json_result("build", "error", tname, merged_src.ptr as *const u8, &(p.ar), prog_id, &sem, &tp, &rep, false, entry_line_off)
+            else:
+                println("[ERROR] WON-BE-001: experimental LLVM/QBE backend only supports the core integer/function subset; use --backend=c11")
+            tir::tir_free(&mut tp)
+            checker::semantic_free(&mut sem)
+            ast::arena_free(&mut (p.ar))
+            lexer::ts_free(&mut (p.ts))
+            diag::report_free(&mut rep)
+            vec::bytebuf_free(&mut merged_src)
+            return 1
         var ir_path = vec::bytebuf_new()
         vec::bytebuf_append(&mut ir_path, b_out_ptr, b_out_len)
         var ir_buf = vec::bytebuf_new()

@@ -6,7 +6,7 @@
 
 </div>
 
-WON（`v3.0.0`，2026 版）是一门 **100% 自举、无 Go 依赖的系统级编程语言**。它通过经过验证的类型化中间表示（TIR）将 `.won` 源码编译为可移植的 **C11**（`--backend=c11`）、带有借用检查器 `noalias` 提示的直接 **LLVM IR**（`--backend=llvm`），或高速 **QBE IL**（`--backend=qbe`）原生二进制文件。
+WON（`v3.1.0`，2026 版）是一门 **100% 自举、无 Go 依赖的系统级编程语言**。它通过经过验证的类型化中间表示（TIR）将 `.won` 源码编译为可移植的 **C11**（`--backend=c11`）、带有借用检查器 `noalias` 提示的直接 **LLVM IR**（`--backend=llvm`），或高速 **QBE IL**（`--backend=qbe`）原生二进制文件。
 
 ## 一键安装
 
@@ -22,7 +22,7 @@ won version
 won doctor
 ```
 
-## 30 秒快速体验（`v3.0.0`）
+## 30 秒快速体验（`v3.1.0`）
 
 ```python
 enum Shape:
@@ -38,7 +38,7 @@ fn area(s: Shape) -> i64:
 
 fn main() -> i32:
     let o: Option[i64] = Option::Some(area(Shape::Rect(6, 7)))
-    println(f"Hello from WON v3.0! area={o.unwrap()}")
+    println(f"Hello from WON v3.1! area={o.unwrap()}")
     return 0
 ```
 
@@ -46,13 +46,11 @@ fn main() -> i32:
 
 ```bash
 wonc build --release -o /tmp/hello hello.won && /tmp/hello
-wonc build --backend=llvm --release -o /tmp/hello_llvm hello.won
-wonc build --emit-qbe -o /tmp/hello hello.won
 ```
 
-## 公平基准测试（`v3.0.0`）
+## 公平基准测试（`v3.1.0`）
 
-![WON v3.0 Fair Benchmarks](../assets/won-benchmarks.svg)
+![WON v3.1 Fair Benchmarks](../assets/won-benchmarks.svg)
 
 完整 7 语言对比报告与多核 HPC 基准测试请查看 [实时基准测试报告](../benchmarks-latest.md)。
 

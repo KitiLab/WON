@@ -160,7 +160,7 @@ def run_wonc0_build(wonc0: Path, src: Path, tmp_dir: Path, repo_root: Path) -> B
 
 
 def run_wonc_build(wonc: Path, src: Path, tmp_dir: Path, repo_root: Path) -> BuildResult:
-    """ wonc build --allow-unverified-ownership  C11 """
+    """Run wonc build and return the SHA-256 digest and size of the emitted C11 output."""
     out_bin = tmp_dir / "out1"
     proc = run_cmd(
         [str(wonc), "build", "--allow-unverified-ownership", "-o", str(out_bin), str(src)],

@@ -6,7 +6,7 @@
 
 </div>
 
-WON (`v3.0.0`, Édition 2026) est un **langage de programmation système 100 % auto-hébergé et sans dépendance Go** qui compile le code `.won` via un Typed IR (TIR) vérifié vers du **C11** portable (`--backend=c11`), du **LLVM IR** direct avec annotations `noalias` issues du borrow checker (`--backend=llvm`), ou des binaires natifs rapides via **QBE IL** (`--backend=qbe`).
+WON (`v3.1.0`, Édition 2026) est un **langage de programmation système 100 % auto-hébergé et sans dépendance Go** qui compile le code `.won` via un Typed IR (TIR) vérifié vers du **C11** portable (`--backend=c11`), du **LLVM IR** direct avec annotations `noalias` issues du borrow checker (`--backend=llvm`), ou des binaires natifs rapides via **QBE IL** (`--backend=qbe`).
 
 ## Installation en une ligne
 
@@ -22,7 +22,7 @@ won version
 won doctor
 ```
 
-## Aperçu en 30 secondes (`v3.0.0`)
+## Aperçu en 30 secondes (`v3.1.0`)
 
 ```python
 enum Shape:
@@ -38,7 +38,7 @@ fn area(s: Shape) -> i64:
 
 fn main() -> i32:
     let o: Option[i64] = Option::Some(area(Shape::Rect(6, 7)))
-    println(f"Hello from WON v3.0! area={o.unwrap()}")
+    println(f"Hello from WON v3.1! area={o.unwrap()}")
     return 0
 ```
 
@@ -46,13 +46,11 @@ Compilez et exécutez avec C11, LLVM IR ou QBE :
 
 ```bash
 wonc build --release -o /tmp/hello hello.won && /tmp/hello
-wonc build --backend=llvm --release -o /tmp/hello_llvm hello.won
-wonc build --emit-qbe -o /tmp/hello hello.won
 ```
 
-## Benchmarks vérifiés (`v3.0.0`)
+## Benchmarks vérifiés (`v3.1.0`)
 
-![WON v3.0 Fair Benchmarks](../assets/won-benchmarks.svg)
+![WON v3.1 Fair Benchmarks](../assets/won-benchmarks.svg)
 
 Consultez le rapport complet sur 7 langages et la suite HPC multicœur sur la page [Benchmarks en direct](../benchmarks-latest.md).
 

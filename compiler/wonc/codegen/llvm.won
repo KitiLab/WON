@@ -97,7 +97,7 @@ fn emit_llvm_type(out: &mut vec::ByteBuf, src: *const u8, ar: &ast::AstArena, ti
             if ast::node_flags(ar, tid) != 0:
                 emit_s(&mut (*out), "ptr noalias")
             else:
-                emit_s(&mut (*out), "ptr noalias readonly")
+                emit_s(&mut (*out), "ptr")
         else:
             emit_s(&mut (*out), "ptr")
         return
@@ -234,7 +234,7 @@ fn emit_expr_i64(out: &mut vec::ByteBuf, src: *const u8, ar: &ast::AstArena, eid
         if op == lexer::tok_plus():
             emit_s(&mut (*out), "  ")
             emit_tmp(&mut (*out), t)
-            emit_s(&mut (*out), " = add nsw i64 ")
+            emit_s(&mut (*out), " = add i64 ")
             emit_tmp(&mut (*out), lhs)
             emit_s(&mut (*out), ", ")
             emit_tmp(&mut (*out), rhs)
@@ -243,7 +243,7 @@ fn emit_expr_i64(out: &mut vec::ByteBuf, src: *const u8, ar: &ast::AstArena, eid
         if op == lexer::tok_minus():
             emit_s(&mut (*out), "  ")
             emit_tmp(&mut (*out), t)
-            emit_s(&mut (*out), " = sub nsw i64 ")
+            emit_s(&mut (*out), " = sub i64 ")
             emit_tmp(&mut (*out), lhs)
             emit_s(&mut (*out), ", ")
             emit_tmp(&mut (*out), rhs)
@@ -252,7 +252,7 @@ fn emit_expr_i64(out: &mut vec::ByteBuf, src: *const u8, ar: &ast::AstArena, eid
         if op == lexer::tok_star():
             emit_s(&mut (*out), "  ")
             emit_tmp(&mut (*out), t)
-            emit_s(&mut (*out), " = mul nsw i64 ")
+            emit_s(&mut (*out), " = mul i64 ")
             emit_tmp(&mut (*out), lhs)
             emit_s(&mut (*out), ", ")
             emit_tmp(&mut (*out), rhs)

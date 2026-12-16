@@ -15,28 +15,14 @@ fn hash_i64(k: i64) -> u64:
     return x ^ (x >> 31)
 
 fn write_i64_slot(base: *mut u8, idx: u64, val: i64):
-    let off = idx * 8
-    var v: u64 = val as u64
-    var i: u64 = 0
-    while i < 8:
-        let b = (v & 255) as u8
-        unsafe:
-            won_rt::won_rt_set_byte(base, off + i, b)
-        v = v >> 8
-        i = i + 1
+    unsafe:
+        won_rt::won_rt_store_i64(base, idx, val)
 
 fn read_i64_slot(base: *const u8, idx: u64) -> i64:
-    let off = idx * 8
-    var v: u64 = 0
-    var i: u64 = 0
-    while i < 8:
-        var b8: u8 = 0
-        unsafe:
-            b8 = won_rt::won_rt_byte_at(base, off + i)
-        let b = b8 as u64
-        v = v | (b << (i * 8))
-        i = i + 1
-    return v as i64
+    var v: i64 = 0
+    unsafe:
+        v = won_rt::won_rt_load_i64(base, idx)
+    return v
 
 pub fn hashmap_i64_new() -> HashMapI64:
     var null_p: *mut unit

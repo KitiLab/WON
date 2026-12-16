@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 445" width="960" height="445" role="img" aria-label="WON v3.0 Fair Benchmarks">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 445" width="960" height="445" role="img" aria-label="WON v3.1.0 Fair Benchmarks">
   <defs>
     <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
       <stop offset="0%" stop-color="#0A0F0D"/>
@@ -28,7 +28,7 @@
 
   <rect width="960" height="445" rx="16" fill="url(#bg)" stroke="#1E332A" stroke-width="1.5"/>
 
-  <text x="32" y="40" fill="#F8FAFC" font-family="ui-sans-serif, system-ui, -apple-system, sans-serif" font-size="20" font-weight="700">WON v3.0.0 Verified Fair Benchmarks (Lower is Better)</text>
+  <text x="32" y="40" fill="#F8FAFC" font-family="ui-sans-serif, system-ui, -apple-system, sans-serif" font-size="20" font-weight="700">WON v3.1.0 Verified Fair Benchmarks (Lower is Better)</text>
   <text x="32" y="61" fill="#94A3B8" font-family="ui-sans-serif, system-ui, -apple-system, sans-serif" font-size="12">Linux x86_64 · 15-trial median · Equal -O3 + stripped flags · Pure-WON Vec[i64] &amp; HashMap[i64, i64] (zero C-intrinsic shortcuts)</text>
 
   <!-- Legend -->
@@ -43,77 +43,77 @@
   <!-- Panel 1: fib_30 (ms) -->
   <g transform="translate(32, 86)">
     <rect width="436" height="154" rx="10" fill="#0D1411" stroke="#1E332A"/>
-    <text x="16" y="25" fill="#E2E8F0" font-family="ui-sans-serif, system-ui, sans-serif" font-size="13.5" font-weight="700">fib_30 Recursive (ms) — WON #1 Fastest</text>
+    <text x="16" y="25" fill="#E2E8F0" font-family="ui-sans-serif, system-ui, sans-serif" font-size="13.5" font-weight="700">fib_30 Recursive (ms) — C11 / C++ Parity</text>
     <g transform="translate(16, 40)" font-family="ui-monospace, SFMono-Regular, monospace" font-size="11.5">
-      <text x="0" y="13" fill="#51B57F" font-weight="700">WON</text>
-      <rect x="68" y="2" width="38" height="14" rx="4" fill="url(#wonBar)"/>
-      <text x="114" y="13" fill="#51B57F" font-weight="700">1.131 ms (60.7x vs Py)</text>
+      <text x="0" y="13" fill="#CBD5E1">C++17</text>
+      <rect x="68" y="2" width="38" height="14" rx="4" fill="url(#cppBar)"/>
+      <text x="114" y="13" fill="#CBD5E1">1.109 ms</text>
 
-      <text x="0" y="34" fill="#CBD5E1">C++17</text>
-      <rect x="68" y="23" width="39" height="14" rx="4" fill="url(#cppBar)"/>
-      <text x="115" y="34" fill="#CBD5E1">1.155 ms</text>
+      <text x="0" y="34" fill="#51B57F" font-weight="700">WON</text>
+      <rect x="68" y="23" width="38" height="14" rx="4" fill="url(#wonBar)"/>
+      <text x="114" y="34" fill="#51B57F" font-weight="700">1.118 ms (62.8x vs Py)</text>
 
       <text x="0" y="55" fill="#CBD5E1">C11</text>
-      <rect x="68" y="44" width="39" height="14" rx="4" fill="url(#cBar)"/>
-      <text x="115" y="55" fill="#CBD5E1">1.159 ms</text>
+      <rect x="68" y="44" width="38" height="14" rx="4" fill="url(#cBar)"/>
+      <text x="114" y="55" fill="#CBD5E1">1.121 ms</text>
 
       <text x="0" y="76" fill="#CBD5E1">Rust</text>
-      <rect x="68" y="65" width="60" height="14" rx="4" fill="url(#rustBar)"/>
-      <text x="136" y="76" fill="#CBD5E1">1.790 ms</text>
+      <rect x="68" y="65" width="61" height="14" rx="4" fill="url(#rustBar)"/>
+      <text x="137" y="76" fill="#CBD5E1">1.796 ms</text>
 
       <text x="0" y="97" fill="#CBD5E1">Python</text>
       <rect x="68" y="86" width="262" height="14" rx="4" fill="url(#pyBar)"/>
-      <text x="338" y="97" fill="#FACC15">68.64 ms</text>
+      <text x="338" y="97" fill="#FACC15">70.18 ms</text>
     </g>
   </g>
 
   <!-- Panel 2: array_sum_2m (ms) -->
   <g transform="translate(492, 86)">
     <rect width="436" height="154" rx="10" fill="#0D1411" stroke="#1E332A"/>
-    <text x="16" y="25" fill="#E2E8F0" font-family="ui-sans-serif, system-ui, sans-serif" font-size="13.5" font-weight="700">array_sum_2m Pure Vec[i64] (ms) — WON #1 Fastest</text>
+    <text x="16" y="25" fill="#E2E8F0" font-family="ui-sans-serif, system-ui, sans-serif" font-size="13.5" font-weight="700">array_sum_2m Pure Vec[i64] (ms) — 12.5x vs Py</text>
     <g transform="translate(16, 40)" font-family="ui-monospace, SFMono-Regular, monospace" font-size="11.5">
-      <text x="0" y="13" fill="#51B57F" font-weight="700">WON</text>
-      <rect x="68" y="2" width="58" height="14" rx="4" fill="url(#wonBar)"/>
-      <text x="134" y="13" fill="#51B57F" font-weight="700">7.286 ms (12.8x vs Py)</text>
+      <text x="0" y="13" fill="#CBD5E1">C11</text>
+      <rect x="68" y="2" width="54" height="14" rx="4" fill="url(#cBar)"/>
+      <text x="130" y="13" fill="#CBD5E1">6.054 ms</text>
 
-      <text x="0" y="34" fill="#CBD5E1">C11</text>
-      <rect x="68" y="23" width="59" height="14" rx="4" fill="url(#cBar)"/>
-      <text x="135" y="34" fill="#CBD5E1">7.373 ms</text>
+      <text x="0" y="34" fill="#51B57F" font-weight="700">WON</text>
+      <rect x="68" y="23" width="58" height="14" rx="4" fill="url(#wonBar)"/>
+      <text x="134" y="34" fill="#51B57F" font-weight="700">6.456 ms (12.5x vs Py)</text>
 
       <text x="0" y="55" fill="#CBD5E1">Rust</text>
-      <rect x="68" y="44" width="72" height="14" rx="4" fill="url(#rustBar)"/>
-      <text x="148" y="55" fill="#CBD5E1">9.057 ms</text>
+      <rect x="68" y="44" width="68" height="14" rx="4" fill="url(#rustBar)"/>
+      <text x="144" y="55" fill="#CBD5E1">7.625 ms</text>
 
       <text x="0" y="76" fill="#CBD5E1">C++17</text>
-      <rect x="68" y="65" width="102" height="14" rx="4" fill="url(#cppBar)"/>
-      <text x="178" y="76" fill="#CBD5E1">12.725 ms</text>
+      <rect x="68" y="65" width="116" height="14" rx="4" fill="url(#cppBar)"/>
+      <text x="192" y="76" fill="#CBD5E1">12.964 ms</text>
 
       <text x="0" y="97" fill="#CBD5E1">Python</text>
       <rect x="68" y="86" width="262" height="14" rx="4" fill="url(#pyBar)"/>
-      <text x="338" y="97" fill="#FACC15">93.36 ms</text>
+      <text x="338" y="97" fill="#FACC15">80.84 ms</text>
     </g>
   </g>
 
   <!-- Panel 3: Compile Time (ms) -->
   <g transform="translate(32, 258)">
     <rect width="436" height="154" rx="10" fill="#0D1411" stroke="#1E332A"/>
-    <text x="16" y="25" fill="#E2E8F0" font-family="ui-sans-serif, system-ui, sans-serif" font-size="13.5" font-weight="700">Release Compile Time (ms) — 2.0x Faster than Rust</text>
+    <text x="16" y="25" fill="#E2E8F0" font-family="ui-sans-serif, system-ui, sans-serif" font-size="13.5" font-weight="700">Release Compile Time (ms) — 2.6x Faster than Rust</text>
     <g transform="translate(16, 42)" font-family="ui-monospace, SFMono-Regular, monospace" font-size="11.5">
       <text x="0" y="13" fill="#CBD5E1">C11</text>
-      <rect x="68" y="2" width="44" height="15" rx="4" fill="url(#cBar)"/>
-      <text x="120" y="14" fill="#CBD5E1">85.9 ms</text>
+      <rect x="68" y="2" width="60" height="15" rx="4" fill="url(#cBar)"/>
+      <text x="136" y="14" fill="#CBD5E1">100.8 ms</text>
 
       <text x="0" y="39" fill="#51B57F" font-weight="700">WON</text>
-      <rect x="68" y="28" width="70" height="15" rx="4" fill="url(#wonBar)"/>
-      <text x="146" y="40" fill="#51B57F" font-weight="700">135.9 ms</text>
+      <rect x="68" y="28" width="76" height="15" rx="4" fill="url(#wonBar)"/>
+      <text x="152" y="40" fill="#51B57F" font-weight="700">126.3 ms</text>
 
       <text x="0" y="65" fill="#CBD5E1">Rust</text>
-      <rect x="68" y="54" width="139" height="15" rx="4" fill="url(#rustBar)"/>
-      <text x="215" y="66" fill="#CBD5E1">268.2 ms</text>
+      <rect x="68" y="54" width="198" height="15" rx="4" fill="url(#rustBar)"/>
+      <text x="274" y="66" fill="#CBD5E1">330.7 ms</text>
 
       <text x="0" y="91" fill="#CBD5E1">C++17</text>
-      <rect x="68" y="80" width="286" height="15" rx="4" fill="url(#cppBar)"/>
-      <text x="362" y="92" fill="#CBD5E1">559.0 ms</text>
+      <rect x="68" y="80" width="280" height="15" rx="4" fill="url(#cppBar)"/>
+      <text x="356" y="92" fill="#CBD5E1">467.7 ms</text>
     </g>
   </g>
 
@@ -124,7 +124,7 @@
     <g transform="translate(16, 42)" font-family="ui-monospace, SFMono-Regular, monospace" font-size="11.5">
       <text x="0" y="13" fill="#51B57F" font-weight="700">WON</text>
       <rect x="68" y="2" width="14" height="15" rx="4" fill="url(#wonBar)"/>
-      <text x="90" y="14" fill="#51B57F" font-weight="700">14.5 KB (0.393 ms startup)</text>
+      <text x="90" y="14" fill="#51B57F" font-weight="700">14.5 KB (0.439 ms startup)</text>
 
       <text x="0" y="39" fill="#CBD5E1">C11</text>
       <rect x="68" y="28" width="14" height="15" rx="4" fill="url(#cBar)"/>

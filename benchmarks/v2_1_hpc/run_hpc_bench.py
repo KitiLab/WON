@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""WON v2.6 HPC WON (--native + SIMD +  std::sync::par)  C11 (-O3 -march=native -pthread)  C11 (-O3 -march=native)"""
+"""WON v3.1 HPC Benchmark: WON (--native + SIMD + std::sync::par) vs multi-threaded C11 (-O3 -march=native -pthread)."""
 
 from __future__ import annotations
 

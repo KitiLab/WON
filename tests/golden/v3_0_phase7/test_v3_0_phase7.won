@@ -80,7 +80,7 @@ fn main() -> i32:
     tp.verified = true
     tp.fn_count = 2
     var ll_buf = llvm::emit_llvm(driver::TargetID::MacOSARM64, sample.as_bytes().as_ptr(), &(p.ar), prog, &tp)
-    if buf_contains(&ll_buf, "arm64-apple-macosx14.0.0") and buf_contains(&ll_buf, "ptr noalias readonly") and buf_contains(&ll_buf, "ptr noalias %arg_y"):
+    if buf_contains(&ll_buf, "arm64-apple-macosx14.0.0") and buf_contains(&ll_buf, "ptr %arg_x") and buf_contains(&ll_buf, "ptr noalias %arg_y"):
         println("PASS: llvm_ir_noalias_and_triple")
     else:
         return 5

@@ -3529,6 +3529,8 @@ fn emit_fn_sig_ctx(out: &mut vec::ByteBuf, src: *const u8, ar: &ast::AstArena, f
                 emit_str(&mut (*out), "* self")
             else:
                 emit_c_type_ctx(&mut (*out), src, ar, pty, &mut (*ctx))
+                if pty >= 0 and ast::node_kind(ar, pty) == ast::nk_type_ref() and ast::node_flags(ar, pty) != 0:
+                    emit_str(&mut (*out), " restrict")
                 emit_str(&mut (*out), " ")
                 emit_span(&mut (*out), src, ast::node_off(ar, pid), ast::node_len(ar, pid))
             pi = pi + 1

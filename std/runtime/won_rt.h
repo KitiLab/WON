@@ -435,6 +435,8 @@ static inline int32_t won_rt_host_target_code(void) {
     return 3; /* macos-arm64 */
 #elif defined(__APPLE__) && defined(__x86_64__)
     return 2; /* macos-x86_64 */
+#elif defined(__linux__) && defined(__aarch64__)
+    return 4; /* linux-arm64-gnu */
 #else
     return 1; /* linux-x86_64-gnu */
 #endif
@@ -1996,11 +1998,21 @@ static inline void won_rt_f64_matmul(const double *a, const double *b, double *c
     if (!a || !b || !c || m == 0 || k == 0 || n == 0) return;
     if (m > (uint64_t)SIZE_MAX / sizeof(double) / n) return;
     memset(c, 0, (size_t)m * (size_t)n * sizeof(double));
-    for (uint64_t i = 0; i < m; i++) {
-        double *ci = c + i * n;
-        const double *ai = a + i * k;
-        for (uint64_t p = 0; p < k; p++) {
-            won_rt_f64_axpy(ai[p], b + p * n, ci, n);
+    const uint64_t TILE = 32;
+    for (uint64_t ii = 0; ii < m; ii += TILE) {
+        uint64_t i_end = (ii + TILE < m) ? (ii + TILE) : m;
+        for (uint64_t pp = 0; pp < k; pp += TILE) {
+            uint64_t p_end = (pp + TILE < k) ? (pp + TILE) : k;
+            for (uint64_t jj = 0; jj < n; jj += TILE) {
+                uint64_t j_len = (jj + TILE < n) ? TILE : (n - jj);
+                for (uint64_t i = ii; i < i_end; i++) {
+                    double *ci = c + i * n + jj;
+                    const double *ai = a + i * k;
+                    for (uint64_t p = pp; p < p_end; p++) {
+                        won_rt_f64_axpy(ai[p], b + p * n + jj, ci, j_len);
+                    }
+                }
+            }
         }
     }
 }

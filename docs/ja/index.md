@@ -6,7 +6,7 @@
 
 </div>
 
-WON（`v3.0.0`, Edition 2026）は、**100% セルフホスト・Go 非依存のシステムプログラミング言語**です。検証済み Typed IR（TIR）を介して `.won` ソースをポータブルな **C11**（`--backend=c11`）、ボローチェッカーによる `noalias` ヒント付きの直接 **LLVM IR**（`--backend=llvm`）、または高速な **QBE IL**（`--backend=qbe`）ネイティブバイナリへコンパイルします。
+WON（`v3.1.0`, Edition 2026）は、**100% セルフホスト・Go 非依存のシステムプログラミング言語**です。検証済み Typed IR（TIR）を介して `.won` ソースをポータブルな **C11**（`--backend=c11`）、ボローチェッカーによる `noalias` ヒント付きの直接 **LLVM IR**（`--backend=llvm`）、または高速な **QBE IL**（`--backend=qbe`）ネイティブバイナリへコンパイルします。
 
 ## ワンラインインストール
 
@@ -22,7 +22,7 @@ won version
 won doctor
 ```
 
-## 30 秒でわかる WON（`v3.0.0`）
+## 30 秒でわかる WON（`v3.1.0`）
 
 ```python
 enum Shape:
@@ -38,7 +38,7 @@ fn area(s: Shape) -> i64:
 
 fn main() -> i32:
     let o: Option[i64] = Option::Some(area(Shape::Rect(6, 7)))
-    println(f"Hello from WON v3.0! area={o.unwrap()}")
+    println(f"Hello from WON v3.1! area={o.unwrap()}")
     return 0
 ```
 
@@ -46,13 +46,11 @@ C11、LLVM IR、または QBE バックエンドでビルドして実行：
 
 ```bash
 wonc build --release -o /tmp/hello hello.won && /tmp/hello
-wonc build --backend=llvm --release -o /tmp/hello_llvm hello.won
-wonc build --emit-qbe -o /tmp/hello hello.won
 ```
 
-## 公正な検証済みベンチマーク（`v3.0.0`）
+## 公正な検証済みベンチマーク（`v3.1.0`）
 
-![WON v3.0 Fair Benchmarks](../assets/won-benchmarks.svg)
+![WON v3.1 Fair Benchmarks](../assets/won-benchmarks.svg)
 
 7 言語の完全比較およびマルチコア HPC スイートは [ライブベンチマーク](../benchmarks-latest.md) をご覧ください。
 

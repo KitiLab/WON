@@ -21,16 +21,37 @@ typedef struct {
 
 static void *sum_worker(void *vp) {
     TaskArg *t = (TaskArg *)vp;
-    uint64_t s = 0;
-    for (uint64_t i = t->start; i < t->end; i++) s += (uint64_t)t->a[i];
+    const int64_t * restrict a = t->a;
+    uint64_t s0 = 0, s1 = 0, s2 = 0, s3 = 0;
+    uint64_t i = t->start;
+    uint64_t lim = t->start + ((t->end - t->start) & ~3ULL);
+    for (; i < lim; i += 4) {
+        s0 += (uint64_t)a[i];
+        s1 += (uint64_t)a[i + 1];
+        s2 += (uint64_t)a[i + 2];
+        s3 += (uint64_t)a[i + 3];
+    }
+    uint64_t s = s0 + s1 + s2 + s3;
+    for (; i < t->end; i++) s += (uint64_t)a[i];
     t->out = s;
     return NULL;
 }
 
 static void *dot_worker(void *vp) {
     TaskArg *t = (TaskArg *)vp;
-    uint64_t s = 0;
-    for (uint64_t i = t->start; i < t->end; i++) s += (uint64_t)t->a[i] * (uint64_t)t->b[i];
+    const int64_t * restrict a = t->a;
+    const int64_t * restrict b = t->b;
+    uint64_t s0 = 0, s1 = 0, s2 = 0, s3 = 0;
+    uint64_t i = t->start;
+    uint64_t lim = t->start + ((t->end - t->start) & ~3ULL);
+    for (; i < lim; i += 4) {
+        s0 += (uint64_t)a[i] * (uint64_t)b[i];
+        s1 += (uint64_t)a[i + 1] * (uint64_t)b[i + 1];
+        s2 += (uint64_t)a[i + 2] * (uint64_t)b[i + 2];
+        s3 += (uint64_t)a[i + 3] * (uint64_t)b[i + 3];
+    }
+    uint64_t s = s0 + s1 + s2 + s3;
+    for (; i < t->end; i++) s += (uint64_t)a[i] * (uint64_t)b[i];
     t->out = s;
     return NULL;
 }
