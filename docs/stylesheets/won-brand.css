@@ -215,3 +215,406 @@ summary:focus-visible {
     animation: none !important;
   }
 }
+
+/* ==========================================================================
+   WON v4.0.0 AETHER Core — Native HTML/CSS Benchmark Bars & Architecture UI
+   ========================================================================== */
+
+[data-md-color-scheme="default"] {
+  --won-card-bg: #ffffff;
+  --won-track-bg: #f1f5f9;
+  --won-kats: #059669;
+  --won-kats-soft: rgba(5, 150, 105, 0.1);
+  --won-c11: #0d9488;
+  --won-c11-soft: rgba(13, 148, 136, 0.1);
+  --won-other: #64748b;
+  --won-rust: #d97706;
+  --won-py: #94a3b8;
+  --won-purple: #6366f1;
+  --won-purple-soft: rgba(99, 102, 241, 0.1);
+}
+
+[data-md-color-scheme="slate"] {
+  --won-card-bg: #11161d;
+  --won-track-bg: #1c2430;
+  --won-kats: #34d399;
+  --won-kats-soft: rgba(52, 211, 153, 0.14);
+  --won-c11: #2dd4bf;
+  --won-c11-soft: rgba(45, 212, 191, 0.14);
+  --won-other: #94a3b8;
+  --won-rust: #fbbf24;
+  --won-py: #64748b;
+  --won-purple: #818cf8;
+  --won-purple-soft: rgba(129, 140, 248, 0.14);
+}
+
+/* KPI summary strip */
+.won-kpi-strip {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.75rem;
+  margin: 1.15rem 0 1.5rem;
+}
+
+@media screen and (max-width: 820px) {
+  .won-kpi-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.won-kpi-card {
+  background: var(--won-surface);
+  border: 1px solid var(--won-border);
+  border-radius: 8px;
+  padding: 0.85rem 0.95rem;
+}
+
+.won-kpi-card.is-highlight {
+  border-color: var(--won-kats);
+  background: var(--won-kats-soft);
+}
+
+.won-kpi-value {
+  font-family: var(--md-code-font);
+  font-size: 1.28rem;
+  font-weight: 700;
+  line-height: 1.15;
+  color: var(--md-default-fg-color);
+}
+
+.won-kpi-card.is-highlight .won-kpi-value {
+  color: var(--won-kats);
+}
+
+.won-kpi-label {
+  font-size: 0.74rem;
+  font-weight: 600;
+  margin-top: 0.25rem;
+  color: var(--md-default-fg-color);
+}
+
+.won-kpi-sub {
+  font-size: 0.7rem;
+  color: var(--md-default-fg-color--light);
+  margin-top: 0.15rem;
+}
+
+/* Native HTML/CSS Vertical Bar Charts */
+.won-chart-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+  margin: 1.25rem 0 1.5rem;
+}
+
+@media screen and (max-width: 780px) {
+  .won-chart-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.won-chart-card {
+  background: var(--won-card-bg);
+  border: 1px solid var(--won-border);
+  border-radius: 8px;
+  padding: 1rem 1.05rem 0.9rem;
+  display: flex;
+  flex-direction: column;
+}
+
+.won-chart-card.is-wide {
+  grid-column: 1 / -1;
+}
+
+.won-chart-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 0.5rem;
+  margin-bottom: 0.85rem;
+}
+
+.won-chart-title {
+  font-weight: 700;
+  font-size: 0.86rem;
+  color: var(--md-default-fg-color);
+}
+
+.won-chart-title code {
+  font-size: 0.82rem;
+}
+
+.won-chart-tag {
+  font-size: 0.68rem;
+  font-weight: 600;
+  padding: 0.12rem 0.45rem;
+  border-radius: 999px;
+  background: var(--won-kats-soft);
+  color: var(--won-kats);
+  white-space: nowrap;
+}
+
+.won-vbars {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 0.55rem;
+  height: 175px;
+  padding: 1.35rem 0.25rem 0;
+  border-bottom: 1px solid var(--won-border);
+}
+
+.won-vbar-col {
+  flex: 1 1 0;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  min-width: 0;
+}
+
+.won-vbar-val {
+  font-family: var(--md-code-font);
+  font-size: 0.68rem;
+  font-weight: 700;
+  color: var(--md-default-fg-color);
+  margin-bottom: 0.28rem;
+  white-space: nowrap;
+}
+
+.won-vbar-fill {
+  width: 100%;
+  max-width: 48px;
+  min-height: 8px;
+  border-radius: 4px 4px 0 0;
+  background: var(--won-other);
+  transition: opacity 0.15s ease;
+}
+
+.won-vbar-fill.is-kats {
+  background: var(--won-kats);
+}
+
+.won-vbar-fill.is-c11 {
+  background: var(--won-c11);
+}
+
+.won-vbar-fill.is-rust {
+  background: var(--won-rust);
+}
+
+.won-vbar-fill.is-py {
+  background: var(--won-py);
+}
+
+.won-vbar-labels {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.55rem;
+  padding: 0.45rem 0.25rem 0;
+}
+
+.won-vbar-lbl {
+  flex: 1 1 0;
+  text-align: center;
+  font-size: 0.68rem;
+  font-weight: 600;
+  color: var(--md-default-fg-color--light);
+  line-height: 1.25;
+}
+
+.won-vbar-lbl.is-won {
+  color: var(--md-default-fg-color);
+}
+
+.won-chart-foot {
+  margin-top: 0.65rem;
+  font-size: 0.72rem;
+  color: var(--md-default-fg-color--light);
+}
+
+/* Native HTML/CSS AETHER Core Architecture Diagram */
+.won-arch {
+  background: var(--won-surface);
+  border: 1px solid var(--won-border);
+  border-radius: 10px;
+  padding: 1.15rem;
+  margin: 1.25rem 0 1.5rem;
+}
+
+.won-arch-eyebrow {
+  font-size: 0.7rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--won-kats);
+  margin-bottom: 0.65rem;
+}
+
+.won-arch-flow {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.6rem;
+}
+
+@media screen and (max-width: 820px) {
+  .won-arch-flow {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.won-arch-node {
+  background: var(--won-card-bg);
+  border: 1px solid var(--won-border);
+  border-radius: 7px;
+  padding: 0.7rem 0.75rem;
+}
+
+.won-arch-step {
+  font-family: var(--md-code-font);
+  font-size: 0.66rem;
+  font-weight: 700;
+  color: var(--won-kats);
+  margin-bottom: 0.2rem;
+}
+
+.won-arch-name {
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--md-default-fg-color);
+  line-height: 1.25;
+}
+
+.won-arch-desc {
+  font-size: 0.72rem;
+  color: var(--md-default-fg-color--light);
+  margin-top: 0.22rem;
+  line-height: 1.38;
+}
+
+.won-arch-divider {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  margin: 0.85rem 0;
+  font-family: var(--md-code-font);
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--md-default-fg-color--light);
+}
+
+.won-arch-divider::before,
+.won-arch-divider::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--won-border);
+}
+
+.won-arch-backends {
+  display: grid;
+  grid-template-columns: 1fr 1.35fr 0.95fr;
+  gap: 0.75rem;
+}
+
+@media screen and (max-width: 900px) {
+  .won-arch-backends {
+    grid-template-columns: 1fr;
+  }
+}
+
+.won-arch-col {
+  background: var(--won-card-bg);
+  border: 1px solid var(--won-border);
+  border-radius: 8px;
+  padding: 0.85rem 0.9rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.won-arch-col.is-kats {
+  border-color: var(--won-kats);
+}
+
+.won-arch-col.is-c11 {
+  border-color: var(--won-c11);
+}
+
+.won-arch-col.is-graph {
+  border-color: var(--won-purple);
+}
+
+.won-arch-col-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.won-arch-col-title {
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: var(--md-default-fg-color);
+}
+
+.won-arch-badge {
+  font-family: var(--md-code-font);
+  font-size: 0.65rem;
+  font-weight: 700;
+  padding: 0.12rem 0.42rem;
+  border-radius: 4px;
+  white-space: nowrap;
+}
+
+.won-arch-col.is-kats .won-arch-badge {
+  background: var(--won-kats-soft);
+  color: var(--won-kats);
+}
+
+.won-arch-col.is-c11 .won-arch-badge {
+  background: var(--won-c11-soft);
+  color: var(--won-c11);
+}
+
+.won-arch-col.is-graph .won-arch-badge {
+  background: var(--won-purple-soft);
+  color: var(--won-purple);
+}
+
+.won-arch-list {
+  margin: 0;
+  padding-left: 1rem;
+  font-size: 0.74rem;
+  line-height: 1.48;
+  color: var(--md-default-fg-color--light);
+}
+
+.won-arch-list li {
+  margin: 0.16rem 0;
+}
+
+.won-arch-list strong {
+  color: var(--md-default-fg-color);
+}
+
+.won-arch-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin-top: auto;
+  padding-top: 0.35rem;
+}
+
+.won-arch-pill {
+  font-family: var(--md-code-font);
+  font-size: 0.66rem;
+  font-weight: 600;
+  padding: 0.14rem 0.45rem;
+  border-radius: 4px;
+  background: var(--won-surface);
+  border: 1px solid var(--won-border);
+  color: var(--md-default-fg-color);
+}

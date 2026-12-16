@@ -1,17 +1,17 @@
-# WON 3.3.0 Documentation
+# WON 4.0.0 ("AETHER Core") Documentation
 
 <p class="won-meta-line">
-  Edition 2026 · 100% Self-Hosted (C11 + Native x86_64) · Go-Free Bootstrap · Apache-2.0 / MIT · <a href="https://github.com/KitiLab/WON">GitHub</a>
+  Edition 2026 · 100% Self-Hosted (C11 + KATS Native x86_64/ARM64) · Comptime VM + Proof Engine + Semantic Graph · Apache-2.0 / MIT · <a href="https://github.com/KitiLab/WON">GitHub</a>
 </p>
 
-WON is a statically typed, natively compiled systems programming language with indentation-based syntax, compile-time ownership and NLL borrow checking, zero garbage collection, and zero GIL. The compiler (`wonc`) is 100% self-hosted, ships both a portable **C11 backend** (`--backend=c11`) and the direct **self-hosted KATS native backend** (`--backend=kats`, targeting `x86_64` SSE2 and `aarch64` NEON), and cold-bootstraps from a single plain-text C11 seed using `clang` or `gcc`.
+WON is a statically typed, natively compiled systems programming language with indentation-based syntax, compile-time ownership and NLL borrow checking, zero garbage collection, and zero GIL. **WON v4.0.0 ("AETHER Core")** upgrades the 100% self-hosted compiler (`wonc`) with four integrated capabilities on top of its shared Typed SSA IR: **KATS Turbo** (12 GPRs, Hot/Cold block layout, 4-wide `2× v128` SIMD), a deterministic **`comptime` IR VM** (`wonc eval`), a **Proof-Carrying Optimizer** (`--emit-proofs`), and an **AI-Native Semantic Graph** (`wonc graph`).
 
 ## Documentation Index
 
 <div class="won-doc-index" markdown="1">
   <div class="won-doc-index-item" markdown="1">
   [Getting Started](getting-started.md)
-  Install WON, compile your first program with C11 or `--backend=kats`, scaffold projects with `won.toml`, and run tests.
+  Install WON, compile your first program with C11 or `--backend=kats`, run `wonc eval`, and inspect proofs and graphs.
   </div>
   <div class="won-doc-index-item" markdown="1">
   [Language Specification](language-spec/README.md)
@@ -27,7 +27,7 @@ WON is a statically typed, natively compiled systems programming language with i
   </div>
   <div class="won-doc-index-item" markdown="1">
   [CLI & Toolchain](toolchain/CLI-AND-TOOLCHAIN.md)
-  Native `won` CLI, JSON diagnostics, `won check`, `won query`, `won fix`, `won explain`, and `won fmt`.
+  Native `won` CLI, `wonc eval`, `wonc graph`, `--emit-proofs`, `--diag-format=json`, `won check`, `won query`, `won fix`, and `won fmt`.
   </div>
   <div class="won-doc-index-item" markdown="1">
   [Package Registry & LSP](registry.md)
@@ -35,15 +35,15 @@ WON is a statically typed, natively compiled systems programming language with i
   </div>
   <div class="won-doc-index-item" markdown="1">
   [Compiler & Bootstrap](compiler-architecture.md)
-  Typed IR (TIR), dual C11 + KATS Native (`x86_64` / `aarch64`) codegen, cold C11 seed bootstrap, and bit-identical Stage 2 == Stage 3 convergence.
+  AETHER Core pipeline, Typed IR (TIR), dual C11 + KATS Native (`x86_64` / `aarch64`) codegen, and bit-identical Stage 2 == Stage 3 convergence.
   </div>
   <div class="won-doc-index-item" markdown="1">
-  [Native `x86_64` Backend](native-backend.md)
-  Self-hosted SSA IR, 15 optimization passes, linear-scan regalloc, Mach-O/ELF emitter, and bit-identical native self-hosting.
+  [KATS Native Backend](native-backend.md)
+  12-GPR linear-scan regalloc, Hot/Cold block layout, 4-wide SIMD, `eval.won` comptime VM, `prove.won` proof engine, and `graph.won`.
   </div>
   <div class="won-doc-index-item" markdown="1">
-  [Benchmarks (v3.3)](benchmarks-latest.md)
-  15-trial fair benchmarks for WON C11 and WON Native `x86_64` vs. C11, C++17, Rust, and Python 3, plus the multi-core HPC suite.
+  [Benchmarks (v4.0)](benchmarks-latest.md)
+  15-trial fair benchmarks for WON C11 and WON KATS vs. C11, C++17, Rust, and Python 3, plus the multi-core HPC suite.
   </div>
 </div>
 
@@ -63,15 +63,135 @@ For source bootstrap and a complete walkthrough, see the [Getting Started Tutori
 
 | Backend | Flag | Status | Supported Scope |
 |---|---|---|---|
-| **C11** | `--backend=c11` *(default)* | **Production** | Full Edition 2026 language, `std/`, C FFI, NLL + `Drop`, Linux x86_64/ARM64, macOS ARM64/x86_64, WASI (`--target=wasm32-wasi`). |
-| **KATS Native (`x86_64` / `aarch64`)** | `--backend=kats` / `--emit-asm` | **Self-Hosted (Dominator-SSA + SIMD)** | Direct SSA IR + Cooper-Harvey-Kennedy dominator tree + recurrence spec + GVN + LICM + BCE + `v128` SSE2/NEON emitters ([details](native-backend.md)). **29/29** golden tests, **35.6 ms** builds, and bit-identical Stage 2 == Stage 3 self-hosting. |
+| **C11** | `--backend=c11` *(default)* | **Production** | Full Edition 2026 language, `std/`, C FFI, NLL + `Drop`, Linux x86_64/ARM64, macOS ARM64/x86_64, WASI (`--target=wasm32-wasi`), **14.5 KB** stripped binaries. |
+| **KATS Native (`x86_64` / `aarch64`)** | `--backend=kats` / `--emit-asm` | **Self-Hosted (AETHER Core)** | 12-GPR regalloc, Hot/Cold block layout, 4-wide `2× v128` SSE2/NEON SIMD, `comptime` IR VM (`wonc eval`), proof-carrying optimizer (`--emit-proofs`), and semantic graph (`wonc graph`) ([details](native-backend.md)). **31/31** golden tests, **31.7 ms** builds, and bit-identical Stage 2 == Stage 3 self-hosting. |
 
-## Architecture
+## AETHER Core Architecture
 
-![WON v3.3.0 Self-Hosted Compiler & Native Backend Architecture](assets/won-architecture.svg)
+<div class="won-arch">
+  <div class="won-arch-eyebrow">WON v4.0.0 — 100% Self-Hosted Compiler Pipeline</div>
+  <div class="won-arch-flow">
+    <div class="won-arch-node">
+      <div class="won-arch-step">01 · FRONTEND</div>
+      <div class="won-arch-name">Lexer &amp; Parser</div>
+      <div class="won-arch-desc">Indentation AST, module resolver, symbol tables.</div>
+    </div>
+    <div class="won-arch-node">
+      <div class="won-arch-step">02 · SEMANTICS</div>
+      <div class="won-arch-name">Types &amp; Monomorph</div>
+      <div class="won-arch-desc">Traits, generics, fixed-width integer checking.</div>
+    </div>
+    <div class="won-arch-node">
+      <div class="won-arch-step">03 · SAFETY</div>
+      <div class="won-arch-name">NLL Borrow &amp; Drop</div>
+      <div class="won-arch-desc">Affine moves, backward-CFG liveness, DropPlan.</div>
+    </div>
+    <div class="won-arch-node">
+      <div class="won-arch-step">04 · VERIFIED IR</div>
+      <div class="won-arch-name">TIR &amp; Capability Audit</div>
+      <div class="won-arch-desc">Static security audit + shared typed IR boundary.</div>
+    </div>
+  </div>
+  <div class="won-arch-divider">Shared Verified TIR / Flat-Arena Typed SSA IR</div>
+  <div class="won-arch-backends">
+    <div class="won-arch-col is-c11">
+      <div class="won-arch-col-head">
+        <span class="won-arch-col-title">C11 Backend</span>
+        <span class="won-arch-badge">--backend=c11</span>
+      </div>
+      <ul class="won-arch-list">
+        <li><strong>ISO C11</strong> with <code>restrict</code> &amp; wrapping casts</li>
+        <li>Compiled via <code>clang</code> / <code>gcc -O3</code></li>
+        <li>Linux x64/ARM64, macOS, WASI</li>
+        <li>Cold seed bootstrap (<code>Stage 1 == Stage 2</code>)</li>
+      </ul>
+      <div class="won-arch-pills">
+        <span class="won-arch-pill">14.5 KB binary</span>
+        <span class="won-arch-pill">31/31 strict C11</span>
+      </div>
+    </div>
+    <div class="won-arch-col is-kats">
+      <div class="won-arch-col-head">
+        <span class="won-arch-col-title">KATS Turbo Native</span>
+        <span class="won-arch-badge">--backend=kats</span>
+      </div>
+      <ul class="won-arch-list">
+        <li><strong><code>eval.won</code></strong>: Deterministic gas-metered <code>comptime</code> VM + purity folding</li>
+        <li><strong><code>prove.won</code></strong>: Value-range, non-null, div-safe &amp; escape proofs (<code>--emit-proofs</code>)</li>
+        <li><strong><code>kats_opt.won</code></strong>: Dominator GVN, LICM, BCE, 4-wide <code>2× v128</code> SIMD</li>
+        <li><strong><code>regalloc.won</code></strong>: <strong>12 GPRs</strong> + Hot/Cold block layout → x86_64 SSE2 &amp; ARM64 NEON</li>
+      </ul>
+      <div class="won-arch-pills">
+        <span class="won-arch-pill">31.7 ms build</span>
+        <span class="won-arch-pill">0.636 ms fib_30</span>
+        <span class="won-arch-pill">Stage 2 == Stage 3</span>
+      </div>
+    </div>
+    <div class="won-arch-col is-graph">
+      <div class="won-arch-col-head">
+        <span class="won-arch-col-title">Semantic Graph</span>
+        <span class="won-arch-badge">wonc graph</span>
+      </div>
+      <ul class="won-arch-list">
+        <li><strong><code>graph.won</code></strong> emits <code>won.graph/v1</code> JSON</li>
+        <li>SHA-256 content hash &amp; purity flags</li>
+        <li>Call edges, block/value/slot counts</li>
+        <li>Proof telemetry &amp; <code>--diag-format=json</code></li>
+      </ul>
+      <div class="won-arch-pills">
+        <span class="won-arch-pill">won.graph/v1</span>
+        <span class="won-arch-pill">AI-native JSON</span>
+      </div>
+    </div>
+  </div>
+</div>
 
-## Fair Benchmarks (v3.3.0)
+## Fair Benchmarks (v4.0.0)
 
-![WON v3.3.0 Fair Benchmarks](assets/won-benchmarks.svg)
+<div class="won-chart-grid">
+  <div class="won-chart-card">
+    <div class="won-chart-head">
+      <div class="won-chart-title"><code>fib_30</code> — Recursive Compute (ms)</div>
+      <span class="won-chart-tag">Lower is better</span>
+    </div>
+    <div class="won-vbars">
+      <div class="won-vbar-col"><span class="won-vbar-val">0.636</span><div class="won-vbar-fill is-kats" style="height:30.2%"></div></div>
+      <div class="won-vbar-col"><span class="won-vbar-val">1.146</span><div class="won-vbar-fill" style="height:54.5%"></div></div>
+      <div class="won-vbar-col"><span class="won-vbar-val">1.168</span><div class="won-vbar-fill" style="height:55.5%"></div></div>
+      <div class="won-vbar-col"><span class="won-vbar-val">1.205</span><div class="won-vbar-fill is-c11" style="height:57.3%"></div></div>
+      <div class="won-vbar-col"><span class="won-vbar-val">2.103</span><div class="won-vbar-fill is-rust" style="height:100%"></div></div>
+    </div>
+    <div class="won-vbar-labels">
+      <span class="won-vbar-lbl is-won">WON<br>KATS</span>
+      <span class="won-vbar-lbl">C++17</span>
+      <span class="won-vbar-lbl">C11</span>
+      <span class="won-vbar-lbl is-won">WON<br>C11</span>
+      <span class="won-vbar-lbl">Rust</span>
+    </div>
+    <div class="won-chart-foot">Python 3: <strong>70.095 ms</strong> · WON KATS is <strong>1.8× faster than C</strong> and <strong>3.3× faster than Rust</strong>.</div>
+  </div>
 
-Full tables, checksums, and reproduction commands are on the [Benchmarks](benchmarks-latest.md) page.
+  <div class="won-chart-card">
+    <div class="won-chart-head">
+      <div class="won-chart-title">Cold Compile Time (ms)</div>
+      <span class="won-chart-tag">Lower is better</span>
+    </div>
+    <div class="won-vbars">
+      <div class="won-vbar-col"><span class="won-vbar-val">31.7</span><div class="won-vbar-fill is-kats" style="height:6.6%"></div></div>
+      <div class="won-vbar-col"><span class="won-vbar-val">88.9</span><div class="won-vbar-fill" style="height:18.5%"></div></div>
+      <div class="won-vbar-col"><span class="won-vbar-val">139.0</span><div class="won-vbar-fill is-c11" style="height:28.9%"></div></div>
+      <div class="won-vbar-col"><span class="won-vbar-val">249.8</span><div class="won-vbar-fill is-rust" style="height:51.9%"></div></div>
+      <div class="won-vbar-col"><span class="won-vbar-val">480.9</span><div class="won-vbar-fill" style="height:100%"></div></div>
+    </div>
+    <div class="won-vbar-labels">
+      <span class="won-vbar-lbl is-won">WON<br>KATS</span>
+      <span class="won-vbar-lbl">C11<br>(GCC)</span>
+      <span class="won-vbar-lbl is-won">WON<br>C11</span>
+      <span class="won-vbar-lbl">Rust</span>
+      <span class="won-vbar-lbl">C++17</span>
+    </div>
+    <div class="won-chart-foot">WON KATS builds <strong>2.8× faster than GCC</strong> and <strong>7.9× faster than Rust</strong>.</div>
+  </div>
+</div>
+
+Full 15-trial charts (`array_sum_2m`, `fnv1a_5m`, `hashmap_100k`), tables, checksums, and reproduction commands are on the [Benchmarks (v4.0)](benchmarks-latest.md) page.

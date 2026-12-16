@@ -1,5 +1,5 @@
 site_name: WON Documentation
-site_description: Official documentation for the WON programming language (v3.3.0, Edition 2026).
+site_description: Official documentation for the WON programming language (v4.0.0 AETHER Core, Edition 2026).
 site_url: https://kitilab.github.io/WON/
 repo_url: https://github.com/KitiLab/WON
 repo_name: KitiLab/WON
@@ -90,6 +90,6 @@ nav:
       - Embedded Python & Interop: embedded-python.md
       - C FFI & Polyglot Bridges: interoperability.md
   - Benchmarks:
-      - Benchmarks (v3.3): benchmarks-latest.md
+      - Benchmarks (v4.0): benchmarks-latest.md
       - KATS Native Backend: native-backend.md
       - Benchmark Methodology: benchmarking.md

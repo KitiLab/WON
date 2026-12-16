@@ -1,141 +1,110 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1220 500" width="1220" height="500">
-  <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#0B1120"/>
-      <stop offset="100%" stop-color="#0F172A"/>
-    </linearGradient>
-    <linearGradient id="katsGrad" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0%" stop-color="#2DD4BF"/>
-      <stop offset="100%" stop-color="#0D9488"/>
-    </linearGradient>
-    <linearGradient id="woncGrad" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0%" stop-color="#38BDF8"/>
-      <stop offset="100%" stop-color="#0284C7"/>
-    </linearGradient>
-  </defs>
-  <rect width="1220" height="500" rx="16" fill="url(#bg)"/>
-  <text x="36" y="46" fill="#F8FAFC" font-family="Inter, -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif" font-size="22" font-weight="700">WON v3.3.0 Benchmarks — KATS Native vs C11, C++17 &amp; Rust</text>
-  <text x="36" y="70" fill="#94A3B8" font-family="Inter, -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif" font-size="13">15-trial median on Linux x86_64 · Identical checksums · Equal -O3 / release flags · Lower is better</text>
-  <rect x="835" y="34" width="12" height="12" rx="3" fill="url(#katsGrad)"/>
-  <text x="853" y="45" fill="#CBD5E1" font-family="Inter, -apple-system, sans-serif" font-size="12" font-weight="600">WON (KATS)</text>
-  <rect x="957" y="34" width="12" height="12" rx="3" fill="url(#woncGrad)"/>
-  <text x="975" y="45" fill="#CBD5E1" font-family="Inter, -apple-system, sans-serif" font-size="12" font-weight="600">WON (C11)</text>
-  <rect x="1079" y="34" width="12" height="12" rx="3" fill="#64748B"/>
-  <text x="1097" y="45" fill="#CBD5E1" font-family="Inter, -apple-system, sans-serif" font-size="12" font-weight="600">C / C++ / Rust</text>
-  <rect x="32" y="96" width="220" height="358" rx="12" fill="#1E293B" fill-opacity="0.55" stroke="#334155" stroke-width="1"/>
-  <text x="142.0" y="122" text-anchor="middle" fill="#F1F5F9" font-family="Inter, -apple-system, sans-serif" font-size="14" font-weight="700">fib(30)</text>
-  <text x="142.0" y="139" text-anchor="middle" fill="#64748B" font-family="Inter, -apple-system, sans-serif" font-size="11">ms · lower is better</text>
-  <line x1="46" y1="341.0" x2="238" y2="341.0" stroke="#334155" stroke-opacity="0.45" stroke-dasharray="3 3"/>
-  <line x1="46" y1="280.0" x2="238" y2="280.0" stroke="#334155" stroke-opacity="0.45" stroke-dasharray="3 3"/>
-  <line x1="46" y1="219.0" x2="238" y2="219.0" stroke="#334155" stroke-opacity="0.45" stroke-dasharray="3 3"/>
-  <line x1="46" y1="158.0" x2="238" y2="158.0" stroke="#334155" stroke-opacity="0.45" stroke-dasharray="3 3"/>
-  <line x1="46" y1="402" x2="238" y2="402" stroke="#475569" stroke-width="1"/>
-  <rect x="52.0" y="327.9" width="28" height="74.1" rx="5" fill="url(#katsGrad)"/>
-  <text x="66.0" y="321.9" text-anchor="middle" fill="#2DD4BF" font-family="JetBrains Mono, monospace" font-size="10.5" font-weight="700">0.68</text>
-  <text x="66.0" y="420" text-anchor="middle" fill="#F8FAFC" font-family="Inter, -apple-system, sans-serif" font-size="10" font-weight="700">KATS</text>
-  <rect x="90.0" y="275.7" width="28" height="126.3" rx="5" fill="#64748B"/>
-  <text x="104.0" y="269.7" text-anchor="middle" fill="#CBD5E1" font-family="JetBrains Mono, monospace" font-size="10.5" font-weight="700">1.16</text>
-  <text x="104.0" y="420" text-anchor="middle" fill="#94A3B8" font-family="Inter, -apple-system, sans-serif" font-size="10" font-weight="500">C++</text>
-  <rect x="128.0" y="271.7" width="28" height="130.3" rx="5" fill="#475569"/>
-  <text x="142.0" y="265.7" text-anchor="middle" fill="#CBD5E1" font-family="JetBrains Mono, monospace" font-size="10.5" font-weight="700">1.19</text>
-  <text x="142.0" y="420" text-anchor="middle" fill="#94A3B8" font-family="Inter, -apple-system, sans-serif" font-size="10" font-weight="500">C11</text>
-  <rect x="166.0" y="269.9" width="28" height="132.1" rx="5" fill="url(#woncGrad)"/>
-  <text x="180.0" y="263.9" text-anchor="middle" fill="#38BDF8" font-family="JetBrains Mono, monospace" font-size="10.5" font-weight="700">1.21</text>
-  <text x="180.0" y="420" text-anchor="middle" fill="#F8FAFC" font-family="Inter, -apple-system, sans-serif" font-size="10" font-weight="700">WON C</text>
-  <rect x="204.0" y="176.0" width="28" height="226.0" rx="5" fill="#94A3B8"/>
-  <text x="218.0" y="170.0" text-anchor="middle" fill="#CBD5E1" font-family="JetBrains Mono, monospace" font-size="10.5" font-weight="700">2.07</text>
-  <text x="218.0" y="420" text-anchor="middle" fill="#94A3B8" font-family="Inter, -apple-system, sans-serif" font-size="10" font-weight="500">Rust</text>
-  <rect x="266" y="96" width="220" height="358" rx="12" fill="#1E293B" fill-opacity="0.55" stroke="#334155" stroke-width="1"/>
-  <text x="376.0" y="122" text-anchor="middle" fill="#F1F5F9" font-family="Inter, -apple-system, sans-serif" font-size="14" font-weight="700">FNV-1a (5M)</text>
-  <text x="376.0" y="139" text-anchor="middle" fill="#64748B" font-family="Inter, -apple-system, sans-serif" font-size="11">ms · lower is better</text>
-  <line x1="280" y1="341.0" x2="472" y2="341.0" stroke="#334155" stroke-opacity="0.45" stroke-dasharray="3 3"/>
-  <line x1="280" y1="280.0" x2="472" y2="280.0" stroke="#334155" stroke-opacity="0.45" stroke-dasharray="3 3"/>
-  <line x1="280" y1="219.0" x2="472" y2="219.0" stroke="#334155" stroke-opacity="0.45" stroke-dasharray="3 3"/>
-  <line x1="280" y1="158.0" x2="472" y2="158.0" stroke="#334155" stroke-opacity="0.45" stroke-dasharray="3 3"/>
-  <line x1="280" y1="402" x2="472" y2="402" stroke="#475569" stroke-width="1"/>
-  <rect x="286.0" y="181.2" width="28" height="220.8" rx="5" fill="#94A3B8"/>
-  <text x="300.0" y="175.2" text-anchor="middle" fill="#CBD5E1" font-family="JetBrains Mono, monospace" font-size="10.5" font-weight="700">5.11</text>
-  <text x="300.0" y="420" text-anchor="middle" fill="#94A3B8" font-family="Inter, -apple-system, sans-serif" font-size="10" font-weight="500">Rust</text>
-  <rect x="324.0" y="177.6" width="28" height="224.4" rx="5" fill="#64748B"/>
-  <text x="338.0" y="171.6" text-anchor="middle" fill="#CBD5E1" font-family="JetBrains Mono, monospace" font-size="10.5" font-weight="700">5.19</text>
-  <text x="338.0" y="420" text-anchor="middle" fill="#94A3B8" font-family="Inter, -apple-system, sans-serif" font-size="10" font-weight="500">C++</text>
-  <rect x="362.0" y="176.3" width="28" height="225.7" rx="5" fill="url(#katsGrad)"/>
-  <text x="376.0" y="170.3" text-anchor="middle" fill="#2DD4BF" font-family="JetBrains Mono, monospace" font-size="10.5" font-weight="700">5.22</text>
-  <text x="376.0" y="420" text-anchor="middle" fill="#F8FAFC" font-family="Inter, -apple-system, sans-serif" font-size="10" font-weight="700">KATS</text>
-  <rect x="400.0" y="176.3" width="28" height="225.7" rx="5" fill="#475569"/>
-  <text x="414.0" y="170.3" text-anchor="middle" fill="#CBD5E1" font-family="JetBrains Mono, monospace" font-size="10.5" font-weight="700">5.22</text>
-  <text x="414.0" y="420" text-anchor="middle" fill="#94A3B8" font-family="Inter, -apple-system, sans-serif" font-size="10" font-weight="500">C11</text>
-  <rect x="438.0" y="176.0" width="28" height="226.0" rx="5" fill="url(#woncGrad)"/>
-  <text x="452.0" y="170.0" text-anchor="middle" fill="#38BDF8" font-family="JetBrains Mono, monospace" font-size="10.5" font-weight="700">5.23</text>
-  <text x="452.0" y="420" text-anchor="middle" fill="#F8FAFC" font-family="Inter, -apple-system, sans-serif" font-size="10" font-weight="700">WON C</text>
-  <rect x="500" y="96" width="220" height="358" rx="12" fill="#1E293B" fill-opacity="0.55" stroke="#334155" stroke-width="1"/>
-  <text x="610.0" y="122" text-anchor="middle" fill="#F1F5F9" font-family="Inter, -apple-system, sans-serif" font-size="14" font-weight="700">Vec Sum (2M)</text>
-  <text x="610.0" y="139" text-anchor="middle" fill="#64748B" font-family="Inter, -apple-system, sans-serif" font-size="11">ms · lower is better</text>
-  <line x1="514" y1="341.0" x2="706" y2="341.0" stroke="#334155" stroke-opacity="0.45" stroke-dasharray="3 3"/>
-  <line x1="514" y1="280.0" x2="706" y2="280.0" stroke="#334155" stroke-opacity="0.45" stroke-dasharray="3 3"/>
-  <line x1="514" y1="219.0" x2="706" y2="219.0" stroke="#334155" stroke-opacity="0.45" stroke-dasharray="3 3"/>
-  <line x1="514" y1="158.0" x2="706" y2="158.0" stroke="#334155" stroke-opacity="0.45" stroke-dasharray="3 3"/>
-  <line x1="514" y1="402" x2="706" y2="402" stroke="#475569" stroke-width="1"/>
-  <rect x="520.0" y="298.1" width="28" height="103.9" rx="5" fill="#475569"/>
-  <text x="534.0" y="292.1" text-anchor="middle" fill="#CBD5E1" font-family="JetBrains Mono, monospace" font-size="10.5" font-weight="700">5.18</text>
-  <text x="534.0" y="420" text-anchor="middle" fill="#94A3B8" font-family="Inter, -apple-system, sans-serif" font-size="10" font-weight="500">C11</text>
-  <rect x="558.0" y="290.1" width="28" height="111.9" rx="5" fill="url(#woncGrad)"/>
-  <text x="572.0" y="284.1" text-anchor="middle" fill="#38BDF8" font-family="JetBrains Mono, monospace" font-size="10.5" font-weight="700">5.58</text>
-  <text x="572.0" y="420" text-anchor="middle" fill="#F8FAFC" font-family="Inter, -apple-system, sans-serif" font-size="10" font-weight="700">WON C</text>
-  <rect x="596.0" y="270.9" width="28" height="131.1" rx="5" fill="url(#katsGrad)"/>
-  <text x="610.0" y="264.9" text-anchor="middle" fill="#2DD4BF" font-family="JetBrains Mono, monospace" font-size="10.5" font-weight="700">6.53</text>
-  <text x="610.0" y="420" text-anchor="middle" fill="#F8FAFC" font-family="Inter, -apple-system, sans-serif" font-size="10" font-weight="700">KATS</text>
-  <rect x="634.0" y="186.0" width="28" height="216.0" rx="5" fill="#94A3B8"/>
-  <text x="648.0" y="180.0" text-anchor="middle" fill="#CBD5E1" font-family="JetBrains Mono, monospace" font-size="10.5" font-weight="700">10.8</text>
-  <text x="648.0" y="420" text-anchor="middle" fill="#94A3B8" font-family="Inter, -apple-system, sans-serif" font-size="10" font-weight="500">Rust</text>
-  <rect x="672.0" y="176.0" width="28" height="226.0" rx="5" fill="#64748B"/>
-  <text x="686.0" y="170.0" text-anchor="middle" fill="#CBD5E1" font-family="JetBrains Mono, monospace" font-size="10.5" font-weight="700">11.3</text>
-  <text x="686.0" y="420" text-anchor="middle" fill="#94A3B8" font-family="Inter, -apple-system, sans-serif" font-size="10" font-weight="500">C++</text>
-  <rect x="734" y="96" width="220" height="358" rx="12" fill="#1E293B" fill-opacity="0.55" stroke="#334155" stroke-width="1"/>
-  <text x="844.0" y="122" text-anchor="middle" fill="#F1F5F9" font-family="Inter, -apple-system, sans-serif" font-size="14" font-weight="700">HashMap (100k)</text>
-  <text x="844.0" y="139" text-anchor="middle" fill="#64748B" font-family="Inter, -apple-system, sans-serif" font-size="11">ms · lower is better</text>
-  <line x1="748" y1="341.0" x2="940" y2="341.0" stroke="#334155" stroke-opacity="0.45" stroke-dasharray="3 3"/>
-  <line x1="748" y1="280.0" x2="940" y2="280.0" stroke="#334155" stroke-opacity="0.45" stroke-dasharray="3 3"/>
-  <line x1="748" y1="219.0" x2="940" y2="219.0" stroke="#334155" stroke-opacity="0.45" stroke-dasharray="3 3"/>
-  <line x1="748" y1="158.0" x2="940" y2="158.0" stroke="#334155" stroke-opacity="0.45" stroke-dasharray="3 3"/>
-  <line x1="748" y1="402" x2="940" y2="402" stroke="#475569" stroke-width="1"/>
-  <rect x="754.0" y="268.1" width="28" height="133.9" rx="5" fill="#64748B"/>
-  <text x="768.0" y="262.1" text-anchor="middle" fill="#CBD5E1" font-family="JetBrains Mono, monospace" font-size="10.5" font-weight="700">4.40</text>
-  <text x="768.0" y="420" text-anchor="middle" fill="#94A3B8" font-family="Inter, -apple-system, sans-serif" font-size="10" font-weight="500">C++</text>
-  <rect x="792.0" y="255.9" width="28" height="146.1" rx="5" fill="#475569"/>
-  <text x="806.0" y="249.9" text-anchor="middle" fill="#CBD5E1" font-family="JetBrains Mono, monospace" font-size="10.5" font-weight="700">4.80</text>
-  <text x="806.0" y="420" text-anchor="middle" fill="#94A3B8" font-family="Inter, -apple-system, sans-serif" font-size="10" font-weight="500">C11</text>
-  <rect x="830.0" y="229.0" width="28" height="173.0" rx="5" fill="url(#woncGrad)"/>
-  <text x="844.0" y="223.0" text-anchor="middle" fill="#38BDF8" font-family="JetBrains Mono, monospace" font-size="10.5" font-weight="700">5.69</text>
-  <text x="844.0" y="420" text-anchor="middle" fill="#F8FAFC" font-family="Inter, -apple-system, sans-serif" font-size="10" font-weight="700">WON C</text>
-  <rect x="868.0" y="210.3" width="28" height="191.7" rx="5" fill="#94A3B8"/>
-  <text x="882.0" y="204.3" text-anchor="middle" fill="#CBD5E1" font-family="JetBrains Mono, monospace" font-size="10.5" font-weight="700">6.30</text>
-  <text x="882.0" y="420" text-anchor="middle" fill="#94A3B8" font-family="Inter, -apple-system, sans-serif" font-size="10" font-weight="500">Rust</text>
-  <rect x="906.0" y="176.0" width="28" height="226.0" rx="5" fill="url(#katsGrad)"/>
-  <text x="920.0" y="170.0" text-anchor="middle" fill="#2DD4BF" font-family="JetBrains Mono, monospace" font-size="10.5" font-weight="700">7.43</text>
-  <text x="920.0" y="420" text-anchor="middle" fill="#F8FAFC" font-family="Inter, -apple-system, sans-serif" font-size="10" font-weight="700">KATS</text>
-  <rect x="968" y="96" width="220" height="358" rx="12" fill="#1E293B" fill-opacity="0.55" stroke="#334155" stroke-width="1"/>
-  <text x="1078.0" y="122" text-anchor="middle" fill="#F1F5F9" font-family="Inter, -apple-system, sans-serif" font-size="14" font-weight="700">Compile Time</text>
-  <text x="1078.0" y="139" text-anchor="middle" fill="#64748B" font-family="Inter, -apple-system, sans-serif" font-size="11">ms · lower is better</text>
-  <line x1="982" y1="341.0" x2="1174" y2="341.0" stroke="#334155" stroke-opacity="0.45" stroke-dasharray="3 3"/>
-  <line x1="982" y1="280.0" x2="1174" y2="280.0" stroke="#334155" stroke-opacity="0.45" stroke-dasharray="3 3"/>
-  <line x1="982" y1="219.0" x2="1174" y2="219.0" stroke="#334155" stroke-opacity="0.45" stroke-dasharray="3 3"/>
-  <line x1="982" y1="158.0" x2="1174" y2="158.0" stroke="#334155" stroke-opacity="0.45" stroke-dasharray="3 3"/>
-  <line x1="982" y1="402" x2="1174" y2="402" stroke="#475569" stroke-width="1"/>
-  <rect x="988.0" y="388.1" width="28" height="13.9" rx="5" fill="url(#katsGrad)"/>
-  <text x="1002.0" y="382.1" text-anchor="middle" fill="#2DD4BF" font-family="JetBrains Mono, monospace" font-size="10.5" font-weight="700">26.0</text>
-  <text x="1002.0" y="420" text-anchor="middle" fill="#F8FAFC" font-family="Inter, -apple-system, sans-serif" font-size="10" font-weight="700">KATS</text>
-  <rect x="1026.0" y="359.3" width="28" height="42.7" rx="5" fill="#475569"/>
-  <text x="1040.0" y="353.3" text-anchor="middle" fill="#CBD5E1" font-family="JetBrains Mono, monospace" font-size="10.5" font-weight="700">80.1</text>
-  <text x="1040.0" y="420" text-anchor="middle" fill="#94A3B8" font-family="Inter, -apple-system, sans-serif" font-size="10" font-weight="500">C11</text>
-  <rect x="1064.0" y="332.6" width="28" height="69.4" rx="5" fill="url(#woncGrad)"/>
-  <text x="1078.0" y="326.6" text-anchor="middle" fill="#38BDF8" font-family="JetBrains Mono, monospace" font-size="10.5" font-weight="700">130.0</text>
-  <text x="1078.0" y="420" text-anchor="middle" fill="#F8FAFC" font-family="Inter, -apple-system, sans-serif" font-size="10" font-weight="700">WON C</text>
-  <rect x="1102.0" y="268.0" width="28" height="134.0" rx="5" fill="#94A3B8"/>
-  <text x="1116.0" y="262.0" text-anchor="middle" fill="#CBD5E1" font-family="JetBrains Mono, monospace" font-size="10.5" font-weight="700">251.2</text>
-  <text x="1116.0" y="420" text-anchor="middle" fill="#94A3B8" font-family="Inter, -apple-system, sans-serif" font-size="10" font-weight="500">Rust</text>
-  <rect x="1140.0" y="176.0" width="28" height="226.0" rx="5" fill="#64748B"/>
-  <text x="1154.0" y="170.0" text-anchor="middle" fill="#CBD5E1" font-family="JetBrains Mono, monospace" font-size="10.5" font-weight="700">423.6</text>
-  <text x="1154.0" y="420" text-anchor="middle" fill="#94A3B8" font-family="Inter, -apple-system, sans-serif" font-size="10" font-weight="500">C++</text>
-  <text x="36" y="480" fill="#64748B" font-family="Inter, -apple-system, sans-serif" font-size="11.5">Python 3 omitted from chart scale (69.6 ms fib, 311.7 ms fnv1a, 87.9 ms array_sum, 14.9 ms hashmap) · Full table in docs/benchmarks-latest.md</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 420" width="1200" height="420" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, Roboto, sans-serif">
+  <rect width="1200" height="420" rx="14" fill="#0d1117" stroke="#30363d" stroke-width="1.5"/>
+  <text x="28" y="36" fill="#f0f6fc" font-size="18" font-weight="700">WON v4.0 AETHER Core — 15-Trial Fair Benchmarks (Lower is Better)</text>
+  <text x="28" y="56" fill="#8b949e" font-size="12">Linux x86_64 · Identical checksums · Equal -O3 + strip · Pure-WON Vec &amp; HashMap (no C-intrinsic shortcuts)</text>
+  <rect x="710" y="24" width="11" height="11" rx="2.5" fill="#10b981"/>
+  <text x="726" y="34" fill="#c9d1d9" font-size="11.5" font-weight="600">WON KATS</text>
+  <rect x="796" y="24" width="11" height="11" rx="2.5" fill="#34d399"/>
+  <text x="812" y="34" fill="#c9d1d9" font-size="11.5" font-weight="600">WON C11</text>
+  <rect x="875" y="24" width="11" height="11" rx="2.5" fill="#64748b"/>
+  <text x="891" y="34" fill="#c9d1d9" font-size="11.5" font-weight="600">C (gcc -O3)</text>
+  <rect x="982" y="24" width="11" height="11" rx="2.5" fill="#94a3b8"/>
+  <text x="998" y="34" fill="#c9d1d9" font-size="11.5" font-weight="600">C++17</text>
+  <rect x="1047" y="24" width="11" height="11" rx="2.5" fill="#f97316"/>
+  <text x="1063" y="34" fill="#c9d1d9" font-size="11.5" font-weight="600">Rust</text>
+  <rect x="28" y="76" width="216" height="316" rx="10" fill="#161b22" stroke="#30363d" stroke-width="1"/>
+  <text x="40" y="100" fill="#f0f6fc" font-size="13.5" font-weight="700">fib_30 (ms)</text>
+  <text x="40" y="117" fill="#34d399" font-size="10.5" font-weight="600">1.84x faster than C</text>
+  <line x1="40" y1="348" x2="232" y2="348" stroke="#30363d" stroke-width="1"/>
+  <rect x="46" y="289" width="26" height="59" rx="4" fill="#10b981"/>
+  <text x="59.0" y="283" text-anchor="middle" fill="#e6edf3" font-size="9.5" font-weight="600">0.636</text>
+  <text x="59.0" y="364" text-anchor="middle" fill="#8b949e" font-size="10" font-weight="600">KATS</text>
+  <rect x="84" y="236" width="26" height="112" rx="4" fill="#34d399"/>
+  <text x="97.0" y="230" text-anchor="middle" fill="#e6edf3" font-size="9.5" font-weight="600">1.205</text>
+  <text x="97.0" y="364" text-anchor="middle" fill="#8b949e" font-size="10" font-weight="600">C11</text>
+  <rect x="122" y="240" width="26" height="108" rx="4" fill="#64748b"/>
+  <text x="135.0" y="234" text-anchor="middle" fill="#e6edf3" font-size="9.5" font-weight="600">1.168</text>
+  <text x="135.0" y="364" text-anchor="middle" fill="#8b949e" font-size="10" font-weight="600">C</text>
+  <rect x="160" y="242" width="26" height="106" rx="4" fill="#94a3b8"/>
+  <text x="173.0" y="236" text-anchor="middle" fill="#e6edf3" font-size="9.5" font-weight="600">1.146</text>
+  <text x="173.0" y="364" text-anchor="middle" fill="#8b949e" font-size="10" font-weight="600">C++</text>
+  <rect x="198" y="153" width="26" height="195" rx="4" fill="#f97316"/>
+  <text x="211.0" y="147" text-anchor="middle" fill="#e6edf3" font-size="9.5" font-weight="600">2.103</text>
+  <text x="211.0" y="364" text-anchor="middle" fill="#8b949e" font-size="10" font-weight="600">Rust</text>
+  <rect x="260" y="76" width="216" height="316" rx="10" fill="#161b22" stroke="#30363d" stroke-width="1"/>
+  <text x="272" y="100" fill="#f0f6fc" font-size="13.5" font-weight="700">fnv1a_5m (ms)</text>
+  <text x="272" y="117" fill="#34d399" font-size="10.5" font-weight="600">Beats C &amp; Rust</text>
+  <line x1="272" y1="348" x2="464" y2="348" stroke="#30363d" stroke-width="1"/>
+  <rect x="278" y="155" width="26" height="193" rx="4" fill="#10b981"/>
+  <text x="291.0" y="149" text-anchor="middle" fill="#e6edf3" font-size="9.5" font-weight="600">5.117</text>
+  <text x="291.0" y="364" text-anchor="middle" fill="#8b949e" font-size="10" font-weight="600">KATS</text>
+  <rect x="316" y="154" width="26" height="194" rx="4" fill="#34d399"/>
+  <text x="329.0" y="148" text-anchor="middle" fill="#e6edf3" font-size="9.5" font-weight="600">5.155</text>
+  <text x="329.0" y="364" text-anchor="middle" fill="#8b949e" font-size="10" font-weight="600">C11</text>
+  <rect x="354" y="153" width="26" height="195" rx="4" fill="#64748b"/>
+  <text x="367.0" y="147" text-anchor="middle" fill="#e6edf3" font-size="9.5" font-weight="600">5.176</text>
+  <text x="367.0" y="364" text-anchor="middle" fill="#8b949e" font-size="10" font-weight="600">C</text>
+  <rect x="392" y="157" width="26" height="191" rx="4" fill="#94a3b8"/>
+  <text x="405.0" y="151" text-anchor="middle" fill="#e6edf3" font-size="9.5" font-weight="600">5.081</text>
+  <text x="405.0" y="364" text-anchor="middle" fill="#8b949e" font-size="10" font-weight="600">C++</text>
+  <rect x="430" y="155" width="26" height="193" rx="4" fill="#f97316"/>
+  <text x="443.0" y="149" text-anchor="middle" fill="#e6edf3" font-size="9.5" font-weight="600">5.124</text>
+  <text x="443.0" y="364" text-anchor="middle" fill="#8b949e" font-size="10" font-weight="600">Rust</text>
+  <rect x="492" y="76" width="216" height="316" rx="10" fill="#161b22" stroke="#30363d" stroke-width="1"/>
+  <text x="504" y="100" fill="#f0f6fc" font-size="13.5" font-weight="700">array_sum_2m (ms)</text>
+  <text x="504" y="117" fill="#34d399" font-size="10.5" font-weight="600">4-Wide SIMD beats C/Rust/C++</text>
+  <line x1="504" y1="348" x2="696" y2="348" stroke="#30363d" stroke-width="1"/>
+  <rect x="510" y="228" width="26" height="120" rx="4" fill="#10b981"/>
+  <text x="523.0" y="222" text-anchor="middle" fill="#e6edf3" font-size="9.5" font-weight="600">7.714</text>
+  <text x="523.0" y="364" text-anchor="middle" fill="#8b949e" font-size="10" font-weight="600">KATS</text>
+  <rect x="548" y="232" width="26" height="116" rx="4" fill="#34d399"/>
+  <text x="561.0" y="226" text-anchor="middle" fill="#e6edf3" font-size="9.5" font-weight="600">7.419</text>
+  <text x="561.0" y="364" text-anchor="middle" fill="#8b949e" font-size="10" font-weight="600">C11</text>
+  <rect x="586" y="224" width="26" height="124" rx="4" fill="#64748b"/>
+  <text x="599.0" y="218" text-anchor="middle" fill="#e6edf3" font-size="9.5" font-weight="600">7.933</text>
+  <text x="599.0" y="364" text-anchor="middle" fill="#8b949e" font-size="10" font-weight="600">C</text>
+  <rect x="624" y="153" width="26" height="195" rx="4" fill="#94a3b8"/>
+  <text x="637.0" y="147" text-anchor="middle" fill="#e6edf3" font-size="9.5" font-weight="600">12.524</text>
+  <text x="637.0" y="364" text-anchor="middle" fill="#8b949e" font-size="10" font-weight="600">C++</text>
+  <rect x="662" y="222" width="26" height="126" rx="4" fill="#f97316"/>
+  <text x="675.0" y="216" text-anchor="middle" fill="#e6edf3" font-size="9.5" font-weight="600">8.109</text>
+  <text x="675.0" y="364" text-anchor="middle" fill="#8b949e" font-size="10" font-weight="600">Rust</text>
+  <rect x="724" y="76" width="216" height="316" rx="10" fill="#161b22" stroke="#30363d" stroke-width="1"/>
+  <text x="736" y="100" fill="#f0f6fc" font-size="13.5" font-weight="700">hashmap_100k (ms)</text>
+  <text x="736" y="117" fill="#34d399" font-size="10.5" font-weight="600">12-GPR + Hot/Cold</text>
+  <line x1="736" y1="348" x2="928" y2="348" stroke="#30363d" stroke-width="1"/>
+  <rect x="742" y="153" width="26" height="195" rx="4" fill="#10b981"/>
+  <text x="755.0" y="147" text-anchor="middle" fill="#e6edf3" font-size="9.5" font-weight="600">7.682</text>
+  <text x="755.0" y="364" text-anchor="middle" fill="#8b949e" font-size="10" font-weight="600">KATS</text>
+  <rect x="780" y="178" width="26" height="170" rx="4" fill="#34d399"/>
+  <text x="793.0" y="172" text-anchor="middle" fill="#e6edf3" font-size="9.5" font-weight="600">6.694</text>
+  <text x="793.0" y="364" text-anchor="middle" fill="#8b949e" font-size="10" font-weight="600">C11</text>
+  <rect x="818" y="190" width="26" height="158" rx="4" fill="#64748b"/>
+  <text x="831.0" y="184" text-anchor="middle" fill="#e6edf3" font-size="9.5" font-weight="600">6.239</text>
+  <text x="831.0" y="364" text-anchor="middle" fill="#8b949e" font-size="10" font-weight="600">C</text>
+  <rect x="856" y="233" width="26" height="115" rx="4" fill="#94a3b8"/>
+  <text x="869.0" y="227" text-anchor="middle" fill="#e6edf3" font-size="9.5" font-weight="600">4.521</text>
+  <text x="869.0" y="364" text-anchor="middle" fill="#8b949e" font-size="10" font-weight="600">C++</text>
+  <rect x="894" y="226" width="26" height="122" rx="4" fill="#f97316"/>
+  <text x="907.0" y="220" text-anchor="middle" fill="#e6edf3" font-size="9.5" font-weight="600">4.808</text>
+  <text x="907.0" y="364" text-anchor="middle" fill="#8b949e" font-size="10" font-weight="600">Rust</text>
+  <rect x="956" y="76" width="216" height="316" rx="10" fill="#161b22" stroke="#30363d" stroke-width="1"/>
+  <text x="968" y="100" fill="#f0f6fc" font-size="13.5" font-weight="700">Compile Time (ms)</text>
+  <text x="968" y="117" fill="#34d399" font-size="10.5" font-weight="600">2.8x faster than C, 7.9x Rust</text>
+  <line x1="968" y1="348" x2="1160" y2="348" stroke="#30363d" stroke-width="1"/>
+  <rect x="974" y="335" width="26" height="13" rx="4" fill="#10b981"/>
+  <text x="987.0" y="329" text-anchor="middle" fill="#e6edf3" font-size="9.5" font-weight="600">31.7</text>
+  <text x="987.0" y="364" text-anchor="middle" fill="#8b949e" font-size="10" font-weight="600">KATS</text>
+  <rect x="1012" y="292" width="26" height="56" rx="4" fill="#34d399"/>
+  <text x="1025.0" y="286" text-anchor="middle" fill="#e6edf3" font-size="9.5" font-weight="600">139.0</text>
+  <text x="1025.0" y="364" text-anchor="middle" fill="#8b949e" font-size="10" font-weight="600">C11</text>
+  <rect x="1050" y="312" width="26" height="36" rx="4" fill="#64748b"/>
+  <text x="1063.0" y="306" text-anchor="middle" fill="#e6edf3" font-size="9.5" font-weight="600">88.9</text>
+  <text x="1063.0" y="364" text-anchor="middle" fill="#8b949e" font-size="10" font-weight="600">C</text>
+  <rect x="1088" y="153" width="26" height="195" rx="4" fill="#94a3b8"/>
+  <text x="1101.0" y="147" text-anchor="middle" fill="#e6edf3" font-size="9.5" font-weight="600">480.9</text>
+  <text x="1101.0" y="364" text-anchor="middle" fill="#8b949e" font-size="10" font-weight="600">C++</text>
+  <rect x="1126" y="247" width="26" height="101" rx="4" fill="#f97316"/>
+  <text x="1139.0" y="241" text-anchor="middle" fill="#e6edf3" font-size="9.5" font-weight="600">249.8</text>
+  <text x="1139.0" y="364" text-anchor="middle" fill="#8b949e" font-size="10" font-weight="600">Rust</text>
 </svg>

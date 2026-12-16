@@ -6,11 +6,11 @@
 
 **Pythonic clarity. C11-class native speed. Zero garbage collector. Zero GIL. 100% self-hosted.**
 
-[![Version](https://img.shields.io/badge/version-v3.3.0-51B57F?style=for-the-badge)](VERSION)
+[![Version](https://img.shields.io/badge/version-v4.0.0%20AETHER%20Core-51B57F?style=for-the-badge)](VERSION)
 [![Edition](https://img.shields.io/badge/edition-2026-0A0F0D?style=for-the-badge)](docs/language-spec/versioning-and-compatibility.md)
-[![Backends](https://img.shields.io/badge/backends-C11%20%7C%20KATS%20Native-0D9488?style=for-the-badge)](docs/native-backend.md)
+[![Backends](https://img.shields.io/badge/backends-C11%20%7C%20KATS%20Turbo-0D9488?style=for-the-badge)](docs/native-backend.md)
 [![Bootstrap](https://img.shields.io/badge/bootstrap-100%25%20Self--Hosted-3A9464?style=for-the-badge)](docs/compiler-architecture.md)
-[![Safety](https://img.shields.io/badge/safety-ASan%2BUBSan%20%7C%20TSan%200%20Races-f59e0b?style=for-the-badge)](docs/security-model.md)
+[![Safety](https://img.shields.io/badge/safety-Proof--Carrying%20%7C%2031%2F31%20Golden-f59e0b?style=for-the-badge)](docs/security-model.md)
 [![Docs](https://img.shields.io/badge/docs-kitilab.github.io%2FWON-0ea5e9?style=for-the-badge)](https://kitilab.github.io/WON/)
 [![License](https://img.shields.io/badge/license-Apache--2.0%20%2F%20MIT-64748b?style=for-the-badge)](LICENSE)
 
@@ -22,18 +22,18 @@
 
 ## Why WON?
 
-WON is a **100% self-hosted, natively compiled systems programming language** designed for engineers and AI coding agents who want indentation-based Pythonic ergonomics with C-class native performance, compile-time ownership checks, and sub-second builds.
+WON is a **100% self-hosted, natively compiled systems programming language** designed for engineers and AI coding agents who want indentation-based Pythonic ergonomics with C-class native performance, compile-time ownership checks, proof-carrying optimization, and sub-second builds.
 
-| Area | What WON Delivers Today (`v3.3.0`) |
+| Area | What WON Delivers Today (`v4.0.0 AETHER Core`) |
 |---|---|
-| **Portable C11 Native Core** | Self-hosted `.won -> TIR -> C11` compiler (`compiler/wonc/`) emits `restrict`-annotated C11 compiled by `clang` or `gcc` into **14.5 KB** stripped binaries with **0.40 ms** startup and zero GC pauses. |
-| **KATS Native Backend (`x86_64` & `aarch64`)** | Direct `.won -> SSA IR -> KATS Dominator-SSA & SIMD Opt -> RegAlloc -> x86_64/aarch64` ([`docs/native-backend.md`](docs/native-backend.md)) with zero LLVM/GCC/Clang codegen: **#1 fastest `fib_30` (`1.115 ms`)**, **2.6× faster builds than GCC** (`35.6 ms` vs. `92.4 ms`), **29/29** golden tests, and bit-identical Stage 2 == Stage 3 self-hosting. |
+| **KATS Turbo Native Backend (`x86_64` & `aarch64`)** | Direct `.won -> SSA IR -> KATS Opt -> 12-GPR RegAlloc -> x86_64/aarch64` ([`docs/native-backend.md`](docs/native-backend.md)) with zero LLVM/GCC/Clang codegen: **Hot/Cold block layout**, **4-wide (`2× v128`) SSE2/NEON SIMD**, **#1 fastest `fib_30` (`0.636 ms` — 1.8× faster than C, 3.3× faster than Rust)**, **2.8× faster builds than GCC** (`31.7 ms` vs. `88.9 ms`), **31/31** golden tests, and bit-identical Stage 2 == Stage 3 self-hosting. |
+| **Comptime IR VM (`wonc eval`)** | Deterministic, gas-metered SSA interpreter (`eval.won`) with automatic purity classification and compile-time constant-call folding — evaluates pure WON programs directly on IR in ~2 ms (`112` steps on the comptime suite). |
+| **Proof-Carrying Optimizer (`--emit-proofs`)** | Formal SSA value-range, non-null, division-safety, and stack-slot escape proofs (`prove.won`) that eliminate redundant checks and emit machine-auditable certificates (`21,246` non-escaping slots & `105` div-safe proofs on self-hosted `wonc`). |
+| **AI-Native Semantic Graph (`wonc graph`)** | Zero-parser `won.graph/v1` JSON (`graph.won`) with SHA-256 content hashes, purity flags, block/value/slot metrics, call edges, and proof counts, plus `--diag-format=json`. |
+| **Portable C11 Native Core** | Self-hosted `.won -> TIR -> C11` compiler (`compiler/wonc/`) emits `restrict`-annotated C11 compiled by `clang` or `gcc` into **14.5 KB** stripped binaries with **0.52 ms** startup, **7.419 ms** `array_sum_2m` (faster than C11, Rust, and C++17), and **31/31** strict `-Werror=int-conversion` parity. |
 | **Ownership & NLL Checking** | Affine moves, backward-CFG fixed-point NLL borrow checking (`WON-MEM-001`..`006`), call-move disarm (`__won_move`), deterministic LHS drop-before-overwrite, exhaustive payload-enum `match`, and trait-bounded generics (`WON-TRT-003`). |
 | **100% Self-Hosted (Go Retired)** | Cold-bootstraps in ~15 seconds from a single plain-text C11 seed ([`bootstrap/seed/wonc.won.c`](bootstrap/seed/wonc.won.c)) with zero checked-in binaries; Stage 2 and Stage 3 converge bit-for-bit on both C11 and KATS Native. |
-| **Zero-GIL Concurrency & SIMD** | Structured `pthread` `Scope`, `AtomicI64`, `Mutex[T].with_lock`, bounded `ChanI64`, lock-free `SpscI64` (**0 TSan data races**), plus AVX2/NEON SIMD tensor kernels (`dot_f64`, `dot_f32`, `cosine_sim_f64`, `axpy_f64`, 32×32 tiled `matmul_f64`). |
-| **In-Process Embedded Python** | Embed CPython directly inside native WON binaries (`std::python::cpython`) with direct `PyMemoryView` buffer sharing (zero-IPC in-process mutation) and C-ABI export adapters for Apache Arrow (`std::python::arrow`) and DLPack (`std::python::dlpack`). |
-| **Native AI-Ready Toolchain** | Zero-Python native `won` CLI (`compiler/won/main.won`) with structured JSON diagnostics, `won query`, `won fix`, `won explain`, sparse package registry (`won publish` / `won add` / `won update`), `won bridge` (Rust/Python/C++ FFI scaffolding), `won lsp`, and VS Code extension (`editors/vscode/`). |
-| **Security & Process Hardening** | Static capability audit (`WON-CAP-001` / `WON-SEC-001`), `--hardened` compiler flags, overflow-checked C runtime (`won_rt.h`), and OS process hardening (`std::security::sandbox`: `PR_SET_NO_NEW_PRIVS`, `RLIMIT_CORE=0`, `umask`). |
+| **Zero-GIL Concurrency, SIMD & Embedded Python** | Structured `pthread` `Scope`, `AtomicI64`, `Mutex[T].with_lock`, lock-free `SpscI64` (**0 TSan data races**), AVX2/NEON tensor kernels, and in-process CPython embedding via `PyMemoryView` + Arrow/DLPack C-ABI adapters. |
 
 ## Quickstart
 
@@ -57,7 +57,7 @@ export PATH="$HOME/.won/bin:$PATH"
 
 </details>
 
-### 2. Write & Compile
+### 2. Write, Evaluate, Prove & Compile
 
 ```python
 // hello.won
@@ -74,7 +74,7 @@ fn area(s: Shape) -> i64:
 
 fn main() -> i32:
     let res: Option[i64] = Option::Some(area(Shape::Rect(6, 7)))
-    println(f"Hello from WON v3.3! area={res.unwrap()}")
+    println(f"Hello from WON v4.0 AETHER Core! area={res.unwrap()}")
     return 0
 ```
 
@@ -82,12 +82,14 @@ fn main() -> i32:
 # Default production C11 build
 wonc build --release -o /tmp/hello hello.won && /tmp/hello
 
-# Direct self-hosted KATS native backend (x86_64 & aarch64, zero LLVM/C codegen)
-wonc build --backend=kats -o /tmp/hello_kats hello.won && /tmp/hello_kats
+# Direct self-hosted KATS Turbo native build with proof telemetry
+wonc build --backend=kats --emit-proofs -o /tmp/hello_kats hello.won && /tmp/hello_kats
 
-# Structured diagnostics & toolchain check
-won doctor
-won check --format=json hello.won
+# Deterministic comptime IR VM evaluation
+wonc eval tests/golden/v4_0_comptime_eval/test_v4_0_comptime_eval.won
+
+# Export AI-native won.graph/v1 semantic graph JSON
+wonc graph tests/golden/v4_0_proofs/test_v4_0_proofs.won | python3 -m json.tool
 ```
 
 ### 3. Run the 8-Gate Verification Suite
@@ -96,7 +98,7 @@ won check --format=json hello.won
 bash tools/verify_all.sh
 ```
 
-Verifies cold C11 seed bootstrap (`Stage 2 == Stage 3` bit-identical C11), **29/29** golden test suites (native + ASan+UBSan), self-hosted regression suite, native `won` CLI/LSP/AI loop, Markdown link integrity, Phase 4 capability audit + fuzzer + TSan 0-race gate, standalone release bundle, and Phase 6 embedded Python.
+Verifies cold C11 seed bootstrap (`Stage 1 == Stage 2` bit-identical C11), **31/31** golden test suites (KATS Stage 3 + strict C11), self-hosted regression suite, native `won` CLI/LSP/AI loop, Markdown link integrity, Phase 4 capability audit + fuzzer + TSan 0-race gate, standalone release bundle, and Phase 6 embedded Python.
 
 ## Compiler Backends
 
@@ -105,26 +107,26 @@ WON ships two production, 100% self-hosted backends with exact language and fixe
 | Backend | Flag | Target Scope | Highlights |
 |---|---|---|---|
 | **C11** | `--backend=c11` *(default)* | Linux `x86_64`/`aarch64`, macOS `arm64`/`x86_64`, WASI (`--target=wasm32-wasi`) | Full WON Edition 2026 language, `restrict`-annotated C11, **14.5 KB** stripped binaries, `--hardened` security flags, and portable cold bootstrap seed. |
-| **KATS Native** | `--backend=kats` / `--emit-asm` | Native `x86_64` (SSE2) & `aarch64` (NEON) Mach-O/ELF | **K**ernel **A**OT **T**race & **S**IMD optimizer (`compiler/wonc/codegen/kats/`): Cooper-Harvey-Kennedy dominator tree, pre-TRE recurrence specialization, dominator GVN, LICM + dead-loop elimination, dominated BCE, and portable `v128` SIMD IR. **35.6 ms** builds, **29/29** golden tests, bit-identical Stage 2 == Stage 3 self-hosting ([`docs/native-backend.md`](docs/native-backend.md)). |
+| **KATS Turbo Native** | `--backend=kats` / `--emit-asm` | Native `x86_64` (SSE2) & `aarch64` (NEON) Mach-O/ELF | **AETHER Core** (`compiler/wonc/codegen/kats/`): 12-GPR linear-scan regalloc, Hot/Cold block layout, 4-wide (`2× v128`) SIMD auto-vectorization, `eval.won` comptime VM, `prove.won` proof-carrying optimizer, and `graph.won` semantic graph. **31.7 ms** builds, **31/31** golden tests, bit-identical Stage 2 == Stage 3 self-hosting ([`docs/native-backend.md`](docs/native-backend.md)). |
 
 ## Verified Benchmarks
 
 Measured on `Linux x86_64` (15-trial median, equal `-O3` + symbol stripping across compiled languages, direct `--backend=kats` for `WON (KATS)`, pure-WON `Vec[i64]` & `HashMap[i64, i64]` loops with zero C-intrinsic shortcuts). Reproducible via `python3 benchmarks/v1_5_suite/run_benchmarks.py --wonc ./dist/bin/wonc --trials 15`.
 
 <p align="center">
-  <img src="docs/assets/won-benchmarks.svg" alt="WON v3.3.0 Benchmarks — Vertical Bar Chart (WON KATS & C11 vs C, C++, Rust, Python)" width="100%" />
+  <img src="docs/assets/won-benchmarks.svg" alt="WON v4.0.0 AETHER Core Benchmarks — Vertical Bar Chart (WON KATS & C11 vs C, C++, Rust, Python)" width="100%" />
 </p>
 
 | Language | `fib_30` (ms) | `fnv1a_5m` (ms) | `array_sum_2m` (ms) | `hashmap_100k` (ms) | Startup (ms) | Compile (ms) | Binary (B) |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| **WON (C11 --release)** | 1.208 | 5.227 | 5.580 | 5.687 | 0.455 | 130.0 | 14,512 |
-| **WON (KATS)** | 0.677 | 5.221 | 6.534 | 7.429 | 0.443 | 26.0 | 117,288 |
-| **C (C11)** | 1.191 | 5.221 | 5.181 | 4.804 | 0.450 | 80.1 | 14,504 |
-| **C++ (C++17)** | 1.155 | 5.189 | 11.265 | 4.402 | 0.449 | 423.6 | 18,792 |
-| **Rust** | 2.066 | 5.107 | 10.767 | 6.300 | 0.826 | 251.2 | 355,816 |
-| **Python 3** | 69.633 | 311.714 | 87.886 | 14.881 | 10.097 | — | — |
+| **WON (C11 --release)** | 1.205 | 5.155 | 7.419 | 6.694 | 0.520 | 139.0 | 14,512 |
+| **WON (KATS)** | 0.636 | 5.117 | 7.714 | 7.682 | 0.519 | 31.7 | 113,656 |
+| **C (C11)** | 1.168 | 5.176 | 7.933 | 6.239 | 0.489 | 88.9 | 14,504 |
+| **C++ (C++17)** | 1.146 | 5.081 | 12.524 | 4.521 | 0.509 | 480.9 | 18,792 |
+| **Rust** | 2.103 | 5.124 | 8.109 | 4.808 | 0.672 | 249.8 | 355,816 |
+| **Python 3** | 70.095 | 305.994 | 91.684 | 15.889 | 8.909 | — | — |
 
-> Full report & JSON data: [`benchmarks/v1_5_suite/REPORT.md`](benchmarks/v1_5_suite/REPORT.md) • KATS Native Backend guide: [`docs/native-backend.md`](docs/native-backend.md) • Multi-core HPC suite: [`benchmarks/v2_1_hpc/run_hpc_bench.py`](benchmarks/v2_1_hpc/run_hpc_bench.py)
+> Full interactive HTML/CSS charts & report: [`https://kitilab.github.io/WON/benchmarks-latest/`](https://kitilab.github.io/WON/benchmarks-latest/) • Raw report: [`benchmarks/v1_5_suite/REPORT.md`](benchmarks/v1_5_suite/REPORT.md) • KATS Native guide: [`docs/native-backend.md`](docs/native-backend.md)
 
 ## Embedded Python
 
@@ -156,7 +158,7 @@ fn main() -> i32:
 ## Architecture
 
 <p align="center">
-  <img src="docs/assets/won-architecture.svg" alt="WON v3.3.0 Self-Hosted Compiler & Native Backend Architecture" width="100%" />
+  <img src="docs/assets/won-architecture.svg" alt="WON v4.0.0 AETHER Core Compiler & Native Backend Architecture" width="100%" />
 </p>
 
 ## Standard Library (`std/`)

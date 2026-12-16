@@ -1,4 +1,4 @@
-# WON v3.3.0 Fair Benchmark Report
+# WON v4.0.0 (AETHER Core) Fair Benchmark Report
 
 > **Host**: `Linux x86_64` | **Trials**: `15` (median) | **Generated**: `2026-12-16T19:19:50Z`
 > **Fairness rules**: Equal optimization & symbol-stripping flags across C-toolchain compiled languages (`-O3` + dead-strip/strip for WON C11, C11, C++17; `-C opt-level=3 -C strip=symbols` for Rust; `-OReleaseFast -fstrip` for Zig; `-ldflags="-s -w"` for Go). **WON (KATS)** uses the zero-C-codegen `--backend=kats` Dominator-SSA + SIMD native optimizer directly. Pure-WON `Vec[i64]` and `HashMap[i64, i64]` loops (no C-intrinsic shortcuts).

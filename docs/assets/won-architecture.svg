@@ -1,100 +1,65 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1160 400" width="1160" height="400" role="img" aria-label="WON v3.3.0 Self-Hosted Compiler Architecture (C11 and KATS Native Backends)">
-  <defs>
-    <linearGradient id="archBg" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0%" stop-color="#0B1220"/>
-      <stop offset="100%" stop-color="#111827"/>
-    </linearGradient>
-    <linearGradient id="katsCard" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#064E3B"/>
-      <stop offset="100%" stop-color="#0F172A"/>
-    </linearGradient>
-    <linearGradient id="c11Card" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#0C4A6E"/>
-      <stop offset="100%" stop-color="#0F172A"/>
-    </linearGradient>
-    <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-      <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#64748B"/>
-    </marker>
-    <marker id="arrowGreen" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-      <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#10B981"/>
-    </marker>
-    <marker id="arrowBlue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-      <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#38BDF8"/>
-    </marker>
-    <style>
-      .t-h1 { font: 700 20px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; fill: #F8FAFC; }
-      .t-sub { font: 400 12px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; fill: #94A3B8; }
-      .b-title { font: 700 13.5px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; fill: #F8FAFC; }
-      .b-meta { font: 500 11px ui-monospace, SFMono-Regular, Menlo, monospace; fill: #94A3B8; }
-      .b-kats { font: 700 14px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; fill: #34D399; }
-      .b-c11 { font: 700 14px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; fill: #38BDF8; }
-      .pill { font: 600 10.5px ui-monospace, SFMono-Regular, Menlo, monospace; fill: #E2E8F0; }
-    </style>
-  </defs>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1160 400" width="1160" height="400" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, Roboto, sans-serif">
+  <rect width="1160" height="400" rx="14" fill="#0d1117" stroke="#30363d" stroke-width="1.5"/>
+  <text x="28" y="36" fill="#f0f6fc" font-size="18" font-weight="700">WON v4.0 AETHER Core — 100% Self-Hosted Compiler Architecture</text>
+  <text x="28" y="56" fill="#8b949e" font-size="12">Single 31k-line binary · Bit-identical Stage 2 == Stage 3 self-hosting · 31/31 golden tests · Zero LLVM/Go</text>
 
-  <rect x="0" y="0" width="1160" height="400" rx="16" fill="url(#archBg)"/>
-  <rect x="0.75" y="0.75" width="1158.5" height="398.5" rx="15.5" fill="none" stroke="#1E293B" stroke-width="1.5"/>
+  <rect x="28" y="80" width="230" height="292" rx="10" fill="#161b22" stroke="#30363d"/>
+  <text x="44" y="106" fill="#34d399" font-size="13" font-weight="700">1. FRONTEND &amp; SAFETY</text>
+  <rect x="44" y="122" width="198" height="36" rx="6" fill="#0d1117" stroke="#30363d"/>
+  <text x="143" y="145" text-anchor="middle" fill="#e6edf3" font-size="12" font-weight="600">Lexer &amp; Indentation Parser</text>
+  <rect x="44" y="170" width="198" height="36" rx="6" fill="#0d1117" stroke="#30363d"/>
+  <text x="143" y="193" text-anchor="middle" fill="#e6edf3" font-size="12" font-weight="600">Typechecker &amp; Generics (Mono)</text>
+  <rect x="44" y="218" width="198" height="36" rx="6" fill="#0d1117" stroke="#30363d"/>
+  <text x="143" y="241" text-anchor="middle" fill="#e6edf3" font-size="12" font-weight="600">NLL Borrow &amp; Drop Elaboration</text>
+  <rect x="44" y="266" width="198" height="36" rx="6" fill="#0d1117" stroke="#30363d"/>
+  <text x="143" y="289" text-anchor="middle" fill="#e6edf3" font-size="12" font-weight="600">Capability Audit + SHA-256 Cache</text>
+  <text x="143" y="340" text-anchor="middle" fill="#8b949e" font-size="11">Zero GC · Zero GIL · Strict C11/KATS parity</text>
 
-  <text x="32" y="38" class="t-h1">WON v3.3.0 Self-Hosted Compiler Pipeline</text>
-  <text x="32" y="57" class="t-sub">100% written in WON · Zero LLVM · Two production backends: KATS Native (x86_64 / aarch64) &amp; Portable C11</text>
+  <line x1="258" y1="226" x2="294" y2="226" stroke="#10b981" stroke-width="2.5"/>
+  <polygon points="294,220 304,226 294,232" fill="#10b981"/>
 
-  <!-- Frontend Row -->
-  <rect x="32" y="84" width="160" height="72" rx="10" fill="#1E293B" stroke="#334155" stroke-width="1.2"/>
-  <text x="112" y="114" text-anchor="middle" class="b-title">.won Source</text>
-  <text x="112" y="134" text-anchor="middle" class="b-meta">Lexer + Parser</text>
+  <rect x="304" y="80" width="440" height="292" rx="10" fill="#111d18" stroke="#10b981" stroke-width="1.5"/>
+  <text x="322" y="106" fill="#34d399" font-size="13" font-weight="700">2. KATS AETHER CORE (FLAT SSA IR)</text>
+  <text x="322" y="123" fill="#8b949e" font-size="11">Block-parameter SSA · Dominance Trees · 31.7 ms native compile</text>
 
-  <line x1="192" y1="120" x2="230" y2="120" stroke="#64748B" stroke-width="2" marker-end="url(#arrow)"/>
+  <rect x="322" y="138" width="196" height="66" rx="7" fill="#0d1117" stroke="#10b981"/>
+  <text x="334" y="159" fill="#34d399" font-size="12" font-weight="700">Comptime IR VM (eval.won)</text>
+  <text x="334" y="177" fill="#c9d1d9" font-size="10.5">Gas-metered SSA interpreter</text>
+  <text x="334" y="193" fill="#8b949e" font-size="10.5">Folds pure calls + wonc eval</text>
 
-  <rect x="234" y="84" width="210" height="72" rx="10" fill="#1E293B" stroke="#334155" stroke-width="1.2"/>
-  <text x="339" y="114" text-anchor="middle" class="b-title">Type &amp; NLL Borrow</text>
-  <text x="339" y="134" text-anchor="middle" class="b-meta">Traits · Ownership · Cap Audit</text>
+  <rect x="530" y="138" width="196" height="66" rx="7" fill="#0d1117" stroke="#10b981"/>
+  <text x="542" y="159" fill="#34d399" font-size="12" font-weight="700">Proof Engine (prove.won)</text>
+  <text x="542" y="177" fill="#c9d1d9" font-size="10.5">Range, Non-Null &amp; Escape</text>
+  <text x="542" y="193" fill="#8b949e" font-size="10.5">Deletes checks + --emit-proofs</text>
 
-  <line x1="444" y1="120" x2="482" y2="120" stroke="#64748B" stroke-width="2" marker-end="url(#arrow)"/>
+  <rect x="322" y="218" width="404" height="62" rx="7" fill="#0d1117" stroke="#30363d"/>
+  <text x="334" y="239" fill="#f0f6fc" font-size="12" font-weight="700">Dominator-SSA &amp; 4-Wide SIMD Optimizer (kats_opt.won)</text>
+  <text x="334" y="257" fill="#8b949e" font-size="10.5">Recurrence spec (n&lt;=6) · GVN · LICM · Readonly Hoist · 2x v128 Auto-Vectorizer</text>
 
-  <rect x="486" y="84" width="210" height="72" rx="10" fill="#1E293B" stroke="#334155" stroke-width="1.2"/>
-  <text x="591" y="114" text-anchor="middle" class="b-title">Mono + DropPlan</text>
-  <text x="591" y="134" text-anchor="middle" class="b-meta">Generics · Typed IR (TIR)</text>
+  <rect x="322" y="294" width="404" height="62" rx="7" fill="#0d1117" stroke="#30363d"/>
+  <text x="334" y="315" fill="#f0f6fc" font-size="12" font-weight="700">12-GPR RegAlloc &amp; Hot/Cold Layout (regalloc.won)</text>
+  <text x="334" y="333" fill="#8b949e" font-size="10.5">SSA dominance call-crossing · Back-edge coalescing · Dead-block pruning</text>
 
-  <!-- Split to KATS and C11 -->
-  <path d="M 696 108 L 732 108 L 732 108 L 764 108" fill="none" stroke="#10B981" stroke-width="2.2" marker-end="url(#arrowGreen)"/>
-  <path d="M 591 156 L 591 256 L 764 256" fill="none" stroke="#38BDF8" stroke-width="2.2" marker-end="url(#arrowBlue)"/>
+  <line x1="744" y1="145" x2="782" y2="145" stroke="#10b981" stroke-width="2"/>
+  <polygon points="782,140 792,145 782,150" fill="#10b981"/>
+  <line x1="744" y1="230" x2="782" y2="230" stroke="#10b981" stroke-width="2"/>
+  <polygon points="782,225 792,230 782,235" fill="#10b981"/>
+  <line x1="744" y1="318" x2="782" y2="318" stroke="#64748b" stroke-width="2"/>
+  <polygon points="782,313 792,318 782,323" fill="#64748b"/>
 
-  <!-- KATS Native Backend Box -->
-  <rect x="768" y="76" width="360" height="142" rx="12" fill="url(#katsCard)" stroke="#10B981" stroke-width="1.6"/>
-  <text x="788" y="103" class="b-kats">KATS Native Backend (--backend=kats)</text>
-  <text x="788" y="123" class="b-meta">Typed SSA IR → Dominator-SSA Optimizer (kats_opt)</text>
-  <text x="788" y="142" class="b-meta">Recurrence Spec · GVN · LICM · BCE · DCE · v128 SIMD</text>
-  <text x="788" y="161" class="b-meta">Linear-Scan RegAlloc → Native Mach-O / ELF Emitter</text>
+  <rect x="792" y="80" width="340" height="106" rx="10" fill="#161b22" stroke="#10b981"/>
+  <text x="808" y="106" fill="#34d399" font-size="13" font-weight="700">3A. KATS NATIVE CODEGEN</text>
+  <text x="808" y="127" fill="#e6edf3" font-size="11.5">x86_64 (SSE2 paddq) &amp; ARM64 (NEON add v)</text>
+  <text x="808" y="147" fill="#8b949e" font-size="11">Beats gcc -O3 on 3/4 kernels · 113.7 KB binary</text>
+  <text x="808" y="167" fill="#8b949e" font-size="11">Bit-identical Stage 2 == Stage 3 self-hosting</text>
 
-  <rect x="788" y="176" width="114" height="26" rx="6" fill="#065F46" stroke="#10B981" stroke-width="1"/>
-  <text x="845" y="193" text-anchor="middle" class="pill">x86_64 (SSE2)</text>
+  <rect x="792" y="198" width="340" height="82" rx="10" fill="#161b22" stroke="#30363d"/>
+  <text x="808" y="223" fill="#38bdf8" font-size="13" font-weight="700">3B. AI &amp; ZERO-LINKER TOOLS</text>
+  <text x="808" y="244" fill="#e6edf3" font-size="11.5">wonc eval (~2 ms) · wonc graph (won.graph/v1)</text>
+  <text x="808" y="263" fill="#8b949e" font-size="11">--emit-proofs · --diag-format=json · SHA-256</text>
 
-  <rect x="912" y="176" width="122" height="26" rx="6" fill="#065F46" stroke="#10B981" stroke-width="1"/>
-  <text x="973" y="193" text-anchor="middle" class="pill">aarch64 (NEON)</text>
-
-  <rect x="1044" y="176" width="68" height="26" rx="6" fill="#065F46" stroke="#10B981" stroke-width="1"/>
-  <text x="1078" y="193" text-anchor="middle" class="pill">35.6 ms</text>
-
-  <!-- C11 Backend Box -->
-  <rect x="768" y="236" width="360" height="132" rx="12" fill="url(#c11Card)" stroke="#38BDF8" stroke-width="1.6"/>
-  <text x="788" y="263" class="b-c11">C11 Portable Backend (--backend=c11)</text>
-  <text x="788" y="283" class="b-meta">TIR → restrict-annotated C11 + won_rt.h</text>
-  <text x="788" y="302" class="b-meta">cc -O3 / clang / gcc → Stripped Native or WASI</text>
-
-  <rect x="788" y="320" width="118" height="26" rx="6" fill="#075985" stroke="#38BDF8" stroke-width="1"/>
-  <text x="847" y="337" text-anchor="middle" class="pill">14.5 KB Binary</text>
-
-  <rect x="916" y="320" width="118" height="26" rx="6" fill="#075985" stroke="#38BDF8" stroke-width="1"/>
-  <text x="975" y="337" text-anchor="middle" class="pill">Bootstrap Seed</text>
-
-  <rect x="1044" y="320" width="68" height="26" rx="6" fill="#075985" stroke="#38BDF8" stroke-width="1"/>
-  <text x="1078" y="337" text-anchor="middle" class="pill">WASI</text>
-
-  <!-- Bottom Left Verification Card -->
-  <rect x="32" y="236" width="520" height="132" rx="12" fill="#0F172A" stroke="#1E293B" stroke-width="1.2"/>
-  <text x="52" y="264" class="b-title">Self-Hosting &amp; Verification Guarantees</text>
-  <text x="52" y="288" class="b-meta">✓  Bit-identical Stage 2 == Stage 3 convergence on KATS &amp; C11</text>
-  <text x="52" y="310" class="b-meta">✓  29/29 Golden Tests with exact KATS == C11 stdout &amp; wrap parity</text>
-  <text x="52" y="332" class="b-meta">✓  Zero-GIL Concurrency (TSan 0 races) · ASan + UBSan clean</text>
-  <text x="52" y="354" class="b-meta">✓  Native CLI (won), LSP, JSON diagnostics, Embedded Python</text>
+  <rect x="792" y="292" width="340" height="80" rx="10" fill="#161b22" stroke="#30363d"/>
+  <text x="808" y="317" fill="#cbd5e1" font-size="13" font-weight="700">3C. PORTABLE C11 BACKEND</text>
+  <text x="808" y="338" fill="#e6edf3" font-size="11.5">--backend=c11 · Linux / macOS / WASI</text>
+  <text x="808" y="357" fill="#8b949e" font-size="11">14.5 KB stripped binary · Cold bootstrap seed</text>
 </svg>
