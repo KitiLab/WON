@@ -479,6 +479,12 @@ pub fn set_term_jmp(m: &mut IrModule, bid: i64, dst_bb: i64, arg_start: i64, arg
     vec::i64buf_set(&mut (m.blocks), (bid * 10 + 7) as u64, arg_start)
     vec::i64buf_set(&mut (m.blocks), (bid * 10 + 8) as u64, arg_count)
 
+pub fn rewrite_term_jmp(m: &mut IrModule, bid: i64, dst_bb: i64, arg_start: i64, arg_count: i64):
+    vec::i64buf_set(&mut (m.blocks), (bid * 10 + 5) as u64, term_jmp())
+    vec::i64buf_set(&mut (m.blocks), (bid * 10 + 6) as u64, dst_bb)
+    vec::i64buf_set(&mut (m.blocks), (bid * 10 + 7) as u64, arg_start)
+    vec::i64buf_set(&mut (m.blocks), (bid * 10 + 8) as u64, arg_count)
+
 pub fn set_term_br(m: &mut IrModule, bid: i64, cond_val: i64, then_bb: i64, then_st: i64, then_cnt: i64, else_bb: i64, else_st: i64, else_cnt: i64):
     blk_end_insts(&mut (*m), bid)
     let bxi = m.br_extra_count

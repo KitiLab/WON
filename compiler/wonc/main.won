@@ -1324,7 +1324,16 @@ fn main() -> i32:
             else:
                 println("wonc build: OK")
         else:
-            n_rc = driver::compile_native_asm(tgt, asm_path.ptr as *const u8, asm_path.len, n_out_ptr, n_out_len)
+            var n_rt_buf = loader::detect_repo_root()
+            if n_rt_buf.len == 0:
+                let chk_rt = "std/runtime/won_rt.h"
+                if not files::file_exists(chk_rt.as_bytes().as_ptr(), chk_rt.len() as u64):
+                    vec::bytebuf_free(&mut n_rt_buf)
+                    n_rt_buf = loader::detect_repo_root_from_file(src_ptr, src_len)
+            let n_rt_sub = "std/runtime"
+            let _nrt_ok = vec::bytebuf_append(&mut n_rt_buf, n_rt_sub.as_bytes().as_ptr(), n_rt_sub.len() as u64)
+            n_rc = driver::compile_native_asm(tgt, asm_path.ptr as *const u8, asm_path.len, n_out_ptr, n_out_len, n_rt_buf.ptr as *const u8, n_rt_buf.len)
+            vec::bytebuf_free(&mut n_rt_buf)
             if n_rc != 0:
                 if json_mode:
                     emit_json_result("build", "error", tname, merged_src.ptr as *const u8, &(p.ar), prog_id, &sem, &tp, &rep, false, entry_line_off)

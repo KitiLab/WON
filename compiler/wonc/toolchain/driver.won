@@ -331,7 +331,7 @@ pub fn compile_qbe_native(t: TargetID, ssa_path: *const u8, ssa_len: u64, out_pa
     vec::bytebuf_free(&mut asm_path)
     return crc
 
-pub fn compile_native_asm(t: TargetID, asm_path: *const u8, asm_len: u64, out_path: *const u8, out_len: u64) -> i32:
+pub fn compile_native_asm(t: TargetID, asm_path: *const u8, asm_len: u64, out_path: *const u8, out_len: u64, rt_inc: *const u8, rt_inc_len: u64) -> i32:
     var obj_path = vec::bytebuf_new()
     vec::bytebuf_append(&mut obj_path, out_path, out_len)
     let o_ext = ".o"
@@ -364,39 +364,59 @@ pub fn compile_native_asm(t: TargetID, asm_path: *const u8, asm_len: u64, out_pa
         vec::bytebuf_free(&mut obj_path)
         return arc
 
-    // Step 1b: Build C runtime object (std/runtime/won_rt_native.c) if present
+    // Step 1b: Build C runtime object (<rt_inc>/won_rt_native.c) if present (or reuse cached object)
     var rt_obj = vec::bytebuf_new()
-    let rt_src = "std/runtime/won_rt_native.c"
+    if is_macos:
+        let rt_o_mac = "/tmp/won_rt_native_macos_x86_64.o"
+        vec::bytebuf_append(&mut rt_obj, rt_o_mac.as_bytes().as_ptr(), 33)
+    else:
+        let rt_o_lin = "/tmp/won_rt_native_linux_x86_64.o"
+        vec::bytebuf_append(&mut rt_obj, rt_o_lin.as_bytes().as_ptr(), 33)
+    var rt_src = vec::bytebuf_new()
+    if rt_inc_len > 0:
+        vec::bytebuf_append(&mut rt_src, rt_inc, rt_inc_len)
+        let slash_rt = "/won_rt_native.c"
+        vec::bytebuf_append(&mut rt_src, slash_rt.as_bytes().as_ptr(), 16)
+    else:
+        let def_rt = "std/runtime/won_rt_native.c"
+        vec::bytebuf_append(&mut rt_src, def_rt.as_bytes().as_ptr(), 27)
     var has_rt_obj = false
-    var rt_exists: i32 = 0
+    var rto_exists: i32 = 0
     unsafe:
-        rt_exists = won_rt::won_rt_file_exists(rt_src.as_bytes().as_ptr(), 27)
-    if rt_exists != 0:
-        let rt_o_path = "/tmp/won_rt_native_x86_64.o"
-        vec::bytebuf_append(&mut rt_obj, rt_o_path.as_bytes().as_ptr(), 27)
-        var rto_exists: i32 = 0
+        rto_exists = won_rt::won_rt_file_exists(rt_obj.ptr as *const u8, rt_obj.len)
+    if rto_exists != 0:
+        has_rt_obj = true
+    else:
+        var rt_exists: i32 = 0
         unsafe:
-            rto_exists = won_rt::won_rt_file_exists(rt_obj.ptr as *const u8, rt_obj.len)
-        if rto_exists == 0:
+            rt_exists = won_rt::won_rt_file_exists(rt_src.ptr as *const u8, rt_src.len)
+        if rt_exists != 0:
             var rc_args = vec::bytebuf_new()
             let fc = "-c"
             let fo2 = "-O2"
-            let finc = "-Istd/runtime"
+            var finc = vec::bytebuf_new()
+            let fi_pref = "-I"
+            vec::bytebuf_append(&mut finc, fi_pref.as_bytes().as_ptr(), 2)
+            if rt_inc_len > 0:
+                vec::bytebuf_append(&mut finc, rt_inc, rt_inc_len)
+            else:
+                let def_inc = "std/runtime"
+                vec::bytebuf_append(&mut finc, def_inc.as_bytes().as_ptr(), 11)
             append_arg(&mut rc_args, fc.as_bytes().as_ptr(), 2)
             append_arg(&mut rc_args, fo2.as_bytes().as_ptr(), 3)
-            append_arg(&mut rc_args, finc.as_bytes().as_ptr(), 13)
-            append_arg(&mut rc_args, rt_src.as_bytes().as_ptr(), 27)
+            append_arg(&mut rc_args, finc.ptr as *const u8, finc.len)
+            append_arg(&mut rc_args, rt_src.ptr as *const u8, rt_src.len)
             append_arg(&mut rc_args, f_o.as_bytes().as_ptr(), 2)
             append_arg(&mut rc_args, rt_obj.ptr as *const u8, rt_obj.len)
             let cc_rt = "cc"
             let reo = process::run_exec(cc_rt.as_bytes().as_ptr(), 2, rc_args.ptr as *const u8, rc_args.len)
             let rrc = reo.exit_code
             process::free_exec_output(reo)
+            vec::bytebuf_free(&mut finc)
             vec::bytebuf_free(&mut rc_args)
             if rrc == 0:
                 has_rt_obj = true
-        else:
-            has_rt_obj = true
+    vec::bytebuf_free(&mut rt_src)
 
     // Step 2: System linker
     if is_macos:

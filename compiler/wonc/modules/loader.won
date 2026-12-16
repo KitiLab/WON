@@ -68,11 +68,23 @@ pub struct ModLoader:
 pub fn detect_repo_root() -> vec::ByteBuf:
     var rr = vec::bytebuf_new()
     let p0 = "std/runtime/won_rt.h"
+    let p1a = "../std/runtime/won_rt.h"
     let p1 = "../../std/runtime/won_rt.h"
+    let p2 = "../../../std/runtime/won_rt.h"
+    let p3 = "../../../../std/runtime/won_rt.h"
     if files::file_exists(p0.as_bytes().as_ptr(), p0.len() as u64):
+        return rr
+    if files::file_exists(p1a.as_bytes().as_ptr(), p1a.len() as u64):
+        append_str(&mut rr, "../")
         return rr
     if files::file_exists(p1.as_bytes().as_ptr(), p1.len() as u64):
         append_str(&mut rr, "../../")
+        return rr
+    if files::file_exists(p2.as_bytes().as_ptr(), p2.len() as u64):
+        append_str(&mut rr, "../../../")
+        return rr
+    if files::file_exists(p3.as_bytes().as_ptr(), p3.len() as u64):
+        append_str(&mut rr, "../../../../")
         return rr
     let a0p = env::env_arg_ptr(0)
     let a0n = env::env_arg_len(0)
@@ -87,6 +99,15 @@ pub fn detect_repo_root() -> vec::ByteBuf:
                 s2 = s1
                 s1 = ai as i64
             ai = ai + 1
+        if s1 >= 0:
+            var cand_a0 = vec::bytebuf_new()
+            append_slice(&mut cand_a0, a0p, 0, (s1 + 1) as u64)
+            append_str(&mut cand_a0, "std/runtime/won_rt.h")
+            let ex_a0 = files::file_exists(cand_a0.ptr as *const u8, cand_a0.len)
+            vec::bytebuf_free(&mut cand_a0)
+            if ex_a0:
+                append_slice(&mut rr, a0p, 0, (s1 + 1) as u64)
+                return rr
         if s2 >= 0:
             var cand_a1 = vec::bytebuf_new()
             append_slice(&mut cand_a1, a0p, 0, (s2 + 1) as u64)
@@ -133,6 +154,24 @@ pub fn detect_repo_root() -> vec::ByteBuf:
             env::env_free(&mut hm)
             return rr
     env::env_free(&mut hm)
+    return rr
+
+pub fn detect_repo_root_from_file(fp: *const u8, flen: u64) -> vec::ByteBuf:
+    var rr = vec::bytebuf_new()
+    if flen == 0:
+        return rr
+    var pos: i64 = (flen as i64) - 1
+    while pos >= 0:
+        if b_at(fp, pos as u64) == 47:
+            var cand = vec::bytebuf_new()
+            append_slice(&mut cand, fp, 0, (pos + 1) as u64)
+            append_str(&mut cand, "std/runtime/won_rt.h")
+            let ex = files::file_exists(cand.ptr as *const u8, cand.len)
+            vec::bytebuf_free(&mut cand)
+            if ex:
+                append_slice(&mut rr, fp, 0, (pos + 1) as u64)
+                return rr
+        pos = pos - 1
     return rr
 
 pub fn loader_new() -> ModLoader:
@@ -495,6 +534,11 @@ pub struct LoadedProgram:
 
 pub fn load_program_ex(entry_path: *const u8, entry_len: u64, rep: &mut diag::DiagReport) -> LoadedProgram:
     var l = loader_new()
+    if l.repo_root.len == 0:
+        let chk_rt = "std/runtime/won_rt.h"
+        if not files::file_exists(chk_rt.as_bytes().as_ptr(), chk_rt.len() as u64):
+            vec::bytebuf_free(&mut (l.repo_root))
+            l.repo_root = detect_repo_root_from_file(entry_path, entry_len)
     let ek = "entry"
     load_mod_recursive(&mut l, entry_path, entry_len, ek.as_bytes().as_ptr(), 5, true, &mut (*rep))
     var full = vec::bytebuf_new()

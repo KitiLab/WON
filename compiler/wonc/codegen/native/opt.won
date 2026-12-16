@@ -346,16 +346,28 @@ fn promote_slots_mem2reg(m: &mut ir::IrModule, fid: i64):
             ii = ii + 1
         bi = bi + 1
 
-    // Collect globally-mutable promotable slots (b0_init == 1 and non_b0_store > 0 and load_cnt > 0)
-    var gm_slots = vec::i64buf_new()
+    // Collect candidate globally-mutable promotable slots:
+    // - Always include entry-initialized slots (b0_init == 1, up to 64).
+    // - Also include non-entry-initialized slots (b0_init == 0) in small/medium functions
+    //   (bc <= 96 and total promoted slots < 12) so they stay in registers without causing
+    //   spilled edge-copy bloat in huge dispatcher functions.
+    var cand_slots = vec::i64buf_new()
     si = 0
     while si < sc:
         if vec::i64buf_get(&promo, si as u64) != 0 and vec::i64buf_get(&b0_init, si as u64) == 1 and vec::i64buf_get(&non_b0_store, si as u64) > 0 and vec::i64buf_get(&load_cnt, si as u64) > 0:
-            if (gm_slots.len as i64) < 64:
-                vec::i64buf_set(&mut gm_idx, si as u64, gm_slots.len as i64)
-                vec::i64buf_push(&mut gm_slots, si)
+            if (cand_slots.len as i64) < 64:
+                vec::i64buf_set(&mut gm_idx, si as u64, cand_slots.len as i64)
+                vec::i64buf_push(&mut cand_slots, si)
         si = si + 1
-    let ngm = gm_slots.len as i64
+    if bc <= 96:
+        si = 0
+        while si < sc:
+            if vec::i64buf_get(&promo, si as u64) != 0 and vec::i64buf_get(&b0_init, si as u64) == 0 and vec::i64buf_get(&non_b0_store, si as u64) > 0 and vec::i64buf_get(&load_cnt, si as u64) > 0:
+                if (cand_slots.len as i64) < 12:
+                    vec::i64buf_set(&mut gm_idx, si as u64, cand_slots.len as i64)
+                    vec::i64buf_push(&mut cand_slots, si)
+            si = si + 1
+    let ncand = cand_slots.len as i64
 
     // Compute reachability & reachable predecessor counts from b0
     var reach = vec::i64buf_new()
@@ -412,7 +424,164 @@ fn promote_slots_mem2reg(m: &mut ir::IrModule, fid: i64):
         vec::i64buf_push(&mut rep, -1)
         vi = vi + 1
 
-    // Allocate block parameters for gm_slots at reachable join blocks (bi > 0 and pred_cnt >= 2)
+    // Pruned SSA liveness + definite-availability analysis for candidate slots
+    var blk_use = vec::i64buf_new()
+    var blk_def = vec::i64buf_new()
+    var live_in = vec::i64buf_new()
+    var live_out = vec::i64buf_new()
+    var avail_in = vec::i64buf_new()
+    var avail_out = vec::i64buf_new()
+    if ncand > 0:
+        var z_i: i64 = 0
+        let total_cells = bc * ncand
+        while z_i < total_cells:
+            vec::i64buf_push(&mut blk_use, 0)
+            vec::i64buf_push(&mut blk_def, 0)
+            vec::i64buf_push(&mut live_in, 0)
+            vec::i64buf_push(&mut live_out, 0)
+            if z_i < ncand:
+                vec::i64buf_push(&mut avail_in, 0)
+                vec::i64buf_push(&mut avail_out, 0)
+            else:
+                vec::i64buf_push(&mut avail_in, 1)
+                vec::i64buf_push(&mut avail_out, 1)
+            z_i = z_i + 1
+        bi = 0
+        while bi < bc:
+            if vec::i64buf_get(&reach, bi as u64) != 0:
+                let bid = b0 + bi
+                let ist = ir::blk_inst_start(&(*m), bid)
+                let icnt = ir::blk_inst_count(&(*m), bid)
+                var ii_u: i64 = 0
+                while ii_u < icnt:
+                    let iid = ist + ii_u
+                    let op = ir::inst_op(&(*m), iid)
+                    let a = ir::inst_a(&(*m), iid)
+                    if op == ir::op_slot_load():
+                        let slot_i = a - s0
+                        if slot_i >= 0 and slot_i < sc:
+                            let ci = vec::i64buf_get(&gm_idx, slot_i as u64)
+                            if ci >= 0:
+                                let cell = (bi * ncand + ci) as u64
+                                if vec::i64buf_get(&blk_def, cell) == 0:
+                                    vec::i64buf_set(&mut blk_use, cell, 1)
+                    elif op == ir::op_slot_store():
+                        let slot_i = a - s0
+                        if slot_i >= 0 and slot_i < sc:
+                            let ci = vec::i64buf_get(&gm_idx, slot_i as u64)
+                            if ci >= 0:
+                                let cell = (bi * ncand + ci) as u64
+                                vec::i64buf_set(&mut blk_def, cell, 1)
+                    ii_u = ii_u + 1
+                var ci_0: i64 = 0
+                while ci_0 < ncand:
+                    let cell = (bi * ncand + ci_0) as u64
+                    if vec::i64buf_get(&blk_use, cell) != 0:
+                        vec::i64buf_set(&mut live_in, cell, 1)
+                    if bi == 0:
+                        vec::i64buf_set(&mut avail_out, cell, vec::i64buf_get(&blk_def, cell))
+                    ci_0 = ci_0 + 1
+            bi = bi + 1
+        // Backward liveness fixpoint
+        var lchg = true
+        while lchg:
+            lchg = false
+            bi = bc - 1
+            while bi >= 0:
+                if vec::i64buf_get(&reach, bi as u64) != 0:
+                    let bid = b0 + bi
+                    let tk = ir::blk_term_kind(&(*m), bid)
+                    var s_a: i64 = -1
+                    var s_b: i64 = -1
+                    if tk == ir::term_jmp():
+                        s_a = ir::blk_term_a(&(*m), bid) - b0
+                    elif tk == ir::term_br():
+                        s_a = ir::blk_term_b(&(*m), bid) - b0
+                        s_b = ir::blk_term_c(&(*m), bid) - b0
+                    var ci: i64 = 0
+                    while ci < ncand:
+                        var lo: i64 = 0
+                        if s_a >= 0 and s_a < bc and vec::i64buf_get(&live_in, (s_a * ncand + ci) as u64) != 0:
+                            lo = 1
+                        if s_b >= 0 and s_b < bc and vec::i64buf_get(&live_in, (s_b * ncand + ci) as u64) != 0:
+                            lo = 1
+                        let cell = (bi * ncand + ci) as u64
+                        var li: i64 = 0
+                        if vec::i64buf_get(&blk_use, cell) != 0 or (lo != 0 and vec::i64buf_get(&blk_def, cell) == 0):
+                            li = 1
+                        if lo != vec::i64buf_get(&live_out, cell) or li != vec::i64buf_get(&live_in, cell):
+                            vec::i64buf_set(&mut live_out, cell, lo)
+                            vec::i64buf_set(&mut live_in, cell, li)
+                            lchg = true
+                        ci = ci + 1
+                bi = bi - 1
+        // Forward definite-availability fixpoint
+        var achg = true
+        while achg:
+            achg = false
+            bi = 0
+            while bi < bc:
+                if vec::i64buf_get(&reach, bi as u64) != 0:
+                    let bid = b0 + bi
+                    let tk = ir::blk_term_kind(&(*m), bid)
+                    var ci: i64 = 0
+                    while ci < ncand:
+                        let cell = (bi * ncand + ci) as u64
+                        var ao: i64 = 0
+                        if vec::i64buf_get(&blk_def, cell) != 0 or vec::i64buf_get(&avail_in, cell) != 0:
+                            ao = 1
+                        if ao != vec::i64buf_get(&avail_out, cell):
+                            vec::i64buf_set(&mut avail_out, cell, ao)
+                            achg = true
+                        if ao == 0:
+                            if tk == ir::term_jmp():
+                                let dst_bi = ir::blk_term_a(&(*m), bid) - b0
+                                if dst_bi > 0 and dst_bi < bc:
+                                    let dcell = (dst_bi * ncand + ci) as u64
+                                    if vec::i64buf_get(&avail_in, dcell) != 0:
+                                        vec::i64buf_set(&mut avail_in, dcell, 0)
+                                        achg = true
+                            elif tk == ir::term_br():
+                                let t_bi = ir::blk_term_b(&(*m), bid) - b0
+                                let e_bi = ir::blk_term_c(&(*m), bid) - b0
+                                if t_bi > 0 and t_bi < bc:
+                                    let dcell = (t_bi * ncand + ci) as u64
+                                    if vec::i64buf_get(&avail_in, dcell) != 0:
+                                        vec::i64buf_set(&mut avail_in, dcell, 0)
+                                        achg = true
+                                if e_bi > 0 and e_bi < bc:
+                                    let dcell = (e_bi * ncand + ci) as u64
+                                    if vec::i64buf_get(&avail_in, dcell) != 0:
+                                        vec::i64buf_set(&mut avail_in, dcell, 0)
+                                        achg = true
+                        ci = ci + 1
+                bi = bi + 1
+
+    // Keep only candidates that are definitely initialized wherever live_in == 1
+    var gm_slots = vec::i64buf_new()
+    var gm_cand_map = vec::i64buf_new()
+    var ci_f: i64 = 0
+    while ci_f < ncand:
+        let slot_i = vec::i64buf_get(&cand_slots, ci_f as u64)
+        var ok_c = true
+        bi = 0
+        while bi < bc:
+            if vec::i64buf_get(&reach, bi as u64) != 0:
+                let cell = (bi * ncand + ci_f) as u64
+                if vec::i64buf_get(&live_in, cell) != 0 and vec::i64buf_get(&avail_in, cell) == 0:
+                    ok_c = false
+                    break
+            bi = bi + 1
+        if ok_c:
+            vec::i64buf_set(&mut gm_idx, slot_i as u64, gm_slots.len as i64)
+            vec::i64buf_push(&mut gm_slots, slot_i)
+            vec::i64buf_push(&mut gm_cand_map, ci_f)
+        else:
+            vec::i64buf_set(&mut gm_idx, slot_i as u64, -1)
+        ci_f = ci_f + 1
+    let ngm = gm_slots.len as i64
+
+    // Allocate pruned block parameters for gm_slots at reachable join blocks (only where live_in == 1!)
     var in_val = vec::i64buf_new()
     var out_val = vec::i64buf_new()
     var is_join = vec::i64buf_new()
@@ -425,7 +594,9 @@ fn promote_slots_mem2reg(m: &mut ir::IrModule, fid: i64):
             vec::i64buf_push(&mut is_join, 0)
         var gi: i64 = 0
         while gi < ngm:
-            if join:
+            let orig_ci = vec::i64buf_get(&gm_cand_map, gi as u64)
+            let is_live = join and vec::i64buf_get(&live_in, (bi * ncand + orig_ci) as u64) != 0
+            if is_live:
                 let slot_i = vec::i64buf_get(&gm_slots, gi as u64)
                 let sty = ir::slot_ty(&(*m), s0 + slot_i)
                 let bpv = ir::append_block_param(&mut (*m), fid, b0 + bi, sty)
@@ -574,15 +745,12 @@ fn promote_slots_mem2reg(m: &mut ir::IrModule, fid: i64):
                         gi = gi + 1
             bi = bi + 1
 
-    // Append edge arguments for every edge targeting a join block
+    // Append pruned edge arguments for every edge targeting a join block
     if ngm > 0:
         bi = 0
         while bi < bc:
             let bid = b0 + bi
             let is_r = vec::i64buf_get(&reach, bi as u64) != 0
-            var src_bi: i64 = 0
-            if is_r:
-                src_bi = bi
             let tk = ir::blk_term_kind(&(*m), bid)
             if tk == ir::term_jmp():
                 let dst_bi = ir::blk_term_a(&(*m), bid) - b0
@@ -595,12 +763,20 @@ fn promote_slots_mem2reg(m: &mut ir::IrModule, fid: i64):
                         let _eav = ir::edge_arg_val(&(*m), old_st + ei)
                         let _idx = ir::add_edge_arg(&mut (*m), _eav)
                         ei = ei + 1
+                    var added_g: i64 = 0
                     gi = 0
                     while gi < ngm:
-                        let ev = resolve_rep(&rep, v0, vec::i64buf_get(&out_val, (src_bi * ngm + gi) as u64))
-                        let _idx = ir::add_edge_arg(&mut (*m), ev)
+                        let dst_bp = vec::i64buf_get(&in_val, (dst_bi * ngm + gi) as u64)
+                        if dst_bp >= 0:
+                            var ev: i64 = dst_bp
+                            if is_r:
+                                let ov = vec::i64buf_get(&out_val, (bi * ngm + gi) as u64)
+                                if ov >= 0:
+                                    ev = resolve_rep(&rep, v0, ov)
+                            let _idx = ir::add_edge_arg(&mut (*m), ev)
+                            added_g = added_g + 1
                         gi = gi + 1
-                    ir::set_blk_term_jmp_args(&mut (*m), bid, new_st, old_cnt + ngm)
+                    ir::set_blk_term_jmp_args(&mut (*m), bid, new_st, old_cnt + added_g)
             elif tk == ir::term_br():
                 let t_bi = ir::blk_term_b(&(*m), bid) - b0
                 let e_bi = ir::blk_term_c(&(*m), bid) - b0
@@ -614,12 +790,20 @@ fn promote_slots_mem2reg(m: &mut ir::IrModule, fid: i64):
                         let _eav = ir::edge_arg_val(&(*m), old_st + ei)
                         let _idx = ir::add_edge_arg(&mut (*m), _eav)
                         ei = ei + 1
+                    var added_t: i64 = 0
                     gi = 0
                     while gi < ngm:
-                        let ev = resolve_rep(&rep, v0, vec::i64buf_get(&out_val, (src_bi * ngm + gi) as u64))
-                        let _idx = ir::add_edge_arg(&mut (*m), ev)
+                        let dst_bp = vec::i64buf_get(&in_val, (t_bi * ngm + gi) as u64)
+                        if dst_bp >= 0:
+                            var ev: i64 = dst_bp
+                            if is_r:
+                                let ov = vec::i64buf_get(&out_val, (bi * ngm + gi) as u64)
+                                if ov >= 0:
+                                    ev = resolve_rep(&rep, v0, ov)
+                            let _idx = ir::add_edge_arg(&mut (*m), ev)
+                            added_t = added_t + 1
                         gi = gi + 1
-                    ir::set_br_then_args(&mut (*m), bxi, new_st, old_cnt + ngm)
+                    ir::set_br_then_args(&mut (*m), bxi, new_st, old_cnt + added_t)
                 if e_bi >= 0 and e_bi < bc and vec::i64buf_get(&is_join, e_bi as u64) != 0:
                     let old_st = ir::br_else_arg_start(&(*m), bxi)
                     let old_cnt = ir::br_else_arg_count(&(*m), bxi)
@@ -629,12 +813,20 @@ fn promote_slots_mem2reg(m: &mut ir::IrModule, fid: i64):
                         let _eav = ir::edge_arg_val(&(*m), old_st + ei)
                         let _idx = ir::add_edge_arg(&mut (*m), _eav)
                         ei = ei + 1
+                    var added_e: i64 = 0
                     gi = 0
                     while gi < ngm:
-                        let ev = resolve_rep(&rep, v0, vec::i64buf_get(&out_val, (src_bi * ngm + gi) as u64))
-                        let _idx = ir::add_edge_arg(&mut (*m), ev)
+                        let dst_bp = vec::i64buf_get(&in_val, (e_bi * ngm + gi) as u64)
+                        if dst_bp >= 0:
+                            var ev: i64 = dst_bp
+                            if is_r:
+                                let ov = vec::i64buf_get(&out_val, (bi * ngm + gi) as u64)
+                                if ov >= 0:
+                                    ev = resolve_rep(&rep, v0, ov)
+                            let _idx = ir::add_edge_arg(&mut (*m), ev)
+                            added_e = added_e + 1
                         gi = gi + 1
-                    ir::set_br_else_args(&mut (*m), bxi, new_st, old_cnt + ngm)
+                    ir::set_br_else_args(&mut (*m), bxi, new_st, old_cnt + added_e)
             bi = bi + 1
 
     apply_replacements(&mut (*m), fid, &rep, v0)
@@ -644,6 +836,14 @@ fn promote_slots_mem2reg(m: &mut ir::IrModule, fid: i64):
     vec::i64buf_free(&mut non_b0_store)
     vec::i64buf_free(&mut load_cnt)
     vec::i64buf_free(&mut gm_idx)
+    vec::i64buf_free(&mut cand_slots)
+    vec::i64buf_free(&mut gm_cand_map)
+    vec::i64buf_free(&mut blk_use)
+    vec::i64buf_free(&mut blk_def)
+    vec::i64buf_free(&mut live_in)
+    vec::i64buf_free(&mut live_out)
+    vec::i64buf_free(&mut avail_in)
+    vec::i64buf_free(&mut avail_out)
     vec::i64buf_free(&mut gm_slots)
     vec::i64buf_free(&mut reach)
     vec::i64buf_free(&mut pred_cnt)
@@ -657,6 +857,55 @@ fn promote_slots_mem2reg(m: &mut ir::IrModule, fid: i64):
     vec::i64buf_free(&mut blk_done)
     vec::i64buf_free(&mut cur_gm)
 
+
+fn eliminate_tail_recursion(m: &mut ir::IrModule, fid: i64):
+    let b0 = ir::fn_blk_start(&(*m), fid)
+    let bc = ir::fn_blk_count(&(*m), fid)
+    if bc <= 0:
+        return
+    // Safety: forbid if any local slot address is taken (could alias across tail calls)
+    var bi: i64 = 0
+    while bi < bc:
+        let bid = b0 + bi
+        let ist = ir::blk_inst_start(&(*m), bid)
+        let icnt = ir::blk_inst_count(&(*m), bid)
+        var ii: i64 = 0
+        while ii < icnt:
+            if ir::inst_op(&(*m), ist + ii) == ir::op_slot_addr():
+                return
+            ii = ii + 1
+        bi = bi + 1
+
+    let bpc = ir::blk_param_count(&(*m), b0)
+    let rty = ir::fn_ret_ty(&(*m), fid)
+    bi = 0
+    while bi < bc:
+        let bid = b0 + bi
+        if ir::blk_term_kind(&(*m), bid) == ir::term_ret():
+            let ist = ir::blk_inst_start(&(*m), bid)
+            let icnt = ir::blk_inst_count(&(*m), bid)
+            var li: i64 = icnt - 1
+            while li >= 0 and ir::inst_op(&(*m), ist + li) == 0:
+                li = li - 1
+            if li >= 0:
+                let liid = ist + li
+                if ir::inst_op(&(*m), liid) == ir::op_call() and ir::inst_a(&(*m), liid) == fid:
+                    let cres = ir::inst_res(&(*m), liid)
+                    let rv = ir::blk_term_a(&(*m), bid)
+                    let ecnt = ir::inst_extra_count(&(*m), liid)
+                    let est = ir::inst_extra_start(&(*m), liid)
+                    let ret_ok = (rty == ir::ty_void() and rv < 0) or (rv >= 0 and rv == cres)
+                    if ecnt == bpc and ret_ok:
+                        let new_st = m.edge_arg_count
+                        var ai: i64 = 0
+                        while ai < ecnt:
+                            let av = ir::call_arg_val(&(*m), est + ai)
+                            let _idx = ir::add_edge_arg(&mut (*m), av)
+                            ai = ai + 1
+                        ir::erase_inst(&mut (*m), liid)
+                        ir::rewrite_term_jmp(&mut (*m), bid, b0, new_st, ecnt)
+        bi = bi + 1
+
 pub fn optimize_func(m: &mut ir::IrModule, fid: i64):
     canonicalize_scalar_slots(&mut (*m), fid)
     promote_slots_mem2reg(&mut (*m), fid)
@@ -665,6 +914,7 @@ pub fn optimize_func(m: &mut ir::IrModule, fid: i64):
     if inline_small_calls(&mut (*m), fid):
         ir::fn_finalize(&mut (*m), fid)
         const_fold_and_dce(&mut (*m), fid)
+    eliminate_tail_recursion(&mut (*m), fid)
 
 // ============================================================
 // Pass 3: Constant Folding, Algebraic Simplification,
@@ -751,22 +1001,76 @@ fn const_fold_and_dce(m: &mut ir::IrModule, fid: i64):
                         vec::i64buf_set(&mut c_val, (res - v0) as u64, _cv_copy)
                     ir::erase_inst(&mut (*m), iid)
                     any_rep = true
+            elif op == ir::op_trunc() or op == ir::op_zext() or op == ir::op_sext():
+                let ra = resolve_rep(&rep, v0, a)
+                if ra >= v0 and ra - v0 < vc and vec::i64buf_get(&is_c, (ra - v0) as u64) != 0:
+                    let av = vec::i64buf_get(&c_val, (ra - v0) as u64)
+                    let sty = ir::val_ty(&(*m), ra)
+                    var out_v: i64 = av
+                    if op == ir::op_trunc():
+                        if ty == ir::ty_i1():
+                            out_v = av & 1
+                        elif ty == ir::ty_u8():
+                            out_v = av & 255
+                        elif ty == ir::ty_i8():
+                            out_v = (av << 56) >> 56
+                        elif ty == ir::ty_u16():
+                            out_v = av & 65535
+                        elif ty == ir::ty_i16():
+                            out_v = (av << 48) >> 48
+                        elif ty == ir::ty_u32():
+                            out_v = av & 4294967295
+                        elif ty == ir::ty_i32():
+                            out_v = (av << 32) >> 32
+                    elif op == ir::op_zext():
+                        if sty == ir::ty_i1():
+                            out_v = av & 1
+                        elif sty == ir::ty_u8():
+                            out_v = av & 255
+                        elif sty == ir::ty_u16():
+                            out_v = av & 65535
+                        elif sty == ir::ty_u32():
+                            out_v = av & 4294967295
+                    else:
+                        if sty == ir::ty_i8():
+                            out_v = (av << 56) >> 56
+                        elif sty == ir::ty_i16():
+                            out_v = (av << 48) >> 48
+                        elif sty == ir::ty_i32():
+                            out_v = (av << 32) >> 32
+                        if ty == ir::ty_u16():
+                            out_v = out_v & 65535
+                        elif ty == ir::ty_u32():
+                            out_v = out_v & 4294967295
+                    ir::set_inst(&mut (*m), iid, ir::op_const_int(), res, ty, out_v, -1)
+                    if res >= v0 and res - v0 < vc:
+                        vec::i64buf_set(&mut is_c, (res - v0) as u64, 1)
+                        vec::i64buf_set(&mut c_val, (res - v0) as u64, out_v)
+                elif op == ir::op_trunc() and res >= v0 and res - v0 < vc and ra >= v0 and ir::val_ty(&(*m), ra) == ty:
+                    vec::i64buf_set(&mut rep, (res - v0) as u64, ra)
+                    ir::erase_inst(&mut (*m), iid)
+                    any_rep = true
             elif op == ir::op_neg() or op == ir::op_log_not():
                 let ra = resolve_rep(&rep, v0, a)
                 if ra >= v0 and ra - v0 < vc and vec::i64buf_get(&is_c, (ra - v0) as u64) != 0:
                     let av = vec::i64buf_get(&c_val, (ra - v0) as u64)
                     var out_v: i64 = 0
+                    var can_fold_u = true
                     if op == ir::op_neg():
-                        out_v = 0 - av
+                        if ty == ir::ty_i64() or ty == ir::ty_u64():
+                            out_v = 0 - av
+                        else:
+                            can_fold_u = false
                     else:
                         if av == 0:
                             out_v = 1
                         else:
                             out_v = 0
-                    ir::set_inst(&mut (*m), iid, ir::op_const_int(), res, ty, out_v, -1)
-                    if res >= v0 and res - v0 < vc:
-                        vec::i64buf_set(&mut is_c, (res - v0) as u64, 1)
-                        vec::i64buf_set(&mut c_val, (res - v0) as u64, out_v)
+                    if can_fold_u:
+                        ir::set_inst(&mut (*m), iid, ir::op_const_int(), res, ty, out_v, -1)
+                        if res >= v0 and res - v0 < vc:
+                            vec::i64buf_set(&mut is_c, (res - v0) as u64, 1)
+                            vec::i64buf_set(&mut c_val, (res - v0) as u64, out_v)
             elif op == ir::op_add() or op == ir::op_sub() or op == ir::op_mul() or op == ir::op_bit_and() or op == ir::op_bit_or() or op == ir::op_bit_xor() or op == ir::op_shl() or op == ir::op_ashr() or op == ir::op_shr() or op == ir::op_sdiv() or op == ir::op_srem() or op == ir::op_udiv() or op == ir::op_urem() or op == ir::op_icmp_eq() or op == ir::op_icmp_ne() or op == ir::op_icmp_slt() or op == ir::op_icmp_sle() or op == ir::op_icmp_sgt() or op == ir::op_icmp_sge():
                 let ra = resolve_rep(&rep, v0, a)
                 let rb = resolve_rep(&rep, v0, b)

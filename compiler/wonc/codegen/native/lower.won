@@ -2227,6 +2227,88 @@ fn lower_expr(m: &mut ir::IrModule, src: *const u8, ar: &ast::AstArena, eid: i64
                     vec::i64buf_push(&mut evaluated, av.vid)
                 ai = ai + 1
             ctx.expected_ext_ret_ty = saved_ert
+            // Direct IR lowering for hot 1-instruction won_rt_* memory intrinsics (zero C call overhead!)
+            if sp_eq(src, fn_off, fn_len, "won_rt_ptr_add") and ast_cnt == 2:
+                let p0 = vec::i64buf_get(&evaluated, 0)
+                let p1 = vec::i64buf_get(&evaluated, 1)
+                if ir::val_ty(&(*m), p0) == ir::ty_ptr() and ir::ty_is_int(ir::val_ty(&(*m), p1)):
+                    vec::i64buf_free(&mut evaluated)
+                    let pv = ir::add_val(&mut (*m), ctx.fid, ir::ty_ptr(), ctx.cur_bb)
+                    let _pa = ir::add_inst(&mut (*m), ir::op_ptr_add(), pv, ir::ty_ptr(), p0, p1, 0, 0)
+                    return ValRef { vid: pv, tag: ir::ty_ptr() }
+            if sp_eq(src, fn_off, fn_len, "won_rt_byte_at") and ast_cnt == 2:
+                let p0 = vec::i64buf_get(&evaluated, 0)
+                let p1 = vec::i64buf_get(&evaluated, 1)
+                if ir::val_ty(&(*m), p0) == ir::ty_ptr() and ir::ty_is_int(ir::val_ty(&(*m), p1)):
+                    vec::i64buf_free(&mut evaluated)
+                    let pv = ir::add_val(&mut (*m), ctx.fid, ir::ty_ptr(), ctx.cur_bb)
+                    let _pa = ir::add_inst(&mut (*m), ir::op_ptr_add(), pv, ir::ty_ptr(), p0, p1, 0, 0)
+                    let bv = ir::add_val(&mut (*m), ctx.fid, ir::ty_u8(), ctx.cur_bb)
+                    let _ld = ir::add_inst(&mut (*m), ir::op_mem_load(), bv, ir::ty_u8(), pv, 0, 0, 0)
+                    if rty == ir::ty_u8():
+                        return ValRef { vid: bv, tag: ir::ty_u8() }
+                    if ir::ty_is_int(rty):
+                        let zv = ir::add_val(&mut (*m), ctx.fid, rty, ctx.cur_bb)
+                        let _z = ir::add_inst(&mut (*m), ir::op_zext(), zv, rty, bv, 0, 0, 0)
+                        return ValRef { vid: zv, tag: rty }
+                    return ValRef { vid: bv, tag: ir::ty_u8() }
+            if sp_eq(src, fn_off, fn_len, "won_rt_set_byte") and ast_cnt == 3:
+                let p0 = vec::i64buf_get(&evaluated, 0)
+                let p1 = vec::i64buf_get(&evaluated, 1)
+                let p2 = vec::i64buf_get(&evaluated, 2)
+                if ir::val_ty(&(*m), p0) == ir::ty_ptr() and ir::ty_is_int(ir::val_ty(&(*m), p1)) and ir::val_ty(&(*m), p2) != ir::ty_void():
+                    vec::i64buf_free(&mut evaluated)
+                    let pv = ir::add_val(&mut (*m), ctx.fid, ir::ty_ptr(), ctx.cur_bb)
+                    let _pa = ir::add_inst(&mut (*m), ir::op_ptr_add(), pv, ir::ty_ptr(), p0, p1, 0, 0)
+                    let _st = ir::add_inst(&mut (*m), ir::op_mem_store(), -1, ir::ty_u8(), pv, p2, 0, 0)
+                    if rty == ir::ty_void():
+                        return ValRef { vid: -1, tag: ir::ty_void() }
+                    let zv = emit_const(&mut (*m), &mut (*ctx), rty, 0)
+                    return ValRef { vid: zv, tag: rty }
+            if sp_eq(src, fn_off, fn_len, "won_rt_load_i64") and ast_cnt == 2:
+                let p0 = vec::i64buf_get(&evaluated, 0)
+                let p1 = vec::i64buf_get(&evaluated, 1)
+                if ir::val_ty(&(*m), p0) == ir::ty_ptr() and ir::ty_is_int(ir::val_ty(&(*m), p1)):
+                    vec::i64buf_free(&mut evaluated)
+                    let it = ir::val_ty(&(*m), p1)
+                    let c3 = emit_const(&mut (*m), &mut (*ctx), it, 3)
+                    let off_v = ir::add_val(&mut (*m), ctx.fid, it, ctx.cur_bb)
+                    let _sh = ir::add_inst(&mut (*m), ir::op_shl(), off_v, it, p1, c3, 0, 0)
+                    let pv = ir::add_val(&mut (*m), ctx.fid, ir::ty_ptr(), ctx.cur_bb)
+                    let _pa = ir::add_inst(&mut (*m), ir::op_ptr_add(), pv, ir::ty_ptr(), p0, off_v, 0, 0)
+                    let lv = ir::add_val(&mut (*m), ctx.fid, ir::ty_i64(), ctx.cur_bb)
+                    let _ld = ir::add_inst(&mut (*m), ir::op_mem_load(), lv, ir::ty_i64(), pv, 0, 0, 0)
+                    if rty == ir::ty_i64():
+                        return ValRef { vid: lv, tag: ir::ty_i64() }
+                    if ir::ty_is_int(rty):
+                        let cv = coerce_val(&mut (*m), &mut (*ctx), lv, rty)
+                        return ValRef { vid: cv, tag: rty }
+                    return ValRef { vid: lv, tag: ir::ty_i64() }
+            if sp_eq(src, fn_off, fn_len, "won_rt_store_i64") and ast_cnt == 3:
+                let p0 = vec::i64buf_get(&evaluated, 0)
+                let p1 = vec::i64buf_get(&evaluated, 1)
+                let p2 = vec::i64buf_get(&evaluated, 2)
+                if ir::val_ty(&(*m), p0) == ir::ty_ptr() and ir::ty_is_int(ir::val_ty(&(*m), p1)) and ir::val_ty(&(*m), p2) != ir::ty_void():
+                    vec::i64buf_free(&mut evaluated)
+                    let it = ir::val_ty(&(*m), p1)
+                    let c3 = emit_const(&mut (*m), &mut (*ctx), it, 3)
+                    let off_v = ir::add_val(&mut (*m), ctx.fid, it, ctx.cur_bb)
+                    let _sh = ir::add_inst(&mut (*m), ir::op_shl(), off_v, it, p1, c3, 0, 0)
+                    let pv = ir::add_val(&mut (*m), ctx.fid, ir::ty_ptr(), ctx.cur_bb)
+                    let _pa = ir::add_inst(&mut (*m), ir::op_ptr_add(), pv, ir::ty_ptr(), p0, off_v, 0, 0)
+                    let _st = ir::add_inst(&mut (*m), ir::op_mem_store(), -1, ir::ty_i64(), pv, p2, 0, 0)
+                    if rty == ir::ty_void():
+                        return ValRef { vid: -1, tag: ir::ty_void() }
+                    let zv = emit_const(&mut (*m), &mut (*ctx), rty, 0)
+                    return ValRef { vid: zv, tag: rty }
+            if sp_eq(src, fn_off, fn_len, "won_rt_ptr_is_null") and ast_cnt == 1:
+                let p0 = vec::i64buf_get(&evaluated, 0)
+                if ir::val_ty(&(*m), p0) == ir::ty_ptr():
+                    vec::i64buf_free(&mut evaluated)
+                    let zp = emit_const(&mut (*m), &mut (*ctx), ir::ty_ptr(), 0)
+                    let cv = ir::add_val(&mut (*m), ctx.fid, ir::ty_i1(), ctx.cur_bb)
+                    let _eq = ir::add_inst(&mut (*m), ir::op_icmp_eq(), cv, ir::ty_i1(), p0, zp, 0, 0)
+                    return ValRef { vid: cv, tag: ir::ty_i1() }
             let ca_st = m.call_arg_count
             var aj: u64 = 0
             while aj < ast_cnt:
@@ -2526,11 +2608,16 @@ fn lower_expr(m: &mut ir::IrModule, src: *const u8, ar: &ast::AstArena, eid: i64
         let sub = lower_expr(&mut (*m), src, ar, ast::node_a(ar, eid), &mut (*ctx))
         if op == lexer::tok_minus():
             let sty = ir::val_ty(&(*m), sub.vid)
-            let r = ir::add_val(&mut (*m), ctx.fid, sty, ctx.cur_bb)
             if ir::ty_is_float(sty):
+                let r = ir::add_val(&mut (*m), ctx.fid, sty, ctx.cur_bb)
                 let _i = ir::add_inst(&mut (*m), ir::op_fneg(), r, sty, sub.vid, 0, 0, 0)
-            else:
-                let _i = ir::add_inst(&mut (*m), ir::op_neg(), r, sty, sub.vid, 0, 0, 0)
+                return ValRef { vid: r, tag: sub.tag }
+            let r = ir::add_val(&mut (*m), ctx.fid, sty, ctx.cur_bb)
+            let _i = ir::add_inst(&mut (*m), ir::op_neg(), r, sty, sub.vid, 0, 0, 0)
+            if sty == ir::ty_i8() or sty == ir::ty_u8() or sty == ir::ty_i16() or sty == ir::ty_u16() or sty == ir::ty_i32() or sty == ir::ty_u32():
+                let w = ir::add_val(&mut (*m), ctx.fid, sty, ctx.cur_bb)
+                let _tr = ir::add_inst(&mut (*m), ir::op_trunc(), w, sty, r, 0, 0, 0)
+                return ValRef { vid: w, tag: sub.tag }
             return ValRef { vid: r, tag: sub.tag }
         if op == lexer::tok_bang() or op == lexer::tok_not():
             let bsub = coerce_val(&mut (*m), &mut (*ctx), sub.vid, ir::ty_i1())
@@ -2565,10 +2652,39 @@ fn lower_expr(m: &mut ir::IrModule, src: *const u8, ar: &ast::AstArena, eid: i64
             ir::blk_begin_insts(&mut (*m), merge_bb)
             return ValRef { vid: merge_param, tag: ir::ty_i1() }
 
-        let lhs0 = lower_expr(&mut (*m), src, ar, ast::node_a(ar, eid), &mut (*ctx))
-        let rhs0 = lower_expr(&mut (*m), src, ar, ast::node_b(ar, eid), &mut (*ctx))
+        let lhs_n = ast::node_a(ar, eid)
+        let rhs_n = ast::node_b(ar, eid)
+        let lhs0 = lower_expr(&mut (*m), src, ar, lhs_n, &mut (*ctx))
+        let rhs0 = lower_expr(&mut (*m), src, ar, rhs_n, &mut (*ctx))
         let is_flt = ir::ty_is_float(lhs0.tag) or ir::ty_is_float(rhs0.tag)
-        let is_uns = (not is_flt) and (ir::ty_is_unsigned(lhs0.tag) or ir::ty_is_unsigned(rhs0.tag))
+        var narrow_ty: i64 = ir::ty_i64()
+        if not is_flt:
+            let lt = lhs0.tag
+            let rt = rhs0.tag
+            let l_is_int = ir::ty_is_int(lt) and lt != ir::ty_i1()
+            let r_is_int = ir::ty_is_int(rt) and rt != ir::ty_i1()
+            if op == lexer::tok_shl() or op == lexer::tok_shr():
+                if l_is_int:
+                    narrow_ty = lt
+            elif lhs_n >= 0 and ast::node_kind(ar, lhs_n) == ast::nk_int() and rhs_n >= 0 and ast::node_kind(ar, rhs_n) != ast::nk_int() and r_is_int:
+                narrow_ty = rt
+            elif rhs_n >= 0 and ast::node_kind(ar, rhs_n) == ast::nk_int() and lhs_n >= 0 and ast::node_kind(ar, lhs_n) != ast::nk_int() and l_is_int:
+                narrow_ty = lt
+            elif l_is_int and r_is_int:
+                if lt == rt:
+                    narrow_ty = lt
+                elif int_bit_width(lt) >= int_bit_width(rt):
+                    narrow_ty = lt
+                else:
+                    narrow_ty = rt
+            elif l_is_int:
+                narrow_ty = lt
+            elif r_is_int:
+                narrow_ty = rt
+        var is_uns = (not is_flt) and ir::ty_is_unsigned(narrow_ty)
+        if not is_flt and op != lexer::tok_shl() and op != lexer::tok_shr():
+            if ir::ty_is_unsigned(lhs0.tag) or ir::ty_is_unsigned(rhs0.tag):
+                is_uns = true
         var work_ty = ir::ty_i64()
         if is_flt:
             work_ty = ir::ty_f64()
@@ -2678,6 +2794,10 @@ fn lower_expr(m: &mut ir::IrModule, src: *const u8, ar: &ast::AstArena, eid: i64
             rty = ir::ty_i1()
         let r = ir::add_val(&mut (*m), ctx.fid, rty, ctx.cur_bb)
         let _i = ir::add_inst(&mut (*m), iop, r, rty, lhs, rhs, 0, 0)
+        if not is_cmp and not is_flt and (narrow_ty == ir::ty_i8() or narrow_ty == ir::ty_u8() or narrow_ty == ir::ty_i16() or narrow_ty == ir::ty_u16() or narrow_ty == ir::ty_i32() or narrow_ty == ir::ty_u32()):
+            let w = ir::add_val(&mut (*m), ctx.fid, narrow_ty, ctx.cur_bb)
+            let _tr = ir::add_inst(&mut (*m), ir::op_trunc(), w, narrow_ty, r, 0, 0, 0)
+            return ValRef { vid: w, tag: narrow_ty }
         return ValRef { vid: r, tag: rty }
 
     if nk == ast::nk_call():

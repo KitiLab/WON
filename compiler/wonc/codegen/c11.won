@@ -652,7 +652,18 @@ fn infer_expr_canon(src: *const u8, ar: &ast::AstArena, prog_id: i64, eid: i64, 
             let o = ctx.mt.pool.len
             mono::pool_append_str(&mut (ctx.mt.pool), "bool")
             return ((o as i64) << 32) | 4
-        return infer_expr_canon(src, ar, prog_id, ast::node_a(ar, eid), &mut (*ctx))
+        let lhs_n = ast::node_a(ar, eid)
+        let rhs_n = ast::node_b(ar, eid)
+        let lc = infer_expr_canon(src, ar, prog_id, lhs_n, &mut (*ctx))
+        if bop == lexer::tok_shl() or bop == lexer::tok_shr():
+            return lc
+        if lhs_n >= 0 and ast::node_kind(ar, lhs_n) == ast::nk_int() and rhs_n >= 0 and ast::node_kind(ar, rhs_n) != ast::nk_int():
+            let rc = infer_expr_canon(src, ar, prog_id, rhs_n, &mut (*ctx))
+            if rc != 0:
+                return rc
+        if lc != 0:
+            return lc
+        return infer_expr_canon(src, ar, prog_id, rhs_n, &mut (*ctx))
     return 0
 
 fn emit_inferred_type(out: &mut vec::ByteBuf, src: *const u8, ar: &ast::AstArena, prog_id: i64, tp: &tir::TirProgram, eid: i64, ctx: &mut EmitCtx):
@@ -1229,6 +1240,77 @@ fn int_span_gt_i64_max(src: *const u8, off: u64, len: u64) -> bool:
         i = i + 1
     return false
 
+fn canon_int_kind(pool: *const u8, c: i64) -> i64:
+    if c == 0:
+        return 0
+    let co = (c >> 32) as u64
+    let cl = (c & 4294967295) as u64
+    var p: *const u8 = pool
+    unsafe:
+        p = won_rt::won_rt_ptr_add(pool as *mut unit, co) as *const u8
+    if cl == 2:
+        if utf8::bytes_equal(p, 2, "i8".as_bytes().as_ptr(), 2):
+            return 1
+        if utf8::bytes_equal(p, 2, "u8".as_bytes().as_ptr(), 2):
+            return 2
+    elif cl == 3:
+        if utf8::bytes_equal(p, 3, "i16".as_bytes().as_ptr(), 3):
+            return 3
+        if utf8::bytes_equal(p, 3, "u16".as_bytes().as_ptr(), 3):
+            return 4
+        if utf8::bytes_equal(p, 3, "i32".as_bytes().as_ptr(), 3):
+            return 5
+        if utf8::bytes_equal(p, 3, "u32".as_bytes().as_ptr(), 3):
+            return 6
+        if utf8::bytes_equal(p, 3, "i64".as_bytes().as_ptr(), 3):
+            return 7
+        if utf8::bytes_equal(p, 3, "u64".as_bytes().as_ptr(), 3):
+            return 8
+    return 0
+
+fn canon_is_float_kind(pool: *const u8, c: i64) -> bool:
+    if c == 0:
+        return false
+    let co = (c >> 32) as u64
+    let cl = (c & 4294967295) as u64
+    var p: *const u8 = pool
+    unsafe:
+        p = won_rt::won_rt_ptr_add(pool as *mut unit, co) as *const u8
+    if cl == 3:
+        if utf8::bytes_equal(p, 3, "f32".as_bytes().as_ptr(), 3):
+            return true
+        if utf8::bytes_equal(p, 3, "f64".as_bytes().as_ptr(), 3):
+            return true
+    return false
+
+fn emit_int_c_ty(out: &mut vec::ByteBuf, k: i64):
+    if k == 1:
+        emit_str(&mut (*out), "int8_t")
+    elif k == 2:
+        emit_str(&mut (*out), "uint8_t")
+    elif k == 3:
+        emit_str(&mut (*out), "int16_t")
+    elif k == 4:
+        emit_str(&mut (*out), "uint16_t")
+    elif k == 5:
+        emit_str(&mut (*out), "int32_t")
+    elif k == 6:
+        emit_str(&mut (*out), "uint32_t")
+    elif k == 7:
+        emit_str(&mut (*out), "int64_t")
+    elif k == 8:
+        emit_str(&mut (*out), "uint64_t")
+
+fn emit_int_unsigned_c_ty(out: &mut vec::ByteBuf, k: i64):
+    if k == 1 or k == 2:
+        emit_str(&mut (*out), "uint8_t")
+    elif k == 3 or k == 4:
+        emit_str(&mut (*out), "uint16_t")
+    elif k == 5 or k == 6:
+        emit_str(&mut (*out), "uint32_t")
+    elif k == 7 or k == 8:
+        emit_str(&mut (*out), "uint64_t")
+
 fn emit_expr(out: &mut vec::ByteBuf, src: *const u8, ar: &ast::AstArena, prog_id: i64, eid: i64, ret_ty: i64, ptr_vars: &hashmap::HashMapI64, ctx: &mut EmitCtx):
     if eid < 0:
         emit_str(&mut (*out), "0")
@@ -1295,7 +1377,21 @@ fn emit_expr(out: &mut vec::ByteBuf, src: *const u8, ar: &ast::AstArena, prog_id
         return
     if nk == ast::nk_unary():
         let op = ast::node_flags(ar, eid)
+        let inner_n = ast::node_a(ar, eid)
         if op == lexer::tok_minus():
+            let ic = infer_expr_canon(src, ar, prog_id, inner_n, &mut (*ctx))
+            var ik: i64 = 0
+            unsafe:
+                ik = canon_int_kind(ctx.mt.pool.ptr as *const u8, ic)
+            if ik >= 1 and ik <= 8:
+                emit_str(&mut (*out), "((")
+                emit_int_c_ty(&mut (*out), ik)
+                emit_str(&mut (*out), ")(0u - (")
+                emit_int_unsigned_c_ty(&mut (*out), ik)
+                emit_str(&mut (*out), ")(")
+                emit_expr(&mut (*out), src, ar, prog_id, inner_n, ret_ty, ptr_vars, &mut (*ctx))
+                emit_str(&mut (*out), ")))")
+                return
             emit_str(&mut (*out), "(-")
         elif op == lexer::tok_bang() or op == lexer::tok_not():
             emit_str(&mut (*out), "((bool)!")
@@ -1303,7 +1399,7 @@ fn emit_expr(out: &mut vec::ByteBuf, src: *const u8, ar: &ast::AstArena, prog_id
             emit_str(&mut (*out), "(*")
         else:
             emit_str(&mut (*out), "(")
-        emit_expr(&mut (*out), src, ar, prog_id, ast::node_a(ar, eid), ret_ty, ptr_vars, &mut (*ctx))
+        emit_expr(&mut (*out), src, ar, prog_id, inner_n, ret_ty, ptr_vars, &mut (*ctx))
         emit_str(&mut (*out), ")")
         return
     if nk == ast::nk_borrow():
@@ -1320,8 +1416,74 @@ fn emit_expr(out: &mut vec::ByteBuf, src: *const u8, ar: &ast::AstArena, prog_id
         return
     if nk == ast::nk_binary():
         let bop = ast::node_flags(ar, eid)
+        let lhs_n = ast::node_a(ar, eid)
+        let rhs_n = ast::node_b(ar, eid)
+        let is_wrap_op = bop == lexer::tok_plus() or bop == lexer::tok_minus() or bop == lexer::tok_star() or bop == lexer::tok_slash() or bop == lexer::tok_percent() or bop == lexer::tok_amp() or bop == lexer::tok_pipe() or bop == lexer::tok_caret() or bop == lexer::tok_shl() or bop == lexer::tok_shr()
+        var op_k: i64 = 0
+        if is_wrap_op:
+            let lc = infer_expr_canon(src, ar, prog_id, lhs_n, &mut (*ctx))
+            let rc = infer_expr_canon(src, ar, prog_id, rhs_n, &mut (*ctx))
+            var l_flt = false
+            var r_flt = false
+            var lk: i64 = 0
+            var rk: i64 = 0
+            unsafe:
+                l_flt = canon_is_float_kind(ctx.mt.pool.ptr as *const u8, lc)
+                r_flt = canon_is_float_kind(ctx.mt.pool.ptr as *const u8, rc)
+                lk = canon_int_kind(ctx.mt.pool.ptr as *const u8, lc)
+                rk = canon_int_kind(ctx.mt.pool.ptr as *const u8, rc)
+            if not l_flt and not r_flt:
+                if bop == lexer::tok_shl() or bop == lexer::tok_shr():
+                    op_k = lk
+                elif lhs_n >= 0 and ast::node_kind(ar, lhs_n) == ast::nk_int() and rhs_n >= 0 and ast::node_kind(ar, rhs_n) != ast::nk_int() and rk > 0:
+                    op_k = rk
+                elif lk > 0:
+                    op_k = lk
+                elif lc == 0 and rk > 0:
+                    op_k = rk
+        if op_k >= 1 and op_k <= 8:
+            let use_uns = bop == lexer::tok_plus() or bop == lexer::tok_minus() or bop == lexer::tok_star() or bop == lexer::tok_shl()
+            emit_str(&mut (*out), "((")
+            emit_int_c_ty(&mut (*out), op_k)
+            emit_str(&mut (*out), ")((")
+            if use_uns:
+                emit_int_unsigned_c_ty(&mut (*out), op_k)
+            else:
+                emit_int_c_ty(&mut (*out), op_k)
+            emit_str(&mut (*out), ")(")
+            emit_expr(&mut (*out), src, ar, prog_id, lhs_n, ret_ty, ptr_vars, &mut (*ctx))
+            emit_str(&mut (*out), ")")
+            if bop == lexer::tok_plus():
+                emit_str(&mut (*out), " + ")
+            elif bop == lexer::tok_minus():
+                emit_str(&mut (*out), " - ")
+            elif bop == lexer::tok_star():
+                emit_str(&mut (*out), " * ")
+            elif bop == lexer::tok_slash():
+                emit_str(&mut (*out), " / ")
+            elif bop == lexer::tok_percent():
+                emit_str(&mut (*out), " % ")
+            elif bop == lexer::tok_amp():
+                emit_str(&mut (*out), " & ")
+            elif bop == lexer::tok_pipe():
+                emit_str(&mut (*out), " | ")
+            elif bop == lexer::tok_caret():
+                emit_str(&mut (*out), " ^ ")
+            elif bop == lexer::tok_shl():
+                emit_str(&mut (*out), " << ")
+            else:
+                emit_str(&mut (*out), " >> ")
+            emit_str(&mut (*out), "(")
+            if use_uns:
+                emit_int_unsigned_c_ty(&mut (*out), op_k)
+            else:
+                emit_int_c_ty(&mut (*out), op_k)
+            emit_str(&mut (*out), ")(")
+            emit_expr(&mut (*out), src, ar, prog_id, rhs_n, ret_ty, ptr_vars, &mut (*ctx))
+            emit_str(&mut (*out), ")))")
+            return
         emit_str(&mut (*out), "(")
-        emit_expr(&mut (*out), src, ar, prog_id, ast::node_a(ar, eid), ret_ty, ptr_vars, &mut (*ctx))
+        emit_expr(&mut (*out), src, ar, prog_id, lhs_n, ret_ty, ptr_vars, &mut (*ctx))
         if bop == lexer::tok_plus():
             emit_str(&mut (*out), " + ")
         elif bop == lexer::tok_minus():
@@ -1360,7 +1522,7 @@ fn emit_expr(out: &mut vec::ByteBuf, src: *const u8, ar: &ast::AstArena, prog_id
             emit_str(&mut (*out), " >> ")
         else:
             emit_str(&mut (*out), " + ")
-        emit_expr(&mut (*out), src, ar, prog_id, ast::node_b(ar, eid), ret_ty, ptr_vars, &mut (*ctx))
+        emit_expr(&mut (*out), src, ar, prog_id, rhs_n, ret_ty, ptr_vars, &mut (*ctx))
         emit_str(&mut (*out), ")")
         return
     if nk == ast::nk_field_access():
