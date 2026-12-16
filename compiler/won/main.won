@@ -108,11 +108,11 @@ fn resolve_wonc() -> string::String:
     return string::string_from("wonc")
 
 fn print_usage():
-    println("won 2.6.0-native — Unified WON Toolchain (zero Python/Go runtime)")
+    println("won 3.3.0-native — Unified WON Toolchain (zero Python/Go runtime)")
     println("Usage: won <command> [options]")
     println("Commands:")
     println("  version | doctor | new | check | build | run | test | fmt")
-    println("  add | audit-caps | audit-deps | explain | fix | query | inspect | context | agent-rules | rpc | lsp | profile")
+    println("  add | bridge | audit-caps | audit-deps | explain | fix | query | inspect | context | agent-rules | rpc | lsp | profile")
     return
 
 fn has_flag(argc: i32, flag: &str) -> bool:
@@ -128,7 +128,7 @@ fn cmd_version(argc: i32) -> i64:
     if has_flag(argc, "--format=json"):
         println("{\"schema_version\":\"won.cli/v1\",\"command\":\"version\",\"status\":\"ok\",\"won_version\":\"2.6.0-native\",\"compiler_version\":\"1.0.0-selfhosted\",\"runtime\":\"native-won\",\"python_dependency\":false,\"go_dependency\":false}")
     else:
-        println("won 2.6.0-native (compiler 1.0.0-selfhosted, zero Python/Go runtime)")
+        println("won 3.3.0-native (compiler 1.0.0-selfhosted, zero Python/Go runtime)")
     return 0
 
 fn cmd_doctor(argc: i32) -> i64:
@@ -1972,7 +1972,7 @@ fn cmd_lsp() -> i64:
             string::string_push_byte(&mut r, 123 as u8)
             string::string_push_str(&mut r, "\"jsonrpc\":\"2.0\",\"id\":")
             string::string_push_i64(&mut r, id_num)
-            string::string_push_str(&mut r, ",\"result\":{\"capabilities\":{\"textDocumentSync\":1,\"documentSymbolProvider\":true,\"hoverProvider\":true,\"definitionProvider\":true,\"completionProvider\":{\"triggerCharacters\":[\".\",\":\"]},\"codeActionProvider\":true},\"serverInfo\":{\"name\":\"won-lsp-native\",\"version\":\"3.2.0\"}}")
+            string::string_push_str(&mut r, ",\"result\":{\"capabilities\":{\"textDocumentSync\":1,\"documentSymbolProvider\":true,\"hoverProvider\":true,\"definitionProvider\":true,\"completionProvider\":{\"triggerCharacters\":[\".\",\":\"]},\"codeActionProvider\":true},\"serverInfo\":{\"name\":\"won-lsp-native\",\"version\":\"3.3.0\"}}")
             string::string_push_byte(&mut r, 125 as u8)
             lsp_send(r.as_str())
         elif string::string_eq_str(&method, "textDocument/didOpen") or string::string_eq_str(&method, "textDocument/didChange"):
@@ -2022,6 +2022,78 @@ fn cmd_lsp() -> i64:
         elif string::string_eq_str(&method, "exit"):
             break
     return 0
+fn cmd_bridge(argc: i32) -> i64:
+    if argc < 4:
+        println("Usage: won bridge <rust|py|cpp> <name_or_header> [version]")
+        return 1
+    let kind = arg_str(2)
+    let target = arg_str(3)
+    if string::string_eq_str(&kind, "rust"):
+        if not is_valid_pkg_name(&target):
+            println(f"won bridge error: invalid crate name '{target.as_str()}'")
+            return 1
+        var ver = string::string_from("*")
+        if argc >= 5:
+            ver = arg_str(4)
+        var dir = string::string_from("bridge_rust_")
+        string::string_push_str(&mut dir, target.as_str())
+        var src_dir = string::string_from(dir.as_str())
+        string::string_push_str(&mut src_dir, "/src")
+        let _m1 = fs::mkdir_all(src_dir.as_str())
+
+        var cargo_path = string::string_from(dir.as_str())
+        string::string_push_str(&mut cargo_path, "/Cargo.toml")
+        var cargo = string::string_from("[package]\nname = \"won_bridge_")
+        string::string_push_str(&mut cargo, target.as_str())
+        string::string_push_str(&mut cargo, "\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[lib]\ncrate-type = [\"staticlib\"]\n\n[dependencies]\n")
+        string::string_push_str(&mut cargo, target.as_str())
+        string::string_push_str(&mut cargo, " = \"")
+        string::string_push_str(&mut cargo, ver.as_str())
+        string::string_push_str(&mut cargo, "\"\n")
+        let _w1 = fs::write_string(cargo_path.as_str(), cargo.as_str())
+
+        var rs_path = string::string_from(src_dir.as_str())
+        string::string_push_str(&mut rs_path, "/lib.rs")
+        var rs = string::string_from("#[no_mangle]\npub extern \"C\" fn won_rust_")
+        string::string_push_str(&mut rs, target.as_str())
+        string::string_push_str(&mut rs, "_ready() -> i64 {\n    1\n}\n")
+        let _w2 = fs::write_string(rs_path.as_str(), rs.as_str())
+
+        var won_path = string::string_from(target.as_str())
+        string::string_push_str(&mut won_path, "_bridge.won")
+        var wf = string::string_from("// Auto-generated Rust Crate Bridge for `")
+        string::string_push_str(&mut wf, target.as_str())
+        string::string_push_str(&mut wf, "`\nextern \"C\":\n    fn won_rust_")
+        string::string_push_str(&mut wf, target.as_str())
+        string::string_push_str(&mut wf, "_ready() -> i64\n\npub fn is_ready() -> bool:\n    var ok: i64 = 0\n    unsafe:\n        ok = won_rust_")
+        string::string_push_str(&mut wf, target.as_str())
+        string::string_push_str(&mut wf, "_ready()\n    return ok == 1\n")
+        let _w3 = fs::write_string(won_path.as_str(), wf.as_str())
+        println(f"won bridge rust: generated {cargo_path.as_str()}, {rs_path.as_str()}, and {won_path.as_str()}")
+        return 0
+    if string::string_eq_str(&kind, "py"):
+        if not is_valid_pkg_name(&target):
+            println(f"won bridge error: invalid python module name '{target.as_str()}'")
+            return 1
+        var won_path = string::string_from(target.as_str())
+        string::string_push_str(&mut won_path, "_py.won")
+        var wf = string::string_from("import std::python::cpython\n\npub fn available() -> bool:\n    if not cpython::init():\n        return false\n    return cpython::has_module(\"")
+        string::string_push_str(&mut wf, target.as_str())
+        string::string_push_str(&mut wf, "\")\n")
+        let _w = fs::write_string(won_path.as_str(), wf.as_str())
+        println(f"won bridge py: generated {won_path.as_str()}")
+        return 0
+    if string::string_eq_str(&kind, "cpp"):
+        var won_path = string::string_from("cpp_bridge.won")
+        var wf = string::string_from("#import <")
+        string::string_push_str(&mut wf, target.as_str())
+        string::string_push_str(&mut wf, ">\n\n// Link with: wonc build --release -I. app.won\n")
+        let _w = fs::write_string(won_path.as_str(), wf.as_str())
+        println(f"won bridge cpp: generated {won_path.as_str()} for <{target.as_str()}>")
+        return 0
+    println("won bridge error: expected <rust|py|cpp>")
+    return 1
+
 fn main() -> i64:
     let argc = env::env_argc()
     if argc < 2:
@@ -2062,6 +2134,8 @@ fn main() -> i64:
         return cmd_audit_deps(argc)
     if string::string_eq_str(&cmd, "add"):
         return cmd_add(argc)
+    if string::string_eq_str(&cmd, "bridge"):
+        return cmd_bridge(argc)
     if string::string_eq_str(&cmd, "publish"):
         return cmd_publish(argc)
     if string::string_eq_str(&cmd, "update"):

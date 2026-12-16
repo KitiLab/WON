@@ -6,7 +6,7 @@
 
 **Pythonic clarity. C11-class native speed. Zero garbage collector. Zero GIL. 100% self-hosted.**
 
-[![Version](https://img.shields.io/badge/version-v3.2.0-51B57F?style=for-the-badge)](VERSION)
+[![Version](https://img.shields.io/badge/version-v3.3.0-51B57F?style=for-the-badge)](VERSION)
 [![Edition](https://img.shields.io/badge/edition-2026-0A0F0D?style=for-the-badge)](docs/phase-5/v1.0-stability-guarantee.md)
 [![Default Backend](https://img.shields.io/badge/backend-C11%20(Default)-10B981?style=for-the-badge)](docs/compiler-architecture.md)
 [![Bootstrap](https://img.shields.io/badge/bootstrap-100%25%20Go--Free%20Seed-3A9464?style=for-the-badge)](docs/self-hosting/GO-RETIREMENT-RECORD.md)
@@ -24,14 +24,14 @@
 
 WON is a **100% self-hosted, natively compiled systems programming language** designed for engineers and AI coding agents who want indentation-based Pythonic ergonomics with C-class native performance, compile-time ownership checks, and sub-second builds.
 
-| Area | What WON Delivers Today (`v3.2.0`) |
+| Area | What WON Delivers Today (`v3.3.0`) |
 |---|---|
 | **Portable C11 Native Core** | Self-hosted `.won -> TIR -> C11` compiler (`compiler/wonc/`) emits `restrict`-annotated C11 compiled by `clang` or `gcc` into **14.5 KB** stripped binaries with **0.44 ms** startup and zero GC pauses. |
 | **Ownership & NLL Checking** | Affine moves, backward-CFG fixed-point NLL borrow checking (`WON-MEM-001`..`006`), call-move disarm (`__won_move`), deterministic LHS drop-before-overwrite, exhaustive payload-enum `match`, and trait-bounded generics (`WON-TRT-003`). |
 | **100% Self-Hosted (Go Retired)** | Cold-bootstraps in ~15 seconds from a single plain-text C11 seed ([`bootstrap/seed/wonc.won.c`](bootstrap/seed/wonc.won.c)) with zero checked-in binaries; Stage 2 and Stage 3 converge bit-for-bit. |
 | **Zero-GIL Concurrency & SIMD** | Structured `pthread` `Scope`, `AtomicI64`, `Mutex[T].with_lock`, bounded `ChanI64`, lock-free `SpscI64` (**0 TSan data races**), plus AVX2/NEON SIMD tensor kernels (`dot_f64`, `dot_f32`, `cosine_sim_f64`, `axpy_f64`, 32×32 tiled `matmul_f64`). |
 | **In-Process Embedded Python** | Embed CPython directly inside native WON binaries (`std::python::cpython`) with direct `PyMemoryView` buffer sharing (zero-IPC in-process mutation) and C-ABI export adapters for Apache Arrow (`std::python::arrow`) and DLPack (`std::python::dlpack`). |
-| **Native AI-Ready Toolchain** | Zero-Python native `won` CLI (`compiler/won/main.won`) with structured JSON diagnostics, `won query`, `won fix`, `won explain`, sparse package registry (`won publish` / `won add` / `won update`), `won lsp`, and VS Code extension (`editors/vscode/`). |
+| **Native AI-Ready Toolchain** | Zero-Python native `won` CLI (`compiler/won/main.won`) with structured JSON diagnostics, `won query`, `won fix`, `won explain`, sparse package registry (`won publish` / `won add` / `won update`, `won bridge` (Rust/Python/C++ FFI scaffolding)), `won lsp`, and VS Code extension (`editors/vscode/`). |
 | **Security & Process Hardening** | Static capability audit (`WON-CAP-001` / `WON-SEC-001`), `--hardened` compiler flags, overflow-checked C runtime (`won_rt.h`), and OS process hardening (`std::security::sandbox`: `PR_SET_NO_NEW_PRIVS`, `RLIMIT_CORE=0`, `umask`). |
 
 ## Quickstart
@@ -73,7 +73,7 @@ fn area(s: Shape) -> i64:
 
 fn main() -> i32:
     let res: Option[i64] = Option::Some(area(Shape::Rect(6, 7)))
-    println(f"Hello from WON v3.2! area={res.unwrap()}")
+    println(f"Hello from WON v3.3! area={res.unwrap()}")
     return 0
 ```
 
@@ -109,7 +109,7 @@ WON separates its production C11 backend from its experimental direct-IR backend
 Measured on `Linux x86_64` (15-trial median, equal `-O3` + symbol stripping across all compiled languages, pure-WON `Vec[i64]` & `HashMap[i64, i64]` loops with zero C-intrinsic shortcuts). The harness supports 7 languages (Zig and Go are optional and report `NOT INSTALLED` when absent on the host). Reproducible via `python3 benchmarks/v1_5_suite/run_benchmarks.py --wonc ./dist/bin/wonc --trials 15`.
 
 <p align="center">
-  <img src="docs/assets/won-benchmarks.svg" alt="WON v3.2.0 Fair Benchmarks - WON vs C vs C++ vs Rust vs Python" width="100%" />
+  <img src="docs/assets/won-benchmarks.svg" alt="WON v3.3.0 Fair Benchmarks - WON vs C vs C++ vs Rust vs Python" width="100%" />
 </p>
 
 | Language | `fib_30` (ms) | `fnv1a_5m` (ms) | `array_sum_2m` (ms) | `hashmap_100k` (ms) | Startup (ms) | Compile (ms) | Binary (B) |
@@ -160,6 +160,7 @@ fn main() -> i32:
 | Module | Capabilities |
 |---|---|
 | `std::core` | `memory` (allocator primitives), `math` (`min`, `max`, `clamp`, `abs`, `gcd`, `pow`, `popcount`) |
+| `std::gpu` | `gpu` (CUDA-free portable compute: Apple Metal MSL & Vulkan/WebGPU WGSL kernel emission + `vec_add_f32`, `saxpy_f32`, `relu_f32`, `matmul_f32`) |
 | `std::math` | `tensor` (AVX2/NEON SIMD `dot_f64`, `dot_f32`, `cosine_sim_f64`, `axpy_f64`, 32×32 tiled `matmul_f64`, `bf16`/`f16`) |
 | `std::mem` | `arena` (O(1) bump allocator `Arena`, `arena_alloc`, `arena_reset`) |
 | `std::crypto` | `sha256` (pure-WON FIPS 180-4 SHA-256 `sha256_hex`, `sha256_str`) |

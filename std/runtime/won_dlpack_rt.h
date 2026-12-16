@@ -8,11 +8,17 @@
 #include <string.h>
 
 /*
- * WON v2.4 DLPack v1.0 Zero-Copy Tensor ABI Runtime (std/runtime/won_dlpack_rt.h)
+ * WON v3.3 DLPack v1.0 Zero-Copy Tensor ABI Runtime (std/runtime/won_dlpack_rt.h)
+ * Supports both DLManagedTensor (v0.8 compat) and DLManagedTensorVersioned (v1.0).
  */
 
 typedef struct {
-    int32_t device_type; /* 1 = kDLCPU */
+    uint32_t major;
+    uint32_t minor;
+} won_dl_pack_version_t;
+
+typedef struct {
+    int32_t device_type; /* 1 = kDLCPU, 8 = kDLMetal, 7 = kDLVulkan */
     int32_t device_id;
 } won_dl_device_t;
 
@@ -38,8 +44,16 @@ typedef struct won_dl_managed_tensor_s {
     void (*deleter)(struct won_dl_managed_tensor_s *self);
 } won_dl_managed_tensor_t;
 
+typedef struct won_dl_managed_tensor_versioned_s {
+    won_dl_pack_version_t version;
+    void *manager_ctx;
+    void (*deleter)(struct won_dl_managed_tensor_versioned_s *self);
+    uint64_t flags;
+    won_dl_tensor_t dl_tensor;
+} won_dl_managed_tensor_versioned_t;
+
 typedef struct {
-    void *owned_buf;
+    void *owned_buf; /* NULL for zero-copy borrowed views */
     int64_t shape[2];
     int64_t strides[2];
 } won_dl_ctx_t;
@@ -48,7 +62,17 @@ static inline void won_dl_default_deleter(won_dl_managed_tensor_t *self) {
     if (!self) return;
     won_dl_ctx_t *ctx = (won_dl_ctx_t *)self->manager_ctx;
     if (ctx) {
-        free(ctx->owned_buf);
+        if (ctx->owned_buf) free(ctx->owned_buf);
+        free(ctx);
+    }
+    free(self);
+}
+
+static inline void won_dl_versioned_deleter(won_dl_managed_tensor_versioned_t *self) {
+    if (!self) return;
+    won_dl_ctx_t *ctx = (won_dl_ctx_t *)self->manager_ctx;
+    if (ctx) {
+        if (ctx->owned_buf) free(ctx->owned_buf);
         free(ctx);
     }
     free(self);
@@ -96,6 +120,38 @@ static inline void *won_dlpack_export_1d(const void *src_data, uint64_t len, uin
     return (void *)mt;
 }
 
+/* True zero-copy DLPack v1.0 view export (wraps caller pointer with zero malloc/memcpy) */
+static inline void *won_dlpack_export_1d_view_v1(void *data_ptr, uint64_t len, uint8_t dtype_code, uint8_t bits) {
+    if (!data_ptr || bits == 0 || (bits % 8) != 0) return NULL;
+    won_dl_managed_tensor_versioned_t *mt =
+        (won_dl_managed_tensor_versioned_t *)calloc(1, sizeof(won_dl_managed_tensor_versioned_t));
+    won_dl_ctx_t *ctx = (won_dl_ctx_t *)calloc(1, sizeof(won_dl_ctx_t));
+    if (!mt || !ctx) {
+        free(mt);
+        free(ctx);
+        return NULL;
+    }
+    ctx->owned_buf = NULL; /* Borrowed zero-copy view */
+    ctx->shape[0] = (int64_t)len;
+    ctx->strides[0] = 1;
+    mt->version.major = 1;
+    mt->version.minor = 0;
+    mt->flags = 0;
+    mt->dl_tensor.data = data_ptr;
+    mt->dl_tensor.device.device_type = 1; /* kDLCPU */
+    mt->dl_tensor.device.device_id = 0;
+    mt->dl_tensor.ndim = 1;
+    mt->dl_tensor.dtype.code = dtype_code;
+    mt->dl_tensor.dtype.bits = bits;
+    mt->dl_tensor.dtype.lanes = 1;
+    mt->dl_tensor.shape = ctx->shape;
+    mt->dl_tensor.strides = ctx->strides;
+    mt->dl_tensor.byte_offset = 0;
+    mt->manager_ctx = ctx;
+    mt->deleter = won_dl_versioned_deleter;
+    return (void *)mt;
+}
+
 static inline int64_t won_dlpack_shape0(void *mt_ptr) {
     if (!mt_ptr) return 0;
     won_dl_managed_tensor_t *mt = (won_dl_managed_tensor_t *)mt_ptr;
@@ -118,12 +174,47 @@ static inline void *won_dlpack_data_ptr(void *mt_ptr) {
     return ((won_dl_managed_tensor_t *)mt_ptr)->dl_tensor.data;
 }
 
+static inline int32_t won_dlpack_v1_major(void *mt_ptr) {
+    if (!mt_ptr) return 0;
+    return (int32_t)((won_dl_managed_tensor_versioned_t *)mt_ptr)->version.major;
+}
+
+static inline int64_t won_dlpack_v1_shape0(void *mt_ptr) {
+    if (!mt_ptr) return 0;
+    won_dl_managed_tensor_versioned_t *mt = (won_dl_managed_tensor_versioned_t *)mt_ptr;
+    if (!mt->dl_tensor.shape || mt->dl_tensor.ndim < 1) return 0;
+    return mt->dl_tensor.shape[0];
+}
+
+static inline void *won_dlpack_v1_data_ptr(void *mt_ptr) {
+    if (!mt_ptr) return NULL;
+    return ((won_dl_managed_tensor_versioned_t *)mt_ptr)->dl_tensor.data;
+}
+
 static inline void won_dlpack_release(void *mt_ptr) {
     if (!mt_ptr) return;
     won_dl_managed_tensor_t *mt = (won_dl_managed_tensor_t *)mt_ptr;
-    void (*del)(won_dl_managed_tensor_t *) = mt->deleter;
-    mt->deleter = NULL;
-    if (del) del(mt);
+    if (mt->deleter) mt->deleter(mt);
 }
 
+static inline void won_dlpack_v1_release(void *mt_ptr) {
+    if (!mt_ptr) return;
+    won_dl_managed_tensor_versioned_t *mt = (won_dl_managed_tensor_versioned_t *)mt_ptr;
+    if (mt->deleter) mt->deleter(mt);
+}
+
+
+#define won_dlpack_rt__won_dl_default_deleter won_dl_default_deleter
+#define won_dlpack_rt__won_dl_versioned_deleter won_dl_versioned_deleter
+#define won_dlpack_rt__won_dlpack_export_1d won_dlpack_export_1d
+#define won_dlpack_rt__won_dlpack_export_1d_view_v1 won_dlpack_export_1d_view_v1
+#define won_dlpack_rt__won_dlpack_shape0 won_dlpack_shape0
+#define won_dlpack_rt__won_dlpack_dtype_code won_dlpack_dtype_code
+#define won_dlpack_rt__won_dlpack_dtype_bits won_dlpack_dtype_bits
+#define won_dlpack_rt__won_dlpack_data_ptr won_dlpack_data_ptr
+#define won_dlpack_rt__won_dlpack_v1_major won_dlpack_v1_major
+#define won_dlpack_rt__won_dlpack_v1_shape0 won_dlpack_v1_shape0
+#define won_dlpack_rt__won_dlpack_v1_data_ptr won_dlpack_v1_data_ptr
+#define won_dlpack_rt__won_dlpack_release won_dlpack_release
+#define won_dlpack_rt__won_dlpack_v1_release won_dlpack_v1_release
 #endif

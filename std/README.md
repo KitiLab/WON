@@ -1,10 +1,11 @@
-# WON v2.4 Standard Library (`std/`)
+# WON v3.3.0 Standard Library (`std/`)
 
-- **Status**: `IMPLEMENTED` (`v2.4.0-selfhosted`, Edition `2026`, Go-Free Self-Hosted)
+- **Status**: `IMPLEMENTED` (`v3.3.0-selfhosted`, Edition `2026`, Go-Free Self-Hosted)
 
 ## Modules
 
 - `std/core/`: `memory.won` (low-level allocation/memory helpers), `math.won` (integer min/max/clamp/abs/gcd/pow/popcount)
+- `std/gpu/`: `gpu.won` (CUDA-free portable GPU compute: Apple Metal MSL & Vulkan/WebGPU WGSL shader emission + `vec_add_f32`, `saxpy_f32`, `relu_f32`, tiled `matmul_f32`)
 - `std/math/`: `tensor.won` (IEEE-754 `bf16`/`f16` conversions `f32_to_bf16`/`bf16_to_f32`/`f32_to_f16`/`f16_to_f32`, `dot_f64`, `cosine_sim_f64`, `dot_f32`, `axpy_f64`, `matmul_f64` (AVX2/NEON SIMD)`)
 - `std/mem/`: `arena.won` (O(1) nanosecond bump arena allocator `Arena`, `arena_alloc`, `arena_reset`)
 - `std/crypto/`: `sha256.won` (pure-WON FIPS 180-4 SHA-256 `sha256_hex`, `sha256_str`)

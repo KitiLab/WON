@@ -118,6 +118,45 @@ static inline void *won_arrow_export_i64(const int64_t *src_ptr, int64_t len) {
     return (void *)b;
 }
 
+static inline void *won_arrow_export_i64_view(const int64_t *borrowed_ptr, int64_t len) {
+    if (!borrowed_ptr || len < 0) return NULL;
+    WonArrowBatch *b = (WonArrowBatch *)calloc(1, sizeof(WonArrowBatch));
+    if (!b) return NULL;
+    b->owned_data = NULL; /* True zero-copy view: caller owns backing buffer */
+    atomic_init(&b->refcount, 2);
+    b->buf_ptrs[0] = NULL;
+    b->buf_ptrs[1] = (const void *)borrowed_ptr;
+    b->len = len;
+
+    b->schema.format = "l";
+    b->schema.name = "won_i64_col";
+    b->schema.metadata = NULL;
+    b->schema.flags = 0;
+    b->schema.n_children = 0;
+    b->schema.children = NULL;
+    b->schema.dictionary = NULL;
+    b->schema.release = won_arrow_schema_release;
+    b->schema.private_data = b;
+
+    b->array.length = len;
+    b->array.null_count = 0;
+    b->array.offset = 0;
+    b->array.n_buffers = 2;
+    b->array.n_children = 0;
+    b->array.buffers = b->buf_ptrs;
+    b->array.children = NULL;
+    b->array.dictionary = NULL;
+    b->array.release = won_arrow_array_release;
+    b->array.private_data = b;
+    return (void *)b;
+}
+
+static inline int64_t won_arrow_batch_data_addr(const void *handle) {
+    if (!handle) return 0;
+    const WonArrowBatch *b = (const WonArrowBatch *)handle;
+    return (int64_t)(uintptr_t)b->buf_ptrs[1];
+}
+
 static inline int64_t won_arrow_batch_len(const void *handle) {
     if (!handle) return 0;
     const WonArrowBatch *b = (const WonArrowBatch *)handle;
@@ -164,4 +203,7 @@ static inline void won_arrow_release_batch(void *handle) {
 #define won_arrow_rt__won_arrow_import_i64_sum won_arrow_import_i64_sum
 #define won_arrow_rt__won_arrow_release_batch won_arrow_release_batch
 
+
+#define won_arrow_rt__won_arrow_export_i64_view won_arrow_export_i64_view
+#define won_arrow_rt__won_arrow_batch_data_addr won_arrow_batch_data_addr
 #endif /* WON_ARROW_RT_H */

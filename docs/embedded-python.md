@@ -46,7 +46,7 @@ WON supports two ways of binding `libpython`:
 - `std::python::arrow` provides an Apache Arrow C Data Interface (`ArrowArray` / `ArrowSchema`) adapter for exchanging columnar buffers with PyArrow, Polars, or DuckDB.
 - `std::python::dlpack` provides a DLPack tensor adapter (`DLManagedTensor`) for exchanging dense arrays with PyTorch, JAX, or NumPy.
 
-Both adapters copy buffer data into owned C-ABI allocations to keep ownership lifetimes independent across FFI boundaries.
+Both `std::python::arrow` (`export_i64buf_view`) and `std::python::dlpack` (`export_i64_1d_view`, `export_f32_1d_view`, `export_f64_1d_view` using DLPack v1.0 `DLManagedTensorVersioned`) support **true zero-copy view exports** with zero `malloc`/`memcpy`, as well as copy-owned exports when independent lifetimes are required.
 
 ## Related Pages
 

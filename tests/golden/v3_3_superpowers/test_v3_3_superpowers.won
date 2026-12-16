@@ -1,0 +1,78 @@
+import std::collections::vec
+import std::gpu::gpu
+import std::python::arrow
+import std::python::dlpack
+import std::strings::string
+
+
+fn main() -> i32:
+    // 1. Portable CUDA-free GPU backend & Metal/WGSL kernel emission
+    let bname = gpu::backend_name()
+    if bname.len == 0:
+        println("FAIL: gpu backend_name empty")
+        return 1
+    println("PASS: gpu_backend_detected")
+
+    let msl = gpu::compile_msl(gpu::kernel_matmul())
+    if not string::string_contains(&msl, "kernel void won_matmul_f32"):
+        println("FAIL: msl matmul kernel")
+        return 1
+    println("PASS: gpu_msl_emit")
+
+    let wgsl = gpu::compile_wgsl(gpu::kernel_matmul())
+    if not string::string_contains(&wgsl, "@compute @workgroup_size(8, 8)"):
+        println("FAIL: wgsl matmul kernel")
+        return 1
+    println("PASS: gpu_wgsl_emit")
+
+    // 2. Execute portable vec_add_f32 + relu_f32 kernels
+    var a: [f32; 4] = [-2.0 as f32, 1.0 as f32, 3.0 as f32, -4.0 as f32]
+    var b: [f32; 4] = [0.5 as f32, 2.0 as f32, -5.0 as f32, 10.0 as f32]
+    var out: [f32; 4] = [0.0 as f32, 0.0 as f32, 0.0 as f32, 0.0 as f32]
+    gpu::vec_add_f32((&a) as *const f32, (&b) as *const f32, (&mut out) as *mut f32, 4 as u64)
+    var relu_out: [f32; 4] = [0.0 as f32, 0.0 as f32, 0.0 as f32, 0.0 as f32]
+    gpu::relu_f32((&out) as *const f32, (&mut relu_out) as *mut f32, 4 as u64)
+    if (relu_out[0] as i64) != 0 or (relu_out[1] as i64) != 3 or (relu_out[2] as i64) != 0 or (relu_out[3] as i64) != 6:
+        println("FAIL: gpu relu(vec_add)")
+        return 1
+    println("PASS: gpu_kernel_exec")
+
+    // 3. Execute 2x2 matmul_f32 kernel: [[1,2],[3,4]] * [[5,6],[7,8]] = [[19,22],[43,50]]
+    var ma: [f32; 4] = [1.0 as f32, 2.0 as f32, 3.0 as f32, 4.0 as f32]
+    var mb: [f32; 4] = [5.0 as f32, 6.0 as f32, 7.0 as f32, 8.0 as f32]
+    var mc: [f32; 4] = [0.0 as f32, 0.0 as f32, 0.0 as f32, 0.0 as f32]
+    gpu::matmul_f32((&ma) as *const f32, (&mb) as *const f32, (&mut mc) as *mut f32, 2 as u64, 2 as u64, 2 as u64)
+    if (mc[0] as i64) != 19 or (mc[1] as i64) != 22 or (mc[2] as i64) != 43 or (mc[3] as i64) != 50:
+        println("FAIL: gpu matmul_f32")
+        return 1
+    println("PASS: gpu_matmul_f32")
+
+    // 4. True zero-copy DLPack v1.0 view export (zero malloc/memcpy; pointer identity)
+    var dl_buf = vec::i64buf_new()
+    vec::i64buf_push(&mut dl_buf, 11 as i64)
+    vec::i64buf_push(&mut dl_buf, 22 as i64)
+    vec::i64buf_push(&mut dl_buf, 33 as i64)
+    var dl_view = dlpack::export_i64_1d_view(dl_buf.raw.ptr as *mut i64, dl_buf.len as u64)
+    if dlpack::version_major(&dl_view) != 1 or dlpack::shape0(&dl_view) != 3:
+        println("FAIL: dlpack v1.0 metadata")
+        return 1
+    if (dlpack::data_ptr(&dl_view) as i64) != (dl_buf.raw.ptr as i64):
+        println("FAIL: dlpack v1.0 not zero-copy")
+        return 1
+    dlpack::release(&mut dl_view)
+    println("PASS: dlpack_v1_zerocopy")
+
+    // 5. True zero-copy Arrow C Data view export (zero malloc/memcpy; pointer identity)
+    var ar_view = arrow::export_i64buf_view(&dl_buf)
+    if arrow::len(&ar_view) != 3 or arrow::sum_i64(&ar_view) != 66:
+        println("FAIL: arrow view sum")
+        return 1
+    if arrow::data_ptr_addr(&ar_view) != (dl_buf.raw.ptr as i64):
+        println("FAIL: arrow view not zero-copy")
+        return 1
+    arrow::release(&mut ar_view)
+    vec::i64buf_free(&mut dl_buf)
+    println("PASS: arrow_zerocopy")
+
+    println("V3_3_SUPERPOWERS_OK")
+    return 0

@@ -1,4 +1,4 @@
-# WON 3.2.0 Documentation
+# WON 3.3.0 Documentation
 
 <p class="won-meta-line">
   Edition 2026 · Self-hosted C11 compiler (Go-free bootstrap) · Apache-2.0 / MIT · <a href="https://github.com/KitiLab/WON">GitHub</a>
@@ -65,10 +65,10 @@ For source bootstrap and a complete walkthrough, see the [Getting Started Tutori
 
 ## Architecture
 
-![WON v3.2.0 Self-Hosted Compiler Architecture](assets/won-architecture.svg)
+![WON v3.3.0 Self-Hosted Compiler Architecture](assets/won-architecture.svg)
 
-## Fair Benchmarks (v3.2.0)
+## Fair Benchmarks (v3.3.0)
 
-![WON v3.2.0 Fair Benchmarks](assets/won-benchmarks.svg)
+![WON v3.3.0 Fair Benchmarks](assets/won-benchmarks.svg)
 
 Full tables, checksums, and reproduction commands are on the [Benchmarks](benchmarks-latest.md) page.

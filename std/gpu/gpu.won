@@ -1,0 +1,65 @@
+#import <won_gpu_rt.h>
+import std::strings::string
+
+
+pub fn kernel_vec_add() -> i32:
+    return 1
+
+pub fn kernel_saxpy() -> i32:
+    return 2
+
+pub fn kernel_relu() -> i32:
+    return 3
+
+pub fn kernel_matmul() -> i32:
+    return 4
+
+pub fn backend_code() -> i32:
+    var c: i32 = 0
+    unsafe:
+        c = won_gpu_rt::won_gpu_backend_code()
+    return c
+
+pub fn backend_name() -> string::String:
+    var p: *const u8 = 0 as *const u8
+    var n: u64 = 0
+    unsafe:
+        p = won_gpu_rt::won_gpu_backend_name() as *const u8
+        n = won_gpu_rt::won_gpu_cstr_len(p)
+    return string::string_from_bytes(p, n)
+
+pub fn compile_msl(kernel_kind: i32) -> string::String:
+    var p: *const u8 = 0 as *const u8
+    var n: u64 = 0
+    unsafe:
+        p = won_gpu_rt::won_gpu_msl_source(kernel_kind) as *const u8
+        n = won_gpu_rt::won_gpu_cstr_len(p)
+    return string::string_from_bytes(p, n)
+
+pub fn compile_wgsl(kernel_kind: i32) -> string::String:
+    var p: *const u8 = 0 as *const u8
+    var n: u64 = 0
+    unsafe:
+        p = won_gpu_rt::won_gpu_wgsl_source(kernel_kind) as *const u8
+        n = won_gpu_rt::won_gpu_cstr_len(p)
+    return string::string_from_bytes(p, n)
+
+pub fn vec_add_f32(a: *const f32, b: *const f32, out: *mut f32, n: u64):
+    unsafe:
+        won_gpu_rt::won_gpu_dispatch_vec_add_f32(a, b, out, n)
+    return
+
+pub fn saxpy_f32(alpha: f32, x: *const f32, y: *mut f32, n: u64):
+    unsafe:
+        won_gpu_rt::won_gpu_dispatch_saxpy_f32(alpha, x, y, n)
+    return
+
+pub fn relu_f32(x: *const f32, out: *mut f32, n: u64):
+    unsafe:
+        won_gpu_rt::won_gpu_dispatch_relu_f32(x, out, n)
+    return
+
+pub fn matmul_f32(a: *const f32, b: *const f32, c: *mut f32, m: u64, k: u64, n: u64):
+    unsafe:
+        won_gpu_rt::won_gpu_dispatch_matmul_f32(a, b, c, m, k, n)
+    return

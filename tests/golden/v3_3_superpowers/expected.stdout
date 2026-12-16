@@ -1,0 +1,8 @@
+PASS: gpu_backend_detected
+PASS: gpu_msl_emit
+PASS: gpu_wgsl_emit
+PASS: gpu_kernel_exec
+PASS: gpu_matmul_f32
+PASS: dlpack_v1_zerocopy
+PASS: arrow_zerocopy
+V3_3_SUPERPOWERS_OK

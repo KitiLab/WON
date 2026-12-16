@@ -3,23 +3,53 @@
 
 pub struct DlTensorHandle:
     var ptr: *mut unit
+    var is_v1: bool
 
 pub fn export_i64_1d(data: *const i64, len: u64) -> DlTensorHandle:
     var p: *mut unit = 0 as *mut unit
     unsafe:
         p = won_dlpack_rt::won_dlpack_export_1d(data as *const unit, len, 0 as u8, 64 as u8)
-    return DlTensorHandle { ptr: p }
+    return DlTensorHandle { ptr: p, is_v1: false }
 
 pub fn export_bf16_1d(data: *const u16, len: u64) -> DlTensorHandle:
     var p: *mut unit = 0 as *mut unit
     unsafe:
         p = won_dlpack_rt::won_dlpack_export_1d(data as *const unit, len, 4 as u8, 16 as u8)
-    return DlTensorHandle { ptr: p }
+    return DlTensorHandle { ptr: p, is_v1: false }
+
+pub fn export_i64_1d_view(data: *mut i64, len: u64) -> DlTensorHandle:
+    var p: *mut unit = 0 as *mut unit
+    unsafe:
+        p = won_dlpack_rt::won_dlpack_export_1d_view_v1(data as *mut unit, len, 0 as u8, 64 as u8)
+    return DlTensorHandle { ptr: p, is_v1: true }
+
+pub fn export_f32_1d_view(data: *mut f32, len: u64) -> DlTensorHandle:
+    var p: *mut unit = 0 as *mut unit
+    unsafe:
+        p = won_dlpack_rt::won_dlpack_export_1d_view_v1(data as *mut unit, len, 2 as u8, 32 as u8)
+    return DlTensorHandle { ptr: p, is_v1: true }
+
+pub fn export_f64_1d_view(data: *mut f64, len: u64) -> DlTensorHandle:
+    var p: *mut unit = 0 as *mut unit
+    unsafe:
+        p = won_dlpack_rt::won_dlpack_export_1d_view_v1(data as *mut unit, len, 2 as u8, 64 as u8)
+    return DlTensorHandle { ptr: p, is_v1: true }
+
+pub fn version_major(h: &DlTensorHandle) -> i32:
+    if not h.is_v1:
+        return 0
+    var m: i32 = 0
+    unsafe:
+        m = won_dlpack_rt::won_dlpack_v1_major(h.ptr)
+    return m
 
 pub fn shape0(h: &DlTensorHandle) -> i64:
     var n: i64 = 0
     unsafe:
-        n = won_dlpack_rt::won_dlpack_shape0(h.ptr)
+        if h.is_v1:
+            n = won_dlpack_rt::won_dlpack_v1_shape0(h.ptr)
+        else:
+            n = won_dlpack_rt::won_dlpack_shape0(h.ptr)
     return n
 
 pub fn dtype_code(h: &DlTensorHandle) -> i32:
@@ -37,11 +67,17 @@ pub fn dtype_bits(h: &DlTensorHandle) -> i32:
 pub fn data_ptr(h: &DlTensorHandle) -> *mut unit:
     var d: *mut unit = 0 as *mut unit
     unsafe:
-        d = won_dlpack_rt::won_dlpack_data_ptr(h.ptr)
+        if h.is_v1:
+            d = won_dlpack_rt::won_dlpack_v1_data_ptr(h.ptr)
+        else:
+            d = won_dlpack_rt::won_dlpack_data_ptr(h.ptr)
     return d
 
 pub fn release(h: &mut DlTensorHandle):
     unsafe:
-        won_dlpack_rt::won_dlpack_release(h.ptr)
+        if h.is_v1:
+            won_dlpack_rt::won_dlpack_v1_release(h.ptr)
+        else:
+            won_dlpack_rt::won_dlpack_release(h.ptr)
     h.ptr = 0 as *mut unit
     return

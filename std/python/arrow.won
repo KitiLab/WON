@@ -13,6 +13,21 @@ pub fn export_i64buf(buf: &vec::I64Buf) -> ArrowI64Batch:
     var valid = (h as i64) != 0
     return ArrowI64Batch { handle: h, ok: valid }
 
+pub fn export_i64buf_view(buf: &vec::I64Buf) -> ArrowI64Batch:
+    var h: *mut unit = 0 as *mut unit
+    unsafe:
+        h = won_arrow_rt::won_arrow_export_i64_view(buf.raw.ptr as *const i64, buf.len as i64)
+    var valid = (h as i64) != 0
+    return ArrowI64Batch { handle: h, ok: valid }
+
+pub fn data_ptr_addr(b: &ArrowI64Batch) -> i64:
+    if not b.ok:
+        return 0
+    var addr: i64 = 0
+    unsafe:
+        addr = won_arrow_rt::won_arrow_batch_data_addr(b.handle as *const unit)
+    return addr
+
 pub fn len(b: &ArrowI64Batch) -> i64:
     if not b.ok:
         return 0
