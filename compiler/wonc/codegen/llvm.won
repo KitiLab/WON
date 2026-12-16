@@ -203,13 +203,34 @@ fn emit_expr_i64(out: &mut vec::ByteBuf, src: *const u8, ar: &ast::AstArena, eid
     if nk == ast::nk_cast():
         return emit_expr_i64(&mut (*out), src, ar, ast::node_a(ar, eid), &mut (*ctx))
     if nk == ast::nk_unary():
-        let inner = emit_expr_i64(&mut (*out), src, ar, ast::node_a(ar, eid), &mut (*ctx))
         let op = ast::node_flags(ar, eid)
+        let sub_id = ast::node_a(ar, eid)
+        if op == lexer::tok_amp() and sub_id >= 0 and ast::node_kind(ar, sub_id) == ast::nk_ident():
+            let t = new_tmp(&mut (*ctx))
+            emit_s(&mut (*out), "  ")
+            emit_tmp(&mut (*out), t)
+            emit_s(&mut (*out), " = ptrtoint ptr %local_")
+            emit_sp(&mut (*out), src, ast::node_off(ar, sub_id), ast::node_len(ar, sub_id))
+            emit_s(&mut (*out), " to i64\n")
+            return t
+        let inner = emit_expr_i64(&mut (*out), src, ar, sub_id, &mut (*ctx))
         let t = new_tmp(&mut (*ctx))
+        if op == lexer::tok_star():
+            let pt = new_tmp(&mut (*ctx))
+            emit_s(&mut (*out), "  ")
+            emit_tmp(&mut (*out), pt)
+            emit_s(&mut (*out), " = inttoptr i64 ")
+            emit_tmp(&mut (*out), inner)
+            emit_s(&mut (*out), " to ptr\n  ")
+            emit_tmp(&mut (*out), t)
+            emit_s(&mut (*out), " = load i64, ptr ")
+            emit_tmp(&mut (*out), pt)
+            emit_s(&mut (*out), ", align 8\n")
+            return t
         if op == lexer::tok_minus():
             emit_s(&mut (*out), "  ")
             emit_tmp(&mut (*out), t)
-            emit_s(&mut (*out), " = sub nsw i64 0, ")
+            emit_s(&mut (*out), " = sub i64 0, ")
             emit_tmp(&mut (*out), inner)
             emit_s(&mut (*out), "\n")
             return t
@@ -303,6 +324,51 @@ fn emit_expr_i64(out: &mut vec::ByteBuf, src: *const u8, ar: &ast::AstArena, eid
             emit_tmp(&mut (*out), rhs)
             emit_s(&mut (*out), "\n")
             return t
+        if op == lexer::tok_shl():
+            emit_s(&mut (*out), "  ")
+            emit_tmp(&mut (*out), t)
+            emit_s(&mut (*out), " = shl i64 ")
+            emit_tmp(&mut (*out), lhs)
+            emit_s(&mut (*out), ", ")
+            emit_tmp(&mut (*out), rhs)
+            emit_s(&mut (*out), "\n")
+            return t
+        if op == lexer::tok_shr():
+            emit_s(&mut (*out), "  ")
+            emit_tmp(&mut (*out), t)
+            emit_s(&mut (*out), " = ashr i64 ")
+            emit_tmp(&mut (*out), lhs)
+            emit_s(&mut (*out), ", ")
+            emit_tmp(&mut (*out), rhs)
+            emit_s(&mut (*out), "\n")
+            return t
+        if op == lexer::tok_and() or op == lexer::tok_or():
+            let c1 = new_tmp(&mut (*ctx))
+            let c2 = new_tmp(&mut (*ctx))
+            let cb = new_tmp(&mut (*ctx))
+            emit_s(&mut (*out), "  ")
+            emit_tmp(&mut (*out), c1)
+            emit_s(&mut (*out), " = icmp ne i64 ")
+            emit_tmp(&mut (*out), lhs)
+            emit_s(&mut (*out), ", 0\n  ")
+            emit_tmp(&mut (*out), c2)
+            emit_s(&mut (*out), " = icmp ne i64 ")
+            emit_tmp(&mut (*out), rhs)
+            emit_s(&mut (*out), ", 0\n  ")
+            emit_tmp(&mut (*out), cb)
+            if op == lexer::tok_and():
+                emit_s(&mut (*out), " = and i1 ")
+            else:
+                emit_s(&mut (*out), " = or i1 ")
+            emit_tmp(&mut (*out), c1)
+            emit_s(&mut (*out), ", ")
+            emit_tmp(&mut (*out), c2)
+            emit_s(&mut (*out), "\n  ")
+            emit_tmp(&mut (*out), t)
+            emit_s(&mut (*out), " = zext i1 ")
+            emit_tmp(&mut (*out), cb)
+            emit_s(&mut (*out), " to i64\n")
+            return t
         let cmp = new_tmp(&mut (*ctx))
         emit_s(&mut (*out), "  ")
         emit_tmp(&mut (*out), cmp)
@@ -392,6 +458,18 @@ fn emit_stmt(out: &mut vec::ByteBuf, src: *const u8, ar: &ast::AstArena, sid: i6
             emit_s(&mut (*out), ", ptr %local_")
             emit_sp(&mut (*out), src, ast::node_off(ar, lhs), ast::node_len(ar, lhs))
             emit_s(&mut (*out), ", align 8\n")
+        elif lhs >= 0 and ast::node_kind(ar, lhs) == ast::nk_unary() and ast::node_flags(ar, lhs) == lexer::tok_star():
+            let pv = emit_expr_i64(&mut (*out), src, ar, ast::node_a(ar, lhs), &mut (*ctx))
+            let pt = new_tmp(&mut (*ctx))
+            emit_s(&mut (*out), "  ")
+            emit_tmp(&mut (*out), pt)
+            emit_s(&mut (*out), " = inttoptr i64 ")
+            emit_tmp(&mut (*out), pv)
+            emit_s(&mut (*out), " to ptr\n  store i64 ")
+            emit_tmp(&mut (*out), val)
+            emit_s(&mut (*out), ", ptr ")
+            emit_tmp(&mut (*out), pt)
+            emit_s(&mut (*out), ", align 8\n")
         return false
 
     if nk == ast::nk_return():
@@ -407,6 +485,15 @@ fn emit_stmt(out: &mut vec::ByteBuf, src: *const u8, ar: &ast::AstArena, sid: i6
             emit_tmp(&mut (*out), rv)
             emit_s(&mut (*out), " to i32\n  ret i32 ")
             emit_tmp(&mut (*out), tr)
+            emit_s(&mut (*out), "\n")
+        elif ctx.ret_bits == 1:
+            let tr1 = new_tmp(&mut (*ctx))
+            emit_s(&mut (*out), "  ")
+            emit_tmp(&mut (*out), tr1)
+            emit_s(&mut (*out), " = icmp ne i64 ")
+            emit_tmp(&mut (*out), rv)
+            emit_s(&mut (*out), ", 0\n  ret i1 ")
+            emit_tmp(&mut (*out), tr1)
             emit_s(&mut (*out), "\n")
         else:
             emit_s(&mut (*out), "  ret i64 ")
@@ -535,7 +622,7 @@ fn emit_block(out: &mut vec::ByteBuf, src: *const u8, ar: &ast::AstArena, blk_id
 
 pub fn emit_llvm(tgt: driver::TargetID, src: *const u8, ar: &ast::AstArena, prog_id: i64, tp: &tir::TirProgram) -> vec::ByteBuf:
     var out = vec::bytebuf_new()
-    emit_s(&mut out, "; WON v3.0.0 Direct LLVM IR Backend (TIR-verified=")
+    emit_s(&mut out, "; WON v3.2.0 Direct LLVM IR Backend (TIR-verified=")
     if tp.verified:
         emit_s(&mut out, "true")
     else:
@@ -603,6 +690,8 @@ pub fn emit_llvm(tgt: driver::TargetID, src: *const u8, ar: &ast::AstArena, prog
             }
             if is_main or rbits == 32:
                 ctx.ret_bits = 32
+            elif rbits == 1:
+                ctx.ret_bits = 1
 
             var pj: u64 = 0
             while pj < pcnt:
@@ -622,6 +711,17 @@ pub fn emit_llvm(tgt: driver::TargetID, src: *const u8, ar: &ast::AstArena, prog
                     emit_sp(&mut out, src, ast::node_off(ar, pid), ast::node_len(ar, pid))
                     emit_s(&mut out, " to i64\n  store i64 ")
                     emit_tmp(&mut out, pti)
+                    emit_s(&mut out, ", ptr %local_")
+                    emit_sp(&mut out, src, ast::node_off(ar, pid), ast::node_len(ar, pid))
+                    emit_s(&mut out, ", align 8\n")
+                elif pb == 1:
+                    let ext1 = new_tmp(&mut ctx)
+                    emit_s(&mut out, "  ")
+                    emit_tmp(&mut out, ext1)
+                    emit_s(&mut out, " = zext i1 %arg_")
+                    emit_sp(&mut out, src, ast::node_off(ar, pid), ast::node_len(ar, pid))
+                    emit_s(&mut out, " to i64\n  store i64 ")
+                    emit_tmp(&mut out, ext1)
                     emit_s(&mut out, ", ptr %local_")
                     emit_sp(&mut out, src, ast::node_off(ar, pid), ast::node_len(ar, pid))
                     emit_s(&mut out, ", align 8\n")
@@ -650,6 +750,8 @@ pub fn emit_llvm(tgt: driver::TargetID, src: *const u8, ar: &ast::AstArena, prog
                     emit_s(&mut out, "  ret void\n")
                 elif ctx.ret_bits == 32:
                     emit_s(&mut out, "  ret i32 0\n")
+                elif ctx.ret_bits == 1:
+                    emit_s(&mut out, "  ret i1 false\n")
                 else:
                     emit_s(&mut out, "  ret i64 0\n")
             vec::bytebuf_push(&mut out, 125 as u8)

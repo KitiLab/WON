@@ -6,7 +6,7 @@
 
 **Pythonic clarity. C11-class native speed. Zero garbage collector. Zero GIL. 100% self-hosted.**
 
-[![Version](https://img.shields.io/badge/version-v3.1.0-51B57F?style=for-the-badge)](VERSION)
+[![Version](https://img.shields.io/badge/version-v3.2.0-51B57F?style=for-the-badge)](VERSION)
 [![Edition](https://img.shields.io/badge/edition-2026-0A0F0D?style=for-the-badge)](docs/phase-5/v1.0-stability-guarantee.md)
 [![Default Backend](https://img.shields.io/badge/backend-C11%20(Default)-10B981?style=for-the-badge)](docs/compiler-architecture.md)
 [![Bootstrap](https://img.shields.io/badge/bootstrap-100%25%20Go--Free%20Seed-3A9464?style=for-the-badge)](docs/self-hosting/GO-RETIREMENT-RECORD.md)
@@ -24,7 +24,7 @@
 
 WON is a **100% self-hosted, natively compiled systems programming language** designed for engineers and AI coding agents who want indentation-based Pythonic ergonomics with C-class native performance, compile-time ownership checks, and sub-second builds.
 
-| Area | What WON Delivers Today (`v3.1.0`) |
+| Area | What WON Delivers Today (`v3.2.0`) |
 |---|---|
 | **Portable C11 Native Core** | Self-hosted `.won -> TIR -> C11` compiler (`compiler/wonc/`) emits `restrict`-annotated C11 compiled by `clang` or `gcc` into **14.5 KB** stripped binaries with **0.44 ms** startup and zero GC pauses. |
 | **Ownership & NLL Checking** | Affine moves, backward-CFG fixed-point NLL borrow checking (`WON-MEM-001`..`006`), call-move disarm (`__won_move`), deterministic LHS drop-before-overwrite, exhaustive payload-enum `match`, and trait-bounded generics (`WON-TRT-003`). |
@@ -73,7 +73,7 @@ fn area(s: Shape) -> i64:
 
 fn main() -> i32:
     let res: Option[i64] = Option::Some(area(Shape::Rect(6, 7)))
-    println(f"Hello from WON v3.1! area={res.unwrap()}")
+    println(f"Hello from WON v3.2! area={res.unwrap()}")
     return 0
 ```
 
@@ -109,7 +109,7 @@ WON separates its production C11 backend from its experimental direct-IR backend
 Measured on `Linux x86_64` (15-trial median, equal `-O3` + symbol stripping across all compiled languages, pure-WON `Vec[i64]` & `HashMap[i64, i64]` loops with zero C-intrinsic shortcuts). The harness supports 7 languages (Zig and Go are optional and report `NOT INSTALLED` when absent on the host). Reproducible via `python3 benchmarks/v1_5_suite/run_benchmarks.py --wonc ./dist/bin/wonc --trials 15`.
 
 <p align="center">
-  <img src="docs/assets/won-benchmarks.svg" alt="WON v3.1.0 Fair Benchmarks - WON vs C vs C++ vs Rust vs Python" width="100%" />
+  <img src="docs/assets/won-benchmarks.svg" alt="WON v3.2.0 Fair Benchmarks - WON vs C vs C++ vs Rust vs Python" width="100%" />
 </p>
 
 | Language | `fib_30` (ms) | `fnv1a_5m` (ms) | `array_sum_2m` (ms) | `hashmap_100k` (ms) | Startup (ms) | Compile (ms) | Binary (B) |

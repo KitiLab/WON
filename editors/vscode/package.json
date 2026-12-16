@@ -2,7 +2,7 @@
   "name": "won-language",
   "displayName": "WON Programming Language",
   "description": "Syntax highlighting, file icons, indentation rules, and native LSP integration (won lsp) for the WON programming language (Edition 2026).",
-  "version": "3.1.0",
+  "version": "3.2.0",
   "publisher": "kitilab",
   "license": "Apache-2.0",
   "engines": {
