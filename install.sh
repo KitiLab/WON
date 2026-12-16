@@ -1,7 +1,7 @@
 #!/bin/sh
 #   curl -fsSL https://raw.githubusercontent.com/KitiLab/WON/main/install.sh | sh
-#   curl -fsSL https://raw.githubusercontent.com/KitiLab/WON/main/install.sh | sh -s -- --version v4.0.0 --verify
-#   sh install.sh [--prefix "$HOME/.won"] [--version latest|v4.0.0] [--from-source .] [--verify] [--skip-checksum] [--no-modify-path]
+#   curl -fsSL https://raw.githubusercontent.com/KitiLab/WON/main/install.sh | sh -s -- --version v4.0.1 --verify
+#   sh install.sh [--prefix "$HOME/.won"] [--version latest|v4.0.1] [--from-source .] [--verify] [--skip-checksum] [--no-modify-path]
 set -eu
 
 REPO="${WON_REPO:-KitiLab/WON}"

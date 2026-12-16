@@ -2236,6 +2236,34 @@ fn lower_expr(m: &mut ir::IrModule, src: *const u8, ar: &ast::AstArena, eid: i64
                     let pv = ir::add_val(&mut (*m), ctx.fid, ir::ty_ptr(), ctx.cur_bb)
                     let _pa = ir::add_inst(&mut (*m), ir::op_ptr_add(), pv, ir::ty_ptr(), p0, p1, 0, 0)
                     return ValRef { vid: pv, tag: ir::ty_ptr() }
+            if sp_eq(src, fn_off, fn_len, "won_rt_simd_match_byte16") and ast_cnt == 3:
+                let p0 = vec::i64buf_get(&evaluated, 0)
+                let p1 = vec::i64buf_get(&evaluated, 1)
+                let p2 = vec::i64buf_get(&evaluated, 2)
+                if ir::val_ty(&(*m), p0) == ir::ty_ptr() and ir::ty_is_int(ir::val_ty(&(*m), p1)) and ir::ty_is_int(ir::val_ty(&(*m), p2)):
+                    vec::i64buf_free(&mut evaluated)
+                    let pv = ir::add_val(&mut (*m), ctx.fid, ir::ty_ptr(), ctx.cur_bb)
+                    let _pa = ir::add_inst(&mut (*m), ir::op_ptr_add(), pv, ir::ty_ptr(), p0, p1, 0, 0)
+                    let mv = ir::add_val(&mut (*m), ctx.fid, ir::ty_u64(), ctx.cur_bb)
+                    let _mb = ir::add_inst(&mut (*m), ir::op_v128_match_byte(), mv, ir::ty_u64(), pv, p2, 0, 0)
+                    if rty == ir::ty_u64():
+                        return ValRef { vid: mv, tag: ir::ty_u64() }
+                    if ir::ty_is_int(rty):
+                        let cv = coerce_val(&mut (*m), &mut (*ctx), mv, rty)
+                        return ValRef { vid: cv, tag: rty }
+                    return ValRef { vid: mv, tag: ir::ty_u64() }
+            if sp_eq(src, fn_off, fn_len, "won_rt_ctz64") and ast_cnt == 1:
+                let p0 = vec::i64buf_get(&evaluated, 0)
+                if ir::ty_is_int(ir::val_ty(&(*m), p0)):
+                    vec::i64buf_free(&mut evaluated)
+                    let cv = ir::add_val(&mut (*m), ctx.fid, ir::ty_u64(), ctx.cur_bb)
+                    let _cz = ir::add_inst(&mut (*m), ir::op_ctz64(), cv, ir::ty_u64(), p0, 0, 0, 0)
+                    if rty == ir::ty_u64():
+                        return ValRef { vid: cv, tag: ir::ty_u64() }
+                    if ir::ty_is_int(rty):
+                        let cv2 = coerce_val(&mut (*m), &mut (*ctx), cv, rty)
+                        return ValRef { vid: cv2, tag: rty }
+                    return ValRef { vid: cv, tag: ir::ty_u64() }
             if sp_eq(src, fn_off, fn_len, "won_rt_byte_at") and ast_cnt == 2:
                 let p0 = vec::i64buf_get(&evaluated, 0)
                 let p1 = vec::i64buf_get(&evaluated, 1)

@@ -61,7 +61,7 @@ fn op_uses_val_a(op: i64) -> bool:
         return true
     if op >= ir::op_fadd() and op <= ir::op_f64_to_int():
         return true
-    if op == ir::op_v128_load() or op == ir::op_v128_paddq() or op == ir::op_v128_hadd_i64x2():
+    if op == ir::op_v128_load() or op == ir::op_v128_paddq() or op == ir::op_v128_hadd_i64x2() or op == ir::op_v128_match_byte() or op == ir::op_ctz64():
         return true
     return false
 
@@ -78,14 +78,14 @@ fn op_uses_val_b(op: i64) -> bool:
         return true
     if op >= ir::op_fcmp_eq() and op <= ir::op_fcmp_ge():
         return true
-    if op == ir::op_v128_paddq():
+    if op == ir::op_v128_paddq() or op == ir::op_v128_match_byte():
         return true
     return false
 
 fn op_has_side_effect(op: i64) -> bool:
     if op == ir::op_call() or op == ir::op_call_extern():
         return true
-    if op == ir::op_mem_store() or op == ir::op_slot_store() or op == ir::op_memcpy():
+    if op == ir::op_mem_store() or op == ir::op_slot_store() or op == ir::op_memcpy() or op == ir::op_v128_match_byte():
         return true
     return false
 
@@ -2355,7 +2355,65 @@ fn kats_simd_vectorize_sum(m: &mut ir::IrModule, fid: i64, d: &kats_dom::KatsDom
         hdr = hdr + 1
     return false
 
+// ============================================================
+// KATS Pass 11: Dead-Function Tree-Shaking (BFS reachability from main)
+// ============================================================
+fn kats_prune_dead_funcs(m: &mut ir::IrModule) -> i64:
+    let fc = m.func_count
+    if fc <= 1:
+        return 0
+    var has_main = false
+    var reach = vec::i64buf_new()
+    var queue = vec::i64buf_new()
+    var fi: i64 = 0
+    while fi < fc:
+        if ir::fn_is_main(&(*m), fi) != 0:
+            has_main = true
+            let _p1 = vec::i64buf_push(&mut reach, 1)
+            let _q1 = vec::i64buf_push(&mut queue, fi)
+        else:
+            let _p0 = vec::i64buf_push(&mut reach, 0)
+        fi = fi + 1
+    if not has_main:
+        vec::i64buf_free(&mut reach)
+        vec::i64buf_free(&mut queue)
+        return 0
+    var qh: u64 = 0
+    while qh < queue.len:
+        let cur = vec::i64buf_get(&queue, qh)
+        qh = qh + 1
+        let b0 = ir::fn_blk_start(&(*m), cur)
+        let bc = ir::fn_blk_count(&(*m), cur)
+        var bi: i64 = 0
+        while bi < bc:
+            let bid = b0 + bi
+            let is0 = ir::blk_inst_start(&(*m), bid)
+            let ic = ir::blk_inst_count(&(*m), bid)
+            var ii: i64 = 0
+            while ii < ic:
+                let iid = is0 + ii
+                let op = ir::inst_op(&(*m), iid)
+                if op == ir::op_call() or op == ir::op_fn_addr():
+                    let callee = ir::inst_a(&(*m), iid)
+                    if callee >= 0 and callee < fc and vec::i64buf_get(&reach, callee as u64) == 0:
+                        vec::i64buf_set(&mut reach, callee as u64, 1)
+                        let _qn = vec::i64buf_push(&mut queue, callee)
+                ii = ii + 1
+            bi = bi + 1
+    var pruned: i64 = 0
+    fi = 0
+    while fi < fc:
+        if vec::i64buf_get(&reach, fi as u64) == 0:
+            vec::i64buf_set(&mut (m.funcs), (fi * 12 + 7) as u64, 0)
+            pruned = pruned + 1
+        fi = fi + 1
+    vec::i64buf_free(&mut reach)
+    vec::i64buf_free(&mut queue)
+    return pruned
+
 pub fn optimize_module_kats_with_proofs(m: &mut ir::IrModule) -> prove::ProofSummary:
+    // Phase D: Early dead-function tree-shaking before inlining/comptime avoids optimizing dead stdlib functions
+    let _pruned_early = kats_prune_dead_funcs(&mut (*m))
     // Fold pure constant-argument calls via the KATS comptime IR VM before inlining expands them
     let _ct_pre = eval::fold_comptime_calls(&mut (*m))
     // Run baseline module inlining, TRE & constant folding
@@ -2363,16 +2421,22 @@ pub fn optimize_module_kats_with_proofs(m: &mut ir::IrModule) -> prove::ProofSum
     // Second pass catches newly exposed constant calls after inlining/folding
     let _ct_post = eval::fold_comptime_calls(&mut (*m))
 
+    let _pruned_pre = kats_prune_dead_funcs(&mut (*m))
+
     let fc0 = m.func_count
     var rfid: i64 = 0
     while rfid < fc0:
-        let _rs = kats_rec_specialize(&mut (*m), rfid)
+        if ir::fn_blk_count(&(*m), rfid) > 0:
+            let _rs = kats_rec_specialize(&mut (*m), rfid)
         rfid = rfid + 1
 
     var psum = prove::summary_new()
     let fc = m.func_count
     var fid: i64 = 0
     while fid < fc:
+        if ir::fn_blk_count(&(*m), fid) <= 0:
+            fid = fid + 1
+            continue
         var round: i64 = 0
         while round < 32:
             var d = kats_dom::compute_dom_and_loops(&(*m), fid)

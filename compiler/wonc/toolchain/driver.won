@@ -332,6 +332,42 @@ pub fn compile_qbe_native(t: TargetID, ssa_path: *const u8, ssa_len: u64, out_pa
     vec::bytebuf_free(&mut asm_path)
     return crc
 
+fn resolve_macos_cached_tool(cache_path: &str, flag1: &str, flag2: &str, fallback: &str) -> vec::ByteBuf:
+    var out = vec::bytebuf_new()
+    let cfd = files::read_file_bytes(cache_path.as_bytes().as_ptr(), cache_path.len() as u64)
+    if cfd.err == 0 and cfd.len > 1:
+        var ex: i32 = 0
+        unsafe:
+            ex = won_rt::won_rt_file_exists(cfd.ptr as *const u8, cfd.len)
+        if ex != 0:
+            vec::bytebuf_append(&mut out, cfd.ptr as *const u8, cfd.len)
+    files::free_file_data(cfd)
+    if out.len > 0:
+        return out
+    var x_args = vec::bytebuf_new()
+    append_arg(&mut x_args, flag1.as_bytes().as_ptr(), flag1.len() as u64)
+    if flag2.len() > 0:
+        append_arg(&mut x_args, flag2.as_bytes().as_ptr(), flag2.len() as u64)
+    let xbin = "xcrun"
+    let xeo = process::run_exec(xbin.as_bytes().as_ptr(), 5, x_args.ptr as *const u8, x_args.len)
+    vec::bytebuf_free(&mut x_args)
+    var sl = xeo.out_len
+    while sl > 0:
+        var lb: u8 = 0
+        unsafe:
+            lb = won_rt::won_rt_byte_at(xeo.out_ptr as *const u8, sl - 1)
+        if lb == 10 or lb == 13 or lb == 32:
+            sl = sl - 1
+        else:
+            break
+    if xeo.exit_code == 0 and sl > 0:
+        vec::bytebuf_append(&mut out, xeo.out_ptr as *const u8, sl)
+        let _wc = files::write_file_bytes(cache_path.as_bytes().as_ptr(), cache_path.len() as u64, out.ptr as *const u8, out.len)
+    else:
+        vec::bytebuf_append(&mut out, fallback.as_bytes().as_ptr(), fallback.len() as u64)
+    process::free_exec_output(xeo)
+    return out
+
 pub fn compile_native_asm(t: TargetID, asm_path: *const u8, asm_len: u64, out_path: *const u8, out_len: u64, rt_inc: *const u8, rt_inc_len: u64) -> i32:
     var obj_path = vec::bytebuf_new()
     vec::bytebuf_append(&mut obj_path, out_path, out_len)
@@ -367,10 +403,18 @@ pub fn compile_native_asm(t: TargetID, asm_path: *const u8, asm_len: u64, out_pa
     append_arg(&mut as_args, f_o.as_bytes().as_ptr(), 2)
     append_arg(&mut as_args, obj_path.ptr as *const u8, obj_path.len)
     append_arg(&mut as_args, asm_path, asm_len)
-    var as_bin = "as"
-    if cross_linux_arm64:
-        as_bin = "aarch64-linux-gnu-as"
-    let aeo = process::run_exec(as_bin.as_bytes().as_ptr(), as_bin.len() as u64, as_args.ptr as *const u8, as_args.len)
+    var as_bin_buf = vec::bytebuf_new()
+    if is_macos:
+        vec::bytebuf_free(&mut as_bin_buf)
+        as_bin_buf = resolve_macos_cached_tool("/tmp/won_macos_as_path.txt", "-f", "as", "as")
+    elif cross_linux_arm64:
+        let ab = "aarch64-linux-gnu-as"
+        vec::bytebuf_append(&mut as_bin_buf, ab.as_bytes().as_ptr(), ab.len() as u64)
+    else:
+        let ab = "as"
+        vec::bytebuf_append(&mut as_bin_buf, ab.as_bytes().as_ptr(), ab.len() as u64)
+    let aeo = process::run_exec(as_bin_buf.ptr as *const u8, as_bin_buf.len, as_args.ptr as *const u8, as_args.len)
+    vec::bytebuf_free(&mut as_bin_buf)
     let arc = aeo.exit_code
     if arc != 0 and aeo.out_len > 0:
         unsafe:
@@ -384,16 +428,16 @@ pub fn compile_native_asm(t: TargetID, asm_path: *const u8, asm_len: u64, out_pa
     // Step 1b: Build C runtime object (<rt_inc>/won_rt_native.c) if present (or reuse cached object)
     var rt_obj = vec::bytebuf_new()
     if is_macos and is_arm64:
-        let p = "/tmp/won_rt_native_macos_arm64.o"
+        let p = "/tmp/won_rt_native_v41_macos_arm64.o"
         vec::bytebuf_append(&mut rt_obj, p.as_bytes().as_ptr(), p.len() as u64)
     elif is_macos:
-        let p = "/tmp/won_rt_native_macos_x86_64.o"
+        let p = "/tmp/won_rt_native_v41_macos_x86_64.o"
         vec::bytebuf_append(&mut rt_obj, p.as_bytes().as_ptr(), p.len() as u64)
     elif is_arm64:
-        let p = "/tmp/won_rt_native_linux_arm64.o"
+        let p = "/tmp/won_rt_native_v41_linux_arm64.o"
         vec::bytebuf_append(&mut rt_obj, p.as_bytes().as_ptr(), p.len() as u64)
     else:
-        let p = "/tmp/won_rt_native_linux_x86_64.o"
+        let p = "/tmp/won_rt_native_v41_linux_x86_64.o"
         vec::bytebuf_append(&mut rt_obj, p.as_bytes().as_ptr(), p.len() as u64)
     var rt_src = vec::bytebuf_new()
     if rt_inc_len > 0:
@@ -426,6 +470,10 @@ pub fn compile_native_asm(t: TargetID, asm_path: *const u8, asm_len: u64, out_pa
                     append_arg(&mut rc_args, fx.as_bytes().as_ptr(), 6)
             let fc = "-c"
             let fo2 = "-O2"
+            let ffs = "-ffunction-sections"
+            let fds = "-fdata-sections"
+            append_arg(&mut rc_args, ffs.as_bytes().as_ptr(), 19)
+            append_arg(&mut rc_args, fds.as_bytes().as_ptr(), 15)
             var finc = vec::bytebuf_new()
             let fi_pref = "-I"
             vec::bytebuf_append(&mut finc, fi_pref.as_bytes().as_ptr(), 2)
@@ -454,32 +502,8 @@ pub fn compile_native_asm(t: TargetID, asm_path: *const u8, asm_len: u64, out_pa
 
     // Step 2: System linker
     if is_macos:
-        var sdk_buf = vec::bytebuf_new()
-        let sdk_cache = "/tmp/won_macos_sdk_path.txt"
-        let cfd = files::read_file_bytes(sdk_cache.as_bytes().as_ptr(), sdk_cache.len() as u64)
-        if cfd.err == 0 and cfd.len > 1:
-            vec::bytebuf_append(&mut sdk_buf, cfd.ptr as *const u8, cfd.len)
-        files::free_file_data(cfd)
-        if sdk_buf.len == 0:
-            var x_args = vec::bytebuf_new()
-            let xs = "--show-sdk-path"
-            append_arg(&mut x_args, xs.as_bytes().as_ptr(), 15)
-            let xbin = "xcrun"
-            let xeo = process::run_exec(xbin.as_bytes().as_ptr(), 5, x_args.ptr as *const u8, x_args.len)
-            vec::bytebuf_free(&mut x_args)
-            var sl = xeo.out_len
-            while sl > 0:
-                var lb: u8 = 0
-                unsafe:
-                    lb = won_rt::won_rt_byte_at(xeo.out_ptr as *const u8, sl - 1)
-                if lb == 10 or lb == 13 or lb == 32:
-                    sl = sl - 1
-                else:
-                    break
-            if xeo.exit_code == 0 and sl > 0:
-                vec::bytebuf_append(&mut sdk_buf, xeo.out_ptr as *const u8, sl)
-                let _wc = files::write_file_bytes(sdk_cache.as_bytes().as_ptr(), sdk_cache.len() as u64, sdk_buf.ptr as *const u8, sdk_buf.len)
-            process::free_exec_output(xeo)
+        var sdk_buf = resolve_macos_cached_tool("/tmp/won_macos_sdk_path.txt", "--show-sdk-path", "", "")
+        var ld_bin_buf = resolve_macos_cached_tool("/tmp/won_macos_ld_path.txt", "-f", "ld", "ld")
 
         var ld_args = vec::bytebuf_new()
         let fa = "-arch"
@@ -502,28 +526,97 @@ pub fn compile_native_asm(t: TargetID, asm_path: *const u8, asm_len: u64, out_pa
             let fs = "-syslibroot"
             append_arg(&mut ld_args, fs.as_bytes().as_ptr(), 11)
             append_arg(&mut ld_args, sdk_buf.ptr as *const u8, sdk_buf.len)
+        let f_ds = "-dead_strip"
+        append_arg(&mut ld_args, f_ds.as_bytes().as_ptr(), 11)
         append_arg(&mut ld_args, fl.as_bytes().as_ptr(), 8)
         append_arg(&mut ld_args, f_o.as_bytes().as_ptr(), 2)
         append_arg(&mut ld_args, out_path, out_len)
         append_arg(&mut ld_args, obj_path.ptr as *const u8, obj_path.len)
         if has_rt_obj:
             append_arg(&mut ld_args, rt_obj.ptr as *const u8, rt_obj.len)
-        let ld_bin = "ld"
-        let leo = process::run_exec(ld_bin.as_bytes().as_ptr(), 2, ld_args.ptr as *const u8, ld_args.len)
+        let leo = process::run_exec(ld_bin_buf.ptr as *const u8, ld_bin_buf.len, ld_args.ptr as *const u8, ld_args.len)
         let lrc = leo.exit_code
         if lrc != 0 and leo.out_len > 0:
             unsafe:
                 won_rt::won_rt_write_stderr(leo.out_ptr as *const u8, leo.out_len)
         process::free_exec_output(leo)
         vec::bytebuf_free(&mut sdk_buf)
+        vec::bytebuf_free(&mut ld_bin_buf)
         vec::bytebuf_free(&mut ld_args)
         vec::bytebuf_free(&mut rt_obj)
         vec::bytebuf_free(&mut obj_path)
         return lrc
 
+    // Phase D: Direct fast linker on native Linux x86_64 (mold -> ld.lld -> ld.gold), bypassing cc/collect2
+    if (not is_arm64) and (not cross_linux_arm64):
+        let crt1 = "/usr/lib/x86_64-linux-gnu/crt1.o"
+        let crti = "/usr/lib/x86_64-linux-gnu/crti.o"
+        let crtn = "/usr/lib/x86_64-linux-gnu/crtn.o"
+        let dynl = "/lib64/ld-linux-x86-64.so.2"
+        var fast_ld = ""
+        var e_crt: i32 = 0
+        var e_dyn: i32 = 0
+        unsafe:
+            e_crt = won_rt::won_rt_file_exists(crt1.as_bytes().as_ptr(), crt1.len() as u64)
+            e_dyn = won_rt::won_rt_file_exists(dynl.as_bytes().as_ptr(), dynl.len() as u64)
+        if e_crt != 0 and e_dyn != 0:
+            let p_mold = "/usr/bin/mold"
+            let p_lld = "/usr/bin/ld.lld"
+            let p_gold = "/usr/bin/ld.gold"
+            var ex_m: i32 = 0
+            var ex_l: i32 = 0
+            var ex_g: i32 = 0
+            unsafe:
+                ex_m = won_rt::won_rt_file_exists(p_mold.as_bytes().as_ptr(), p_mold.len() as u64)
+                ex_l = won_rt::won_rt_file_exists(p_lld.as_bytes().as_ptr(), p_lld.len() as u64)
+                ex_g = won_rt::won_rt_file_exists(p_gold.as_bytes().as_ptr(), p_gold.len() as u64)
+            if ex_m != 0:
+                fast_ld = p_mold
+            elif ex_l != 0:
+                fast_ld = p_lld
+            elif ex_g != 0:
+                fast_ld = p_gold
+        if fast_ld.len() > 0:
+            var dl_args = vec::bytebuf_new()
+            let f_dl = "-dynamic-linker"
+            let f_gc = "--gc-sections"
+            let f_st = "-s"
+            let f_lc = "-lc"
+            let f_lm = "-lm"
+            let f_lp = "-lpthread"
+            let f_ldl = "-ldl"
+            append_arg(&mut dl_args, f_dl.as_bytes().as_ptr(), f_dl.len() as u64)
+            append_arg(&mut dl_args, dynl.as_bytes().as_ptr(), dynl.len() as u64)
+            append_arg(&mut dl_args, f_gc.as_bytes().as_ptr(), f_gc.len() as u64)
+            append_arg(&mut dl_args, f_st.as_bytes().as_ptr(), f_st.len() as u64)
+            append_arg(&mut dl_args, f_o.as_bytes().as_ptr(), 2)
+            append_arg(&mut dl_args, out_path, out_len)
+            append_arg(&mut dl_args, crt1.as_bytes().as_ptr(), crt1.len() as u64)
+            append_arg(&mut dl_args, crti.as_bytes().as_ptr(), crti.len() as u64)
+            append_arg(&mut dl_args, obj_path.ptr as *const u8, obj_path.len)
+            if has_rt_obj:
+                append_arg(&mut dl_args, rt_obj.ptr as *const u8, rt_obj.len)
+            append_arg(&mut dl_args, f_lc.as_bytes().as_ptr(), f_lc.len() as u64)
+            append_arg(&mut dl_args, f_lm.as_bytes().as_ptr(), f_lm.len() as u64)
+            append_arg(&mut dl_args, f_lp.as_bytes().as_ptr(), f_lp.len() as u64)
+            append_arg(&mut dl_args, f_ldl.as_bytes().as_ptr(), f_ldl.len() as u64)
+            append_arg(&mut dl_args, crtn.as_bytes().as_ptr(), crtn.len() as u64)
+            let dleo = process::run_exec(fast_ld.as_bytes().as_ptr(), fast_ld.len() as u64, dl_args.ptr as *const u8, dl_args.len)
+            let dlrc = dleo.exit_code
+            process::free_exec_output(dleo)
+            vec::bytebuf_free(&mut dl_args)
+            if dlrc == 0:
+                vec::bytebuf_free(&mut rt_obj)
+                vec::bytebuf_free(&mut obj_path)
+                return 0
+
     var l_args = vec::bytebuf_new()
     let fnp = "-no-pie"
+    let fgc = "-Wl,--gc-sections"
+    let fsp = "-s"
     append_arg(&mut l_args, fnp.as_bytes().as_ptr(), 7)
+    append_arg(&mut l_args, fgc.as_bytes().as_ptr(), 17)
+    append_arg(&mut l_args, fsp.as_bytes().as_ptr(), 2)
     append_arg(&mut l_args, f_o.as_bytes().as_ptr(), 2)
     append_arg(&mut l_args, out_path, out_len)
     append_arg(&mut l_args, obj_path.ptr as *const u8, obj_path.len)

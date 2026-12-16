@@ -96,7 +96,10 @@ pub fn verify_module(m: &ir::IrModule) -> VerifyResult:
     while fid < m.func_count:
         let b0 = ir::fn_blk_start(m, fid)
         let bc = ir::fn_blk_count(m, fid)
-        if bc <= 0:
+        if bc == 0:
+            fid = fid + 1
+            continue
+        if bc < 0:
             return fail(fid, -1, 1)
 
         // Check entry block params match function params
@@ -216,6 +219,16 @@ pub fn verify_module(m: &ir::IrModule) -> VerifyResult:
                     if not val_valid_in_fn(m, fid, a):
                         return fail(fid, bid, 10)
                     if ty != ir::ty_i64():
+                        return fail(fid, bid, 16)
+                elif op == ir::op_v128_match_byte():
+                    if not val_valid_in_fn(m, fid, a) or not val_valid_in_fn(m, fid, b):
+                        return fail(fid, bid, 10)
+                    if ir::val_ty(m, a) != ir::ty_ptr() or not ir::ty_is_int(ty):
+                        return fail(fid, bid, 16)
+                elif op == ir::op_ctz64():
+                    if not val_valid_in_fn(m, fid, a):
+                        return fail(fid, bid, 10)
+                    if not ir::ty_is_int(ty):
                         return fail(fid, bid, 16)
                 elif op == ir::op_fn_addr():
                     if a < 0 or a >= m.func_count or ty != ir::ty_ptr():

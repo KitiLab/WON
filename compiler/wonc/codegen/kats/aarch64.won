@@ -685,6 +685,9 @@ pub fn emit_aarch64(t: driver::TargetID, src: *const u8, m: &ir::IrModule) -> ve
     while fid < m.func_count:
         let b0 = ir::fn_blk_start(m, fid)
         let bc = ir::fn_blk_count(m, fid)
+        if bc <= 0:
+            fid = fid + 1
+            continue
         let s0 = ir::fn_slot_start(m, fid)
         let sc = ir::fn_slot_count(m, fid)
         let v0 = ir::fn_val_start(m, fid)
@@ -1168,6 +1171,28 @@ pub fn emit_aarch64(t: driver::TargetID, src: *const u8, m: &ir::IrModule) -> ve
                     emit_s(&mut out, av)
                     emit_s(&mut out, ".2d\n")
                     emit_s(&mut out, "    fmov x13, d0\n")
+                    emit_store_gpr(&mut out, &fa, v0, spill_base, res, "x13")
+                elif op == ir::op_v128_match_byte():
+                    emit_load_gpr(&mut out, &fa, v0, spill_base, a, "x13")
+                    emit_load_gpr(&mut out, &fa, v0, spill_base, b, "x14")
+                    emit_s(&mut out, "    ldr q0, [x13]\n")
+                    emit_s(&mut out, "    dup v1.16b, w14\n")
+                    emit_s(&mut out, "    cmeq v0.16b, v0.16b, v1.16b\n")
+                    emit_s(&mut out, "    movz x14, #0x0201\n")
+                    emit_s(&mut out, "    movk x14, #0x0804, lsl #16\n")
+                    emit_s(&mut out, "    movk x14, #0x2010, lsl #32\n")
+                    emit_s(&mut out, "    movk x14, #0x8040, lsl #48\n")
+                    emit_s(&mut out, "    dup v1.2d, x14\n")
+                    emit_s(&mut out, "    and v0.16b, v0.16b, v1.16b\n")
+                    emit_s(&mut out, "    addp v0.16b, v0.16b, v0.16b\n")
+                    emit_s(&mut out, "    addp v0.16b, v0.16b, v0.16b\n")
+                    emit_s(&mut out, "    addp v0.16b, v0.16b, v0.16b\n")
+                    emit_s(&mut out, "    umov w13, v0.h[0]\n")
+                    emit_store_gpr(&mut out, &fa, v0, spill_base, res, "x13")
+                elif op == ir::op_ctz64():
+                    emit_load_gpr(&mut out, &fa, v0, spill_base, a, "x13")
+                    emit_s(&mut out, "    rbit x13, x13\n")
+                    emit_s(&mut out, "    clz x13, x13\n")
                     emit_store_gpr(&mut out, &fa, v0, spill_base, res, "x13")
                 elif op == ir::op_fadd():
                     emit_load_fpr(&mut out, &fa, v0, spill_base, a, "d0")

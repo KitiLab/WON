@@ -1,10 +1,10 @@
-# WON 4.0.0 ("AETHER Core") Documentation
+# WON 4.0.1 ("AETHER Turbo") Documentation
 
 <p class="won-meta-line">
   Edition 2026 · 100% Self-Hosted (C11 + KATS Native x86_64/ARM64) · Comptime VM + Proof Engine + Semantic Graph · Apache-2.0 / MIT · <a href="https://github.com/KitiLab/WON">GitHub</a>
 </p>
 
-WON is a statically typed, natively compiled systems programming language with indentation-based syntax, compile-time ownership and NLL borrow checking, zero garbage collection, and zero GIL. **WON v4.0.0 ("AETHER Core")** upgrades the 100% self-hosted compiler (`wonc`) with four integrated capabilities on top of its shared Typed SSA IR: **KATS Turbo** (12 GPRs, Hot/Cold block layout, 4-wide `2× v128` SIMD), a deterministic **`comptime` IR VM** (`wonc eval`), a **Proof-Carrying Optimizer** (`--emit-proofs`), and an **AI-Native Semantic Graph** (`wonc graph`).
+WON is a statically typed, natively compiled systems programming language with indentation-based syntax, compile-time ownership and NLL borrow checking, zero garbage collection, and zero GIL. **WON v4.0.1 ("AETHER Turbo")** upgrades the 100% self-hosted compiler (`wonc`) with four integrated capabilities on top of its shared Typed SSA IR: **KATS Turbo** (12 GPRs, Hot/Cold block layout, 4-wide `2× v128` SIMD), a deterministic **`comptime` IR VM** (`wonc eval`), a **Proof-Carrying Optimizer** (`--emit-proofs`), and an **AI-Native Semantic Graph** (`wonc graph`).
 
 ## Documentation Index
 
@@ -63,12 +63,12 @@ For source bootstrap and a complete walkthrough, see the [Getting Started Tutori
 | Backend | Flag | Status | Supported Scope |
 |---|---|---|---|
 | **C11** | `--backend=c11` *(default)* | **Production** | Full Edition 2026 language, `std/`, C FFI, NLL + `Drop`, Linux x86_64/ARM64, macOS ARM64/x86_64, WASI (`--target=wasm32-wasi`), **14.5 KB** stripped binaries. |
-| **KATS Native (`x86_64` / `aarch64`)** | `--backend=kats` / `--emit-asm` | **Self-Hosted (AETHER Core)** | 12-GPR regalloc, Hot/Cold block layout, 4-wide `2× v128` SSE2/NEON SIMD, `comptime` IR VM (`wonc eval`), proof-carrying optimizer (`--emit-proofs`), and semantic graph (`wonc graph`) ([details](native-backend.md)). **31/31** golden tests, **31.7 ms** builds, and bit-identical Stage 2 == Stage 3 self-hosting. |
+| **KATS Native (`x86_64` / `aarch64`)** | `--backend=kats` / `--emit-asm` | **Self-Hosted (AETHER Core)** | 12-GPR regalloc, Hot/Cold block layout, 4-wide `2× v128` SSE2/NEON SIMD, `comptime` IR VM (`wonc eval`), proof-carrying optimizer (`--emit-proofs`), and semantic graph (`wonc graph`) ([details](native-backend.md)). **31/31** golden tests, **28.5 ms** builds, and bit-identical Stage 2 == Stage 3 self-hosting. |
 
 ## AETHER Core Architecture
 
 <div class="won-arch">
-  <div class="won-arch-eyebrow">WON v4.0.0 — 100% Self-Hosted Compiler Pipeline</div>
+  <div class="won-arch-eyebrow">WON v4.0.1 — 100% Self-Hosted Compiler Pipeline</div>
   <div class="won-arch-flow">
     <div class="won-arch-node">
       <div class="won-arch-step">01 · FRONTEND</div>
@@ -118,11 +118,11 @@ For source bootstrap and a complete walkthrough, see the [Getting Started Tutori
         <li><strong><code>eval.won</code></strong>: Deterministic gas-metered <code>comptime</code> VM + purity folding</li>
         <li><strong><code>prove.won</code></strong>: Value-range, non-null, div-safe &amp; escape proofs (<code>--emit-proofs</code>)</li>
         <li><strong><code>kats_opt.won</code></strong>: Dominator GVN, LICM, BCE, 4-wide <code>2× v128</code> SIMD</li>
-        <li><strong><code>regalloc.won</code></strong>: <strong>12 GPRs</strong> + Hot/Cold block layout → x86_64 SSE2 &amp; ARM64 NEON</li>
+        <li><strong><code>regalloc.won</code></strong>: <strong>Loop-Weighted 12 GPRs</strong> + 16-Way SwissTable SIMD → x86_64 SSE2 &amp; ARM64 NEON</li>
       </ul>
       <div class="won-arch-pills">
-        <span class="won-arch-pill">31.7 ms build</span>
-        <span class="won-arch-pill">0.636 ms fib_30</span>
+        <span class="won-arch-pill">28.5 ms build</span>
+        <span class="won-arch-pill">0.619 ms fib_30</span>
         <span class="won-arch-pill">Stage 2 == Stage 3</span>
       </div>
     </div>
@@ -145,7 +145,7 @@ For source bootstrap and a complete walkthrough, see the [Getting Started Tutori
   </div>
 </div>
 
-## Fair Benchmarks (v4.0.0)
+## Fair Benchmarks (v4.0.1)
 
 <div class="won-chart-grid">
   <div class="won-chart-card">
@@ -154,10 +154,10 @@ For source bootstrap and a complete walkthrough, see the [Getting Started Tutori
       <span class="won-chart-tag">Lower is better</span>
     </div>
     <div class="won-vbars">
-      <div class="won-vbar-col"><span class="won-vbar-val">0.636</span><div class="won-vbar-fill is-kats" style="height:30.2%"></div></div>
-      <div class="won-vbar-col"><span class="won-vbar-val">1.146</span><div class="won-vbar-fill" style="height:54.5%"></div></div>
-      <div class="won-vbar-col"><span class="won-vbar-val">1.168</span><div class="won-vbar-fill" style="height:55.5%"></div></div>
-      <div class="won-vbar-col"><span class="won-vbar-val">1.205</span><div class="won-vbar-fill is-c11" style="height:57.3%"></div></div>
+      <div class="won-vbar-col"><span class="won-vbar-val">0.619</span><div class="won-vbar-fill is-kats" style="height:29.4%"></div></div>
+      <div class="won-vbar-col"><span class="won-vbar-val">1.117</span><div class="won-vbar-fill" style="height:54.5%"></div></div>
+      <div class="won-vbar-col"><span class="won-vbar-val">1.164</span><div class="won-vbar-fill" style="height:55.5%"></div></div>
+      <div class="won-vbar-col"><span class="won-vbar-val">1.204</span><div class="won-vbar-fill is-c11" style="height:57.3%"></div></div>
       <div class="won-vbar-col"><span class="won-vbar-val">2.103</span><div class="won-vbar-fill is-rust" style="height:100%"></div></div>
     </div>
     <div class="won-vbar-labels">
@@ -167,7 +167,7 @@ For source bootstrap and a complete walkthrough, see the [Getting Started Tutori
       <span class="won-vbar-lbl is-won">WON<br>C11</span>
       <span class="won-vbar-lbl">Rust</span>
     </div>
-    <div class="won-chart-foot">Python 3: <strong>70.095 ms</strong> · WON KATS is <strong>1.8× faster than C</strong> and <strong>3.3× faster than Rust</strong>.</div>
+    <div class="won-chart-foot">Python 3: <strong>71.245 ms</strong> · WON KATS is <strong>1.9× faster than C</strong> and <strong>3.4× faster than Rust</strong>.</div>
   </div>
 
   <div class="won-chart-card">
@@ -176,11 +176,11 @@ For source bootstrap and a complete walkthrough, see the [Getting Started Tutori
       <span class="won-chart-tag">Lower is better</span>
     </div>
     <div class="won-vbars">
-      <div class="won-vbar-col"><span class="won-vbar-val">31.7</span><div class="won-vbar-fill is-kats" style="height:6.6%"></div></div>
-      <div class="won-vbar-col"><span class="won-vbar-val">88.9</span><div class="won-vbar-fill" style="height:18.5%"></div></div>
-      <div class="won-vbar-col"><span class="won-vbar-val">139.0</span><div class="won-vbar-fill is-c11" style="height:28.9%"></div></div>
-      <div class="won-vbar-col"><span class="won-vbar-val">249.8</span><div class="won-vbar-fill is-rust" style="height:51.9%"></div></div>
-      <div class="won-vbar-col"><span class="won-vbar-val">480.9</span><div class="won-vbar-fill" style="height:100%"></div></div>
+      <div class="won-vbar-col"><span class="won-vbar-val">28.5</span><div class="won-vbar-fill is-kats" style="height:5.9%"></div></div>
+      <div class="won-vbar-col"><span class="won-vbar-val">89.5</span><div class="won-vbar-fill" style="height:18.5%"></div></div>
+      <div class="won-vbar-col"><span class="won-vbar-val">196.6</span><div class="won-vbar-fill is-c11" style="height:40.4%"></div></div>
+      <div class="won-vbar-col"><span class="won-vbar-val">249.1</span><div class="won-vbar-fill is-rust" style="height:51.9%"></div></div>
+      <div class="won-vbar-col"><span class="won-vbar-val">486.1</span><div class="won-vbar-fill" style="height:100%"></div></div>
     </div>
     <div class="won-vbar-labels">
       <span class="won-vbar-lbl is-won">WON<br>KATS</span>
@@ -189,7 +189,7 @@ For source bootstrap and a complete walkthrough, see the [Getting Started Tutori
       <span class="won-vbar-lbl">Rust</span>
       <span class="won-vbar-lbl">C++17</span>
     </div>
-    <div class="won-chart-foot">WON KATS builds <strong>2.8× faster than GCC</strong> and <strong>7.9× faster than Rust</strong>.</div>
+    <div class="won-chart-foot">WON KATS builds <strong>3.1× faster than GCC</strong> and <strong>8.7× faster than Rust</strong>.</div>
   </div>
 </div>
 

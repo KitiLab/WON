@@ -88,6 +88,21 @@ WON_RT_API void won_rt_set_byte(uint8_t *p, uint64_t idx, uint8_t v) {
     p[idx] = v;
 }
 
+WON_RT_API uint64_t won_rt_simd_match_byte16(const uint8_t *p, uint64_t off, uint8_t tag) {
+    uint64_t mask = 0;
+    const uint8_t *g = p + off;
+    for (int i = 0; i < 16; i++) {
+        if (g[i] == tag) {
+            mask |= (1ULL << i);
+        }
+    }
+    return mask;
+}
+
+WON_RT_API uint64_t won_rt_ctz64(uint64_t x) {
+    return x ? (uint64_t)__builtin_ctzll(x) : 64ULL;
+}
+
 WON_RT_API int64_t won_rt_load_i64(const uint8_t *p, uint64_t idx) {
     int64_t v = 0;
     memcpy(&v, p + (idx * 8u), sizeof(int64_t));

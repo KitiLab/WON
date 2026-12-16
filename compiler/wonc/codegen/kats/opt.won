@@ -39,14 +39,14 @@ fn apply_replacements(m: &mut ir::IrModule, fid: i64, rep: &vec::I64Buf, v0: i64
             let b = ir::inst_b(&(*m), iid)
             if op == 0:
                 let _nop = 0
-            elif op == ir::op_add() or op == ir::op_sub() or op == ir::op_mul() or op == ir::op_sdiv() or op == ir::op_udiv() or op == ir::op_srem() or op == ir::op_urem() or op == ir::op_bit_and() or op == ir::op_bit_or() or op == ir::op_bit_xor() or op == ir::op_shl() or op == ir::op_shr() or op == ir::op_ashr() or op == ir::op_icmp_eq() or op == ir::op_icmp_ne() or op == ir::op_icmp_slt() or op == ir::op_icmp_sle() or op == ir::op_icmp_sgt() or op == ir::op_icmp_sge() or op == ir::op_icmp_ult() or op == ir::op_icmp_ule() or op == ir::op_icmp_ugt() or op == ir::op_icmp_uge() or op == ir::op_fadd() or op == ir::op_fsub() or op == ir::op_fmul() or op == ir::op_fdiv() or op == ir::op_fcmp_eq() or op == ir::op_fcmp_ne() or op == ir::op_fcmp_lt() or op == ir::op_fcmp_le() or op == ir::op_fcmp_gt() or op == ir::op_fcmp_ge() or op == ir::op_ptr_add() or op == ir::op_mem_store() or op == ir::op_memcpy():
+            elif op == ir::op_add() or op == ir::op_sub() or op == ir::op_mul() or op == ir::op_sdiv() or op == ir::op_udiv() or op == ir::op_srem() or op == ir::op_urem() or op == ir::op_bit_and() or op == ir::op_bit_or() or op == ir::op_bit_xor() or op == ir::op_shl() or op == ir::op_shr() or op == ir::op_ashr() or op == ir::op_icmp_eq() or op == ir::op_icmp_ne() or op == ir::op_icmp_slt() or op == ir::op_icmp_sle() or op == ir::op_icmp_sgt() or op == ir::op_icmp_sge() or op == ir::op_icmp_ult() or op == ir::op_icmp_ule() or op == ir::op_icmp_ugt() or op == ir::op_icmp_uge() or op == ir::op_fadd() or op == ir::op_fsub() or op == ir::op_fmul() or op == ir::op_fdiv() or op == ir::op_fcmp_eq() or op == ir::op_fcmp_ne() or op == ir::op_fcmp_lt() or op == ir::op_fcmp_le() or op == ir::op_fcmp_gt() or op == ir::op_fcmp_ge() or op == ir::op_ptr_add() or op == ir::op_mem_store() or op == ir::op_memcpy() or op == ir::op_v128_match_byte():
                 let na = resolve_rep(rep, v0, a)
                 let nb = resolve_rep(rep, v0, b)
                 if na != a:
                     ir::set_inst_a(&mut (*m), iid, na)
                 if nb != b:
                     ir::set_inst_b(&mut (*m), iid, nb)
-            elif op == ir::op_neg() or op == ir::op_fneg() or op == ir::op_log_not() or op == ir::op_sext() or op == ir::op_zext() or op == ir::op_trunc() or op == ir::op_int_to_f64() or op == ir::op_f64_to_int() or op == ir::op_copy() or op == ir::op_mem_load():
+            elif op == ir::op_neg() or op == ir::op_fneg() or op == ir::op_log_not() or op == ir::op_sext() or op == ir::op_zext() or op == ir::op_trunc() or op == ir::op_int_to_f64() or op == ir::op_f64_to_int() or op == ir::op_copy() or op == ir::op_mem_load() or op == ir::op_ctz64():
                 let na = resolve_rep(rep, v0, a)
                 if na != a:
                     ir::set_inst_a(&mut (*m), iid, na)
@@ -1198,10 +1198,10 @@ fn const_fold_and_dce(m: &mut ir::IrModule, fid: i64):
             let b = ir::inst_b(&(*m), iid)
             if op == 0:
                 let _nop = 0
-            elif op == ir::op_add() or op == ir::op_sub() or op == ir::op_mul() or op == ir::op_sdiv() or op == ir::op_udiv() or op == ir::op_srem() or op == ir::op_urem() or op == ir::op_bit_and() or op == ir::op_bit_or() or op == ir::op_bit_xor() or op == ir::op_shl() or op == ir::op_shr() or op == ir::op_ashr() or op == ir::op_icmp_eq() or op == ir::op_icmp_ne() or op == ir::op_icmp_slt() or op == ir::op_icmp_sle() or op == ir::op_icmp_sgt() or op == ir::op_icmp_sge() or op == ir::op_icmp_ult() or op == ir::op_icmp_ule() or op == ir::op_icmp_ugt() or op == ir::op_icmp_uge() or op == ir::op_fadd() or op == ir::op_fsub() or op == ir::op_fmul() or op == ir::op_fdiv() or op == ir::op_fcmp_eq() or op == ir::op_fcmp_ne() or op == ir::op_fcmp_lt() or op == ir::op_fcmp_le() or op == ir::op_fcmp_gt() or op == ir::op_fcmp_ge() or op == ir::op_ptr_add() or op == ir::op_mem_store() or op == ir::op_memcpy():
+            elif op == ir::op_add() or op == ir::op_sub() or op == ir::op_mul() or op == ir::op_sdiv() or op == ir::op_udiv() or op == ir::op_srem() or op == ir::op_urem() or op == ir::op_bit_and() or op == ir::op_bit_or() or op == ir::op_bit_xor() or op == ir::op_shl() or op == ir::op_shr() or op == ir::op_ashr() or op == ir::op_icmp_eq() or op == ir::op_icmp_ne() or op == ir::op_icmp_slt() or op == ir::op_icmp_sle() or op == ir::op_icmp_sgt() or op == ir::op_icmp_sge() or op == ir::op_icmp_ult() or op == ir::op_icmp_ule() or op == ir::op_icmp_ugt() or op == ir::op_icmp_uge() or op == ir::op_fadd() or op == ir::op_fsub() or op == ir::op_fmul() or op == ir::op_fdiv() or op == ir::op_fcmp_eq() or op == ir::op_fcmp_ne() or op == ir::op_fcmp_lt() or op == ir::op_fcmp_le() or op == ir::op_fcmp_gt() or op == ir::op_fcmp_ge() or op == ir::op_ptr_add() or op == ir::op_mem_store() or op == ir::op_memcpy() or op == ir::op_v128_match_byte():
                 bump_use(a, v0, vc, &mut uses, 1)
                 bump_use(b, v0, vc, &mut uses, 1)
-            elif op == ir::op_neg() or op == ir::op_fneg() or op == ir::op_log_not() or op == ir::op_sext() or op == ir::op_zext() or op == ir::op_trunc() or op == ir::op_int_to_f64() or op == ir::op_f64_to_int() or op == ir::op_copy() or op == ir::op_mem_load():
+            elif op == ir::op_neg() or op == ir::op_fneg() or op == ir::op_log_not() or op == ir::op_sext() or op == ir::op_zext() or op == ir::op_trunc() or op == ir::op_int_to_f64() or op == ir::op_f64_to_int() or op == ir::op_copy() or op == ir::op_mem_load() or op == ir::op_ctz64():
                 bump_use(a, v0, vc, &mut uses, 1)
             elif op == ir::op_slot_store():
                 bump_use(b, v0, vc, &mut uses, 1)
@@ -1262,7 +1262,7 @@ fn const_fold_and_dce(m: &mut ir::IrModule, fid: i64):
                     if op == ir::op_add() or op == ir::op_sub() or op == ir::op_mul() or op == ir::op_bit_and() or op == ir::op_bit_or() or op == ir::op_bit_xor() or op == ir::op_shl() or op == ir::op_shr() or op == ir::op_ashr() or op == ir::op_icmp_eq() or op == ir::op_icmp_ne() or op == ir::op_icmp_slt() or op == ir::op_icmp_sle() or op == ir::op_icmp_sgt() or op == ir::op_icmp_sge() or op == ir::op_icmp_ult() or op == ir::op_icmp_ule() or op == ir::op_icmp_ugt() or op == ir::op_icmp_uge() or op == ir::op_fadd() or op == ir::op_fsub() or op == ir::op_fmul() or op == ir::op_fdiv() or op == ir::op_fcmp_eq() or op == ir::op_fcmp_ne() or op == ir::op_fcmp_lt() or op == ir::op_fcmp_le() or op == ir::op_fcmp_gt() or op == ir::op_fcmp_ge() or op == ir::op_ptr_add():
                         bump_use(a, v0, vc, &mut uses, -1)
                         bump_use(b, v0, vc, &mut uses, -1)
-                    elif op == ir::op_neg() or op == ir::op_fneg() or op == ir::op_log_not() or op == ir::op_sext() or op == ir::op_zext() or op == ir::op_trunc() or op == ir::op_int_to_f64() or op == ir::op_f64_to_int() or op == ir::op_copy() or op == ir::op_mem_load():
+                    elif op == ir::op_neg() or op == ir::op_fneg() or op == ir::op_log_not() or op == ir::op_sext() or op == ir::op_zext() or op == ir::op_trunc() or op == ir::op_int_to_f64() or op == ir::op_f64_to_int() or op == ir::op_copy() or op == ir::op_mem_load() or op == ir::op_ctz64():
                         bump_use(a, v0, vc, &mut uses, -1)
                     ir::erase_inst(&mut (*m), iid)
                     dce_changed = true
@@ -1416,10 +1416,10 @@ fn inline_small_calls(m: &mut ir::IrModule, fid: i64) -> bool:
                                 let nex_cnt = ir::inst_extra_count(&(*m), ciid)
                                 var na = ca
                                 var nb = cb
-                                if cop == ir::op_add() or cop == ir::op_sub() or cop == ir::op_mul() or cop == ir::op_sdiv() or cop == ir::op_udiv() or cop == ir::op_srem() or cop == ir::op_urem() or cop == ir::op_bit_and() or cop == ir::op_bit_or() or cop == ir::op_bit_xor() or cop == ir::op_shl() or cop == ir::op_shr() or cop == ir::op_ashr() or cop == ir::op_icmp_eq() or cop == ir::op_icmp_ne() or cop == ir::op_icmp_slt() or cop == ir::op_icmp_sle() or cop == ir::op_icmp_sgt() or cop == ir::op_icmp_sge() or cop == ir::op_icmp_ult() or cop == ir::op_icmp_ule() or cop == ir::op_icmp_ugt() or cop == ir::op_icmp_uge() or cop == ir::op_fadd() or cop == ir::op_fsub() or cop == ir::op_fmul() or cop == ir::op_fdiv() or cop == ir::op_fcmp_eq() or cop == ir::op_fcmp_ne() or cop == ir::op_fcmp_lt() or cop == ir::op_fcmp_le() or cop == ir::op_fcmp_gt() or cop == ir::op_fcmp_ge() or cop == ir::op_ptr_add() or cop == ir::op_mem_store() or cop == ir::op_memcpy():
+                                if cop == ir::op_add() or cop == ir::op_sub() or cop == ir::op_mul() or cop == ir::op_sdiv() or cop == ir::op_udiv() or cop == ir::op_srem() or cop == ir::op_urem() or cop == ir::op_bit_and() or cop == ir::op_bit_or() or cop == ir::op_bit_xor() or cop == ir::op_shl() or cop == ir::op_shr() or cop == ir::op_ashr() or cop == ir::op_icmp_eq() or cop == ir::op_icmp_ne() or cop == ir::op_icmp_slt() or cop == ir::op_icmp_sle() or cop == ir::op_icmp_sgt() or cop == ir::op_icmp_sge() or cop == ir::op_icmp_ult() or cop == ir::op_icmp_ule() or cop == ir::op_icmp_ugt() or cop == ir::op_icmp_uge() or cop == ir::op_fadd() or cop == ir::op_fsub() or cop == ir::op_fmul() or cop == ir::op_fdiv() or cop == ir::op_fcmp_eq() or cop == ir::op_fcmp_ne() or cop == ir::op_fcmp_lt() or cop == ir::op_fcmp_le() or cop == ir::op_fcmp_gt() or cop == ir::op_fcmp_ge() or cop == ir::op_ptr_add() or cop == ir::op_mem_store() or cop == ir::op_memcpy() or cop == ir::op_v128_match_byte():
                                     na = map_v(&vmap, c_v0, c_vc, ca)
                                     nb = map_v(&vmap, c_v0, c_vc, cb)
-                                elif cop == ir::op_neg() or cop == ir::op_fneg() or cop == ir::op_log_not() or cop == ir::op_sext() or cop == ir::op_zext() or cop == ir::op_trunc() or cop == ir::op_int_to_f64() or cop == ir::op_f64_to_int() or cop == ir::op_copy() or cop == ir::op_mem_load():
+                                elif cop == ir::op_neg() or cop == ir::op_fneg() or cop == ir::op_log_not() or cop == ir::op_sext() or cop == ir::op_zext() or cop == ir::op_trunc() or cop == ir::op_int_to_f64() or cop == ir::op_f64_to_int() or cop == ir::op_copy() or cop == ir::op_mem_load() or cop == ir::op_ctz64():
                                     na = map_v(&vmap, c_v0, c_vc, ca)
                                 elif cop == ir::op_call_extern():
                                     let old_ex_st = nex_st
@@ -1538,10 +1538,10 @@ fn remap_op_vals(
     var na = ca
     var nb = cb
     var nex_st = cex_st
-    if op == ir::op_add() or op == ir::op_sub() or op == ir::op_mul() or op == ir::op_sdiv() or op == ir::op_udiv() or op == ir::op_srem() or op == ir::op_urem() or op == ir::op_bit_and() or op == ir::op_bit_or() or op == ir::op_bit_xor() or op == ir::op_shl() or op == ir::op_shr() or op == ir::op_ashr() or op == ir::op_icmp_eq() or op == ir::op_icmp_ne() or op == ir::op_icmp_slt() or op == ir::op_icmp_sle() or op == ir::op_icmp_sgt() or op == ir::op_icmp_sge() or op == ir::op_icmp_ult() or op == ir::op_icmp_ule() or op == ir::op_icmp_ugt() or op == ir::op_icmp_uge() or op == ir::op_fadd() or op == ir::op_fsub() or op == ir::op_fmul() or op == ir::op_fdiv() or op == ir::op_fcmp_eq() or op == ir::op_fcmp_ne() or op == ir::op_fcmp_lt() or op == ir::op_fcmp_le() or op == ir::op_fcmp_gt() or op == ir::op_fcmp_ge() or op == ir::op_ptr_add() or op == ir::op_mem_store() or op == ir::op_memcpy():
+    if op == ir::op_add() or op == ir::op_sub() or op == ir::op_mul() or op == ir::op_sdiv() or op == ir::op_udiv() or op == ir::op_srem() or op == ir::op_urem() or op == ir::op_bit_and() or op == ir::op_bit_or() or op == ir::op_bit_xor() or op == ir::op_shl() or op == ir::op_shr() or op == ir::op_ashr() or op == ir::op_icmp_eq() or op == ir::op_icmp_ne() or op == ir::op_icmp_slt() or op == ir::op_icmp_sle() or op == ir::op_icmp_sgt() or op == ir::op_icmp_sge() or op == ir::op_icmp_ult() or op == ir::op_icmp_ule() or op == ir::op_icmp_ugt() or op == ir::op_icmp_uge() or op == ir::op_fadd() or op == ir::op_fsub() or op == ir::op_fmul() or op == ir::op_fdiv() or op == ir::op_fcmp_eq() or op == ir::op_fcmp_ne() or op == ir::op_fcmp_lt() or op == ir::op_fcmp_le() or op == ir::op_fcmp_gt() or op == ir::op_fcmp_ge() or op == ir::op_ptr_add() or op == ir::op_mem_store() or op == ir::op_memcpy() or op == ir::op_v128_match_byte():
         na = map_v(vmap, v_base, v_cnt, ca)
         nb = map_v(vmap, v_base, v_cnt, cb)
-    elif op == ir::op_neg() or op == ir::op_fneg() or op == ir::op_log_not() or op == ir::op_sext() or op == ir::op_zext() or op == ir::op_trunc() or op == ir::op_int_to_f64() or op == ir::op_f64_to_int() or op == ir::op_copy() or op == ir::op_mem_load():
+    elif op == ir::op_neg() or op == ir::op_fneg() or op == ir::op_log_not() or op == ir::op_sext() or op == ir::op_zext() or op == ir::op_trunc() or op == ir::op_int_to_f64() or op == ir::op_f64_to_int() or op == ir::op_copy() or op == ir::op_mem_load() or op == ir::op_ctz64():
         na = map_v(vmap, v_base, v_cnt, ca)
     elif op == ir::op_slot_load() or op == ir::op_slot_addr():
         na = (ca - s_base) + s_new_base
@@ -2008,7 +2008,7 @@ fn elide_temp_memcpy(m: &mut ir::IrModule, fid: i64) -> bool:
                             var mid: i64 = def_ii + 1
                             while mid < ii:
                                 let mop = ir::inst_op(&(*m), ist + mid)
-                                if mop == ir::op_call() or mop == ir::op_call_extern() or mop == ir::op_mem_load() or mop == ir::op_memcpy():
+                                if mop == ir::op_call() or mop == ir::op_call_extern() or mop == ir::op_mem_load() or mop == ir::op_memcpy() or mop == ir::op_v128_match_byte():
                                     safe = false
                                     break
                                 // Disallow storing src itself as a value
