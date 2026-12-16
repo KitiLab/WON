@@ -61,7 +61,7 @@ pub fn xmm_alloc_name(r: i64) -> &str:
         return "%xmm14"
     return "%xmm15"
 
-fn mark_use(m: &ir::IrModule, v: i64, v0: i64, vc: i64, pos: i64, cur_bid: i64, cur_blk_st: i64, start_pos: &mut vec::I64Buf, end_pos: &mut vec::I64Buf):
+fn mark_use(m: &ir::IrModule, v: i64, v0: i64, vc: i64, pos: i64, cur_bid: i64, cur_blk_st: i64, start_pos: &mut vec::I64Buf, end_pos: &mut vec::I64Buf, last_read: &mut vec::I64Buf):
     if v < v0:
         return
     let idx = v - v0
@@ -75,6 +75,8 @@ fn mark_use(m: &ir::IrModule, v: i64, v0: i64, vc: i64, pos: i64, cur_bid: i64, 
         vec::i64buf_set(&mut (*start_pos), idx as u64, u_st)
     if pos > vec::i64buf_get(&(*end_pos), idx as u64):
         vec::i64buf_set(&mut (*end_pos), idx as u64, pos)
+    if pos > vec::i64buf_get(&(*last_read), idx as u64):
+        vec::i64buf_set(&mut (*last_read), idx as u64, pos)
 
 fn mark_def(v: i64, v0: i64, vc: i64, pos: i64, start_pos: &mut vec::I64Buf, end_pos: &mut vec::I64Buf):
     if v < v0:
@@ -130,6 +132,9 @@ pub fn allocate_func(m: &ir::IrModule, fid: i64) -> FuncAlloc:
     var end_pos = vec::i64buf_new()
     var is_entry_param = vec::i64buf_new()
     var hint_val = vec::i64buf_new()
+    var last_read = vec::i64buf_new()
+    var be_target = vec::i64buf_new()
+    var be_pos = vec::i64buf_new()
     var vi: i64 = 0
     while vi < vc:
         vec::i64buf_push(&mut val_reg, -1)
@@ -138,6 +143,9 @@ pub fn allocate_func(m: &ir::IrModule, fid: i64) -> FuncAlloc:
         vec::i64buf_push(&mut end_pos, -1)
         vec::i64buf_push(&mut is_entry_param, 0)
         vec::i64buf_push(&mut hint_val, -1)
+        vec::i64buf_push(&mut last_read, -1)
+        vec::i64buf_push(&mut be_target, -1)
+        vec::i64buf_push(&mut be_pos, -1)
         vi = vi + 1
 
     var blk_start = vec::i64buf_new()
@@ -175,24 +183,24 @@ pub fn allocate_func(m: &ir::IrModule, fid: i64) -> FuncAlloc:
 
             // Mark operand uses at `pos`
             if op == ir::op_add() or op == ir::op_sub() or op == ir::op_mul() or op == ir::op_sdiv() or op == ir::op_udiv() or op == ir::op_srem() or op == ir::op_urem() or op == ir::op_bit_and() or op == ir::op_bit_or() or op == ir::op_bit_xor() or op == ir::op_shl() or op == ir::op_shr() or op == ir::op_ashr() or op == ir::op_icmp_eq() or op == ir::op_icmp_ne() or op == ir::op_icmp_slt() or op == ir::op_icmp_sle() or op == ir::op_icmp_sgt() or op == ir::op_icmp_sge() or op == ir::op_icmp_ult() or op == ir::op_icmp_ule() or op == ir::op_icmp_ugt() or op == ir::op_icmp_uge() or op == ir::op_fadd() or op == ir::op_fsub() or op == ir::op_fmul() or op == ir::op_fdiv() or op == ir::op_fcmp_eq() or op == ir::op_fcmp_ne() or op == ir::op_fcmp_lt() or op == ir::op_fcmp_le() or op == ir::op_fcmp_gt() or op == ir::op_fcmp_ge() or op == ir::op_ptr_add() or op == ir::op_mem_store() or op == ir::op_memcpy():
-                mark_use(m, a, v0, vc, pos, bid, b_st, &mut start_pos, &mut end_pos)
-                mark_use(m, b, v0, vc, pos, bid, b_st, &mut start_pos, &mut end_pos)
+                mark_use(m, a, v0, vc, pos, bid, b_st, &mut start_pos, &mut end_pos, &mut last_read)
+                mark_use(m, b, v0, vc, pos, bid, b_st, &mut start_pos, &mut end_pos, &mut last_read)
             elif op == ir::op_neg() or op == ir::op_fneg() or op == ir::op_log_not() or op == ir::op_sext() or op == ir::op_zext() or op == ir::op_trunc() or op == ir::op_int_to_f64() or op == ir::op_f64_to_int() or op == ir::op_copy() or op == ir::op_mem_load():
-                mark_use(m, a, v0, vc, pos, bid, b_st, &mut start_pos, &mut end_pos)
+                mark_use(m, a, v0, vc, pos, bid, b_st, &mut start_pos, &mut end_pos, &mut last_read)
             elif op == ir::op_slot_store():
-                mark_use(m, b, v0, vc, pos, bid, b_st, &mut start_pos, &mut end_pos)
+                mark_use(m, b, v0, vc, pos, bid, b_st, &mut start_pos, &mut end_pos, &mut last_read)
             elif op == ir::op_call() or op == ir::op_call_extern():
                 let ex_st = ir::inst_extra_start(m, iid)
                 let ex_cnt = ir::inst_extra_count(m, iid)
                 var ci: i64 = 0
                 while ci < ex_cnt:
-                    mark_use(m, ir::call_arg_val(m, ex_st + ci), v0, vc, pos, bid, b_st, &mut start_pos, &mut end_pos)
+                    mark_use(m, ir::call_arg_val(m, ex_st + ci), v0, vc, pos, bid, b_st, &mut start_pos, &mut end_pos, &mut last_read)
                     ci = ci + 1
                 vec::i64buf_push(&mut call_positions, pos)
 
             // Coalescing hint: prefer reusing operand `a`'s register when `a` dies here
             if res >= v0 and res - v0 < vc and a >= v0 and a - v0 < vc:
-                if op == ir::op_add() or op == ir::op_sub() or op == ir::op_mul() or op == ir::op_bit_and() or op == ir::op_bit_or() or op == ir::op_bit_xor() or op == ir::op_ptr_add() or op == ir::op_fadd() or op == ir::op_fsub() or op == ir::op_fmul() or op == ir::op_fdiv() or op == ir::op_copy() or op == ir::op_neg():
+                if op == ir::op_add() or op == ir::op_sub() or op == ir::op_mul() or op == ir::op_bit_and() or op == ir::op_bit_or() or op == ir::op_bit_xor() or op == ir::op_ptr_add() or op == ir::op_fadd() or op == ir::op_fsub() or op == ir::op_fmul() or op == ir::op_fdiv() or op == ir::op_copy() or op == ir::op_neg() or op == ir::op_zext() or op == ir::op_sext() or op == ir::op_trunc():
                     if vec::i64buf_get(&hint_val, (res - v0) as u64) < 0:
                         vec::i64buf_set(&mut hint_val, (res - v0) as u64, a - v0)
             // Mark result def at `pos`
@@ -206,36 +214,47 @@ pub fn allocate_func(m: &ir::IrModule, fid: i64) -> FuncAlloc:
         if tk == ir::term_ret():
             let rv = ir::blk_term_a(m, bid)
             if rv >= 0:
-                mark_use(m, rv, v0, vc, pos, bid, b_st, &mut start_pos, &mut end_pos)
+                mark_use(m, rv, v0, vc, pos, bid, b_st, &mut start_pos, &mut end_pos, &mut last_read)
         elif tk == ir::term_jmp():
             let dst = ir::blk_term_a(m, bid)
             let ast = ir::blk_term_b(m, bid)
             let acnt = ir::blk_term_c(m, bid)
             var ei: i64 = 0
             while ei < acnt:
-                mark_use(m, ir::edge_arg_val(m, ast + ei), v0, vc, pos, bid, b_st, &mut start_pos, &mut end_pos)
+                mark_use(m, ir::edge_arg_val(m, ast + ei), v0, vc, pos, bid, b_st, &mut start_pos, &mut end_pos, &mut last_read)
                 ei = ei + 1
             mark_edge_dst_writes(m, dst, acnt, v0, vc, pos, &mut start_pos, &mut end_pos)
             if dst <= bid:
                 vec::i64buf_push(&mut back_edges, dst - b0)
                 vec::i64buf_push(&mut back_edges, pos)
+                let dst_pst = ir::blk_param_start(m, dst)
+                var be_ei: i64 = 0
+                while be_ei < acnt:
+                    let eav = ir::edge_arg_val(m, ast + be_ei)
+                    let dpv = ir::bparam_val(m, dst_pst + be_ei)
+                    if eav >= v0 and eav - v0 < vc and dpv >= v0 and dpv - v0 < vc and eav != dpv:
+                        if vec::i64buf_get(&be_target, (eav - v0) as u64) < 0:
+                            vec::i64buf_set(&mut be_target, (eav - v0) as u64, dpv - v0)
+                            vec::i64buf_set(&mut be_pos, (eav - v0) as u64, pos)
+                            vec::i64buf_set(&mut hint_val, (eav - v0) as u64, dpv - v0)
+                    be_ei = be_ei + 1
         elif tk == ir::term_br():
             let cv = ir::blk_term_a(m, bid)
             let tbb = ir::blk_term_b(m, bid)
             let ebb = ir::blk_term_c(m, bid)
             let bxi = ir::blk_term_d(m, bid)
-            mark_use(m, cv, v0, vc, pos, bid, b_st, &mut start_pos, &mut end_pos)
+            mark_use(m, cv, v0, vc, pos, bid, b_st, &mut start_pos, &mut end_pos, &mut last_read)
             let tst = ir::br_then_arg_start(m, bxi)
             let tcnt = ir::br_then_arg_count(m, bxi)
             var ti: i64 = 0
             while ti < tcnt:
-                mark_use(m, ir::edge_arg_val(m, tst + ti), v0, vc, pos, bid, b_st, &mut start_pos, &mut end_pos)
+                mark_use(m, ir::edge_arg_val(m, tst + ti), v0, vc, pos, bid, b_st, &mut start_pos, &mut end_pos, &mut last_read)
                 ti = ti + 1
             let est = ir::br_else_arg_start(m, bxi)
             let ecnt = ir::br_else_arg_count(m, bxi)
             var ei: i64 = 0
             while ei < ecnt:
-                mark_use(m, ir::edge_arg_val(m, est + ei), v0, vc, pos, bid, b_st, &mut start_pos, &mut end_pos)
+                mark_use(m, ir::edge_arg_val(m, est + ei), v0, vc, pos, bid, b_st, &mut start_pos, &mut end_pos, &mut last_read)
                 ei = ei + 1
             mark_edge_dst_writes(m, tbb, tcnt, v0, vc, pos, &mut start_pos, &mut end_pos)
             mark_edge_dst_writes(m, ebb, ecnt, v0, vc, pos, &mut start_pos, &mut end_pos)
@@ -359,7 +378,8 @@ pub fn allocate_func(m: &ir::IrModule, fid: i64) -> FuncAlloc:
                     if hr_x >= 100:
                         let x_slot = hr_x - 100
                         let x_own = vec::i64buf_get(&xmm_owner, x_slot as u64)
-                        if x_own < 0 or (x_own == hv_x and vec::i64buf_get(&end_pos, hv_x as u64) == st):
+                        let x_be_ok = x_own == hv_x and vec::i64buf_get(&be_target, idx as u64) == hv_x and vec::i64buf_get(&last_read, hv_x as u64) == st and en == vec::i64buf_get(&be_pos, idx as u64) and vec::i64buf_get(&end_pos, hv_x as u64) == en
+                        if x_own < 0 or (x_own == hv_x and vec::i64buf_get(&end_pos, hv_x as u64) == st) or x_be_ok:
                             free_x = x_slot
                 var xk: i64 = 0
                 if free_x >= 0:
@@ -407,7 +427,8 @@ pub fn allocate_func(m: &ir::IrModule, fid: i64) -> FuncAlloc:
                     let elig = (hr_g < 5) or (not crosses and (call_kind == 0 or hr_g >= 7))
                     if elig:
                         let g_own = vec::i64buf_get(&gpr_owner, hr_g as u64)
-                        if g_own < 0 or (g_own == hv_g and vec::i64buf_get(&end_pos, hv_g as u64) == st):
+                        let g_be_ok = g_own == hv_g and vec::i64buf_get(&be_target, idx as u64) == hv_g and vec::i64buf_get(&last_read, hv_g as u64) == st and en == vec::i64buf_get(&be_pos, idx as u64) and vec::i64buf_get(&end_pos, hv_g as u64) == en
+                        if g_own < 0 or (g_own == hv_g and vec::i64buf_get(&end_pos, hv_g as u64) == st) or g_be_ok:
                             free_r = hr_g
             if free_r < 0:
                 if not crosses:
@@ -473,6 +494,9 @@ pub fn allocate_func(m: &ir::IrModule, fid: i64) -> FuncAlloc:
     vec::i64buf_free(&mut end_pos)
     vec::i64buf_free(&mut is_entry_param)
     vec::i64buf_free(&mut hint_val)
+    vec::i64buf_free(&mut last_read)
+    vec::i64buf_free(&mut be_target)
+    vec::i64buf_free(&mut be_pos)
     vec::i64buf_free(&mut blk_start)
     vec::i64buf_free(&mut blk_end)
     vec::i64buf_free(&mut call_positions)
