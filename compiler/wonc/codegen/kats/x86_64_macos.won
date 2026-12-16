@@ -1978,7 +1978,9 @@ pub fn emit_x86_64(tgt: driver::TargetID, src: *const u8, m: &ir::IrModule) -> v
                     var dst_x = "%xmm0"
                     if xr >= 100:
                         dst_x = regalloc::xmm_alloc_name(xr)
-                    emit_load_xmm(&mut out, &fa, v0, spill_base, a, dst_x)
+                    let ar_x = val_reg(&fa, v0, a)
+                    if not (xr >= 100 and ar_x == xr):
+                        emit_load_xmm(&mut out, &fa, v0, spill_base, a, dst_x)
                     let br = val_reg(&fa, v0, b)
                     if br >= 100:
                         emit_s(&mut out, "    paddq ")

@@ -1,6 +1,7 @@
 #import <won_rt.h>
 import std::collections::vec
 import std::process::process
+import std::io::files
 
 @derive(Copy)
 pub enum TargetID:
@@ -453,21 +454,32 @@ pub fn compile_native_asm(t: TargetID, asm_path: *const u8, asm_len: u64, out_pa
 
     // Step 2: System linker
     if is_macos:
-        var x_args = vec::bytebuf_new()
-        let xs = "--show-sdk-path"
-        append_arg(&mut x_args, xs.as_bytes().as_ptr(), 15)
-        let xbin = "xcrun"
-        let xeo = process::run_exec(xbin.as_bytes().as_ptr(), 5, x_args.ptr as *const u8, x_args.len)
-        vec::bytebuf_free(&mut x_args)
-        var sdk_len = xeo.out_len
-        while sdk_len > 0:
-            var lb: u8 = 0
-            unsafe:
-                lb = won_rt::won_rt_byte_at(xeo.out_ptr as *const u8, sdk_len - 1)
-            if lb == 10 or lb == 13 or lb == 32:
-                sdk_len = sdk_len - 1
-            else:
-                break
+        var sdk_buf = vec::bytebuf_new()
+        let sdk_cache = "/tmp/won_macos_sdk_path.txt"
+        let cfd = files::read_file_bytes(sdk_cache.as_bytes().as_ptr(), sdk_cache.len() as u64)
+        if cfd.err == 0 and cfd.len > 1:
+            vec::bytebuf_append(&mut sdk_buf, cfd.ptr as *const u8, cfd.len)
+        files::free_file_data(cfd)
+        if sdk_buf.len == 0:
+            var x_args = vec::bytebuf_new()
+            let xs = "--show-sdk-path"
+            append_arg(&mut x_args, xs.as_bytes().as_ptr(), 15)
+            let xbin = "xcrun"
+            let xeo = process::run_exec(xbin.as_bytes().as_ptr(), 5, x_args.ptr as *const u8, x_args.len)
+            vec::bytebuf_free(&mut x_args)
+            var sl = xeo.out_len
+            while sl > 0:
+                var lb: u8 = 0
+                unsafe:
+                    lb = won_rt::won_rt_byte_at(xeo.out_ptr as *const u8, sl - 1)
+                if lb == 10 or lb == 13 or lb == 32:
+                    sl = sl - 1
+                else:
+                    break
+            if xeo.exit_code == 0 and sl > 0:
+                vec::bytebuf_append(&mut sdk_buf, xeo.out_ptr as *const u8, sl)
+                let _wc = files::write_file_bytes(sdk_cache.as_bytes().as_ptr(), sdk_cache.len() as u64, sdk_buf.ptr as *const u8, sdk_buf.len)
+            process::free_exec_output(xeo)
 
         var ld_args = vec::bytebuf_new()
         let fa = "-arch"
@@ -486,10 +498,10 @@ pub fn compile_native_asm(t: TargetID, asm_path: *const u8, asm_len: u64, out_pa
         append_arg(&mut ld_args, fm.as_bytes().as_ptr(), 5)
         append_arg(&mut ld_args, fv.as_bytes().as_ptr(), 4)
         append_arg(&mut ld_args, fv.as_bytes().as_ptr(), 4)
-        if xeo.exit_code == 0 and sdk_len > 0:
+        if sdk_buf.len > 0:
             let fs = "-syslibroot"
             append_arg(&mut ld_args, fs.as_bytes().as_ptr(), 11)
-            append_arg(&mut ld_args, xeo.out_ptr as *const u8, sdk_len)
+            append_arg(&mut ld_args, sdk_buf.ptr as *const u8, sdk_buf.len)
         append_arg(&mut ld_args, fl.as_bytes().as_ptr(), 8)
         append_arg(&mut ld_args, f_o.as_bytes().as_ptr(), 2)
         append_arg(&mut ld_args, out_path, out_len)
@@ -503,7 +515,7 @@ pub fn compile_native_asm(t: TargetID, asm_path: *const u8, asm_len: u64, out_pa
             unsafe:
                 won_rt::won_rt_write_stderr(leo.out_ptr as *const u8, leo.out_len)
         process::free_exec_output(leo)
-        process::free_exec_output(xeo)
+        vec::bytebuf_free(&mut sdk_buf)
         vec::bytebuf_free(&mut ld_args)
         vec::bytebuf_free(&mut rt_obj)
         vec::bytebuf_free(&mut obj_path)

@@ -1487,7 +1487,7 @@ fn is_multi_inlineable(m: &ir::IrModule, fid: i64, callee: i64) -> bool:
         return false
     let c_b0 = ir::fn_blk_start(m, callee)
     let c_bc = ir::fn_blk_count(m, callee)
-    if c_bc <= 0 or c_bc > 28:
+    if c_bc <= 0 or c_bc > 36:
         return false
     var active: i64 = 0
     var bi: i64 = 0
@@ -1513,7 +1513,7 @@ fn is_multi_inlineable(m: &ir::IrModule, fid: i64, callee: i64) -> bool:
                     if elen == 6 or elen == 7 or elen == 12:
                         return false
                 active = active + 1
-                if active > 140:
+                if active > 180:
                     return false
             ii = ii + 1
         bi = bi + 1
