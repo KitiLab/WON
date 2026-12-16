@@ -27,6 +27,7 @@ WON is a **100% self-hosted, natively compiled systems programming language** de
 | Area | What WON Delivers Today (`v3.3.0`) |
 |---|---|
 | **Portable C11 Native Core** | Self-hosted `.won -> TIR -> C11` compiler (`compiler/wonc/`) emits `restrict`-annotated C11 compiled by `clang` or `gcc` into **14.5 KB** stripped binaries with **0.44 ms** startup and zero GC pauses. |
+| **Self-Hosted Native `x86_64` Backend** | Direct `.won -> SSA IR -> Opt (Passes 1–12) -> RegAlloc -> x86_64` codegen (`--backend=native`, [`docs/native-backend.md`](docs/native-backend.md)) with zero LLVM/Clang/QBE codegen: **~5× faster builds**, **29/29** golden tests, fixed-width wrapping parity with C11, and bit-identical Stage 2 == Stage 3 self-hosting on macOS & Linux. |
 | **Ownership & NLL Checking** | Affine moves, backward-CFG fixed-point NLL borrow checking (`WON-MEM-001`..`006`), call-move disarm (`__won_move`), deterministic LHS drop-before-overwrite, exhaustive payload-enum `match`, and trait-bounded generics (`WON-TRT-003`). |
 | **100% Self-Hosted (Go Retired)** | Cold-bootstraps in ~15 seconds from a single plain-text C11 seed ([`bootstrap/seed/wonc.won.c`](bootstrap/seed/wonc.won.c)) with zero checked-in binaries; Stage 2 and Stage 3 converge bit-for-bit. |
 | **Zero-GIL Concurrency & SIMD** | Structured `pthread` `Scope`, `AtomicI64`, `Mutex[T].with_lock`, bounded `ChanI64`, lock-free `SpscI64` (**0 TSan data races**), plus AVX2/NEON SIMD tensor kernels (`dot_f64`, `dot_f32`, `cosine_sim_f64`, `axpy_f64`, 32×32 tiled `matmul_f64`). |
@@ -78,8 +79,11 @@ fn main() -> i32:
 ```
 
 ```bash
-# Default production C11 native build
+# Default production C11 build
 wonc build --release -o /tmp/hello hello.won && /tmp/hello
+
+# Direct self-hosted x86_64 native backend (zero C/LLVM/QBE codegen, ~5x faster builds)
+wonc build --backend=native -o /tmp/hello_nat hello.won && /tmp/hello_nat
 
 # Structured diagnostics & toolchain check
 won doctor
@@ -101,6 +105,7 @@ WON separates its production C11 backend from its experimental direct-IR backend
 | Backend | Flag | Status | Supported Scope |
 |---|---|---|---|
 | **C11** | `--backend=c11` *(default)* | **Production** | Full WON Edition 2026 language: structs, payload enums, `match`, generics, traits, NLL ownership + `Drop`, `std/`, C FFI, `--hardened`, Linux x86_64/ARM64, macOS ARM64/x86_64, WASI (`--target=wasm32-wasi`). |
+| **Native `x86_64`** | `--backend=native` / `--emit-asm` | **Self-Hosted (Passes 1–12)** | Direct SSA IR + 12-pass optimizer + linear-scan regalloc + Mach-O/ELF `x86_64` emitter ([`docs/native-backend.md`](docs/native-backend.md)). Passes **29/29** golden tests, wraps fixed-width integers identically to C11, works from any cwd, and self-hosts bit-identically (Stage 2 == Stage 3) on macOS & Linux. Unsupported constructs fail fast with `WON-NAT-001`. |
 | **LLVM IR** | `--backend=llvm` / `--emit-llvm` | **Experimental** | Scalar `i64`/function/control-flow/reference subset with `noalias` on `&mut T`. Unsupported constructs fail fast with `WON-BE-001`. |
 | **QBE IL** | `--backend=qbe` / `--emit-qbe` | **Experimental** | Scalar `i64`/function/control-flow subset for fast prototyping. Unsupported constructs fail fast with `WON-BE-001`. |
 
@@ -176,5 +181,5 @@ fn main() -> i32:
 
 - **Documentation Site**: [`https://kitilab.github.io/WON/`](https://kitilab.github.io/WON/) (English)
 - **Language Spec & Stdlib**: [`docs/language-spec/README.md`](docs/language-spec/README.md) • [`std/README.md`](std/README.md) • [`docs/registry.md`](docs/registry.md)
-- **Compiler & Security**: [`docs/compiler-architecture.md`](docs/compiler-architecture.md) • [`docs/memory-model.md`](docs/memory-model.md) • [`docs/security-model.md`](docs/security-model.md) • [`docs/decisions/ADR-001-c-codegen-backend.md`](docs/decisions/ADR-001-c-codegen-backend.md)–[`ADR-012`](docs/decisions/ADR-012-native-string-aggregate-layout-and-allocator.md)
+- **Compiler & Security**: [`docs/compiler-architecture.md`](docs/compiler-architecture.md) • [`docs/native-backend.md`](docs/native-backend.md) • [`docs/memory-model.md`](docs/memory-model.md) • [`docs/security-model.md`](docs/security-model.md) • [`docs/decisions/ADR-001-c-codegen-backend.md`](docs/decisions/ADR-001-c-codegen-backend.md)–[`ADR-012`](docs/decisions/ADR-012-native-string-aggregate-layout-and-allocator.md)
 - **Governance**: [`CONTRIBUTING.md`](CONTRIBUTING.md) • [`GOVERNANCE.md`](GOVERNANCE.md) • [`SECURITY.md`](SECURITY.md) • [`AGENTS.md`](AGENTS.md)

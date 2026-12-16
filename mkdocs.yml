@@ -91,6 +91,7 @@ nav:
       - C FFI & Polyglot Bridges: interoperability.md
   - Internals:
       - Compiler Architecture: compiler-architecture.md
+      - Native x86_64 Backend: native-backend.md
       - Memory Model: memory-model.md
       - Security Model: security-model.md
       - Bootstrap Convergence: self-hosting/BOOTSTRAP-CONVERGENCE.md

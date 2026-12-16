@@ -1,206 +1,131 @@
-# Native Backend Design (`--backend=native`)
+# Native `x86_64` Backend (`--backend=native`)
 
-This document specifies the architecture for WON's native machine-code backend, written in WON inside `compiler/wonc/codegen/native/`.
+WON includes a **self-hosted native `x86_64` compiler backend** written completely in WON inside `compiler/wonc/codegen/native/`.
 
-It does **not** use LLVM, Clang, or QBE to generate code. Its first target is **x86_64 macOS** (`TargetID::MacOSX86_64`).
+It does **not** use LLVM, Clang, GCC, or QBE to generate code. It emits `x86_64` assembly directly for **macOS (Mach-O)** and **Linux (ELF)**, links against a tiny cached runtime object (`std/runtime/won_rt_native.c`), passes **29/29 golden test suites**, and achieves **bit-identical Stage 2 == Stage 3 native self-hosting** on both platforms.
 
-Our priorities, in strict order:
-1. **Correct output** (verified against the C11 backend on every test; unsupported features emit a clear error, never wrong code).
-2. **Fast builds** (flat arena data structures, single-pass lowering, linear-scan register allocation).
-3. **Fast programs** (register allocation, `mem2reg`, constant folding, dead-code elimination, each benchmarked).
+Priorities, in strict order:
+1. **Correct output**: Verified against `--backend=c11` on every test, including exact fixed-width integer wrapping (`u8`, `i8`, `u16`, `i16`, `u32`, `i32`, `u64`, `i64`). Unsupported constructs fail fast with `WON-NAT-001`, never wrong code.
+2. **Fast builds**: Flat arena IR, single-pass lowering, linear-scan register allocation, and cached runtime object (`~5×` faster builds than C11).
+3. **Fast programs**: 12 individually verified optimization passes taking runtime within `1.14×` of GCC `-O2`.
 
 ---
 
-## Plain-English Overview
-
-Today, `--backend=c11` translates WON into C11 source code and hands it to a C compiler. That works well, but it means WON depends on a full C compiler to optimize and lower every function.
-
-The new native backend cuts out C code generation completely:
+## Pipeline Overview
 
 ```
 Checked AST + TypeContext + MonoTable + DropPlan
                     |
                     v
-      Typed SSA IR (with block parameters)
+      Typed SSA IR with Block Parameters (ir.won, lower.won)
                     |
                     v
-              IR Verifier   <-- catches compiler bugs before emitting machine code
+      Optimization Passes 1–12 (opt.won)
                     |
                     v
-      Optimization Passes (Stage 5)
+      Strict IR Verifier (verify.won)
                     |
                     v
-    x86_64 Instruction Selection & Register Allocation
+      Linear-Scan Register Allocator (regalloc.won)
                     |
                     v
-    macOS x86_64 Assembly (.s) -> System `as` -> System `ld` -> Mach-O Binary
+      x86_64 Mach-O / ELF Emitter (x86_64_macos.won)
+                    |
+                    v
+      System `as` / `cc` + `ld` + cached `won_rt_native.o` -> Native Binary
 ```
 
-Think of the backend as three clean layers:
-1. **A clean, strongly typed middle IR** where every value has an exact machine type and every jump passes arguments explicitly (no messy `phi` nodes).
-2. **A strict IR Verifier** that checks every instruction and jump edge before code generation starts. If our lowering ever produces a malformed instruction or mismatched type, the compiler catches itself immediately instead of silently emitting broken assembly.
-3. **An x86_64 macOS emitter** that respects the System V AMD64 ABI so WON functions can call C libraries and `won_rt` seamlessly.
+### Source Modules
+
+| File | Role |
+|---|---|
+| `compiler/wonc/codegen/native/ir.won` | Flat-arena typed SSA IR with block parameters (`IrModule`, `IrFunc`, `IrBlock`, `IrInst`). |
+| `compiler/wonc/codegen/native/lower.won` | Lowers checked AST + `MonoTable` + `DropPlan` to SSA IR, including direct `won_rt_*` intrinsics, fixed-width wrapping `op_trunc`, and conditional drop flags. |
+| `compiler/wonc/codegen/native/opt.won` | SSA optimization passes: scalar slot canonicalization, register-pressure-aware Pruned SSA `mem2reg`, constant folding & DCE (including `trunc`/`zext`/`sext`), algebraic strength reduction, small-function inlining, and direct self-tail-call elimination. |
+| `compiler/wonc/codegen/native/verify.won` | Linear-time IR verifier enforcing block completeness, edge-argument arity/types, strict type soundness, and stack-slot bounds before code emission. |
+| `compiler/wonc/codegen/native/regalloc.won` | Linear-scan register allocator over 9 allocatable GPRs (`%rbx`, `%r12–%r15`, `%r8–%r11`) and 8 XMMs (`%xmm8–%xmm15`), with backward-edge live-interval handling, zero-frame leaf parameter allocation, and loop back-edge induction coalescing. |
+| `compiler/wonc/codegen/native/x86_64_macos.won` | System V AMD64 instruction selector and assembly emitter for both macOS Mach-O (`_`-prefixed symbols, `__TEXT`/`__DATA` sections) and Linux ELF. |
+| `std/runtime/won_rt_native.c` | Minimal C runtime compiled once and cached at `/tmp/won_rt_native_{macos,linux}_x86_64.o`, automatically located from any working directory via `loader.won` / `driver.won`. |
 
 ---
 
-## Integration with `compiler/wonc/`
+## Usage
 
-The native backend sits alongside `compiler/wonc/codegen/c11.won` inside `compiler/wonc/codegen/native/`:
+`--backend=native` works from **any working directory** (`wonc` resolves `std/runtime/` automatically via relative ancestry, the `wonc` binary directory, `WON_HOME`, or the input file's repo root):
 
-- `compiler/wonc/codegen/native/ir.won`: Typed SSA IR data structures and builders.
-- `compiler/wonc/codegen/native/verify.won`: IR Verifier.
-- `compiler/wonc/codegen/native/lower.won`: Checked AST + `TypeContext` + `MonoTable` + `DropPlan` -> SSA IR.
-- `compiler/wonc/codegen/native/regalloc.won`: Liveness analysis and linear-scan register allocator (Stage 5).
-- `compiler/wonc/codegen/native/x86_64_macos.won`: x86_64 instruction selection, System V ABI lowering, and Mach-O assembly emission.
+```bash
+# Build and run a native x86_64 binary
+wonc build --backend=native hello.won -o /tmp/hello
+/tmp/hello
 
-In `compiler/wonc/main.won`, `--backend=native` (and `--emit-asm` for debugging) will route to this pipeline, while `--backend=c11` remains untouched as the reference oracle. Any AST node kind, type kind, or intrinsic not yet supported by the current stage will fail fast with an explicit diagnostic (`WON-NAT-001: unsupported feature in native backend: <name>`).
+# Emit x86_64 assembly for inspection
+wonc build --backend=native --emit-asm hello.won -o /tmp/hello
 
----
+# Target macOS x86_64 Mach-O explicitly
+wonc build --backend=native --target macos-x86_64 --emit-asm compiler/wonc/main.won -o /tmp/wonc_macos
+```
 
-## Typed SSA IR with Block Parameters
+### Reproducible Native Self-Hosting (Stage 2 == Stage 3)
 
-### Why Block Parameters Instead of Phi Nodes?
+```bash
+wonc build --backend=native compiler/wonc/main.won -o /tmp/wonc_nat_s1
+/tmp/wonc_nat_s1 build --backend=native compiler/wonc/main.won -o /tmp/wonc_nat_s2
+/tmp/wonc_nat_s1 build --backend=native --emit-asm compiler/wonc/main.won -o /tmp/stage2
+/tmp/wonc_nat_s2 build --backend=native --emit-asm compiler/wonc/main.won -o /tmp/stage3
+shasum -a 256 /tmp/stage2.s /tmp/stage3.s
+```
 
-Traditional SSA uses `phi` instructions at the top of a basic block (`%x = phi [bb1: %a], [bb2: %b]`). `phi` nodes are awkward to verify, awkward to split, and awkward to lower during register allocation because their semantics happen *on the edge* rather than inside the block.
-
-With **block parameters** (the same model used by Cranelift, Swift SIL, and MLIR):
-- A basic block declares typed parameters, just like a mini-function: `bb2(%x: i64):`.
-- A branch passes arguments to the target block: `br bb2(%a)` or `br_cond %cond, bb2(%a), bb3(%b)`.
-- Lowering out of SSA is trivial: edge arguments become parallel moves right before the jump.
-
-### IR Types
-
-Every SSA value carries a concrete `IrType` derived from `types::TypeContext`:
-
-| IR Type | Size | Alignment | Notes |
-| --- | --- | --- | --- |
-| `i1` | 1 byte | 1 | Boolean (`0` or `1`) |
-| `i8` / `u8` | 1 byte | 1 | Signed/unsigned 8-bit integer |
-| `i16` / `u16` | 2 bytes | 2 | Signed/unsigned 16-bit integer |
-| `i32` / `u32` | 4 bytes | 4 | Signed/unsigned 32-bit integer |
-| `i64` / `u64` | 8 bytes | 8 | Signed/unsigned 64-bit integer, `isize`/`usize` |
-| `f32` | 4 bytes | 4 | IEEE-754 single float |
-| `f64` | 8 bytes | 8 | IEEE-754 double float |
-| `ptr` | 8 bytes | 8 | Raw pointers, references (`&T`, `&mut T`), function pointers |
-| `agg(id)` | computed | computed | Structs, fixed arrays, tuples, tagged enums |
-
-### Flat Arena Layout
-
-Following `wonc` conventions (`ast.won`, `tir.won`), the IR uses flat `I64Buf` / `ByteBuf` arenas rather than pointer-heavy heap graphs:
-
-- `IrModule`: function table, string/rodata literal pool, struct/enum layout table (`size`, `align`, field byte offsets), external C symbol declarations.
-- `IrFunc`: name span, signature (param types, return type, `is_extern`), stack slot table (`slot_id -> size, align`), block range, value table.
-- `IrBlock`: `param_start`, `param_count`, `inst_start`, `inst_count`, `term_kind`, `term_data`.
-- `IrInst`: `op`, `ty`, `arg0`, `arg1`, `extra_start`, `extra_count`.
-
-### Core Instructions & Terminators
-
-- **Constants & Stack Slots**: `const_int`, `const_float`, `const_str_ptr`, `stack_slot`, `addr_of_slot`, `load`, `store`, `memcpy`
-- **Arithmetic & Bitwise**: `add`, `sub`, `mul`, `sdiv`, `udiv`, `srem`, `urem`, `neg`, `and`, `or`, `xor`, `shl`, `ashr`, `lshr`, `fadd`, `fsub`, `fmul`, `fdiv`
-- **Comparisons & Casts**: `icmp(cc)`, `fcmp(cc)`, `sext`, `zext`, `trunc`, `bitcast`, `int_to_float`, `float_to_int`
-- **Calls & Aggregates**: `call`, `call_indirect`, `gep_field`, `gep_index`
-- **Terminators**: `ret(val?)`, `jmp(bb, args...)`, `br(cond, then_bb, then_args..., else_bb, else_args...)`, `switch(val, default_bb, cases...)`, `unreachable`
+Verified bit-identical on both platforms:
+- **Linux `x86_64` (Pass 12)**: `7fc532a8e5208de17cec5b2f52122bbba19de4aa73db921b58d157e62f6b0b5f` (`S2 = 15.01s`, `S3_asm = 14.90s`, `264,248` lines).
+- **macOS `x86_64` (Pass 12)**: `b50d478530b5f2d93afbfec0973801d72e2affa31712af5c444b94bb64d60bb1` (`29/29` golden tests passing).
 
 ---
 
-## The IR Verifier
+## Correctness & Fixed-Width Integer Semantics
 
-Before instruction selection runs, `verify::verify_module(&mod)` checks every function in linear time. If any check fails, compilation aborts with an internal compiler error pointing to the exact function, block, and instruction index.
+Both `--backend=c11` and `--backend=native` enforce identical fixed-width wrapping after every integer operation (`+`, `-`, `*`, `/`, `%`, `<<`, `>>`, unary `-`, bitwise ops, and casts):
 
-Checks enforced:
-1. **Structural Completeness**: Every function has an entry block (`bb0`) with parameter types matching the function signature; every block ends with a valid terminator.
-2. **Block Parameter & Edge Matching**: Every `jmp`, `br`, and `switch` target block exists in the current function, and the number and `IrType` of edge arguments match the target block's parameters 1-for-1.
-3. **SSA Dominance & Scope**: Every operand value `v` used by an instruction or terminator was defined in the same block prior to use, as a parameter of the block, or in a block that strictly dominates the use block.
-4. **Type Soundness**: Binary ops have matching operand types; `br` condition has type `i1`; `load`/`store` addresses have type `ptr`; `call` argument counts and types match the callee signature; `ret` type matches the function return type.
-5. **Stack Slot Bounds**: Every `stack_slot` reference is in bounds and has non-zero alignment.
+- Unsigned types (`u8`, `u16`, `u32`, `u64`) wrap modulo $2^W$ and zero-extend on widening.
+- Signed types (`i8`, `i16`, `i32`, `i64`) wrap modulo $2^W$ in two's complement and sign-extend on widening.
+- Right shifts (`>>`) use arithmetic shift (`sarq`) for signed LHS and logical shift (`shrq`) for unsigned LHS, after wrapping the LHS to its exact width.
 
----
-
-## Lowering from the Checked AST
-
-Lowering (`lower.won`) walks `checker::SemanticResult` and `mono::MonoTable` function by function:
-
-1. **Pre-Pass (Type Layouts)**: Compute exact byte size, alignment, and field offsets for every monomorphized `struct`, `array`, `tuple`, and `enum` (tagged union: `i32` discriminant + aligned payload byte array).
-2. **Locals & `var` Bindings**: In Stage 1–4, every `let`/`var` local is backed by a `stack_slot` (`load`/`store`), which guarantees simple, bug-free semantics across branches and loops. In Stage 5, non-address-taken scalar slots are promoted to SSA block-parameter registers (`mem2reg`).
-3. **Control Flow**:
-   - `if` / `elif` / `else`: creates `then_bb`, `else_bb`, and `merge_bb(result_val?)` if expression-valued.
-   - `while`: creates `cond_bb`, `body_bb`, `exit_bb`, maintaining a `(continue_bb, break_bb)` stack for `break`/`continue`.
-   - `and` / `or`: short-circuiting control flow into a `merge_bb(%res: i1)` block parameter.
-   - `match`: lowers enum/integer patterns to discriminant extraction + `switch` + payload `gep` bindings.
-4. **Generics**: `mono.won` already specializes generic functions and structs into concrete monomorphized AST/type entries; `lower.won` consumes those monomorphized instances directly.
-5. **Strings**: WON `&str` and `String` are lowered to their `{ ptr: *const u8, len: u64 }` / `{ ptr, len, cap }` struct layouts.
+Verified parity cases (`C11 == Native` with values in typed variables):
+- `u32`: `(8 - 77) >> 4` = `268435451`
+- `i32`: `(2000000000 + 2000000000) >> 1` = `-147483648`
+- `u8`: `(8 - 77) % 13` = `5`
+- `u8`: `(95 * 62) >> 4` = `0`
 
 ---
 
-## Drops & Ownership Soundness
+## Optimization Passes (Passes 1–12)
 
-`compiler/wonc/drop/drop.won` computes a `DropPlan` with unconditional drops, conditional drops, and drop-flag IDs. The native backend lowers these explicitly into the SSA IR:
+Each optimization pass was benchmarked individually on `bench_suite.won` (`fib36=14930352`, `sum=3125000075000000`, `sieve=78498`, `fp=509946500`) and full native self-compilation of `compiler/wonc/main.won` (`Linux x86_64`, best of 3–5 runs):
 
-1. **Drop Flags**: Each conditional drop flag in `DropPlan` becomes an `i1` stack slot initialized to `1` (live) when the variable is initialized.
-2. **Move Disarming**: When a `Drop` value is moved (into a `let`, return, struct literal, or function call argument), the emitter stores `0` into its drop flag immediately after the move.
-3. **Reassignment Cleanup**: Before overwriting an existing mutable `Drop` variable (`x = new_val`), the emitter checks `x`'s drop flag and calls `Type::drop(&mut x)` if live.
-4. **Scope Exit / Early Return**: On block exit, `break`, `continue`, or `return`, active locals in the exited scopes are dropped in reverse declaration order (guarding conditional drops on their `i1` flag).
-
----
-
-## System V AMD64 Calling Convention (macOS `x86_64`)
-
-On `x86_64` macOS, user-space C and WON functions follow the System V AMD64 ABI with Darwin symbol naming:
-
-- **Symbol Prefixing**: All C-visible symbols and Mach-O labels get a leading underscore (`main` -> `_main`, `printf` -> `_printf`, `won_rt_print_i64` -> `_won_rt_print_i64`).
-- **Integer & Pointer Arguments (first 6)**: `rdi`, `rsi`, `rdx`, `rcx`, `r8`, `r9`.
-- **Floating-Point Arguments (first 8)**: `xmm0` through `xmm7`.
-- **Additional Arguments**: Pushed onto the stack right-to-left (each 8-byte aligned).
-- **Variadic C Calls** (such as `_printf` or `_snprintf`): Set `al` to the number of vector (`xmm`) registers used before `call`.
-- **Return Values**:
-  - Integer / pointer <= 64 bits: `rax`.
-  - Structs <= 16 bytes: packed into `rax` (bytes 0..7) and `rdx` (bytes 8..15) per SysV eightbyte classification (or `xmm0`/`xmm1` for float fields).
-  - Structs > 16 bytes: caller allocates stack space and passes its pointer in `rdi` (`sret`), shifting explicit arguments to `rsi`..`r9`, and callee returns that pointer in `rax`.
-- **Register Preservation**:
-  - **Caller-saved (scratch)**: `rax`, `rcx`, `rdx`, `rsi`, `rdi`, `r8`, `r9`, `r10`, `r11`, `xmm0`–`xmm15`.
-  - **Callee-saved**: `rbx`, `rbp`, `r12`, `r13`, `r14`, `r15`.
-- **Stack Frame & Alignment**: Standard prologue (`push rbp; mov rbp, rsp; sub rsp, frame_size`). `frame_size` is rounded so `rsp` is **16-byte aligned before every `call` instruction**.
+| Stage / Pass | Key Optimizations | Build | Wall (`fib36` / `sum` / `sieve` / `fp`) | S2 Self-Compile | Golden (29) |
+|---|---|---:|---|---:|---:|
+| **Stage 4 Baseline** | Stack-allocated SSA values | `26.1ms` | `446.6ms` (`125` / `188` / `23` / `107`) | `46.45s` | — |
+| **Passes 1–7 + Int Wrap** | Linear-scan regalloc, entry-init `mem2reg`, const folding/DCE, small-fn inlining, fused `icmp+br`, `lea`/imm ops, shrink-wrap | `21.2ms` | `133.5ms` (`59` / `19` / `7` / `45`) | `~17.7s` | `7.49s` |
+| **Pass 8** | Direct `won_rt_*` IR intrinsics, zero-frame leaf params, SIB/disp addressing (`(%base,%idx,1\|8)`), imm stores | `20.5ms` | `137.3ms` (`65` / `19` / `5` / `46`) | `15.23s` | `7.08s` |
+| **Pass 9** | Register-pressure-aware Pruned SSA `mem2reg`, backward-edge regalloc liveness fix, `trunc`/`zext`/`sext` const folding | `20.7ms` | `138.2ms` (`65` / `19` / `4` / `47`) | `13.96s` | `7.43s` |
+| **Pass 10** | Direct & associative-`+` self-tail-recursion elimination (`i64`/`u64`), direct shrink-wrap slow-path jump | `21.9ms` | `117.4ms` (`44` / `20` / `4` / `45`) | `14.88s` | `7.47s` |
+| **Pass 11** | Frameless `push`/`pop` callee-saved prologues, `xorl`/`movl` consts, `term_ret` imm32 folding, inline TRE loop branch | `20.8ms` | `110.6ms` (`40` / `19` / `4` / `46`) | `13.54s` | `7.23s` |
+| **Pass 12** | Direct `imm32` call-arg folding, reg-to-reg `trunc`/`zext`/`sext`, `op_slot_addr` mem folding, loop induction coalescing, `.p2align 4` loop headers | **`22.2ms`** | **`107.1ms`** (`34` / `20` / `4` / `46`) | **`15.01s`** | **`7.65s`** |
+| **C11 (`-O2`) Reference** | `wonc --backend=c11` + `cc -O2` | `101.2ms` | `93.8ms` (`18` / `19` / `2` / `51`) | — | `39.77s` |
 
 ---
 
-## Register Allocation
+## System V AMD64 ABI & Dependencies
 
-- **Stage 1–4 (Stack-First Correctness)**: Every SSA value gets a dedicated stack slot relative to `rbp` (`[rbp - off]`), and instructions load operands into scratch registers (`rax`, `rcx`, `rdx`, `xmm0`, `xmm1`), compute, and store the result back. This keeps instruction selection simple and makes Stage 1–4 easy to verify.
-- **Stage 5 (Linear Scan + Optimizations)**:
-  1. Compute live intervals `[start_pos, end_pos]` for every SSA value across linearized blocks.
-  2. Run **linear-scan allocation** over allocatable registers (`rbx, r12, r13, r14, r15, r10, r11, r8, r9, ...`), spilling the longest-remaining interval to a stack slot when registers are exhausted.
-  3. Add **callee-saved spill/restore** only for callee-saved registers actually touched by the function.
-  4. Layer optimizations one by one (`mem2reg`, constant folding, algebraic simplification, dead-code elimination, leaf-function frame omission), benchmarking compile time and runtime against `--backend=c11` after each pass.
+- **Calling Convention**: Integer/pointer args in `rdi, rsi, rdx, rcx, r8, r9`; float args in `xmm0–xmm7`; overflow args pushed right-to-left; `al` holds XMM count for variadic C calls; 16-byte stack alignment preserved before every `call`.
+- **Return Values**: Scalar integers/pointers in `rax`, floats in `xmm0`, aggregates `<= 16B` packed in `rax`/`rdx`, aggregates `> 16B` via hidden `sret` pointer in `rdi`.
+- **External Dependencies**: System assembler/linker (`as`/`ld` via `cc` driver) and the cached `won_rt_native.o` runtime object. Zero LLVM, Clang, GCC, or QBE code generation is used for WON code.
 
 ---
 
-## Mach-O Output & Remaining External Dependencies
+## Completed Milestones (Stages 1–5)
 
-### Assembly & Link Pipeline on macOS `x86_64`
-
-The native backend emits a macOS `x86_64` assembly file (`.s`) using standard Darwin Mach-O sections:
-- `.section __TEXT,__text,regular,pure_instructions` for executable code (`.globl _main`, `.p2align 4`).
-- `.section __TEXT,__cstring,cstring_literals` for NUL-terminated string literals.
-- `.section __DATA,__data` for mutable globals.
-
-It then invokes the macOS system assembler and linker:
-1. **Assemble**: `as -arch x86_64 <out>.s -o <out>.o`
-2. **Link**: `ld -arch x86_64 -platform_version macos 13.0 13.0 -lSystem <out>.o <runtime_objs...> -o <out>` (passing `-syslibroot $(xcrun --show-sdk-path)` when needed on macOS).
-
-### Remaining External Dependencies
-
-- **System Assembler (`as`)**: Translates the emitted `.s` text into Mach-O `.o` object bytes. (Can be replaced later by a direct Mach-O `.o` encoder in WON.)
-- **System Linker (`ld`) & macOS SDK (`libSystem`)**: Resolves Mach-O symbols, dynamic library stubs (`dyld`, `libSystem.B.dylib`), and writes the final Mach-O executable.
-- **C Runtime (`won_rt.h` / `libwon_rt.a`)**: For Stage 3+ runtime helpers (`std::fs`, `std::net`, `std::python`, `std::gpu`), the runtime C helpers are compiled once into an object/archive and linked by `ld`, while **all WON code** is compiled purely by `wonc --backend=native`.
-
----
-
-## 5-Stage Implementation Plan
-
-Each stage stops for test comparison (`--backend=native` vs `--backend=c11`) and a full status report before moving to the next:
-
-1. **Stage 1**: IR + Verifier + Stack-based `x86_64` macOS emitter for integers, arithmetic, `if`, `while`, and function calls.
-2. **Stage 2**: Structs, fixed arrays, tagged enums, and `match`.
-3. **Stage 3**: Generics (`mono.won`), strings, `DropPlan` drops, and C FFI calls (`won_rt` + `extern "C"`).
-4. **Stage 4**: All 29 golden test suites passing on `--backend=native` + self-hosting (`wonc` compiles itself natively).
-5. **Stage 5**: Linear-scan register allocation and SSA optimizations (`mem2reg`, constant folding, DCE), each benchmarked against `--backend=c11`.
+1. **Stage 1 (Done)**: Typed SSA IR, strict verifier, and `x86_64` emitter for integers, arithmetic, `if`, `while`, and calls.
+2. **Stage 2 (Done)**: Structs, fixed arrays, tuples, tagged enums, and `match`.
+3. **Stage 3 (Done)**: Monomorphized generics (`mono.won`), strings, `DropPlan` drop flags, and C FFI (`extern "C"` + `won_rt`).
+4. **Stage 4 (Done)**: **29/29** golden test suites passing on `--backend=native` + bit-identical self-hosting.
+5. **Stage 5 (Done — Passes 1–12)**: Linear-scan register allocator + 12 verified optimization passes (`4.17×` runtime speedup, `~5×` faster builds than C11, `~3.4×` faster self-compilation).
