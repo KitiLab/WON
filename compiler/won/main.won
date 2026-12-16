@@ -388,6 +388,7 @@ fn cmd_test(argc: i32) -> i64:
 fn format_won_source(src: &string::String) -> string::String:
     var out = string::string_new()
     var line = string::string_new()
+    var at_indent = true
     var i: u64 = 0
     while i <= src.len:
         var b: u8 = 10
@@ -412,9 +413,12 @@ fn format_won_source(src: &string::String) -> string::String:
                     string::string_push_bytes(&mut out, line.ptr as *const u8, trimmed_len)
                 string::string_push_byte(&mut out, 10 as u8)
             string::string_clear(&mut line)
-        elif b == 9:
+            at_indent = true
+        elif b == 9 and at_indent:
             string::string_push_str(&mut line, "    ")
         else:
+            if b != 32:
+                at_indent = false
             string::string_push_byte(&mut line, b)
         i = i + 1
     while out.len >= 2:
@@ -444,17 +448,7 @@ fn cmd_fmt(argc: i32) -> i64:
         return 1
     let src = fs::read_to_string(file_path.as_str())
     let formatted = format_won_source(&src)
-    var has_tab = false
-    var ti_f: u64 = 0
-    while ti_f < src.len:
-        var fb: u8 = 0
-        unsafe:
-            fb = won_rt::won_rt_byte_at(src.ptr as *const u8, ti_f)
-        if fb == (9 as u8):
-            has_tab = true
-            break
-        ti_f = ti_f + 1
-    let same = string::string_eq_str(&src, formatted.as_str()) and not has_tab
+    let same = string::string_eq_str(&src, formatted.as_str())
     if check_only:
         if same:
             println(f"won fmt: OK ({file_path.as_str()})")
@@ -470,6 +464,10 @@ fn explain_title(code: &str) -> &str:
     let c = string::string_from(code)
     if string::string_eq_str(&c, "WON-SEC-001"):
         return "Foreign C/FFI call outside explicit unsafe block"
+    if string::string_eq_str(&c, "WON-CAP-001"):
+        return "Unauthorized capability usage blocked by --deny-cap policy"
+    if string::string_eq_str(&c, "WON-BE-001"):
+        return "Construct not yet supported on experimental LLVM/QBE backend (use --backend=c11)"
     if string::string_eq_str(&c, "WON-MEM-001"):
         return "Use of moved value"
     if string::string_eq_str(&c, "WON-MEM-003"):
@@ -1659,7 +1657,121 @@ fn lsp_emit_symbols(id_num: i64, uri: &string::String, fpath: &string::String):
     lsp_send(r.as_str())
     return
 
-fn lsp_emit_hover(id_num: i64, fpath: &string::String, target_line: i64):
+fn is_ident_byte(b: u8) -> bool:
+    if (b >= 65 and b <= 90) or (b >= 97 and b <= 122) or (b >= 48 and b <= 57) or b == 95:
+        return true
+    return false
+
+fn lsp_ident_at(src: &string::String, target_line: i64, target_char: i64) -> string::String:
+    var out = string::string_new()
+    if target_line < 0 or target_char < 0:
+        return out
+    var pos: u64 = 0
+    var lno: i64 = 0
+    while pos < src.len:
+        var lend = pos
+        while lend < src.len:
+            var cb: u8 = 0
+            unsafe:
+                cb = won_rt::won_rt_byte_at(src.ptr as *const u8, lend)
+            if cb == 10:
+                break
+            lend = lend + 1
+        if lno == target_line:
+            let llen = lend - pos
+            var col: u64 = target_char as u64
+            if col >= llen and llen > 0:
+                col = llen - 1
+            if col < llen:
+                var b0: u8 = 0
+                unsafe:
+                    b0 = won_rt::won_rt_byte_at(src.ptr as *const u8, pos + col)
+                if not is_ident_byte(b0) and col > 0:
+                    col = col - 1
+                    unsafe:
+                        b0 = won_rt::won_rt_byte_at(src.ptr as *const u8, pos + col)
+                if is_ident_byte(b0):
+                    var s = col
+                    while s > 0:
+                        var bp: u8 = 0
+                        unsafe:
+                            bp = won_rt::won_rt_byte_at(src.ptr as *const u8, pos + s - 1)
+                        if not is_ident_byte(bp):
+                            break
+                        s = s - 1
+                    var e = col + 1
+                    while e < llen:
+                        var bn: u8 = 0
+                        unsafe:
+                            bn = won_rt::won_rt_byte_at(src.ptr as *const u8, pos + e)
+                        if not is_ident_byte(bn):
+                            break
+                        e = e + 1
+                    return string::string_from_bytes(unsafe_ptr_add(src.ptr as *const u8, pos + s), e - s)
+            break
+        lno = lno + 1
+        pos = lend + 1
+    return out
+
+fn lsp_decl_name(tr: &string::String) -> string::String:
+    var skip: u64 = 0
+    if string::string_starts_with(tr, "pub fn "):
+        skip = 7
+    elif string::string_starts_with(tr, "fn "):
+        skip = 3
+    elif string::string_starts_with(tr, "pub struct "):
+        skip = 11
+    elif string::string_starts_with(tr, "struct "):
+        skip = 7
+    elif string::string_starts_with(tr, "pub enum "):
+        skip = 9
+    elif string::string_starts_with(tr, "enum "):
+        skip = 5
+    elif string::string_starts_with(tr, "pub trait "):
+        skip = 10
+    elif string::string_starts_with(tr, "trait "):
+        skip = 6
+    else:
+        return string::string_new()
+    var e = skip
+    while e < tr.len:
+        var b: u8 = 0
+        unsafe:
+            b = won_rt::won_rt_byte_at(tr.ptr as *const u8, e)
+        if not is_ident_byte(b):
+            break
+        e = e + 1
+    if e <= skip:
+        return string::string_new()
+    return string::string_from_bytes(unsafe_ptr_add(tr.ptr as *const u8, skip), e - skip)
+
+fn lsp_find_decl_line(src: &string::String, sym: &string::String, out_line: &mut string::String) -> i64:
+    if sym.len == 0:
+        return -1
+    var pos: u64 = 0
+    var lno: i64 = 0
+    while pos < src.len:
+        var lend = pos
+        while lend < src.len:
+            var cb: u8 = 0
+            unsafe:
+                cb = won_rt::won_rt_byte_at(src.ptr as *const u8, lend)
+            if cb == 10:
+                break
+            lend = lend + 1
+        let ls = string::string_from_bytes(unsafe_ptr_add(src.ptr as *const u8, pos), lend - pos)
+        let tr = string::string_trim(&ls)
+        let nm = lsp_decl_name(&tr)
+        let sym_local = string::string_from_bytes(sym.ptr as *const u8, sym.len)
+        if nm.len > 0 and string::string_eq_str(&nm, sym_local.as_str()):
+            string::string_clear(&mut (*out_line))
+            string::string_push_bytes(&mut (*out_line), tr.ptr as *const u8, tr.len)
+            return lno
+        lno = lno + 1
+        pos = lend + 1
+    return -1
+
+fn lsp_emit_hover(id_num: i64, fpath: &string::String, target_line: i64, target_char: i64):
     var r = string::string_new()
     string::string_push_byte(&mut r, 123 as u8)
     string::string_push_str(&mut r, "\"jsonrpc\":\"2.0\",\"id\":")
@@ -1669,24 +1781,30 @@ fn lsp_emit_hover(id_num: i64, fpath: &string::String, target_line: i64):
     let fp_local = string::string_from_bytes(fpath.ptr as *const u8, fpath.len)
     if fp_local.len > 0 and fs::is_file(fp_local.as_str()) and target_line >= 0:
         let src = fs::read_to_string(fp_local.as_str())
-        var pos: u64 = 0
-        var lno: i64 = 0
-        while pos < src.len:
-            var line_end = pos
-            while line_end < src.len:
-                var cb: u8 = 0
-                unsafe:
-                    cb = won_rt::won_rt_byte_at(src.ptr as *const u8, line_end)
-                if cb == 10:
+        let ident = lsp_ident_at(&src, target_line, target_char)
+        if ident.len > 0:
+            let dline = lsp_find_decl_line(&src, &ident, &mut found_line)
+            if dline >= 0:
+                found = true
+        if not found:
+            var pos: u64 = 0
+            var lno: i64 = 0
+            while pos < src.len:
+                var line_end = pos
+                while line_end < src.len:
+                    var cb: u8 = 0
+                    unsafe:
+                        cb = won_rt::won_rt_byte_at(src.ptr as *const u8, line_end)
+                    if cb == 10:
+                        break
+                    line_end = line_end + 1
+                if lno == target_line:
+                    let ls = string::string_from_bytes(unsafe_ptr_add(src.ptr as *const u8, pos), line_end - pos)
+                    found_line = string::string_trim(&ls)
+                    found = found_line.len > 0
                     break
-                line_end = line_end + 1
-            if lno == target_line:
-                let ls = string::string_from_bytes(unsafe_ptr_add(src.ptr as *const u8, pos), line_end - pos)
-                found_line = string::string_trim(&ls)
-                found = found_line.len > 0
-                break
-            lno = lno + 1
-            pos = line_end + 1
+                lno = lno + 1
+                pos = line_end + 1
     if found:
         string::string_push_str(&mut r, ",\"result\":")
         string::string_push_byte(&mut r, 123 as u8)
@@ -1704,7 +1822,7 @@ fn lsp_emit_hover(id_num: i64, fpath: &string::String, target_line: i64):
     return
 
 
-fn lsp_emit_definition(id_num: i64, uri: &string::String, fpath: &string::String, target_line: i64):
+fn lsp_emit_definition(id_num: i64, uri: &string::String, fpath: &string::String, target_line: i64, target_char: i64):
     var r = string::string_new()
     string::string_push_byte(&mut r, 123 as u8)
     string::string_push_str(&mut r, "\"jsonrpc\":\"2.0\",\"id\":")
@@ -1713,24 +1831,29 @@ fn lsp_emit_definition(id_num: i64, uri: &string::String, fpath: &string::String
     let fp_local = string::string_from_bytes(fpath.ptr as *const u8, fpath.len)
     if fp_local.len > 0 and fs::is_file(fp_local.as_str()):
         let src = fs::read_to_string(fp_local.as_str())
-        var pos: u64 = 0
-        var lno: i64 = 0
-        while pos < src.len:
-            var lend = pos
-            while lend < src.len:
-                var cb: u8 = 0
-                unsafe:
-                    cb = won_rt::won_rt_byte_at(src.ptr as *const u8, lend)
-                if cb == 10:
-                    break
-                lend = lend + 1
-            let ls = string::string_from_bytes(unsafe_ptr_add(src.ptr as *const u8, pos), lend - pos)
-            let tr = string::string_trim(&ls)
-            if string::string_starts_with(&tr, "fn ") or string::string_starts_with(&tr, "pub fn ") or string::string_starts_with(&tr, "struct ") or string::string_starts_with(&tr, "enum "):
-                if def_line < 0 or lno == target_line:
+        let ident = lsp_ident_at(&src, target_line, target_char)
+        var decl_buf = string::string_new()
+        if ident.len > 0:
+            def_line = lsp_find_decl_line(&src, &ident, &mut decl_buf)
+        if def_line < 0:
+            var pos: u64 = 0
+            var lno: i64 = 0
+            while pos < src.len:
+                var lend = pos
+                while lend < src.len:
+                    var cb: u8 = 0
+                    unsafe:
+                        cb = won_rt::won_rt_byte_at(src.ptr as *const u8, lend)
+                    if cb == 10:
+                        break
+                    lend = lend + 1
+                let ls = string::string_from_bytes(unsafe_ptr_add(src.ptr as *const u8, pos), lend - pos)
+                let tr = string::string_trim(&ls)
+                let nm = lsp_decl_name(&tr)
+                if nm.len > 0 and (def_line < 0 or lno == target_line):
                     def_line = lno
-            lno = lno + 1
-            pos = lend + 1
+                lno = lno + 1
+                pos = lend + 1
     if def_line >= 0:
         string::string_push_str(&mut r, ",\"result\":")
         string::string_push_byte(&mut r, 123 as u8)
@@ -1758,12 +1881,41 @@ fn lsp_emit_definition(id_num: i64, uri: &string::String, fpath: &string::String
     lsp_send(r.as_str())
     return
 
-fn lsp_emit_completion(id_num: i64):
+fn lsp_emit_completion(id_num: i64, fpath: &string::String):
     var r = string::string_new()
     string::string_push_byte(&mut r, 123 as u8)
     string::string_push_str(&mut r, "\"jsonrpc\":\"2.0\",\"id\":")
     string::string_push_i64(&mut r, id_num)
-    string::string_push_str(&mut r, ",\"result\":[{\"label\":\"fn\",\"kind\":14,\"detail\":\"function declaration\"},{\"label\":\"struct\",\"kind\":14,\"detail\":\"struct type\"},{\"label\":\"enum\",\"kind\":14,\"detail\":\"tagged enum / ADT\"},{\"label\":\"match\",\"kind\":14,\"detail\":\"exhaustive pattern match\"},{\"label\":\"std::collections::vec\",\"kind\":9,\"detail\":\"Vec / I64Buf / ByteBuf\"},{\"label\":\"std::math::tensor\",\"kind\":9,\"detail\":\"SIMD tensor primitives\"},{\"label\":\"std::mem::arena\",\"kind\":9,\"detail\":\"O(1) bump Arena allocator\"},{\"label\":\"std::sync::scope\",\"kind\":9,\"detail\":\"Zero-GIL structured concurrency\"}]")
+    string::string_push_str(&mut r, ",\"result\":[{\"label\":\"fn\",\"kind\":14,\"detail\":\"function declaration\"},{\"label\":\"struct\",\"kind\":14,\"detail\":\"struct type\"},{\"label\":\"enum\",\"kind\":14,\"detail\":\"tagged enum / ADT\"},{\"label\":\"match\",\"kind\":14,\"detail\":\"exhaustive pattern match\"},{\"label\":\"std::collections::vec\",\"kind\":9,\"detail\":\"Vec / I64Buf / ByteBuf\"},{\"label\":\"std::math::tensor\",\"kind\":9,\"detail\":\"SIMD tensor primitives\"},{\"label\":\"std::mem::arena\",\"kind\":9,\"detail\":\"O(1) bump Arena allocator\"},{\"label\":\"std::sync::scope\",\"kind\":9,\"detail\":\"Zero-GIL structured concurrency\"}")
+    let fp_local = string::string_from_bytes(fpath.ptr as *const u8, fpath.len)
+    if fp_local.len > 0 and fs::is_file(fp_local.as_str()):
+        let src = fs::read_to_string(fp_local.as_str())
+        var pos: u64 = 0
+        var added: i64 = 0
+        while pos < src.len and added < 64:
+            var lend = pos
+            while lend < src.len:
+                var cb: u8 = 0
+                unsafe:
+                    cb = won_rt::won_rt_byte_at(src.ptr as *const u8, lend)
+                if cb == 10:
+                    break
+                lend = lend + 1
+            let ls = string::string_from_bytes(unsafe_ptr_add(src.ptr as *const u8, pos), lend - pos)
+            let tr = string::string_trim(&ls)
+            let nm = lsp_decl_name(&tr)
+            if nm.len > 0:
+                string::string_push_byte(&mut r, 44 as u8)
+                string::string_push_byte(&mut r, 123 as u8)
+                string::string_push_str(&mut r, "\"label\":\"")
+                json_escape_into(&mut r, &nm)
+                string::string_push_str(&mut r, "\",\"kind\":3,\"detail\":\"")
+                json_escape_into(&mut r, &tr)
+                string::string_push_str(&mut r, "\"")
+                string::string_push_byte(&mut r, 125 as u8)
+                added = added + 1
+            pos = lend + 1
+    string::string_push_str(&mut r, "]")
     string::string_push_byte(&mut r, 125 as u8)
     lsp_send(r.as_str())
     return
@@ -1820,7 +1972,7 @@ fn cmd_lsp() -> i64:
             string::string_push_byte(&mut r, 123 as u8)
             string::string_push_str(&mut r, "\"jsonrpc\":\"2.0\",\"id\":")
             string::string_push_i64(&mut r, id_num)
-            string::string_push_str(&mut r, ",\"result\":{\"capabilities\":{\"textDocumentSync\":1,\"documentSymbolProvider\":true,\"hoverProvider\":true,\"definitionProvider\":true,\"completionProvider\":{\"triggerCharacters\":[\".\",\":\"]},\"codeActionProvider\":true},\"serverInfo\":{\"name\":\"won-lsp-native\",\"version\":\"3.0.0\"}}")
+            string::string_push_str(&mut r, ",\"result\":{\"capabilities\":{\"textDocumentSync\":1,\"documentSymbolProvider\":true,\"hoverProvider\":true,\"definitionProvider\":true,\"completionProvider\":{\"triggerCharacters\":[\".\",\":\"]},\"codeActionProvider\":true},\"serverInfo\":{\"name\":\"won-lsp-native\",\"version\":\"3.1.0\"}}")
             string::string_push_byte(&mut r, 125 as u8)
             lsp_send(r.as_str())
         elif string::string_eq_str(&method, "textDocument/didOpen") or string::string_eq_str(&method, "textDocument/didChange"):
@@ -1841,16 +1993,22 @@ fn cmd_lsp() -> i64:
                 last_uri = u
                 last_path = lsp_uri_to_path(&last_uri)
             let hl = json_extract_i64(&body, "line")
-            lsp_emit_hover(id_num, &last_path, hl)
+            let hc = json_extract_i64(&body, "character")
+            lsp_emit_hover(id_num, &last_path, hl, hc)
         elif string::string_eq_str(&method, "textDocument/definition"):
             let u = json_extract_str(&body, "uri")
             if u.len > 0:
                 last_uri = u
                 last_path = lsp_uri_to_path(&last_uri)
             let dl = json_extract_i64(&body, "line")
-            lsp_emit_definition(id_num, &last_uri, &last_path, dl)
+            let dc = json_extract_i64(&body, "character")
+            lsp_emit_definition(id_num, &last_uri, &last_path, dl, dc)
         elif string::string_eq_str(&method, "textDocument/completion"):
-            lsp_emit_completion(id_num)
+            let u = json_extract_str(&body, "uri")
+            if u.len > 0:
+                last_uri = u
+                last_path = lsp_uri_to_path(&last_uri)
+            lsp_emit_completion(id_num, &last_path)
         elif string::string_eq_str(&method, "textDocument/codeAction"):
             lsp_emit_code_action(id_num)
         elif string::string_eq_str(&method, "shutdown"):

@@ -173,7 +173,7 @@ fn main() -> i32:
 
 ## Documentation & Community
 
-- **Documentation Site**: [`https://kitilab.github.io/WON/`](https://kitilab.github.io/WON/) (Full docs in English; localized quickstart overviews: [简体中文](https://kitilab.github.io/WON/zh/) · [한국어](https://kitilab.github.io/WON/ko/) · [日本語](https://kitilab.github.io/WON/ja/) · [Español](https://kitilab.github.io/WON/es/) · [Français](https://kitilab.github.io/WON/fr/) · [Deutsch](https://kitilab.github.io/WON/de/))
+- **Documentation Site**: [`https://kitilab.github.io/WON/`](https://kitilab.github.io/WON/) (English)
 - **Language Spec & Stdlib**: [`docs/language-spec/README.md`](docs/language-spec/README.md) • [`std/README.md`](std/README.md) • [`docs/registry.md`](docs/registry.md)
 - **Compiler & Security**: [`docs/compiler-architecture.md`](docs/compiler-architecture.md) • [`docs/memory-model.md`](docs/memory-model.md) • [`docs/security-model.md`](docs/security-model.md) • [`docs/decisions/ADR-001-c-codegen-backend.md`](docs/decisions/ADR-001-c-codegen-backend.md)–[`ADR-012`](docs/decisions/ADR-012-native-string-aggregate-layout-and-allocator.md)
 - **Governance**: [`CONTRIBUTING.md`](CONTRIBUTING.md) • [`GOVERNANCE.md`](GOVERNANCE.md) • [`SECURITY.md`](SECURITY.md) • [`AGENTS.md`](AGENTS.md)

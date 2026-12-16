@@ -67,7 +67,12 @@ markdown_extensions:
       permalink: true
 
 nav:
-  - Documentation: index.md
+  - Home: index.md
+  - Get Started:
+      - Quickstart Tutorial: getting-started.md
+      - CLI & Toolchain: toolchain/CLI-AND-TOOLCHAIN.md
+      - Package Registry & LSP: registry.md
+      - AI Coding Guide: ai/WON-AI-GUIDE.md
   - Language:
       - Design Overview: language-design.md
       - Specification Index: language-spec/README.md
@@ -81,44 +86,27 @@ nav:
       - Safety & Security: language-spec/safety-and-security-semantics.md
       - Versioning & Compatibility: language-spec/versioning-and-compatibility.md
   - Standard Library:
-      - Overview (std/): stdlib.md
-      - Polyglot & C Interop: interoperability.md
-      - Embedded Python & Interop: phase-6/acceptance-report.md
-  - Toolchain & AI:
-      - CLI & Toolchain: toolchain/CLI-AND-TOOLCHAIN.md
-      - Sparse Registry & LSP: registry.md
-      - AI Coding Guide: ai/WON-AI-GUIDE.md
-      - AI-Native Design: ai-native-design.md
-  - Architecture:
+      - Module Reference (std/): stdlib.md
+      - Embedded Python & Interop: embedded-python.md
+      - C FFI & Polyglot Bridges: interoperability.md
+  - Internals:
       - Compiler Architecture: compiler-architecture.md
       - Memory Model: memory-model.md
       - Security Model: security-model.md
       - Bootstrap Convergence: self-hosting/BOOTSTRAP-CONVERGENCE.md
-      - Go Retirement Record: self-hosting/GO-RETIREMENT-RECORD.md
+      - Benchmarks (v3.1): benchmarks-latest.md
+      - Benchmark Methodology: benchmarking.md
       - Roadmap: roadmap.md
-  - Benchmarks:
-      - Fair v3.1 Benchmarks: benchmarks-latest.md
-      - Methodology: benchmarking.md
-      - Performance Principles: performance-principles.md
-      - Historical v1.0 Archive: performance/V1.0-BENCHMARKS.md
-  - ADRs:
-      - ADR-001 C Codegen Backend: decisions/ADR-001-c-codegen-backend.md
-      - ADR-002 Implementation Language: decisions/ADR-002-compiler-implementation-language.md
-      - ADR-003 Ownership-Lite Memory: decisions/ADR-003-ownership-lite-memory-model.md
-      - ADR-004 AI Query Interface: decisions/ADR-004-ai-independent-compiler-query-interface.md
-      - ADR-005 Benchmark Methodology: decisions/ADR-005-public-benchmark-methodology.md
-      - ADR-006 C Header Parsing: decisions/ADR-006-c-header-parsing-strategy.md
-      - ADR-007 Formal Indentation Grammar: decisions/ADR-007-formal-syntax-and-indentation-grammar.md
-      - ADR-008 Structured Concurrency: decisions/ADR-008-structured-concurrency-and-zero-gil.md
-      - ADR-009 Typed IR Architecture: decisions/ADR-009-typed-intermediate-representation-architecture.md
-      - ADR-010 Self-Hosting Bootstrap: decisions/ADR-010-compiler-self-hosting-bootstrap-pipeline.md
-      - ADR-011 Ownership & Borrow Checking: decisions/ADR-011-ownership-and-borrow-checking-semantics.md
-      - ADR-012 Native String Layout: decisions/ADR-012-native-string-aggregate-layout-and-allocator.md
-  - Translations:
-      - English (Full Docs): index.md
-      - 简体中文 (Overview): zh/index.md
-      - 한국어 (Overview): ko/index.md
-      - 日本語 (Overview): ja/index.md
-      - Español (Overview): es/index.md
-      - Français (Overview): fr/index.md
-      - Deutsch (Overview): de/index.md
+      - Architecture Decisions:
+          - ADR-001 C Codegen Backend: decisions/ADR-001-c-codegen-backend.md
+          - ADR-002 Implementation Language: decisions/ADR-002-compiler-implementation-language.md
+          - ADR-003 Ownership-Lite Memory: decisions/ADR-003-ownership-lite-memory-model.md
+          - ADR-004 AI Query Interface: decisions/ADR-004-ai-independent-compiler-query-interface.md
+          - ADR-005 Benchmark Methodology: decisions/ADR-005-public-benchmark-methodology.md
+          - ADR-006 C Header Parsing: decisions/ADR-006-c-header-parsing-strategy.md
+          - ADR-007 Formal Indentation Grammar: decisions/ADR-007-formal-syntax-and-indentation-grammar.md
+          - ADR-008 Structured Concurrency: decisions/ADR-008-structured-concurrency-and-zero-gil.md
+          - ADR-009 Typed IR Architecture: decisions/ADR-009-typed-intermediate-representation-architecture.md
+          - ADR-010 Self-Hosting Bootstrap: decisions/ADR-010-compiler-self-hosting-bootstrap-pipeline.md
+          - ADR-011 Ownership & Borrow Checking: decisions/ADR-011-ownership-and-borrow-checking-semantics.md
+          - ADR-012 Native String Layout: decisions/ADR-012-native-string-aggregate-layout-and-allocator.md
