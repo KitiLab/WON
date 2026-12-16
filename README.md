@@ -27,7 +27,7 @@ WON is a **100% self-hosted, natively compiled systems programming language** de
 | Area | What WON Delivers Today (`v3.3.0`) |
 |---|---|
 | **Portable C11 Native Core** | Self-hosted `.won -> TIR -> C11` compiler (`compiler/wonc/`) emits `restrict`-annotated C11 compiled by `clang` or `gcc` into **14.5 KB** stripped binaries with **0.40 ms** startup and zero GC pauses. |
-| **Self-Hosted Native `x86_64` Backend** | Direct `.won -> SSA IR -> Opt (Passes 1–15) -> RegAlloc -> x86_64` codegen (`--backend=native`, [`docs/native-backend.md`](docs/native-backend.md)) with zero LLVM/Clang/QBE codegen: **4.5×–5× faster builds** (`30.0 ms` vs. `135.3 ms`), **29/29** golden tests, fixed-width wrapping parity with C11, and bit-identical Stage 2 == Stage 3 self-hosting on macOS & Linux. |
+| **Self-Hosted Native `x86_64` Backend** | Direct `.won -> SSA IR -> Opt (Passes 1–17) -> RegAlloc -> x86_64` / `aarch64` codegen (`--backend=native`, [`docs/native-backend.md`](docs/native-backend.md)) with zero LLVM/Clang/QBE codegen: **4.5×–5× faster builds** (`26.8 ms` vs. `131.0 ms`), **29/29** golden tests, fixed-width wrapping parity with C11, and bit-identical Stage 2 == Stage 3 self-hosting on macOS & Linux. |
 | **Ownership & NLL Checking** | Affine moves, backward-CFG fixed-point NLL borrow checking (`WON-MEM-001`..`006`), call-move disarm (`__won_move`), deterministic LHS drop-before-overwrite, exhaustive payload-enum `match`, and trait-bounded generics (`WON-TRT-003`). |
 | **100% Self-Hosted (Go Retired)** | Cold-bootstraps in ~15 seconds from a single plain-text C11 seed ([`bootstrap/seed/wonc.won.c`](bootstrap/seed/wonc.won.c)) with zero checked-in binaries; Stage 2 and Stage 3 converge bit-for-bit on both C11 and Native `x86_64`. |
 | **Zero-GIL Concurrency & SIMD** | Structured `pthread` `Scope`, `AtomicI64`, `Mutex[T].with_lock`, bounded `ChanI64`, lock-free `SpscI64` (**0 TSan data races**), plus AVX2/NEON SIMD tensor kernels (`dot_f64`, `dot_f32`, `cosine_sim_f64`, `axpy_f64`, 32×32 tiled `matmul_f64`). |
@@ -105,7 +105,7 @@ WON separates its production C11 backend, its self-hosted direct `x86_64` native
 | Backend | Flag | Status | Supported Scope |
 |---|---|---|---|
 | **C11** | `--backend=c11` *(default)* | **Production** | Full WON Edition 2026 language: structs, payload enums, `match`, generics, traits, NLL ownership + `Drop`, `std/`, C FFI, `--hardened`, Linux x86_64/ARM64, macOS ARM64/x86_64, WASI (`--target=wasm32-wasi`). |
-| **Native `x86_64`** | `--backend=native` / `--emit-asm` | **Self-Hosted (Passes 1–15)** | Direct SSA IR + 15-pass optimizer + linear-scan regalloc + Mach-O/ELF `x86_64` emitter ([`docs/native-backend.md`](docs/native-backend.md)). Passes **29/29** golden tests, wraps fixed-width integers identically to C11, works from any working directory, and self-hosts bit-identically (Stage 2 == Stage 3) on macOS & Linux. Unsupported constructs fail fast with `WON-NAT-001`. |
+| **Native `x86_64`** | `--backend=native` / `--emit-asm` | **Self-Hosted (Passes 1–17)** | Direct SSA IR + 15-pass optimizer + linear-scan regalloc + Mach-O/ELF `x86_64` emitter ([`docs/native-backend.md`](docs/native-backend.md)). Passes **29/29** golden tests, wraps fixed-width integers identically to C11, works from any working directory, and self-hosts bit-identically (Stage 2 == Stage 3) on macOS & Linux. Unsupported constructs fail fast with `WON-NAT-001`. |
 | **LLVM IR** | `--backend=llvm` / `--emit-llvm` | **Experimental** | Scalar `i64`/function/control-flow/reference subset with `noalias` on `&mut T`. Unsupported constructs fail fast with `WON-BE-001`. |
 | **QBE IL** | `--backend=qbe` / `--emit-qbe` | **Experimental** | Scalar `i64`/function/control-flow subset for fast prototyping. Unsupported constructs fail fast with `WON-BE-001`. |
 
@@ -126,7 +126,7 @@ Measured on `Linux x86_64` (15-trial median, equal `-O3` + symbol stripping acro
 | **Rust (`-C opt-level=3 -C strip=symbols`)** | 2.002 | 4.966 | 7.354 | 4.387 | 0.532 | 282.2 | 355,816 |
 | **Python 3** | 70.289 | 312.435 | 99.464 | 17.553 | 10.251 | — | — |
 
-> Full report & JSON data: [`benchmarks/v1_5_suite/REPORT.md`](benchmarks/v1_5_suite/REPORT.md) • Native backend pass progression (Passes 1–15): [`docs/native-backend.md`](docs/native-backend.md) • Multi-core HPC suite: [`benchmarks/v2_1_hpc/run_hpc_bench.py`](benchmarks/v2_1_hpc/run_hpc_bench.py)
+> Full report & JSON data: [`benchmarks/v1_5_suite/REPORT.md`](benchmarks/v1_5_suite/REPORT.md) • Native backend pass progression (Passes 1–17): [`docs/native-backend.md`](docs/native-backend.md) • Multi-core HPC suite: [`benchmarks/v2_1_hpc/run_hpc_bench.py`](benchmarks/v2_1_hpc/run_hpc_bench.py)
 
 ## Embedded Python
 

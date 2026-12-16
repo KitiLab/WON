@@ -1,0 +1,1479 @@
+#import <won_rt.h>
+import std::collections::vec
+import compiler::wonc::codegen::native::ir
+import compiler::wonc::codegen::native::regalloc
+import compiler::wonc::toolchain::driver
+
+// ============================================================
+// WON Self-Hosted Native Backend: AArch64 / ARM64 Code Emitter
+//
+// Targets:
+//   - TargetID::LinuxARM64GNU (ELF64, AAPCS64)
+//   - TargetID::MacOSARM64    (Mach-O, Apple Silicon arm64)
+//
+// Register mapping (reusing regalloc.won logical IDs):
+//   0..4     -> x19, x20, x21, x22, x23  (callee-saved GPRs)
+//   5..8     -> x9, x10, x11, x12        (caller-saved GPRs)
+//   100..107 -> d16..d23                 (caller-saved FPRs)
+//   Scratch  -> x13, x14, x15, x16, x17  (GPRs), d0, d1, d2 (FPRs)
+//   Args/Ret -> x0..x7, d0..d7
+//   FP / LR  -> x29, x30
+// ============================================================
+
+fn emit_s(out: &mut vec::ByteBuf, s: &str):
+    vec::bytebuf_append(&mut (*out), s.as_bytes().as_ptr(), s.len() as u64)
+
+fn emit_sp(out: &mut vec::ByteBuf, ptr: *const u8, off: u64, len: u64):
+    var i: u64 = 0
+    while i < len:
+        var ch: u8 = 0
+        unsafe:
+            ch = won_rt::won_rt_byte_at(ptr, off + i)
+        vec::bytebuf_push(&mut (*out), ch)
+        i = i + 1
+
+fn emit_i64(out: &mut vec::ByteBuf, v: i64):
+    var buf: [u8; 32] = [0; 32]
+    var n: i64 = 0
+    var x = v
+    if x == 0:
+        vec::bytebuf_push(&mut (*out), 48)
+        return
+    if x < 0:
+        vec::bytebuf_push(&mut (*out), 45)
+        if x == -9223372036854775807 - 1:
+            emit_s(&mut (*out), "9223372036854775808")
+            return
+        x = -x
+    while x > 0:
+        buf[n as u64] = (48 + (x % 10)) as u8
+        x = x / 10
+        n = n + 1
+    var k = n - 1
+    while k >= 0:
+        vec::bytebuf_push(&mut (*out), buf[k as u64])
+        k = k - 1
+
+pub fn is_supported_arm64_target(t: driver::TargetID) -> bool:
+    return match t:
+        driver::TargetID::MacOSARM64 => true
+        driver::TargetID::LinuxARM64GNU => true
+        _ => false
+
+fn is_macos_arm64(t: driver::TargetID) -> bool:
+    return match t:
+        driver::TargetID::MacOSARM64 => true
+        _ => false
+
+fn arm_gpr(r: i64) -> &str:
+    if r == 0:
+        return "x19"
+    if r == 1:
+        return "x20"
+    if r == 2:
+        return "x21"
+    if r == 3:
+        return "x22"
+    if r == 4:
+        return "x23"
+    if r == 5:
+        return "x9"
+    if r == 6:
+        return "x10"
+    if r == 7:
+        return "x11"
+    return "x12"
+
+fn arm_gpr_w(r: i64) -> &str:
+    if r == 0:
+        return "w19"
+    if r == 1:
+        return "w20"
+    if r == 2:
+        return "w21"
+    if r == 3:
+        return "w22"
+    if r == 4:
+        return "w23"
+    if r == 5:
+        return "w9"
+    if r == 6:
+        return "w10"
+    if r == 7:
+        return "w11"
+    return "w12"
+
+fn arm_fpr(r: i64) -> &str:
+    let k = r - 100
+    if k == 0:
+        return "d16"
+    if k == 1:
+        return "d17"
+    if k == 2:
+        return "d18"
+    if k == 3:
+        return "d19"
+    if k == 4:
+        return "d20"
+    if k == 5:
+        return "d21"
+    if k == 6:
+        return "d22"
+    return "d23"
+
+fn arm_arg_x(i: i64) -> &str:
+    if i == 0:
+        return "x0"
+    if i == 1:
+        return "x1"
+    if i == 2:
+        return "x2"
+    if i == 3:
+        return "x3"
+    if i == 4:
+        return "x4"
+    if i == 5:
+        return "x5"
+    if i == 6:
+        return "x6"
+    return "x7"
+
+fn arm_arg_d(i: i64) -> &str:
+    if i == 0:
+        return "d0"
+    if i == 1:
+        return "d1"
+    if i == 2:
+        return "d2"
+    if i == 3:
+        return "d3"
+    if i == 4:
+        return "d4"
+    if i == 5:
+        return "d5"
+    if i == 6:
+        return "d6"
+    return "d7"
+
+fn arm_arg_s(i: i64) -> &str:
+    if i == 0:
+        return "s0"
+    if i == 1:
+        return "s1"
+    if i == 2:
+        return "s2"
+    if i == 3:
+        return "s3"
+    if i == 4:
+        return "s4"
+    if i == 5:
+        return "s5"
+    if i == 6:
+        return "s6"
+    return "s7"
+
+fn emit_fn_sym(out: &mut vec::ByteBuf, src: *const u8, m: &ir::IrModule, fid: i64, macos: bool):
+    if macos:
+        emit_s(&mut (*out), "_")
+    if ir::fn_is_main(m, fid) != 0:
+        emit_s(&mut (*out), "main")
+    else:
+        emit_s(&mut (*out), "won_")
+        let noff = ir::fn_name_off(m, fid)
+        if noff < 0:
+            emit_sp(&mut (*out), m.sym_bytes.ptr as *const u8, ir::sym_off(m, noff) as u64, ir::sym_len(m, noff) as u64)
+        else:
+            emit_sp(&mut (*out), src, noff as u64, ir::fn_name_len(m, fid) as u64)
+
+fn emit_extern_sym(out: &mut vec::ByteBuf, m: &ir::IrModule, eid: i64, macos: bool):
+    if macos:
+        emit_s(&mut (*out), "_")
+    emit_sp(&mut (*out), m.ext_bytes.ptr as *const u8, ir::ext_off(m, eid) as u64, ir::ext_len(m, eid) as u64)
+
+fn emit_bb_label(out: &mut vec::ByteBuf, fid: i64, bid: i64):
+    emit_s(&mut (*out), "L_f")
+    emit_i64(&mut (*out), fid)
+    emit_s(&mut (*out), "_b")
+    emit_i64(&mut (*out), bid)
+
+fn val_reg(fa: &regalloc::FuncAlloc, v0: i64, vid: i64) -> i64:
+    return vec::i64buf_get(&(fa.val_reg), (vid - v0) as u64)
+
+fn val_spill_off(fa: &regalloc::FuncAlloc, v0: i64, spill_base: i64, vid: i64) -> i64:
+    let sp = vec::i64buf_get(&(fa.val_spill), (vid - v0) as u64)
+    return spill_base + 8 * (1 + sp)
+
+fn emit_mov_imm64(out: &mut vec::ByteBuf, dst: &str, v: i64):
+    let u = v as u64
+    let c0 = (u & 65535) as i64
+    let c1 = ((u >> 16) & 65535) as i64
+    let c2 = ((u >> 32) & 65535) as i64
+    let c3 = ((u >> 48) & 65535) as i64
+    if v >= 0 and v <= 65535:
+        emit_s(&mut (*out), "    movz ")
+        emit_s(&mut (*out), dst)
+        emit_s(&mut (*out), ", #")
+        emit_i64(&mut (*out), c0)
+        emit_s(&mut (*out), "\n")
+        return
+    if v < 0 and v >= -65536:
+        let inv = (-(v + 1)) as i64
+        emit_s(&mut (*out), "    movn ")
+        emit_s(&mut (*out), dst)
+        emit_s(&mut (*out), ", #")
+        emit_i64(&mut (*out), inv)
+        emit_s(&mut (*out), "\n")
+        return
+    emit_s(&mut (*out), "    movz ")
+    emit_s(&mut (*out), dst)
+    emit_s(&mut (*out), ", #")
+    emit_i64(&mut (*out), c0)
+    emit_s(&mut (*out), "\n")
+    if c1 != 0:
+        emit_s(&mut (*out), "    movk ")
+        emit_s(&mut (*out), dst)
+        emit_s(&mut (*out), ", #")
+        emit_i64(&mut (*out), c1)
+        emit_s(&mut (*out), ", lsl #16\n")
+    if c2 != 0:
+        emit_s(&mut (*out), "    movk ")
+        emit_s(&mut (*out), dst)
+        emit_s(&mut (*out), ", #")
+        emit_i64(&mut (*out), c2)
+        emit_s(&mut (*out), ", lsl #32\n")
+    if c3 != 0:
+        emit_s(&mut (*out), "    movk ")
+        emit_s(&mut (*out), dst)
+        emit_s(&mut (*out), ", #")
+        emit_i64(&mut (*out), c3)
+        emit_s(&mut (*out), ", lsl #48\n")
+
+// Load/store relative to x29 at signed offset `off` (usually negative for locals/spills, positive for incoming stack args)
+fn emit_fp_ld(out: &mut vec::ByteBuf, dst: &str, off: i64):
+    if off >= -256 and off <= 255:
+        emit_s(&mut (*out), "    ldur ")
+        emit_s(&mut (*out), dst)
+        emit_s(&mut (*out), ", [x29, #")
+        emit_i64(&mut (*out), off)
+        emit_s(&mut (*out), "]\n")
+    else:
+        emit_mov_imm64(&mut (*out), "x16", off)
+        emit_s(&mut (*out), "    add x16, x29, x16\n    ldr ")
+        emit_s(&mut (*out), dst)
+        emit_s(&mut (*out), ", [x16]\n")
+
+fn emit_fp_st(out: &mut vec::ByteBuf, src: &str, off: i64):
+    if off >= -256 and off <= 255:
+        emit_s(&mut (*out), "    stur ")
+        emit_s(&mut (*out), src)
+        emit_s(&mut (*out), ", [x29, #")
+        emit_i64(&mut (*out), off)
+        emit_s(&mut (*out), "]\n")
+    else:
+        emit_mov_imm64(&mut (*out), "x16", off)
+        emit_s(&mut (*out), "    add x16, x29, x16\n    str ")
+        emit_s(&mut (*out), src)
+        emit_s(&mut (*out), ", [x16]\n")
+
+fn emit_sp_st(out: &mut vec::ByteBuf, src: &str, off: i64):
+    if off >= 0 and off <= 32760 and (off % 8) == 0:
+        emit_s(&mut (*out), "    str ")
+        emit_s(&mut (*out), src)
+        emit_s(&mut (*out), ", [sp, #")
+        emit_i64(&mut (*out), off)
+        emit_s(&mut (*out), "]\n")
+    else:
+        emit_mov_imm64(&mut (*out), "x16", off)
+        emit_s(&mut (*out), "    add x16, sp, x16\n    str ")
+        emit_s(&mut (*out), src)
+        emit_s(&mut (*out), ", [x16]\n")
+
+fn emit_sub_sp(out: &mut vec::ByteBuf, sz: i64):
+    if sz <= 0:
+        return
+    if sz <= 4095:
+        emit_s(&mut (*out), "    sub sp, sp, #")
+        emit_i64(&mut (*out), sz)
+        emit_s(&mut (*out), "\n")
+    else:
+        emit_mov_imm64(&mut (*out), "x16", sz)
+        emit_s(&mut (*out), "    sub sp, sp, x16\n")
+
+fn emit_add_sp(out: &mut vec::ByteBuf, sz: i64):
+    if sz <= 0:
+        return
+    if sz <= 4095:
+        emit_s(&mut (*out), "    add sp, sp, #")
+        emit_i64(&mut (*out), sz)
+        emit_s(&mut (*out), "\n")
+    else:
+        emit_mov_imm64(&mut (*out), "x16", sz)
+        emit_s(&mut (*out), "    add sp, sp, x16\n")
+
+fn emit_load_gpr(out: &mut vec::ByteBuf, fa: &regalloc::FuncAlloc, v0: i64, spill_base: i64, vid: i64, dst: &str):
+    let r = val_reg(fa, v0, vid)
+    if r >= 0 and r < 100:
+        emit_s(&mut (*out), "    mov ")
+        emit_s(&mut (*out), dst)
+        emit_s(&mut (*out), ", ")
+        emit_s(&mut (*out), arm_gpr(r))
+        emit_s(&mut (*out), "\n")
+    elif r >= 100:
+        emit_s(&mut (*out), "    fmov ")
+        emit_s(&mut (*out), dst)
+        emit_s(&mut (*out), ", ")
+        emit_s(&mut (*out), arm_fpr(r))
+        emit_s(&mut (*out), "\n")
+    else:
+        emit_fp_ld(&mut (*out), dst, -val_spill_off(fa, v0, spill_base, vid))
+
+fn emit_store_gpr(out: &mut vec::ByteBuf, fa: &regalloc::FuncAlloc, v0: i64, spill_base: i64, vid: i64, src: &str):
+    let r = val_reg(fa, v0, vid)
+    if r >= 0 and r < 100:
+        emit_s(&mut (*out), "    mov ")
+        emit_s(&mut (*out), arm_gpr(r))
+        emit_s(&mut (*out), ", ")
+        emit_s(&mut (*out), src)
+        emit_s(&mut (*out), "\n")
+    elif r >= 100:
+        emit_s(&mut (*out), "    fmov ")
+        emit_s(&mut (*out), arm_fpr(r))
+        emit_s(&mut (*out), ", ")
+        emit_s(&mut (*out), src)
+        emit_s(&mut (*out), "\n")
+    else:
+        emit_fp_st(&mut (*out), src, -val_spill_off(fa, v0, spill_base, vid))
+
+fn emit_load_fpr(out: &mut vec::ByteBuf, fa: &regalloc::FuncAlloc, v0: i64, spill_base: i64, vid: i64, dst: &str):
+    let r = val_reg(fa, v0, vid)
+    if r >= 100:
+        emit_s(&mut (*out), "    fmov ")
+        emit_s(&mut (*out), dst)
+        emit_s(&mut (*out), ", ")
+        emit_s(&mut (*out), arm_fpr(r))
+        emit_s(&mut (*out), "\n")
+    elif r >= 0:
+        emit_s(&mut (*out), "    fmov ")
+        emit_s(&mut (*out), dst)
+        emit_s(&mut (*out), ", ")
+        emit_s(&mut (*out), arm_gpr(r))
+        emit_s(&mut (*out), "\n")
+    else:
+        emit_fp_ld(&mut (*out), dst, -val_spill_off(fa, v0, spill_base, vid))
+
+fn emit_store_fpr(out: &mut vec::ByteBuf, fa: &regalloc::FuncAlloc, v0: i64, spill_base: i64, vid: i64, src: &str):
+    let r = val_reg(fa, v0, vid)
+    if r >= 100:
+        emit_s(&mut (*out), "    fmov ")
+        emit_s(&mut (*out), arm_fpr(r))
+        emit_s(&mut (*out), ", ")
+        emit_s(&mut (*out), src)
+        emit_s(&mut (*out), "\n")
+    elif r >= 0:
+        emit_s(&mut (*out), "    fmov ")
+        emit_s(&mut (*out), arm_gpr(r))
+        emit_s(&mut (*out), ", ")
+        emit_s(&mut (*out), src)
+        emit_s(&mut (*out), "\n")
+    else:
+        emit_fp_st(&mut (*out), src, -val_spill_off(fa, v0, spill_base, vid))
+
+fn emit_move_val(out: &mut vec::ByteBuf, fa: &regalloc::FuncAlloc, v0: i64, spill_base: i64, src_v: i64, dst_v: i64):
+    let rs = val_reg(fa, v0, src_v)
+    let rd = val_reg(fa, v0, dst_v)
+    if rs >= 0 and rs == rd:
+        return
+    if rs < 0 and rd < 0:
+        let ss = val_spill_off(fa, v0, spill_base, src_v)
+        let sd = val_spill_off(fa, v0, spill_base, dst_v)
+        if ss == sd:
+            return
+    if rs >= 100 and rd >= 100:
+        emit_s(&mut (*out), "    fmov ")
+        emit_s(&mut (*out), arm_fpr(rd))
+        emit_s(&mut (*out), ", ")
+        emit_s(&mut (*out), arm_fpr(rs))
+        emit_s(&mut (*out), "\n")
+    elif rs >= 0 and rs < 100 and rd >= 0 and rd < 100:
+        emit_s(&mut (*out), "    mov ")
+        emit_s(&mut (*out), arm_gpr(rd))
+        emit_s(&mut (*out), ", ")
+        emit_s(&mut (*out), arm_gpr(rs))
+        emit_s(&mut (*out), "\n")
+    elif rs >= 100 or rd >= 100:
+        emit_load_fpr(&mut (*out), fa, v0, spill_base, src_v, "d0")
+        emit_store_fpr(&mut (*out), fa, v0, spill_base, dst_v, "d0")
+    else:
+        emit_load_gpr(&mut (*out), fa, v0, spill_base, src_v, "x13")
+        emit_store_gpr(&mut (*out), fa, v0, spill_base, dst_v, "x13")
+
+fn emit_edge_copies(out: &mut vec::ByteBuf, m: &ir::IrModule, fa: &regalloc::FuncAlloc, v0: i64, spill_base: i64, dst_bb: i64, arg_st: i64, arg_cnt: i64):
+    if arg_cnt <= 0:
+        return
+    let pst = ir::blk_param_start(m, dst_bb)
+    if arg_cnt == 1:
+        let src_v = ir::edge_arg_val(m, arg_st)
+        let dst_v = ir::bparam_val(m, pst)
+        emit_move_val(&mut (*out), fa, v0, spill_base, src_v, dst_v)
+        return
+    var has_conflict = false
+    var i: i64 = 0
+    while i < arg_cnt:
+        let dst_v = ir::bparam_val(m, pst + i)
+        let rd = val_reg(fa, v0, dst_v)
+        let sd = vec::i64buf_get(&(fa.val_spill), (dst_v - v0) as u64)
+        var j = i + 1
+        while j < arg_cnt:
+            let src_v = ir::edge_arg_val(m, arg_st + j)
+            let rs = val_reg(fa, v0, src_v)
+            let ss = vec::i64buf_get(&(fa.val_spill), (src_v - v0) as u64)
+            if (rd >= 0 and rd == rs) or (rd < 0 and rs < 0 and sd == ss):
+                has_conflict = true
+                break
+            j = j + 1
+        if has_conflict:
+            break
+        i = i + 1
+    if not has_conflict:
+        i = 0
+        while i < arg_cnt:
+            let src_v = ir::edge_arg_val(m, arg_st + i)
+            let dst_v = ir::bparam_val(m, pst + i)
+            emit_move_val(&mut (*out), fa, v0, spill_base, src_v, dst_v)
+            i = i + 1
+        return
+    // Safe parallel copy via temporary stack area (16-byte aligned)
+    let tmp_bytes = ((arg_cnt * 8 + 15) / 16) * 16
+    emit_sub_sp(&mut (*out), tmp_bytes)
+    i = 0
+    while i < arg_cnt:
+        let src_v = ir::edge_arg_val(m, arg_st + i)
+        emit_load_gpr(&mut (*out), fa, v0, spill_base, src_v, "x13")
+        emit_sp_st(&mut (*out), "x13", i * 8)
+        i = i + 1
+    i = 0
+    while i < arg_cnt:
+        let dst_v = ir::bparam_val(m, pst + i)
+        let off = i * 8
+        if off <= 32760:
+            emit_s(&mut (*out), "    ldr x13, [sp, #")
+            emit_i64(&mut (*out), off)
+            emit_s(&mut (*out), "]\n")
+        else:
+            emit_mov_imm64(&mut (*out), "x16", off)
+            emit_s(&mut (*out), "    add x16, sp, x16\n    ldr x13, [x16]\n")
+        emit_store_gpr(&mut (*out), fa, v0, spill_base, dst_v, "x13")
+        i = i + 1
+    emit_add_sp(&mut (*out), tmp_bytes)
+
+fn emit_narrow_wrap(out: &mut vec::ByteBuf, reg_x: &str, reg_w: &str, ty: i64):
+    if ty == ir::ty_i1():
+        emit_s(&mut (*out), "    and ")
+        emit_s(&mut (*out), reg_x)
+        emit_s(&mut (*out), ", ")
+        emit_s(&mut (*out), reg_x)
+        emit_s(&mut (*out), ", #1\n")
+    elif ty == ir::ty_u8():
+        emit_s(&mut (*out), "    uxtb ")
+        emit_s(&mut (*out), reg_w)
+        emit_s(&mut (*out), ", ")
+        emit_s(&mut (*out), reg_w)
+        emit_s(&mut (*out), "\n")
+    elif ty == ir::ty_i8():
+        emit_s(&mut (*out), "    sxtb ")
+        emit_s(&mut (*out), reg_x)
+        emit_s(&mut (*out), ", ")
+        emit_s(&mut (*out), reg_w)
+        emit_s(&mut (*out), "\n")
+    elif ty == ir::ty_u16():
+        emit_s(&mut (*out), "    uxth ")
+        emit_s(&mut (*out), reg_w)
+        emit_s(&mut (*out), ", ")
+        emit_s(&mut (*out), reg_w)
+        emit_s(&mut (*out), "\n")
+    elif ty == ir::ty_i16():
+        emit_s(&mut (*out), "    sxth ")
+        emit_s(&mut (*out), reg_x)
+        emit_s(&mut (*out), ", ")
+        emit_s(&mut (*out), reg_w)
+        emit_s(&mut (*out), "\n")
+    elif ty == ir::ty_u32():
+        emit_s(&mut (*out), "    mov ")
+        emit_s(&mut (*out), reg_w)
+        emit_s(&mut (*out), ", ")
+        emit_s(&mut (*out), reg_w)
+        emit_s(&mut (*out), "\n")
+    elif ty == ir::ty_i32():
+        emit_s(&mut (*out), "    sxtw ")
+        emit_s(&mut (*out), reg_x)
+        emit_s(&mut (*out), ", ")
+        emit_s(&mut (*out), reg_w)
+        emit_s(&mut (*out), "\n")
+
+fn emit_adrp_sym(out: &mut vec::ByteBuf, dst: &str, prefix: &str, idx: i64, macos: bool):
+    emit_s(&mut (*out), "    adrp ")
+    emit_s(&mut (*out), dst)
+    emit_s(&mut (*out), ", ")
+    emit_s(&mut (*out), prefix)
+    emit_i64(&mut (*out), idx)
+    if macos:
+        emit_s(&mut (*out), "@PAGE\n    add ")
+    else:
+        emit_s(&mut (*out), "\n    add ")
+    emit_s(&mut (*out), dst)
+    emit_s(&mut (*out), ", ")
+    emit_s(&mut (*out), dst)
+    emit_s(&mut (*out), ", ")
+    if not macos:
+        emit_s(&mut (*out), ":lo12:")
+    emit_s(&mut (*out), prefix)
+    emit_i64(&mut (*out), idx)
+    if macos:
+        emit_s(&mut (*out), "@PAGEOFF\n")
+    else:
+        emit_s(&mut (*out), "\n")
+
+fn is_icmp_op(op: i64) -> bool:
+    return op == ir::op_icmp_eq() or op == ir::op_icmp_ne() or op == ir::op_icmp_slt() or op == ir::op_icmp_sle() or op == ir::op_icmp_sgt() or op == ir::op_icmp_sge() or op == ir::op_icmp_ult() or op == ir::op_icmp_ule() or op == ir::op_icmp_ugt() or op == ir::op_icmp_uge()
+
+fn is_fcmp_op(op: i64) -> bool:
+    return op == ir::op_fcmp_eq() or op == ir::op_fcmp_ne() or op == ir::op_fcmp_lt() or op == ir::op_fcmp_le() or op == ir::op_fcmp_gt() or op == ir::op_fcmp_ge()
+
+fn intern_f64_const(pool: &mut vec::I64Buf, bits: i64) -> i64:
+    var i: u64 = 0
+    while i < pool.len:
+        if vec::i64buf_get(&(*pool), i) == bits:
+            return i as i64
+        i = i + 1
+    let idx = pool.len as i64
+    vec::i64buf_push(&mut (*pool), bits)
+    return idx
+
+fn icmp_cond_str(op: i64) -> &str:
+    if op == ir::op_icmp_eq():
+        return "eq"
+    if op == ir::op_icmp_ne():
+        return "ne"
+    if op == ir::op_icmp_slt():
+        return "lt"
+    if op == ir::op_icmp_sle():
+        return "le"
+    if op == ir::op_icmp_sgt():
+        return "gt"
+    if op == ir::op_icmp_sge():
+        return "ge"
+    if op == ir::op_icmp_ult():
+        return "lo"
+    if op == ir::op_icmp_ule():
+        return "ls"
+    if op == ir::op_icmp_ugt():
+        return "hi"
+    return "hs"
+
+fn icmp_inv_cond_str(op: i64) -> &str:
+    if op == ir::op_icmp_eq():
+        return "ne"
+    if op == ir::op_icmp_ne():
+        return "eq"
+    if op == ir::op_icmp_slt():
+        return "ge"
+    if op == ir::op_icmp_sle():
+        return "gt"
+    if op == ir::op_icmp_sgt():
+        return "le"
+    if op == ir::op_icmp_sge():
+        return "lt"
+    if op == ir::op_icmp_ult():
+        return "hs"
+    if op == ir::op_icmp_ule():
+        return "hi"
+    if op == ir::op_icmp_ugt():
+        return "ls"
+    return "lo"
+
+fn fcmp_cond_str(op: i64) -> &str:
+    if op == ir::op_fcmp_eq():
+        return "eq"
+    if op == ir::op_fcmp_ne():
+        return "ne"
+    if op == ir::op_fcmp_lt():
+        return "mi"
+    if op == ir::op_fcmp_le():
+        return "ls"
+    if op == ir::op_fcmp_gt():
+        return "gt"
+    return "ge"
+
+fn emit_save_callee(out: &mut vec::ByteBuf, mask: i64):
+    var off: i64 = 8
+    var r: i64 = 0
+    while r < 5:
+        if ((mask >> r) & 1) != 0:
+            emit_fp_st(&mut (*out), arm_gpr(r), -off)
+            off = off + 8
+        r = r + 1
+
+fn emit_restore_callee(out: &mut vec::ByteBuf, mask: i64):
+    var off: i64 = 8
+    var r: i64 = 0
+    while r < 5:
+        if ((mask >> r) & 1) != 0:
+            emit_fp_ld(&mut (*out), arm_gpr(r), -off)
+            off = off + 8
+        r = r + 1
+
+pub fn emit_aarch64(t: driver::TargetID, src: *const u8, m: &ir::IrModule) -> vec::ByteBuf:
+    var out = vec::bytebuf_new()
+    let macos = is_macos_arm64(t)
+    var f64_consts = vec::i64buf_new()
+
+    if macos:
+        emit_s(&mut out, ".section __TEXT,__text,regular,pure_instructions\n")
+    else:
+        emit_s(&mut out, ".text\n")
+
+    var fid: i64 = 0
+    while fid < m.func_count:
+        let b0 = ir::fn_blk_start(m, fid)
+        let bc = ir::fn_blk_count(m, fid)
+        let s0 = ir::fn_slot_start(m, fid)
+        let sc = ir::fn_slot_count(m, fid)
+        let v0 = ir::fn_val_start(m, fid)
+        let vc = ir::fn_val_count(m, fid)
+
+        var fa = regalloc::allocate_func(m, fid)
+
+        // Compute stack layout (all offsets negative from x29):
+        //   1. Callee-saved GPRs (x19..x23)
+        //   2. Stack slots (s0..s0+sc-1)
+        //   3. Spill slots (fa.spill_count)
+        var save_count: i64 = 0
+        var cr: i64 = 0
+        while cr < 5:
+            if ((fa.used_callee_mask >> cr) & 1) != 0:
+                save_count = save_count + 1
+            cr = cr + 1
+        var cur_off = save_count * 8
+        var slot_offs = vec::i64buf_new()
+        var si: i64 = 0
+        while si < sc:
+            var ssz = ir::slot_size(m, s0 + si)
+            if ssz < 8:
+                ssz = 8
+            ssz = ((ssz + 7) / 8) * 8
+            cur_off = cur_off + ssz
+            vec::i64buf_push(&mut slot_offs, cur_off)
+            si = si + 1
+        let spill_base = cur_off
+        let raw_frame = spill_base + fa.spill_count * 8
+        let frame_sz = ((raw_frame + 15) / 16) * 16
+
+        // Emit function header
+        emit_s(&mut out, ".globl ")
+        emit_fn_sym(&mut out, src, m, fid, macos)
+        emit_s(&mut out, "\n.p2align 2\n")
+        emit_fn_sym(&mut out, src, m, fid, macos)
+        emit_s(&mut out, ":\n")
+
+        // Prologue
+        emit_s(&mut out, "    stp x29, x30, [sp, #-16]!\n    mov x29, sp\n")
+        emit_sub_sp(&mut out, frame_sz)
+        if fa.used_callee_mask != 0:
+            emit_save_callee(&mut out, fa.used_callee_mask)
+
+        // Store incoming function arguments into entry block parameters
+        if bc > 0:
+            let eb_ps = ir::blk_param_start(m, b0)
+            let eb_pc = ir::blk_param_count(m, b0)
+            var gi: i64 = 0
+            var fi: i64 = 0
+            var stki: i64 = 0
+            var pi: i64 = 0
+            while pi < eb_pc:
+                let pv = ir::bparam_val(m, eb_ps + pi)
+                let pty = ir::bparam_ty(m, eb_ps + pi)
+                if ir::ty_is_float(pty):
+                    if fi < 8:
+                        if pty == ir::ty_f32():
+                            emit_s(&mut out, "    fcvt ")
+                            emit_s(&mut out, arm_arg_d(fi))
+                            emit_s(&mut out, ", ")
+                            emit_s(&mut out, arm_arg_s(fi))
+                            emit_s(&mut out, "\n")
+                        emit_store_fpr(&mut out, &fa, v0, spill_base, pv, arm_arg_d(fi))
+                        fi = fi + 1
+                    else:
+                        let in_off = 16 + stki * 8
+                        emit_fp_ld(&mut out, "d0", in_off)
+                        if pty == ir::ty_f32():
+                            emit_s(&mut out, "    fcvt d0, s0\n")
+                        emit_store_fpr(&mut out, &fa, v0, spill_base, pv, "d0")
+                        stki = stki + 1
+                else:
+                    if gi < 8:
+                        emit_store_gpr(&mut out, &fa, v0, spill_base, pv, arm_arg_x(gi))
+                        gi = gi + 1
+                    else:
+                        let in_off = 16 + stki * 8
+                        emit_fp_ld(&mut out, "x13", in_off)
+                        emit_store_gpr(&mut out, &fa, v0, spill_base, pv, "x13")
+                        stki = stki + 1
+                pi = pi + 1
+
+        // Emit all basic blocks
+        var bi: i64 = 0
+        while bi < bc:
+            let bid = b0 + bi
+            emit_bb_label(&mut out, fid, bid)
+            emit_s(&mut out, ":\n")
+
+            let ist = ir::blk_inst_start(m, bid)
+            let icnt = ir::blk_inst_count(m, bid)
+            let tk = ir::blk_term_kind(m, bid)
+
+            // Fuse trailing icmp with term_br when single-use
+            var fused_icmp_iid: i64 = -1
+            if tk == ir::term_br() and icnt > 0:
+                let bxi_f = ir::blk_term_d(m, bid)
+                if ir::br_else_arg_count(m, bxi_f) == 0:
+                    let cv_f = ir::blk_term_a(m, bid)
+                    var li = icnt - 1
+                    while li >= 0 and ir::inst_op(m, ist + li) == 0:
+                        li = li - 1
+                    if li >= 0:
+                        let liid = ist + li
+                        if is_icmp_op(ir::inst_op(m, liid)) and ir::inst_res(m, liid) == cv_f:
+                            // Verify cv_f is not used in any other block (check simple local def)
+                            var used_elsewhere = false
+                            var u_bi: i64 = 0
+                            while u_bi < bc and not used_elsewhere:
+                                let ubid = b0 + u_bi
+                                if ubid != bid:
+                                    let uist = ir::blk_inst_start(m, ubid)
+                                    let uicnt = ir::blk_inst_count(m, ubid)
+                                    var uii: i64 = 0
+                                    while uii < uicnt:
+                                        let uiid = uist + uii
+                                        let uop = ir::inst_op(m, uiid)
+                                        if uop != 0:
+                                            if ir::inst_a(m, uiid) == cv_f or ir::inst_b(m, uiid) == cv_f:
+                                                used_elsewhere = true
+                                                break
+                                        uii = uii + 1
+                                u_bi = u_bi + 1
+                            if not used_elsewhere:
+                                fused_icmp_iid = liid
+
+            var ii: i64 = 0
+            while ii < icnt:
+                let iid = ist + ii
+                let op = ir::inst_op(m, iid)
+                if op == 0 or iid == fused_icmp_iid:
+                    ii = ii + 1
+                    continue
+                let res = ir::inst_res(m, iid)
+                let ty = ir::inst_ty(m, iid)
+                let a = ir::inst_a(m, iid)
+                let b = ir::inst_b(m, iid)
+
+                if op == ir::op_const_int():
+                    let rd = val_reg(&fa, v0, res)
+                    if rd >= 0 and rd < 100:
+                        emit_mov_imm64(&mut out, arm_gpr(rd), a)
+                    else:
+                        emit_mov_imm64(&mut out, "x13", a)
+                        emit_store_gpr(&mut out, &fa, v0, spill_base, res, "x13")
+                elif op == ir::op_const_f64():
+                    if a == 0:
+                        emit_s(&mut out, "    fmov d0, xzr\n")
+                        emit_store_fpr(&mut out, &fa, v0, spill_base, res, "d0")
+                    else:
+                        let fci = intern_f64_const(&mut f64_consts, a)
+                        emit_adrp_sym(&mut out, "x13", "L_f64_", fci, macos)
+                        let rd = val_reg(&fa, v0, res)
+                        if rd >= 100:
+                            emit_s(&mut out, "    ldr ")
+                            emit_s(&mut out, arm_fpr(rd))
+                            emit_s(&mut out, ", [x13]\n")
+                        else:
+                            emit_s(&mut out, "    ldr d0, [x13]\n")
+                            emit_store_fpr(&mut out, &fa, v0, spill_base, res, "d0")
+                elif op == ir::op_copy():
+                    emit_move_val(&mut out, &fa, v0, spill_base, a, res)
+                elif op == ir::op_slot_load():
+                    let off = vec::i64buf_get(&slot_offs, (a - s0) as u64)
+                    if ir::ty_is_float(ty):
+                        emit_fp_ld(&mut out, "d0", -off)
+                        emit_store_fpr(&mut out, &fa, v0, spill_base, res, "d0")
+                    else:
+                        emit_fp_ld(&mut out, "x13", -off)
+                        emit_store_gpr(&mut out, &fa, v0, spill_base, res, "x13")
+                elif op == ir::op_slot_store():
+                    let off = vec::i64buf_get(&slot_offs, (a - s0) as u64)
+                    if ir::ty_is_float(ir::val_ty(m, b)):
+                        emit_load_fpr(&mut out, &fa, v0, spill_base, b, "d0")
+                        emit_fp_st(&mut out, "d0", -off)
+                    else:
+                        emit_load_gpr(&mut out, &fa, v0, spill_base, b, "x13")
+                        emit_fp_st(&mut out, "x13", -off)
+                elif op == ir::op_slot_addr():
+                    let off = vec::i64buf_get(&slot_offs, (a - s0) as u64)
+                    let rd = val_reg(&fa, v0, res)
+                    var dst_r = "x13"
+                    if rd >= 0 and rd < 100:
+                        dst_r = arm_gpr(rd)
+                    if off <= 4095:
+                        emit_s(&mut out, "    sub ")
+                        emit_s(&mut out, dst_r)
+                        emit_s(&mut out, ", x29, #")
+                        emit_i64(&mut out, off)
+                        emit_s(&mut out, "\n")
+                    else:
+                        emit_mov_imm64(&mut out, "x16", off)
+                        emit_s(&mut out, "    sub ")
+                        emit_s(&mut out, dst_r)
+                        emit_s(&mut out, ", x29, x16\n")
+                    if rd < 0 or rd >= 100:
+                        emit_store_gpr(&mut out, &fa, v0, spill_base, res, "x13")
+                elif op == ir::op_ptr_add() or op == ir::op_add():
+                    let ra = val_reg(&fa, v0, a)
+                    let rb = val_reg(&fa, v0, b)
+                    let rd = val_reg(&fa, v0, res)
+                    if op == ir::op_ptr_add() or ty == ir::ty_i64() or ty == ir::ty_u64() or ty == ir::ty_ptr():
+                        if ra >= 0 and ra < 100 and rb >= 0 and rb < 100 and rd >= 0 and rd < 100:
+                            emit_s(&mut out, "    add ")
+                            emit_s(&mut out, arm_gpr(rd))
+                            emit_s(&mut out, ", ")
+                            emit_s(&mut out, arm_gpr(ra))
+                            emit_s(&mut out, ", ")
+                            emit_s(&mut out, arm_gpr(rb))
+                            emit_s(&mut out, "\n")
+                        else:
+                            emit_load_gpr(&mut out, &fa, v0, spill_base, a, "x13")
+                            emit_load_gpr(&mut out, &fa, v0, spill_base, b, "x14")
+                            emit_s(&mut out, "    add x13, x13, x14\n")
+                            emit_store_gpr(&mut out, &fa, v0, spill_base, res, "x13")
+                    else:
+                        emit_load_gpr(&mut out, &fa, v0, spill_base, a, "x13")
+                        emit_load_gpr(&mut out, &fa, v0, spill_base, b, "x14")
+                        emit_s(&mut out, "    add x13, x13, x14\n")
+                        emit_narrow_wrap(&mut out, "x13", "w13", ty)
+                        emit_store_gpr(&mut out, &fa, v0, spill_base, res, "x13")
+                elif op == ir::op_sub():
+                    let ra = val_reg(&fa, v0, a)
+                    let rb = val_reg(&fa, v0, b)
+                    let rd = val_reg(&fa, v0, res)
+                    if (ty == ir::ty_i64() or ty == ir::ty_u64() or ty == ir::ty_ptr()) and ra >= 0 and ra < 100 and rb >= 0 and rb < 100 and rd >= 0 and rd < 100:
+                        emit_s(&mut out, "    sub ")
+                        emit_s(&mut out, arm_gpr(rd))
+                        emit_s(&mut out, ", ")
+                        emit_s(&mut out, arm_gpr(ra))
+                        emit_s(&mut out, ", ")
+                        emit_s(&mut out, arm_gpr(rb))
+                        emit_s(&mut out, "\n")
+                    else:
+                        emit_load_gpr(&mut out, &fa, v0, spill_base, a, "x13")
+                        emit_load_gpr(&mut out, &fa, v0, spill_base, b, "x14")
+                        emit_s(&mut out, "    sub x13, x13, x14\n")
+                        if ty != ir::ty_i64() and ty != ir::ty_u64() and ty != ir::ty_ptr():
+                            emit_narrow_wrap(&mut out, "x13", "w13", ty)
+                        emit_store_gpr(&mut out, &fa, v0, spill_base, res, "x13")
+                elif op == ir::op_mul():
+                    let ra = val_reg(&fa, v0, a)
+                    let rb = val_reg(&fa, v0, b)
+                    let rd = val_reg(&fa, v0, res)
+                    if (ty == ir::ty_i64() or ty == ir::ty_u64() or ty == ir::ty_ptr()) and ra >= 0 and ra < 100 and rb >= 0 and rb < 100 and rd >= 0 and rd < 100:
+                        emit_s(&mut out, "    mul ")
+                        emit_s(&mut out, arm_gpr(rd))
+                        emit_s(&mut out, ", ")
+                        emit_s(&mut out, arm_gpr(ra))
+                        emit_s(&mut out, ", ")
+                        emit_s(&mut out, arm_gpr(rb))
+                        emit_s(&mut out, "\n")
+                    else:
+                        emit_load_gpr(&mut out, &fa, v0, spill_base, a, "x13")
+                        emit_load_gpr(&mut out, &fa, v0, spill_base, b, "x14")
+                        emit_s(&mut out, "    mul x13, x13, x14\n")
+                        if ty != ir::ty_i64() and ty != ir::ty_u64() and ty != ir::ty_ptr():
+                            emit_narrow_wrap(&mut out, "x13", "w13", ty)
+                        emit_store_gpr(&mut out, &fa, v0, spill_base, res, "x13")
+                elif op == ir::op_sdiv():
+                    emit_load_gpr(&mut out, &fa, v0, spill_base, a, "x13")
+                    emit_load_gpr(&mut out, &fa, v0, spill_base, b, "x14")
+                    if ty != ir::ty_i64():
+                        emit_narrow_wrap(&mut out, "x13", "w13", ty)
+                        emit_narrow_wrap(&mut out, "x14", "w14", ty)
+                    emit_s(&mut out, "    sdiv x13, x13, x14\n")
+                    if ty != ir::ty_i64():
+                        emit_narrow_wrap(&mut out, "x13", "w13", ty)
+                    emit_store_gpr(&mut out, &fa, v0, spill_base, res, "x13")
+                elif op == ir::op_udiv():
+                    emit_load_gpr(&mut out, &fa, v0, spill_base, a, "x13")
+                    emit_load_gpr(&mut out, &fa, v0, spill_base, b, "x14")
+                    if ty != ir::ty_u64():
+                        emit_narrow_wrap(&mut out, "x13", "w13", ty)
+                        emit_narrow_wrap(&mut out, "x14", "w14", ty)
+                    emit_s(&mut out, "    udiv x13, x13, x14\n")
+                    emit_store_gpr(&mut out, &fa, v0, spill_base, res, "x13")
+                elif op == ir::op_srem():
+                    emit_load_gpr(&mut out, &fa, v0, spill_base, a, "x13")
+                    emit_load_gpr(&mut out, &fa, v0, spill_base, b, "x14")
+                    if ty != ir::ty_i64():
+                        emit_narrow_wrap(&mut out, "x13", "w13", ty)
+                        emit_narrow_wrap(&mut out, "x14", "w14", ty)
+                    emit_s(&mut out, "    sdiv x15, x13, x14\n    msub x13, x15, x14, x13\n")
+                    if ty != ir::ty_i64():
+                        emit_narrow_wrap(&mut out, "x13", "w13", ty)
+                    emit_store_gpr(&mut out, &fa, v0, spill_base, res, "x13")
+                elif op == ir::op_urem():
+                    emit_load_gpr(&mut out, &fa, v0, spill_base, a, "x13")
+                    emit_load_gpr(&mut out, &fa, v0, spill_base, b, "x14")
+                    if ty != ir::ty_u64():
+                        emit_narrow_wrap(&mut out, "x13", "w13", ty)
+                        emit_narrow_wrap(&mut out, "x14", "w14", ty)
+                    emit_s(&mut out, "    udiv x15, x13, x14\n    msub x13, x15, x14, x13\n")
+                    emit_store_gpr(&mut out, &fa, v0, spill_base, res, "x13")
+                elif op == ir::op_neg():
+                    emit_load_gpr(&mut out, &fa, v0, spill_base, a, "x13")
+                    emit_s(&mut out, "    neg x13, x13\n")
+                    if ty != ir::ty_i64() and ty != ir::ty_u64():
+                        emit_narrow_wrap(&mut out, "x13", "w13", ty)
+                    emit_store_gpr(&mut out, &fa, v0, spill_base, res, "x13")
+                elif op == ir::op_bit_and():
+                    let ra = val_reg(&fa, v0, a)
+                    let rb = val_reg(&fa, v0, b)
+                    let rd = val_reg(&fa, v0, res)
+                    if ra >= 0 and ra < 100 and rb >= 0 and rb < 100 and rd >= 0 and rd < 100:
+                        emit_s(&mut out, "    and ")
+                        emit_s(&mut out, arm_gpr(rd))
+                        emit_s(&mut out, ", ")
+                        emit_s(&mut out, arm_gpr(ra))
+                        emit_s(&mut out, ", ")
+                        emit_s(&mut out, arm_gpr(rb))
+                        emit_s(&mut out, "\n")
+                    else:
+                        emit_load_gpr(&mut out, &fa, v0, spill_base, a, "x13")
+                        emit_load_gpr(&mut out, &fa, v0, spill_base, b, "x14")
+                        emit_s(&mut out, "    and x13, x13, x14\n")
+                        emit_store_gpr(&mut out, &fa, v0, spill_base, res, "x13")
+                elif op == ir::op_bit_or():
+                    let ra = val_reg(&fa, v0, a)
+                    let rb = val_reg(&fa, v0, b)
+                    let rd = val_reg(&fa, v0, res)
+                    if ra >= 0 and ra < 100 and rb >= 0 and rb < 100 and rd >= 0 and rd < 100:
+                        emit_s(&mut out, "    orr ")
+                        emit_s(&mut out, arm_gpr(rd))
+                        emit_s(&mut out, ", ")
+                        emit_s(&mut out, arm_gpr(ra))
+                        emit_s(&mut out, ", ")
+                        emit_s(&mut out, arm_gpr(rb))
+                        emit_s(&mut out, "\n")
+                    else:
+                        emit_load_gpr(&mut out, &fa, v0, spill_base, a, "x13")
+                        emit_load_gpr(&mut out, &fa, v0, spill_base, b, "x14")
+                        emit_s(&mut out, "    orr x13, x13, x14\n")
+                        emit_store_gpr(&mut out, &fa, v0, spill_base, res, "x13")
+                elif op == ir::op_bit_xor():
+                    let ra = val_reg(&fa, v0, a)
+                    let rb = val_reg(&fa, v0, b)
+                    let rd = val_reg(&fa, v0, res)
+                    if ra >= 0 and ra < 100 and rb >= 0 and rb < 100 and rd >= 0 and rd < 100:
+                        emit_s(&mut out, "    eor ")
+                        emit_s(&mut out, arm_gpr(rd))
+                        emit_s(&mut out, ", ")
+                        emit_s(&mut out, arm_gpr(ra))
+                        emit_s(&mut out, ", ")
+                        emit_s(&mut out, arm_gpr(rb))
+                        emit_s(&mut out, "\n")
+                    else:
+                        emit_load_gpr(&mut out, &fa, v0, spill_base, a, "x13")
+                        emit_load_gpr(&mut out, &fa, v0, spill_base, b, "x14")
+                        emit_s(&mut out, "    eor x13, x13, x14\n")
+                        emit_store_gpr(&mut out, &fa, v0, spill_base, res, "x13")
+                elif op == ir::op_shl():
+                    emit_load_gpr(&mut out, &fa, v0, spill_base, a, "x13")
+                    emit_load_gpr(&mut out, &fa, v0, spill_base, b, "x14")
+                    emit_s(&mut out, "    lsl x13, x13, x14\n")
+                    if ty != ir::ty_i64() and ty != ir::ty_u64():
+                        emit_narrow_wrap(&mut out, "x13", "w13", ty)
+                    emit_store_gpr(&mut out, &fa, v0, spill_base, res, "x13")
+                elif op == ir::op_shr():
+                    emit_load_gpr(&mut out, &fa, v0, spill_base, a, "x13")
+                    emit_load_gpr(&mut out, &fa, v0, spill_base, b, "x14")
+                    if ty != ir::ty_u64() and ty != ir::ty_i64():
+                        emit_narrow_wrap(&mut out, "x13", "w13", ty)
+                    emit_s(&mut out, "    lsr x13, x13, x14\n")
+                    emit_store_gpr(&mut out, &fa, v0, spill_base, res, "x13")
+                elif op == ir::op_ashr():
+                    emit_load_gpr(&mut out, &fa, v0, spill_base, a, "x13")
+                    emit_load_gpr(&mut out, &fa, v0, spill_base, b, "x14")
+                    if ty != ir::ty_i64():
+                        emit_narrow_wrap(&mut out, "x13", "w13", ty)
+                    emit_s(&mut out, "    asr x13, x13, x14\n")
+                    emit_store_gpr(&mut out, &fa, v0, spill_base, res, "x13")
+                elif op == ir::op_log_not():
+                    emit_load_gpr(&mut out, &fa, v0, spill_base, a, "x13")
+                    emit_s(&mut out, "    cmp x13, #0\n    cset x13, eq\n")
+                    emit_store_gpr(&mut out, &fa, v0, spill_base, res, "x13")
+                elif is_icmp_op(op):
+                    let ra = val_reg(&fa, v0, a)
+                    let rb = val_reg(&fa, v0, b)
+                    let rd = val_reg(&fa, v0, res)
+                    if ra >= 0 and ra < 100 and rb >= 0 and rb < 100:
+                        emit_s(&mut out, "    cmp ")
+                        emit_s(&mut out, arm_gpr(ra))
+                        emit_s(&mut out, ", ")
+                        emit_s(&mut out, arm_gpr(rb))
+                        emit_s(&mut out, "\n")
+                    else:
+                        emit_load_gpr(&mut out, &fa, v0, spill_base, a, "x13")
+                        emit_load_gpr(&mut out, &fa, v0, spill_base, b, "x14")
+                        emit_s(&mut out, "    cmp x13, x14\n")
+                    if rd >= 0 and rd < 100:
+                        emit_s(&mut out, "    cset ")
+                        emit_s(&mut out, arm_gpr(rd))
+                        emit_s(&mut out, ", ")
+                        emit_s(&mut out, icmp_cond_str(op))
+                        emit_s(&mut out, "\n")
+                    else:
+                        emit_s(&mut out, "    cset x13, ")
+                        emit_s(&mut out, icmp_cond_str(op))
+                        emit_s(&mut out, "\n")
+                        emit_store_gpr(&mut out, &fa, v0, spill_base, res, "x13")
+                elif op == ir::op_zext() or op == ir::op_sext() or op == ir::op_trunc():
+                    let sty = ir::val_ty(m, a)
+                    emit_load_gpr(&mut out, &fa, v0, spill_base, a, "x13")
+                    if op == ir::op_trunc():
+                        if ty != ir::ty_i64() and ty != ir::ty_u64() and ty != ir::ty_ptr():
+                            emit_narrow_wrap(&mut out, "x13", "w13", ty)
+                    elif op == ir::op_zext():
+                        if sty == ir::ty_i1() or sty == ir::ty_u8() or sty == ir::ty_u16() or sty == ir::ty_u32():
+                            emit_narrow_wrap(&mut out, "x13", "w13", sty)
+                    else:
+                        if sty == ir::ty_i8() or sty == ir::ty_i16() or sty == ir::ty_i32():
+                            emit_narrow_wrap(&mut out, "x13", "w13", sty)
+                        if ty == ir::ty_u16() or ty == ir::ty_u32():
+                            emit_narrow_wrap(&mut out, "x13", "w13", ty)
+                    emit_store_gpr(&mut out, &fa, v0, spill_base, res, "x13")
+                elif op == ir::op_fadd():
+                    emit_load_fpr(&mut out, &fa, v0, spill_base, a, "d0")
+                    emit_load_fpr(&mut out, &fa, v0, spill_base, b, "d1")
+                    emit_s(&mut out, "    fadd d0, d0, d1\n")
+                    emit_store_fpr(&mut out, &fa, v0, spill_base, res, "d0")
+                elif op == ir::op_fsub():
+                    emit_load_fpr(&mut out, &fa, v0, spill_base, a, "d0")
+                    emit_load_fpr(&mut out, &fa, v0, spill_base, b, "d1")
+                    emit_s(&mut out, "    fsub d0, d0, d1\n")
+                    emit_store_fpr(&mut out, &fa, v0, spill_base, res, "d0")
+                elif op == ir::op_fmul():
+                    emit_load_fpr(&mut out, &fa, v0, spill_base, a, "d0")
+                    emit_load_fpr(&mut out, &fa, v0, spill_base, b, "d1")
+                    emit_s(&mut out, "    fmul d0, d0, d1\n")
+                    emit_store_fpr(&mut out, &fa, v0, spill_base, res, "d0")
+                elif op == ir::op_fdiv():
+                    emit_load_fpr(&mut out, &fa, v0, spill_base, a, "d0")
+                    emit_load_fpr(&mut out, &fa, v0, spill_base, b, "d1")
+                    emit_s(&mut out, "    fdiv d0, d0, d1\n")
+                    emit_store_fpr(&mut out, &fa, v0, spill_base, res, "d0")
+                elif op == ir::op_fneg():
+                    emit_load_fpr(&mut out, &fa, v0, spill_base, a, "d0")
+                    emit_s(&mut out, "    fneg d0, d0\n")
+                    emit_store_fpr(&mut out, &fa, v0, spill_base, res, "d0")
+                elif is_fcmp_op(op):
+                    emit_load_fpr(&mut out, &fa, v0, spill_base, a, "d0")
+                    emit_load_fpr(&mut out, &fa, v0, spill_base, b, "d1")
+                    emit_s(&mut out, "    fcmp d0, d1\n    cset x13, ")
+                    emit_s(&mut out, fcmp_cond_str(op))
+                    emit_s(&mut out, "\n")
+                    emit_store_gpr(&mut out, &fa, v0, spill_base, res, "x13")
+                elif op == ir::op_int_to_f64():
+                    emit_load_gpr(&mut out, &fa, v0, spill_base, a, "x13")
+                    emit_s(&mut out, "    scvtf d0, x13\n")
+                    emit_store_fpr(&mut out, &fa, v0, spill_base, res, "d0")
+                elif op == ir::op_f64_to_int():
+                    emit_load_fpr(&mut out, &fa, v0, spill_base, a, "d0")
+                    emit_s(&mut out, "    fcvtzs x13, d0\n")
+                    emit_store_gpr(&mut out, &fa, v0, spill_base, res, "x13")
+                elif op == ir::op_mem_load():
+                    let ra_l = val_reg(&fa, v0, a)
+                    let rd_l = val_reg(&fa, v0, res)
+                    var preg = "x14"
+                    if ra_l >= 0 and ra_l < 100:
+                        preg = arm_gpr(ra_l)
+                    else:
+                        emit_load_gpr(&mut out, &fa, v0, spill_base, a, "x14")
+                    if ty == ir::ty_f32():
+                        emit_s(&mut out, "    ldr s0, [")
+                        emit_s(&mut out, preg)
+                        emit_s(&mut out, "]\n    fcvt d0, s0\n")
+                        emit_store_fpr(&mut out, &fa, v0, spill_base, res, "d0")
+                    elif ty == ir::ty_f64():
+                        if rd_l >= 100:
+                            emit_s(&mut out, "    ldr ")
+                            emit_s(&mut out, arm_fpr(rd_l))
+                            emit_s(&mut out, ", [")
+                            emit_s(&mut out, preg)
+                            emit_s(&mut out, "]\n")
+                        else:
+                            emit_s(&mut out, "    ldr d0, [")
+                            emit_s(&mut out, preg)
+                            emit_s(&mut out, "]\n")
+                            emit_store_fpr(&mut out, &fa, v0, spill_base, res, "d0")
+                    else:
+                        var dx = "x13"
+                        var dw = "w13"
+                        var direct_d = false
+                        if rd_l >= 0 and rd_l < 100:
+                            dx = arm_gpr(rd_l)
+                            dw = arm_gpr_w(rd_l)
+                            direct_d = true
+                        if ty == ir::ty_i1() or ty == ir::ty_u8():
+                            emit_s(&mut out, "    ldrb ")
+                            emit_s(&mut out, dw)
+                        elif ty == ir::ty_i8():
+                            emit_s(&mut out, "    ldrsb ")
+                            emit_s(&mut out, dx)
+                        elif ty == ir::ty_u16():
+                            emit_s(&mut out, "    ldrh ")
+                            emit_s(&mut out, dw)
+                        elif ty == ir::ty_i16():
+                            emit_s(&mut out, "    ldrsh ")
+                            emit_s(&mut out, dx)
+                        elif ty == ir::ty_u32():
+                            emit_s(&mut out, "    ldr ")
+                            emit_s(&mut out, dw)
+                        elif ty == ir::ty_i32():
+                            emit_s(&mut out, "    ldrsw ")
+                            emit_s(&mut out, dx)
+                        else:
+                            emit_s(&mut out, "    ldr ")
+                            emit_s(&mut out, dx)
+                        emit_s(&mut out, ", [")
+                        emit_s(&mut out, preg)
+                        emit_s(&mut out, "]\n")
+                        if not direct_d:
+                            emit_store_gpr(&mut out, &fa, v0, spill_base, res, "x13")
+                elif op == ir::op_mem_store():
+                    let ra_s = val_reg(&fa, v0, a)
+                    let rb_s = val_reg(&fa, v0, b)
+                    var preg = "x14"
+                    if ra_s >= 0 and ra_s < 100:
+                        preg = arm_gpr(ra_s)
+                    else:
+                        emit_load_gpr(&mut out, &fa, v0, spill_base, a, "x14")
+                    if ty == ir::ty_f32():
+                        emit_load_fpr(&mut out, &fa, v0, spill_base, b, "d0")
+                        emit_s(&mut out, "    fcvt s0, d0\n    str s0, [")
+                        emit_s(&mut out, preg)
+                        emit_s(&mut out, "]\n")
+                    elif ty == ir::ty_f64():
+                        if rb_s >= 100:
+                            emit_s(&mut out, "    str ")
+                            emit_s(&mut out, arm_fpr(rb_s))
+                            emit_s(&mut out, ", [")
+                            emit_s(&mut out, preg)
+                            emit_s(&mut out, "]\n")
+                        else:
+                            emit_load_fpr(&mut out, &fa, v0, spill_base, b, "d0")
+                            emit_s(&mut out, "    str d0, [")
+                            emit_s(&mut out, preg)
+                            emit_s(&mut out, "]\n")
+                    else:
+                        var sx = "x13"
+                        var sw = "w13"
+                        if rb_s >= 0 and rb_s < 100:
+                            sx = arm_gpr(rb_s)
+                            sw = arm_gpr_w(rb_s)
+                        else:
+                            emit_load_gpr(&mut out, &fa, v0, spill_base, b, "x13")
+                        if ty == ir::ty_i1() or ty == ir::ty_u8() or ty == ir::ty_i8():
+                            emit_s(&mut out, "    strb ")
+                            emit_s(&mut out, sw)
+                        elif ty == ir::ty_u16() or ty == ir::ty_i16():
+                            emit_s(&mut out, "    strh ")
+                            emit_s(&mut out, sw)
+                        elif ty == ir::ty_u32() or ty == ir::ty_i32():
+                            emit_s(&mut out, "    str ")
+                            emit_s(&mut out, sw)
+                        else:
+                            emit_s(&mut out, "    str ")
+                            emit_s(&mut out, sx)
+                        emit_s(&mut out, ", [")
+                        emit_s(&mut out, preg)
+                        emit_s(&mut out, "]\n")
+                elif op == ir::op_memcpy():
+                    let nwords = ir::inst_extra_start(m, iid) / 8
+                    if nwords > 0:
+                        emit_load_gpr(&mut out, &fa, v0, spill_base, a, "x13")
+                        emit_load_gpr(&mut out, &fa, v0, spill_base, b, "x14")
+                        if nwords <= 8:
+                            var wi: i64 = 0
+                            while wi < nwords:
+                                let woff = wi * 8
+                                emit_s(&mut out, "    ldr x15, [x14, #")
+                                emit_i64(&mut out, woff)
+                                emit_s(&mut out, "]\n    str x15, [x13, #")
+                                emit_i64(&mut out, woff)
+                                emit_s(&mut out, "]\n")
+                                wi = wi + 1
+                        else:
+                            emit_mov_imm64(&mut out, "x15", nwords)
+                            emit_s(&mut out, "L_mc_")
+                            emit_i64(&mut out, fid)
+                            emit_s(&mut out, "_")
+                            emit_i64(&mut out, iid)
+                            emit_s(&mut out, ":\n    ldr x16, [x14], #8\n    str x16, [x13], #8\n    subs x15, x15, #1\n    b.ne L_mc_")
+                            emit_i64(&mut out, fid)
+                            emit_s(&mut out, "_")
+                            emit_i64(&mut out, iid)
+                            emit_s(&mut out, "\n")
+                elif op == ir::op_str_ptr():
+                    emit_adrp_sym(&mut out, "x13", "L_str_", a, macos)
+                    emit_store_gpr(&mut out, &fa, v0, spill_base, res, "x13")
+                elif op == ir::op_fn_addr():
+                    emit_s(&mut out, "    adrp x13, ")
+                    emit_fn_sym(&mut out, src, m, a, macos)
+                    if macos:
+                        emit_s(&mut out, "@PAGE\n    add x13, x13, ")
+                    else:
+                        emit_s(&mut out, "\n    add x13, x13, :lo12:")
+                    emit_fn_sym(&mut out, src, m, a, macos)
+                    if macos:
+                        emit_s(&mut out, "@PAGEOFF\n")
+                    else:
+                        emit_s(&mut out, "\n")
+                    emit_store_gpr(&mut out, &fa, v0, spill_base, res, "x13")
+                elif op == ir::op_call() or op == ir::op_call_extern():
+                    let is_ext = op == ir::op_call_extern()
+                    let ex_st = ir::inst_extra_start(m, iid)
+                    let ex_cnt = ir::inst_extra_count(m, iid)
+                    var g_cnt: i64 = 0
+                    var f_cnt: i64 = 0
+                    var stk_cnt: i64 = 0
+                    var ci: i64 = 0
+                    while ci < ex_cnt:
+                        let cv = ir::call_arg_val(m, ex_st + ci)
+                        if ir::ty_is_float(ir::val_ty(m, cv)):
+                            if f_cnt < 8:
+                                f_cnt = f_cnt + 1
+                            else:
+                                stk_cnt = stk_cnt + 1
+                        else:
+                            if g_cnt < 8:
+                                g_cnt = g_cnt + 1
+                            else:
+                                stk_cnt = stk_cnt + 1
+                        ci = ci + 1
+                    let stk_bytes = ((stk_cnt * 8 + 15) / 16) * 16
+                    if stk_bytes > 0:
+                        emit_sub_sp(&mut out, stk_bytes)
+                        var s_gi: i64 = 0
+                        var s_fi: i64 = 0
+                        var s_idx: i64 = 0
+                        var si2: i64 = 0
+                        while si2 < ex_cnt:
+                            let sv = ir::call_arg_val(m, ex_st + si2)
+                            if ir::ty_is_float(ir::val_ty(m, sv)):
+                                if s_fi < 8:
+                                    s_fi = s_fi + 1
+                                else:
+                                    emit_load_fpr(&mut out, &fa, v0, spill_base, sv, "d0")
+                                    emit_sp_st(&mut out, "d0", s_idx * 8)
+                                    s_idx = s_idx + 1
+                            else:
+                                if s_gi < 8:
+                                    s_gi = s_gi + 1
+                                else:
+                                    emit_load_gpr(&mut out, &fa, v0, spill_base, sv, "x13")
+                                    emit_sp_st(&mut out, "x13", s_idx * 8)
+                                    s_idx = s_idx + 1
+                            si2 = si2 + 1
+                    var gi2: i64 = 0
+                    var fi2: i64 = 0
+                    var ri2: i64 = 0
+                    while ri2 < ex_cnt:
+                        let rv = ir::call_arg_val(m, ex_st + ri2)
+                        if ir::ty_is_float(ir::val_ty(m, rv)):
+                            if fi2 < 8:
+                                emit_load_fpr(&mut out, &fa, v0, spill_base, rv, arm_arg_d(fi2))
+                                var arg_is_f32 = ir::val_ty(m, rv) == ir::ty_f32()
+                                if not is_ext:
+                                    let c_ps = ir::fn_param_start(m, a)
+                                    if ir::fparam_ty(m, c_ps + ri2) == ir::ty_f32():
+                                        arg_is_f32 = true
+                                if arg_is_f32:
+                                    emit_s(&mut out, "    fcvt ")
+                                    emit_s(&mut out, arm_arg_s(fi2))
+                                    emit_s(&mut out, ", ")
+                                    emit_s(&mut out, arm_arg_d(fi2))
+                                    emit_s(&mut out, "\n")
+                                fi2 = fi2 + 1
+                        else:
+                            if gi2 < 8:
+                                emit_load_gpr(&mut out, &fa, v0, spill_base, rv, arm_arg_x(gi2))
+                                gi2 = gi2 + 1
+                        ri2 = ri2 + 1
+                    emit_s(&mut out, "    bl ")
+                    if is_ext:
+                        emit_extern_sym(&mut out, m, a, macos)
+                    else:
+                        emit_fn_sym(&mut out, src, m, a, macos)
+                    emit_s(&mut out, "\n")
+                    if stk_bytes > 0:
+                        emit_add_sp(&mut out, stk_bytes)
+                    if res >= 0:
+                        if ir::ty_is_float(ty):
+                            if ty == ir::ty_f32():
+                                emit_s(&mut out, "    fcvt d0, s0\n")
+                            emit_store_fpr(&mut out, &fa, v0, spill_base, res, "d0")
+                        else:
+                            emit_store_gpr(&mut out, &fa, v0, spill_base, res, "x0")
+                ii = ii + 1
+
+            // Emit block terminator
+            if tk == ir::term_ret():
+                let rv = ir::blk_term_a(m, bid)
+                if rv >= 0:
+                    let rty = ir::val_ty(m, rv)
+                    if ir::ty_is_float(rty):
+                        emit_load_fpr(&mut out, &fa, v0, spill_base, rv, "d0")
+                        if ir::fn_ret_ty(m, fid) == ir::ty_f32():
+                            emit_s(&mut out, "    fcvt s0, d0\n")
+                    else:
+                        emit_load_gpr(&mut out, &fa, v0, spill_base, rv, "x0")
+                else:
+                    emit_s(&mut out, "    mov x0, #0\n")
+                if fa.used_callee_mask != 0:
+                    emit_restore_callee(&mut out, fa.used_callee_mask)
+                emit_s(&mut out, "    mov sp, x29\n    ldp x29, x30, [sp], #16\n    ret\n")
+            elif tk == ir::term_jmp():
+                let dst = ir::blk_term_a(m, bid)
+                let ast = ir::blk_term_b(m, bid)
+                let acnt = ir::blk_term_c(m, bid)
+                emit_edge_copies(&mut out, m, &fa, v0, spill_base, dst, ast, acnt)
+                if dst != bid + 1 or bi + 1 >= bc:
+                    emit_s(&mut out, "    b ")
+                    emit_bb_label(&mut out, fid, dst)
+                    emit_s(&mut out, "\n")
+            elif tk == ir::term_br():
+                let cv = ir::blk_term_a(m, bid)
+                let tbb = ir::blk_term_b(m, bid)
+                let ebb = ir::blk_term_c(m, bid)
+                let bxi = ir::blk_term_d(m, bid)
+                let tst = ir::br_then_arg_start(m, bxi)
+                let tcnt = ir::br_then_arg_count(m, bxi)
+                let est = ir::br_else_arg_start(m, bxi)
+                let ecnt = ir::br_else_arg_count(m, bxi)
+                if fused_icmp_iid >= 0:
+                    let fop = ir::inst_op(m, fused_icmp_iid)
+                    let fa_op = ir::inst_a(m, fused_icmp_iid)
+                    let fb_op = ir::inst_b(m, fused_icmp_iid)
+                    let rfa = val_reg(&fa, v0, fa_op)
+                    let rfb = val_reg(&fa, v0, fb_op)
+                    if rfa >= 0 and rfa < 100 and rfb >= 0 and rfb < 100:
+                        emit_s(&mut out, "    cmp ")
+                        emit_s(&mut out, arm_gpr(rfa))
+                        emit_s(&mut out, ", ")
+                        emit_s(&mut out, arm_gpr(rfb))
+                        emit_s(&mut out, "\n")
+                    else:
+                        emit_load_gpr(&mut out, &fa, v0, spill_base, fa_op, "x13")
+                        emit_load_gpr(&mut out, &fa, v0, spill_base, fb_op, "x14")
+                        emit_s(&mut out, "    cmp x13, x14\n")
+                    emit_s(&mut out, "    b.")
+                    emit_s(&mut out, icmp_inv_cond_str(fop))
+                    emit_s(&mut out, " ")
+                    emit_bb_label(&mut out, fid, ebb)
+                    emit_s(&mut out, "\n")
+                    emit_edge_copies(&mut out, m, &fa, v0, spill_base, tbb, tst, tcnt)
+                    if tbb != bid + 1 or bi + 1 >= bc:
+                        emit_s(&mut out, "    b ")
+                        emit_bb_label(&mut out, fid, tbb)
+                        emit_s(&mut out, "\n")
+                else:
+                    let rc = val_reg(&fa, v0, cv)
+                    var creg = "x13"
+                    if rc >= 0 and rc < 100:
+                        creg = arm_gpr(rc)
+                    else:
+                        emit_load_gpr(&mut out, &fa, v0, spill_base, cv, "x13")
+                    if ecnt == 0:
+                        emit_s(&mut out, "    cbz ")
+                        emit_s(&mut out, creg)
+                        emit_s(&mut out, ", ")
+                        emit_bb_label(&mut out, fid, ebb)
+                        emit_s(&mut out, "\n")
+                        emit_edge_copies(&mut out, m, &fa, v0, spill_base, tbb, tst, tcnt)
+                        if tbb != bid + 1 or bi + 1 >= bc:
+                            emit_s(&mut out, "    b ")
+                            emit_bb_label(&mut out, fid, tbb)
+                            emit_s(&mut out, "\n")
+                    else:
+                        emit_s(&mut out, "    cbz ")
+                        emit_s(&mut out, creg)
+                        emit_s(&mut out, ", ")
+                        emit_bb_label(&mut out, fid, bid)
+                        emit_s(&mut out, "_else\n")
+                        emit_edge_copies(&mut out, m, &fa, v0, spill_base, tbb, tst, tcnt)
+                        emit_s(&mut out, "    b ")
+                        emit_bb_label(&mut out, fid, tbb)
+                        emit_s(&mut out, "\n")
+                        emit_bb_label(&mut out, fid, bid)
+                        emit_s(&mut out, "_else:\n")
+                        emit_edge_copies(&mut out, m, &fa, v0, spill_base, ebb, est, ecnt)
+                        if ebb != bid + 1 or bi + 1 >= bc:
+                            emit_s(&mut out, "    b ")
+                            emit_bb_label(&mut out, fid, ebb)
+                            emit_s(&mut out, "\n")
+            bi = bi + 1
+
+        vec::i64buf_free(&mut slot_offs)
+        regalloc::alloc_free(&mut fa)
+        emit_s(&mut out, "\n")
+        fid = fid + 1
+
+    if m.str_count > 0:
+        if macos:
+            emit_s(&mut out, ".section __TEXT,__cstring,cstring_literals\n")
+        else:
+            emit_s(&mut out, ".section .rodata\n")
+        var si: i64 = 0
+        while si < m.str_count:
+            emit_s(&mut out, "L_str_")
+            emit_i64(&mut out, si)
+            emit_s(&mut out, ":\n    .byte ")
+            let soff = ir::str_off(m, si) as u64
+            let slen = ir::str_len(m, si) as u64
+            var bi: u64 = 0
+            while bi < slen:
+                var ch: u8 = 0
+                unsafe:
+                    ch = won_rt::won_rt_byte_at(m.str_bytes.ptr as *const u8, soff + bi)
+                emit_i64(&mut out, ch as i64)
+                emit_s(&mut out, ", ")
+                bi = bi + 1
+            emit_s(&mut out, "0\n")
+            si = si + 1
+        emit_s(&mut out, "\n")
+
+    if f64_consts.len > 0:
+        if macos:
+            emit_s(&mut out, ".section __TEXT,__const\n")
+        else:
+            emit_s(&mut out, ".section .rodata\n")
+        emit_s(&mut out, ".p2align 3\n")
+        var fci: u64 = 0
+        while fci < f64_consts.len:
+            emit_s(&mut out, "L_f64_")
+            emit_i64(&mut out, fci as i64)
+            emit_s(&mut out, ":\n    .quad ")
+            emit_i64(&mut out, vec::i64buf_get(&f64_consts, fci))
+            emit_s(&mut out, "\n")
+            fci = fci + 1
+        emit_s(&mut out, "\n")
+
+    if not macos:
+        emit_s(&mut out, ".section .note.GNU-stack,\"\",@progbits\n")
+
+    vec::i64buf_free(&mut f64_consts)
+    return out

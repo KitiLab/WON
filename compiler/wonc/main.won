@@ -18,6 +18,7 @@ import compiler::wonc::codegen::native::ir
 import compiler::wonc::codegen::native::verify
 import compiler::wonc::codegen::native::lower
 import compiler::wonc::codegen::native::x86_64_macos
+import compiler::wonc::codegen::native::aarch64
 import compiler::wonc::modules::loader
 import compiler::wonc::bindgen::bindgen
 import compiler::wonc::cache::cache
@@ -1253,14 +1254,16 @@ fn main() -> i32:
             let def_n = "a.out"
             n_out_ptr = def_n.as_bytes().as_ptr()
             n_out_len = 5
-        if not x86_64_macos::is_supported_x86_64_target(tgt):
+        let is_nat_x86 = x86_64_macos::is_supported_x86_64_target(tgt)
+        let is_nat_arm = aarch64::is_supported_arm64_target(tgt)
+        if not is_nat_x86 and not is_nat_arm:
             let ec_nt = "WON-NAT-002"
-            let em_nt = "native backend currently supports x86_64 macOS and x86_64 Linux targets only"
+            let em_nt = "native backend supports x86_64 and arm64/aarch64 targets on macOS and Linux"
             diag::report_add_error(&mut rep, ec_nt.as_bytes().as_ptr(), ec_nt.len() as u64, em_nt.as_bytes().as_ptr(), em_nt.len() as u64, 1, 1)
             if json_mode:
                 emit_json_result("build", "error", tname, merged_src.ptr as *const u8, &(p.ar), prog_id, &sem, &tp, &rep, false, entry_line_off)
             else:
-                println("[ERROR] WON-NAT-002: native backend currently supports x86_64 macOS and x86_64 Linux targets only")
+                println("[ERROR] WON-NAT-002: native backend supports x86_64 and arm64/aarch64 targets on macOS and Linux")
             tir::tir_free(&mut tp)
             checker::semantic_free(&mut sem)
             ast::arena_free(&mut (p.ar))
@@ -1312,7 +1315,13 @@ fn main() -> i32:
         vec::bytebuf_append(&mut asm_path, n_out_ptr, n_out_len)
         let s_ext = ".s"
         vec::bytebuf_append(&mut asm_path, s_ext.as_bytes().as_ptr(), 2)
-        var asm_buf = x86_64_macos::emit_x86_64(tgt, merged_src.ptr as *const u8, &(lr.module))
+        var asm_buf = vec::bytebuf_new()
+        if is_nat_arm:
+            vec::bytebuf_free(&mut asm_buf)
+            asm_buf = aarch64::emit_aarch64(tgt, merged_src.ptr as *const u8, &(lr.module))
+        else:
+            vec::bytebuf_free(&mut asm_buf)
+            asm_buf = x86_64_macos::emit_x86_64(tgt, merged_src.ptr as *const u8, &(lr.module))
         let wr_asm = files::write_file_bytes(asm_path.ptr as *const u8, asm_path.len, asm_buf.ptr as *const u8, asm_buf.len)
         var n_rc: i32 = 0
         if wr_asm != 0:

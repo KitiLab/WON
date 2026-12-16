@@ -20,7 +20,7 @@ Checked AST + TypeContext + MonoTable + DropPlan
       Typed SSA IR with Block Parameters (ir.won, lower.won)
                     |
                     v
-      Optimization Passes 1–15 (opt.won)
+      Optimization Passes 1–17 (opt.won)
                     |
                     v
       Strict IR Verifier (verify.won)
@@ -97,7 +97,7 @@ Verified parity cases (`C11 == Native` with values in typed variables):
 
 ---
 
-## Optimization Passes (Passes 1–15)
+## Optimization Passes (Passes 1–17)
 
 Each optimization pass was benchmarked individually on `bench_suite.won` (`fib36=14930352`, `sum=3125000075000000`, `sieve=78498`, `fp=509946500`) and full native self-compilation of `compiler/wonc/main.won` (`Linux x86_64`, best of 3–5 runs):
 
@@ -131,4 +131,10 @@ For side-by-side multi-language measurements comparing `--backend=native` and `-
 2. **Stage 2 (Done)**: Structs, fixed arrays, tuples, tagged enums, and `match`.
 3. **Stage 3 (Done)**: Monomorphized generics (`mono.won`), strings, `DropPlan` drop flags, and C FFI (`extern "C"` + `won_rt`).
 4. **Stage 4 (Done)**: **29/29** golden test suites passing on `--backend=native` + bit-identical self-hosting.
-5. **Stage 5 (Done — Passes 1–15)**: Linear-scan register allocator + 15 verified optimization passes (`4.17×` runtime speedup, `~5×` faster builds than C11, `~3.4×` faster self-compilation).
+5. **Stage 5 (Done — Passes 1–17)**: Linear-scan register allocator + 15 verified optimization passes (`4.17×` runtime speedup, `~5×` faster builds than C11, `~3.4×` faster self-compilation).
+
+## Passes 16–17 & Native ARM64 / AArch64 Backend
+
+- **Pass 16 (`lower.won`, `opt.won`)**: Inlines `won_rt_hash_u64` directly as SplitMix64 IR instructions (eliminating external C hash calls in `HashMap` hot loops) and widens whole-module multi-block inlining to 16 blocks / 80 instructions so `Vec::push`'s fast path inlines directly into loops.
+- **Pass 17 (`x86_64_macos.won`)**: Adds spilled-base `disp(%rax)` addressing mode folding (Mode 5) so struct field accesses on spilled pointers fold `op_ptr_add(base, imm32)` without extra register pressure.
+- **Native ARM64 / AArch64 (`compiler/wonc/codegen/native/aarch64.won`)**: Full zero-LLVM self-hosted AArch64 code emitter supporting **Linux `aarch64` ELF64** (`--target linux-arm64-gnu`) and **macOS Apple Silicon `arm64` Mach-O** (`--target macos-arm64`) with direct-register loads/stores, fixed-width wrapping parity, AAPCS64/Darwin calling convention, and cross-compilation support (`aarch64-linux-gnu-as` / `aarch64-linux-gnu-gcc`). Verified on 27/27 architecture-independent golden tests + full `wonc` ARM64 self-compile under `qemu-aarch64`.

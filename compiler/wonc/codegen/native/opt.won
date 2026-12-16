@@ -1487,7 +1487,7 @@ fn is_multi_inlineable(m: &ir::IrModule, fid: i64, callee: i64) -> bool:
         return false
     let c_b0 = ir::fn_blk_start(m, callee)
     let c_bc = ir::fn_blk_count(m, callee)
-    if c_bc <= 0 or c_bc > 12:
+    if c_bc <= 0 or c_bc > 16:
         return false
     var active: i64 = 0
     var bi: i64 = 0
@@ -1504,7 +1504,7 @@ fn is_multi_inlineable(m: &ir::IrModule, fid: i64, callee: i64) -> bool:
                 if op == ir::op_call():
                     return false
                 active = active + 1
-                if active > 44:
+                if active > 80:
                     return false
             ii = ii + 1
         bi = bi + 1
@@ -2110,6 +2110,21 @@ fn sroa_split_slots(m: &mut ir::IrModule, fid: i64) -> bool:
         vec::i64buf_push(&mut ptr_off, 0)
         vi = vi + 1
 
+    var fn_has_calls = false
+    var cbi: i64 = 0
+    while cbi < bc and not fn_has_calls:
+        let cbid = b0 + cbi
+        let cist = ir::blk_inst_start(&(*m), cbid)
+        let cicnt = ir::blk_inst_count(&(*m), cbid)
+        var cii: i64 = 0
+        while cii < cicnt:
+            let cop = ir::inst_op(&(*m), cist + cii)
+            if cop == ir::op_call() or cop == ir::op_call_extern():
+                fn_has_calls = true
+                break
+            cii = cii + 1
+        cbi = cbi + 1
+
     var slot_ok = vec::i64buf_new()
     var slot_nfields = vec::i64buf_new()
     // Up to 3 fields per slot (16B or 24B structs/enums): track uniform IR type per field
@@ -2117,7 +2132,7 @@ fn sroa_split_slots(m: &mut ir::IrModule, fid: i64) -> bool:
     var si: i64 = 0
     while si < sc:
         let sz = ir::slot_size(&(*m), s0 + si)
-        if sz == 16 or sz == 24:
+        if sz == 16 or (sz == 24 and not fn_has_calls):
             vec::i64buf_push(&mut slot_ok, 1)
             vec::i64buf_push(&mut slot_nfields, sz / 8)
         else:
@@ -2357,3 +2372,4 @@ fn sroa_split_slots(m: &mut ir::IrModule, fid: i64) -> bool:
     vec::i64buf_free(&mut field_ty)
     vec::i64buf_free(&mut sub_slot)
     return any_split
+

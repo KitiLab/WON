@@ -339,21 +339,37 @@ pub fn compile_native_asm(t: TargetID, asm_path: *const u8, asm_len: u64, out_pa
 
     let is_macos = match t:
         TargetID::MacOSX86_64 => true
+        TargetID::MacOSARM64 => true
         _ => false
+    let is_arm64 = match t:
+        TargetID::MacOSARM64 => true
+        TargetID::LinuxARM64GNU => true
+        _ => false
+    let host_is_arm64 = match host_target():
+        TargetID::LinuxARM64GNU => true
+        TargetID::MacOSARM64 => true
+        _ => false
+    let cross_linux_arm64 = (not is_macos) and is_arm64 and (not host_is_arm64)
 
-    // Step 1: System assembler (as)
+    // Step 1: System assembler (as / aarch64-linux-gnu-as)
     var as_args = vec::bytebuf_new()
     if is_macos:
         let fa = "-arch"
-        let fx = "x86_64"
         append_arg(&mut as_args, fa.as_bytes().as_ptr(), 5)
-        append_arg(&mut as_args, fx.as_bytes().as_ptr(), 6)
+        if is_arm64:
+            let fx = "arm64"
+            append_arg(&mut as_args, fx.as_bytes().as_ptr(), 5)
+        else:
+            let fx = "x86_64"
+            append_arg(&mut as_args, fx.as_bytes().as_ptr(), 6)
     let f_o = "-o"
     append_arg(&mut as_args, f_o.as_bytes().as_ptr(), 2)
     append_arg(&mut as_args, obj_path.ptr as *const u8, obj_path.len)
     append_arg(&mut as_args, asm_path, asm_len)
-    let as_bin = "as"
-    let aeo = process::run_exec(as_bin.as_bytes().as_ptr(), 2, as_args.ptr as *const u8, as_args.len)
+    var as_bin = "as"
+    if cross_linux_arm64:
+        as_bin = "aarch64-linux-gnu-as"
+    let aeo = process::run_exec(as_bin.as_bytes().as_ptr(), as_bin.len() as u64, as_args.ptr as *const u8, as_args.len)
     let arc = aeo.exit_code
     if arc != 0 and aeo.out_len > 0:
         unsafe:
@@ -366,12 +382,18 @@ pub fn compile_native_asm(t: TargetID, asm_path: *const u8, asm_len: u64, out_pa
 
     // Step 1b: Build C runtime object (<rt_inc>/won_rt_native.c) if present (or reuse cached object)
     var rt_obj = vec::bytebuf_new()
-    if is_macos:
-        let rt_o_mac = "/tmp/won_rt_native_macos_x86_64.o"
-        vec::bytebuf_append(&mut rt_obj, rt_o_mac.as_bytes().as_ptr(), 33)
+    if is_macos and is_arm64:
+        let p = "/tmp/won_rt_native_macos_arm64.o"
+        vec::bytebuf_append(&mut rt_obj, p.as_bytes().as_ptr(), p.len() as u64)
+    elif is_macos:
+        let p = "/tmp/won_rt_native_macos_x86_64.o"
+        vec::bytebuf_append(&mut rt_obj, p.as_bytes().as_ptr(), p.len() as u64)
+    elif is_arm64:
+        let p = "/tmp/won_rt_native_linux_arm64.o"
+        vec::bytebuf_append(&mut rt_obj, p.as_bytes().as_ptr(), p.len() as u64)
     else:
-        let rt_o_lin = "/tmp/won_rt_native_linux_x86_64.o"
-        vec::bytebuf_append(&mut rt_obj, rt_o_lin.as_bytes().as_ptr(), 33)
+        let p = "/tmp/won_rt_native_linux_x86_64.o"
+        vec::bytebuf_append(&mut rt_obj, p.as_bytes().as_ptr(), p.len() as u64)
     var rt_src = vec::bytebuf_new()
     if rt_inc_len > 0:
         vec::bytebuf_append(&mut rt_src, rt_inc, rt_inc_len)
@@ -392,6 +414,15 @@ pub fn compile_native_asm(t: TargetID, asm_path: *const u8, asm_len: u64, out_pa
             rt_exists = won_rt::won_rt_file_exists(rt_src.ptr as *const u8, rt_src.len)
         if rt_exists != 0:
             var rc_args = vec::bytebuf_new()
+            if is_macos:
+                let fa = "-arch"
+                append_arg(&mut rc_args, fa.as_bytes().as_ptr(), 5)
+                if is_arm64:
+                    let fx = "arm64"
+                    append_arg(&mut rc_args, fx.as_bytes().as_ptr(), 5)
+                else:
+                    let fx = "x86_64"
+                    append_arg(&mut rc_args, fx.as_bytes().as_ptr(), 6)
             let fc = "-c"
             let fo2 = "-O2"
             var finc = vec::bytebuf_new()
@@ -408,8 +439,10 @@ pub fn compile_native_asm(t: TargetID, asm_path: *const u8, asm_len: u64, out_pa
             append_arg(&mut rc_args, rt_src.ptr as *const u8, rt_src.len)
             append_arg(&mut rc_args, f_o.as_bytes().as_ptr(), 2)
             append_arg(&mut rc_args, rt_obj.ptr as *const u8, rt_obj.len)
-            let cc_rt = "cc"
-            let reo = process::run_exec(cc_rt.as_bytes().as_ptr(), 2, rc_args.ptr as *const u8, rc_args.len)
+            var cc_rt = "cc"
+            if cross_linux_arm64:
+                cc_rt = "aarch64-linux-gnu-gcc"
+            let reo = process::run_exec(cc_rt.as_bytes().as_ptr(), cc_rt.len() as u64, rc_args.ptr as *const u8, rc_args.len)
             let rrc = reo.exit_code
             process::free_exec_output(reo)
             vec::bytebuf_free(&mut finc)
@@ -438,13 +471,17 @@ pub fn compile_native_asm(t: TargetID, asm_path: *const u8, asm_len: u64, out_pa
 
         var ld_args = vec::bytebuf_new()
         let fa = "-arch"
-        let fx = "x86_64"
         let fp = "-platform_version"
         let fm = "macos"
         let fv = "13.0"
         let fl = "-lSystem"
         append_arg(&mut ld_args, fa.as_bytes().as_ptr(), 5)
-        append_arg(&mut ld_args, fx.as_bytes().as_ptr(), 6)
+        if is_arm64:
+            let fx = "arm64"
+            append_arg(&mut ld_args, fx.as_bytes().as_ptr(), 5)
+        else:
+            let fx = "x86_64"
+            append_arg(&mut ld_args, fx.as_bytes().as_ptr(), 6)
         append_arg(&mut ld_args, fp.as_bytes().as_ptr(), 17)
         append_arg(&mut ld_args, fm.as_bytes().as_ptr(), 5)
         append_arg(&mut ld_args, fv.as_bytes().as_ptr(), 4)
@@ -486,8 +523,10 @@ pub fn compile_native_asm(t: TargetID, asm_path: *const u8, asm_len: u64, out_pa
     append_arg(&mut l_args, fpth.as_bytes().as_ptr(), 8)
     append_arg(&mut l_args, fdl.as_bytes().as_ptr(), 4)
     append_arg(&mut l_args, fm_l.as_bytes().as_ptr(), 3)
-    let cc = "cc"
-    let leo = process::run_exec(cc.as_bytes().as_ptr(), 2, l_args.ptr as *const u8, l_args.len)
+    var cc = "cc"
+    if cross_linux_arm64:
+        cc = "aarch64-linux-gnu-gcc"
+    let leo = process::run_exec(cc.as_bytes().as_ptr(), cc.len() as u64, l_args.ptr as *const u8, l_args.len)
     let lrc = leo.exit_code
     if lrc != 0 and leo.out_len > 0:
         unsafe:

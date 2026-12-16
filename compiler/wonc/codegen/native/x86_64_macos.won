@@ -686,6 +686,8 @@ fn classify_mem_addr(
     let poff = ir::inst_b(m, prev)
     let rbase = val_reg(fa, v0, pbase)
     if rbase < 0 or rbase >= 100:
+        if rbase < 0 and poff >= v0 and poff - v0 < vc and vec::i64buf_get(imm_ok, (poff - v0) as u64) != 0:
+            return 5
         return 0
     if poff >= v0 and poff - v0 < vc and vec::i64buf_get(imm_ok, (poff - v0) as u64) != 0:
         return 1
@@ -727,6 +729,15 @@ fn emit_mem_operand(
             emit_i64(&mut (*out), disp)
         emit_s(&mut (*out), "(")
         emit_s(&mut (*out), regalloc::gpr_name(val_reg(fa, v0, pbase)))
+        emit_s(&mut (*out), ")")
+    elif mode == 5:
+        let prev = iid - 1
+        let poff = ir::inst_b(m, prev)
+        let disp = vec::i64buf_get(imm_val, (poff - v0) as u64)
+        if disp != 0:
+            emit_i64(&mut (*out), disp)
+        emit_s(&mut (*out), "(")
+        emit_s(&mut (*out), ptr_reg)
         emit_s(&mut (*out), ")")
     elif mode == 2:
         let prev = iid - 1
@@ -924,7 +935,7 @@ pub fn emit_x86_64(tgt: driver::TargetID, src: *const u8, m: &ir::IrModule) -> v
                     if pop == ir::op_mem_store():
                         sv_p = pb
                     let mm = classify_mem_addr(m, &fa, v0, vc, pii, piid, pa, sv_p, &val_uses, &imm_ok, &imm_val)
-                    if mm == 1:
+                    if mm == 1 or mm == 5:
                         bump_val_use(pa, v0, vc, &mut folded_uses)
                         bump_val_use(ir::inst_b(m, piid - 1), v0, vc, &mut folded_uses)
                     elif mm == 2:
@@ -1876,6 +1887,8 @@ pub fn emit_x86_64(tgt: driver::TargetID, src: *const u8, m: &ir::IrModule) -> v
                             ptr_reg = regalloc::gpr_name(ra)
                         else:
                             emit_load_gpr(&mut out, &fa, v0, spill_base, a, "%rax")
+                    elif mm == 5:
+                        emit_load_gpr(&mut out, &fa, v0, spill_base, ir::inst_a(m, iid - 1), "%rax")
                     if lty == ir::ty_f32():
                         emit_s(&mut out, "    cvtss2sd ")
                         emit_mem_operand(&mut out, m, &fa, v0, s0, &slot_offs, iid, mm, ptr_reg, &imm_val)
@@ -1946,6 +1959,8 @@ pub fn emit_x86_64(tgt: driver::TargetID, src: *const u8, m: &ir::IrModule) -> v
                             ptr_reg = regalloc::gpr_name(ra)
                         else:
                             emit_load_gpr(&mut out, &fa, v0, spill_base, a, "%rax")
+                    elif mm == 5:
+                        emit_load_gpr(&mut out, &fa, v0, spill_base, ir::inst_a(m, iid - 1), "%rax")
                     let b_is_imm = b >= v0 and b - v0 < vc and vec::i64buf_get(&imm_ok, (b - v0) as u64) != 0
                     if sty == ir::ty_f32():
                         emit_load_xmm(&mut out, &fa, v0, spill_base, b, "%xmm0")
