@@ -18,7 +18,7 @@ Every language implements the **exact same deterministic algorithms** and prints
 
 ### Fairness Rules
 - All C-toolchain compiled languages use equal optimization and symbol-stripping flags (`wonc build --release`, `cc -std=c11 -O3 -s`, `c++ -std=c++17 -O3 -s`, `rustc -C opt-level=3 -C strip=symbols`, `zig build-exe -OReleaseFast -fstrip`, `go build -ldflags="-s -w"`).
-- **WON (`--backend=native`)** compiles directly via the self-hosted `x86_64` SSA IR + 12-pass optimizer with zero C/LLVM codegen (automatically marked `UNSUPPORTED_ARCH` on non-`x86_64` hosts).
+- **WON (`--backend=native`)** compiles directly via the self-hosted `x86_64` SSA IR + 15-pass optimizer with zero C/LLVM codegen (automatically marked `UNSUPPORTED_ARCH` on non-`x86_64` hosts).
 - Each workload runs warmups followed by measured trials (default 15 trials; `--quick` runs 3 trials for CI) and reports the **median** in milliseconds.
 - Any language toolchain not installed on the local machine is transparently reported as `NOT INSTALLED` — no numbers are ever estimated or extrapolated.
 

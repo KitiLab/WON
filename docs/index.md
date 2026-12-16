@@ -39,7 +39,7 @@ WON is a statically typed, natively compiled systems programming language with i
   </div>
   <div class="won-doc-index-item" markdown="1">
   [Native `x86_64` Backend](native-backend.md)
-  Self-hosted SSA IR, 12 optimization passes, linear-scan regalloc, Mach-O/ELF emitter, and bit-identical native self-hosting.
+  Self-hosted SSA IR, 15 optimization passes, linear-scan regalloc, Mach-O/ELF emitter, and bit-identical native self-hosting.
   </div>
   <div class="won-doc-index-item" markdown="1">
   [Benchmarks (v3.3)](benchmarks-latest.md)
@@ -64,7 +64,7 @@ For source bootstrap and a complete walkthrough, see the [Getting Started Tutori
 | Backend | Flag | Status | Supported Scope |
 |---|---|---|---|
 | **C11** | `--backend=c11` *(default)* | **Production** | Full Edition 2026 language, `std/`, C FFI, NLL + `Drop`, Linux x86_64/ARM64, macOS ARM64/x86_64, WASI (`--target=wasm32-wasi`). |
-| **Native `x86_64`** | `--backend=native` / `--emit-asm` | **Self-Hosted (Passes 1–12)** | Direct SSA IR + 12-pass optimizer + linear-scan regalloc + Mach-O/ELF `x86_64` emitter ([details](native-backend.md)). **29/29** golden tests, fixed-width wrapping parity with C11, ~5× faster builds, and bit-identical Stage 2 == Stage 3 self-hosting. |
+| **Native `x86_64`** | `--backend=native` / `--emit-asm` | **Self-Hosted (Passes 1–15)** | Direct SSA IR + 15-pass optimizer + linear-scan regalloc + Mach-O/ELF `x86_64` emitter ([details](native-backend.md)). **29/29** golden tests, fixed-width wrapping parity with C11, ~5× faster builds, and bit-identical Stage 2 == Stage 3 self-hosting. |
 | **LLVM IR** | `--backend=llvm` / `--emit-llvm` | **Experimental** | Scalar `i64`, functions, control flow, and `&mut T` (`noalias`). Unsupported constructs fail with `WON-BE-001`. |
 | **QBE IL** | `--backend=qbe` / `--emit-qbe` | **Experimental** | Scalar `i64`, functions, and control flow. Unsupported constructs fail with `WON-BE-001`. |
 

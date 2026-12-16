@@ -1,6 +1,6 @@
 # WON Compiler Architecture
 
-> **Document Status**: `IMPLEMENTED` (`v3.3.0`, Edition 2026 — 100% self-hosted Go-free compiler in `compiler/wonc/`, production TIR-driven C11 backend, self-hosted Native `x86_64` SSA IR backend with Passes 1–12, experimental LLVM/QBE backends, and bit-identical Stage 2 == Stage 3 convergence)  
+> **Document Status**: `IMPLEMENTED` (`v3.3.0`, Edition 2026 — 100% self-hosted Go-free compiler in `compiler/wonc/`, production TIR-driven C11 backend, self-hosted Native `x86_64` SSA IR backend with Passes 1–15, experimental LLVM/QBE backends, and bit-identical Stage 2 == Stage 3 convergence)  
 > **Author**: KitiLab Engineering  
 > **Normative Specification**: [docs/language-spec/compiler-and-ir-requirements.md](language-spec/compiler-and-ir-requirements.md)  
 > **Native Backend Deep-Dive**: [docs/native-backend.md](native-backend.md)  
@@ -36,7 +36,7 @@ The WON compiler (`wonc`, implemented 100% in WON under `compiler/wonc/`) uses a
                      v                       v
   [Production Default: --backend=c11]   [Self-Hosted Native: --backend=native]
   • restrict-annotated ISO C11          • Flat-arena Typed SSA IR (ir.won, lower.won)
-  • Fixed-width wrapping casts          • 12 Optimization Passes (opt.won)
+  • Fixed-width wrapping casts          • 15 Optimization Passes (opt.won)
   • clang / gcc -O3 + strip             • Linear-time IR Verifier (verify.won)
   • Linux x64/ARM64, macOS, WASI        • Linear-scan RegAlloc (regalloc.won)
   • ~14.5 KB stripped binaries          • Direct Mach-O / ELF x86_64 (x86_64_macos.won)
@@ -48,7 +48,7 @@ The WON compiler (`wonc`, implemented 100% in WON under `compiler/wonc/`) uses a
 > For formal specifications of the compiler stages, TIR, and bootstrap chain, refer directly to:
 > - **[compiler-and-ir-requirements.md](language-spec/compiler-and-ir-requirements.md)**: TIR structure, basic-block CFG, and multi-backend contracts.
 > - **[self-hosting-and-bootstrap.md](language-spec/self-hosting-and-bootstrap.md)**: Go-free cold bootstrap from `bootstrap/seed/wonc.won.c` and Stage 2 == Stage 3 convergence.
-> - **[native-backend.md](native-backend.md)**: Full pass-by-pass documentation of `--backend=native` (Passes 1–12).
+> - **[native-backend.md](native-backend.md)**: Full pass-by-pass documentation of `--backend=native` (Passes 1–15).
 
 ---
 
@@ -67,7 +67,7 @@ TIR is the central semantic boundary between the WON frontend and downstream bac
 | Backend | Flag | Status | Architecture & Trade-offs |
 |---|---|---|---|
 | **C11** | `--backend=c11` *(default)* | **Production** | Emits `restrict`-annotated ISO C11 compiled by `clang` or `gcc` (`-O3`). Delivers maximum runtime optimization, universal portability (Linux x86_64/ARM64, macOS ARM64/x86_64, WASI), seamless C FFI validation, and ~14.5 KB stripped binaries ([ADR-001](decisions/ADR-001-c-codegen-backend.md)). |
-| **Native `x86_64`** | `--backend=native` / `--emit-asm` | **Self-Hosted (Passes 1–12)** | Direct `.won -> SSA IR -> Opt (1–12) -> Verify -> RegAlloc -> x86_64` codegen in `compiler/wonc/codegen/native/`. Zero LLVM/Clang/GCC/QBE codegen, **~5× faster builds**, **29/29** golden tests passing, and bit-identical Stage 2 == Stage 3 self-hosting on Linux & macOS ([native-backend.md](native-backend.md)). |
+| **Native `x86_64`** | `--backend=native` / `--emit-asm` | **Self-Hosted (Passes 1–15)** | Direct `.won -> SSA IR -> Opt (1–15) -> Verify -> RegAlloc -> x86_64` codegen in `compiler/wonc/codegen/native/`. Zero LLVM/Clang/GCC/QBE codegen, **~5× faster builds**, **29/29** golden tests passing, and bit-identical Stage 2 == Stage 3 self-hosting on Linux & macOS ([native-backend.md](native-backend.md)). |
 | **LLVM IR** | `--backend=llvm` / `--emit-llvm` | **Experimental** | Scalar `i64`/function/control-flow/reference subset with `noalias` on `&mut T`. Unsupported constructs fail fast with `WON-BE-001`. |
 | **QBE IL** | `--backend=qbe` / `--emit-qbe` | **Experimental** | Scalar `i64`/function/control-flow subset for prototyping. Unsupported constructs fail fast with `WON-BE-001`. |
 

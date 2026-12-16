@@ -23,7 +23,7 @@ def main() -> int:
         + "\n## Visual Comparison\n\n"
         + "![WON v3.3.0 Fair Benchmarks](assets/won-benchmarks.svg)\n\n"
         + "## Native `x86_64` Backend Optimization Progression\n\n"
-        + "For pass-by-pass native backend benchmarks (`Passes 1–12`, `4.17×` wall-time speedup and `~4.6–5×` faster builds vs. C11) and Stage 2 == Stage 3 native self-hosting hashes, see the [Native `x86_64` Backend](native-backend.md) guide.\n\n"
+        + "For pass-by-pass native backend benchmarks (`Passes 1–15`, `4.17×` wall-time speedup and `~4.6–5×` faster builds vs. C11) and Stage 2 == Stage 3 native self-hosting hashes, see the [Native `x86_64` Backend](native-backend.md) guide.\n\n"
         + "## Multi-Core HPC Suite\n\n"
         + "Run the fair multi-core HPC comparison (`--native` + `std::sync::par` vs equal-thread C11 `-O3 -march=native -pthread` and 1-thread C11) locally:\n\n"
         + "```bash\n"

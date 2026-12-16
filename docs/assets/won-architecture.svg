@@ -61,7 +61,7 @@
   <text x="394" y="250" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10" font-weight="700" fill="#FFFFFF">DEFAULT · PRODUCTION</text>
   <text x="48" y="250" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="13.5" font-weight="700" fill="#14532D">C11 Backend (--backend=c11)</text>
   <text x="48" y="272" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11" fill="#166534">TIR -&gt; restrict C11 -&gt; clang / gcc -O3 -&gt; Stripped Native</text>
-  <text x="48" y="292" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="11.5" fill="#334155">Linux x64/ARM64 · macOS · WASI · 14.5 KB · 0.41 ms startup</text>
+  <text x="48" y="292" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="11.5" fill="#334155">Linux x64/ARM64 · macOS · WASI · 14.5 KB · 0.39 ms startup</text>
   <text x="48" y="310" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="11" fill="#475569">Full Edition 2026, std/, C FFI, --hardened, ASan/UBSan/TSan</text>
 
   <!-- Backend B: Self-Hosted Native x86_64 -->
@@ -69,7 +69,7 @@
   <rect x="786" y="236" width="130" height="20" rx="4" fill="#0D9488"/>
   <text x="851" y="250" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10" font-weight="700" fill="#FFFFFF">ZERO C/LLVM CODEGEN</text>
   <text x="508" y="250" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="13.5" font-weight="700" fill="#134E4A">Native x86_64 (--backend=native)</text>
-  <text x="508" y="272" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11" fill="#115E59">SSA IR -&gt; Opt (1–12) -&gt; Verify -&gt; RegAlloc -&gt; Mach-O / ELF</text>
+  <text x="508" y="272" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11" fill="#115E59">SSA IR -&gt; Opt (1–15) -&gt; Verify -&gt; RegAlloc -&gt; Mach-O / ELF</text>
   <text x="508" y="292" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="11.5" fill="#334155">~5x faster builds · 4.17x opt speedup · Cached won_rt_native.o</text>
   <text x="508" y="310" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="11" fill="#475569">Experimental IR backends: --backend=llvm &amp; --backend=qbe (WON-BE-001)</text>
 

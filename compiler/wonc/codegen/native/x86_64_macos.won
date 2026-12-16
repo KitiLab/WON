@@ -691,13 +691,16 @@ fn classify_mem_addr(
         return 1
     if ii >= 2 and poff >= v0 and poff - v0 < vc and vec::i64buf_get(val_uses, (poff - v0) as u64) == 1:
         let prev2 = iid - 2
-        if ir::inst_op(m, prev2) == ir::op_shl() and ir::inst_res(m, prev2) == poff:
+        let p2op = ir::inst_op(m, prev2)
+        if (p2op == ir::op_shl() or p2op == ir::op_mul()) and ir::inst_res(m, prev2) == poff:
             let sh_idx = ir::inst_a(m, prev2)
             let sh_c = ir::inst_b(m, prev2)
-            if sh_c >= v0 and sh_c - v0 < vc and vec::i64buf_get(imm_ok, (sh_c - v0) as u64) != 0 and vec::i64buf_get(imm_val, (sh_c - v0) as u64) == 3:
-                let ridx = val_reg(fa, v0, sh_idx)
-                if ridx >= 0 and ridx < 100:
-                    return 3
+            if sh_c >= v0 and sh_c - v0 < vc and vec::i64buf_get(imm_ok, (sh_c - v0) as u64) != 0:
+                let sh_cv = vec::i64buf_get(imm_val, (sh_c - v0) as u64)
+                if (p2op == ir::op_shl() and sh_cv == 3) or (p2op == ir::op_mul() and sh_cv == 8):
+                    let ridx = val_reg(fa, v0, sh_idx)
+                    if ridx >= 0 and ridx < 100:
+                        return 3
     let roff = val_reg(fa, v0, poff)
     if roff >= 0 and roff < 100:
         return 2
@@ -1403,18 +1406,62 @@ pub fn emit_x86_64(tgt: driver::TargetID, src: *const u8, m: &ir::IrModule) -> v
                     else:
                         emit_alu_binop(&mut out, &fa, v0, spill_base, "subq", a, b, res)
                 elif op == ir::op_mul():
-                    let ra = val_reg(&fa, v0, a)
-                    let rd = val_reg(&fa, v0, res)
-                    if b >= v0 and b - v0 < vc and vec::i64buf_get(&imm_ok, (b - v0) as u64) != 0 and ra >= 0 and ra < 100 and rd >= 0 and rd < 100:
-                        emit_s(&mut out, "    imulq $")
-                        emit_i64(&mut out, vec::i64buf_get(&imm_val, (b - v0) as u64))
-                        emit_s(&mut out, ", ")
-                        emit_s(&mut out, regalloc::gpr_name(ra))
-                        emit_s(&mut out, ", ")
-                        emit_s(&mut out, regalloc::gpr_name(rd))
-                        emit_s(&mut out, "\n")
+                    let mul_skip = res >= v0 and res - v0 < vc and vec::i64buf_get(&val_uses, (res - v0) as u64) > 0 and vec::i64buf_get(&folded_uses, (res - v0) as u64) >= vec::i64buf_get(&val_uses, (res - v0) as u64)
+                    if mul_skip:
+                        let _nop_mul = 0
                     else:
-                        emit_alu_binop(&mut out, &fa, v0, spill_base, "imulq", a, b, res)
+                        let ra = val_reg(&fa, v0, a)
+                        let rd = val_reg(&fa, v0, res)
+                        if b >= v0 and b - v0 < vc and vec::i64buf_get(&imm_ok, (b - v0) as u64) != 0 and ra >= 0 and ra < 100 and rd >= 0 and rd < 100:
+                            let iv = vec::i64buf_get(&imm_val, (b - v0) as u64)
+                            if iv == 0:
+                                emit_s(&mut out, "    xorl ")
+                                emit_s(&mut out, gpr_name32(rd))
+                                emit_s(&mut out, ", ")
+                                emit_s(&mut out, gpr_name32(rd))
+                                emit_s(&mut out, "\n")
+                            elif iv == 1:
+                                if ra != rd:
+                                    emit_s(&mut out, "    movq ")
+                                    emit_s(&mut out, regalloc::gpr_name(ra))
+                                    emit_s(&mut out, ", ")
+                                    emit_s(&mut out, regalloc::gpr_name(rd))
+                                    emit_s(&mut out, "\n")
+                            elif iv == 2:
+                                emit_s(&mut out, "    leaq (")
+                                emit_s(&mut out, regalloc::gpr_name(ra))
+                                emit_s(&mut out, ",")
+                                emit_s(&mut out, regalloc::gpr_name(ra))
+                                emit_s(&mut out, ",1), ")
+                                emit_s(&mut out, regalloc::gpr_name(rd))
+                                emit_s(&mut out, "\n")
+                            elif iv > 2 and (iv & (iv - 1)) == 0:
+                                var sh_k: i64 = 0
+                                var sh_t = iv
+                                while sh_t > 1:
+                                    sh_t = sh_t >> 1
+                                    sh_k = sh_k + 1
+                                if ra != rd:
+                                    emit_s(&mut out, "    movq ")
+                                    emit_s(&mut out, regalloc::gpr_name(ra))
+                                    emit_s(&mut out, ", ")
+                                    emit_s(&mut out, regalloc::gpr_name(rd))
+                                    emit_s(&mut out, "\n")
+                                emit_s(&mut out, "    shlq $")
+                                emit_i64(&mut out, sh_k)
+                                emit_s(&mut out, ", ")
+                                emit_s(&mut out, regalloc::gpr_name(rd))
+                                emit_s(&mut out, "\n")
+                            else:
+                                emit_s(&mut out, "    imulq $")
+                                emit_i64(&mut out, iv)
+                                emit_s(&mut out, ", ")
+                                emit_s(&mut out, regalloc::gpr_name(ra))
+                                emit_s(&mut out, ", ")
+                                emit_s(&mut out, regalloc::gpr_name(rd))
+                                emit_s(&mut out, "\n")
+                        else:
+                            emit_alu_binop(&mut out, &fa, v0, spill_base, "imulq", a, b, res)
                 elif op == ir::op_sdiv():
                     emit_load_gpr(&mut out, &fa, v0, spill_base, a, "%rax")
                     let rb = val_reg(&fa, v0, b)
@@ -1961,11 +2008,26 @@ pub fn emit_x86_64(tgt: driver::TargetID, src: *const u8, m: &ir::IrModule) -> v
                             emit_s(&mut out, "\n")
                 elif op == ir::op_memcpy():
                     let nwords = ir::inst_extra_start(m, iid) / 8
-                    emit_load_gpr(&mut out, &fa, v0, spill_base, a, "%rdi")
-                    emit_load_gpr(&mut out, &fa, v0, spill_base, b, "%rsi")
-                    emit_s(&mut out, "    movq $")
-                    emit_i64(&mut out, nwords)
-                    emit_s(&mut out, ", %rcx\n    cld\n    rep movsq\n")
+                    if nwords > 0:
+                        emit_load_gpr(&mut out, &fa, v0, spill_base, a, "%rdi")
+                        emit_load_gpr(&mut out, &fa, v0, spill_base, b, "%rsi")
+                        if nwords <= 8:
+                            var wi: i64 = 0
+                            while wi < nwords:
+                                let woff = wi * 8
+                                if woff == 0:
+                                    emit_s(&mut out, "    movq (%rsi), %rax\n    movq %rax, (%rdi)\n")
+                                else:
+                                    emit_s(&mut out, "    movq ")
+                                    emit_i64(&mut out, woff)
+                                    emit_s(&mut out, "(%rsi), %rax\n    movq %rax, ")
+                                    emit_i64(&mut out, woff)
+                                    emit_s(&mut out, "(%rdi)\n")
+                                wi = wi + 1
+                        else:
+                            emit_s(&mut out, "    movq $")
+                            emit_i64(&mut out, nwords)
+                            emit_s(&mut out, ", %rcx\n    cld\n    rep movsq\n")
                 elif op == ir::op_str_ptr():
                     let rd = val_reg(&fa, v0, res)
                     if rd >= 0 and rd < 100:

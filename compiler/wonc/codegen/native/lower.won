@@ -4398,6 +4398,9 @@ pub fn lower_program(src: *const u8, ar: &ast::AstArena, prog_id: i64) -> LowerR
           ir::fn_finalize(&mut m, tfid)
           sw_i = sw_i + 1
 
+    if not ctx.had_err:
+        opt::optimize_module(&mut m)
+
     vec::i64buf_free(&mut agg_ast_ids)
     vec::i64buf_free(&mut agg_real_ids)
     vec::i64buf_free(&mut fn_ast_ids)

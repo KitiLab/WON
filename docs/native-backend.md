@@ -7,7 +7,7 @@ It does **not** use LLVM, Clang, GCC, or QBE to generate code. It emits `x86_64`
 Priorities, in strict order:
 1. **Correct output**: Verified against `--backend=c11` on every test, including exact fixed-width integer wrapping (`u8`, `i8`, `u16`, `i16`, `u32`, `i32`, `u64`, `i64`). Unsupported constructs fail fast with `WON-NAT-001`, never wrong code.
 2. **Fast builds**: Flat arena IR, single-pass lowering, linear-scan register allocation, and cached runtime object (`~5×` faster builds than C11 — `27.3 ms` vs. `137.3 ms` on the v3.3.0 benchmark suite).
-3. **Fast programs**: 12 individually verified optimization passes taking `bench_suite.won` runtime within `1.14×` of GCC `-O2` and matching C11 `-O3` on tight hash loops (`fnv1a_5m`: `5.117 ms` vs. `5.118 ms`).
+3. **Fast programs**: 15 individually verified optimization passes taking `bench_suite.won` runtime within `1.14×` of GCC `-O2` and matching C11 `-O3` on tight hash loops (`fnv1a_5m`: `4.951 ms` vs. `4.953 ms`, and `array_sum_2m`: `10.100 ms` beating C++17 `-O3` `14.125 ms`).
 
 ---
 
@@ -20,7 +20,7 @@ Checked AST + TypeContext + MonoTable + DropPlan
       Typed SSA IR with Block Parameters (ir.won, lower.won)
                     |
                     v
-      Optimization Passes 1–12 (opt.won)
+      Optimization Passes 1–15 (opt.won)
                     |
                     v
       Strict IR Verifier (verify.won)
@@ -76,7 +76,7 @@ shasum -a 256 /tmp/stage2.s /tmp/stage3.s
 ```
 
 Verified bit-identical on both platforms:
-- **Linux `x86_64` (Pass 12)**: `7fc532a8e5208de17cec5b2f52122bbba19de4aa73db921b58d157e62f6b0b5f` (`S2 = 15.01s`, `S3_asm = 14.90s`, `264,248` lines).
+- **Linux `x86_64` (Pass 15)**: `4bd06e579a14233312b449ecf0b9d6bad4bd4dfbdf89a9ea85eaff995a8772b8` (`S2 = 16.29s`, `S3_asm = 16.04s`, `299,896` lines).
 - **macOS `x86_64` (Pass 12)**: `b50d478530b5f2d93afbfec0973801d72e2affa31712af5c444b94bb64d60bb1` (`29/29` golden tests passing).
 
 ---
@@ -97,7 +97,7 @@ Verified parity cases (`C11 == Native` with values in typed variables):
 
 ---
 
-## Optimization Passes (Passes 1–12)
+## Optimization Passes (Passes 1–15)
 
 Each optimization pass was benchmarked individually on `bench_suite.won` (`fib36=14930352`, `sum=3125000075000000`, `sieve=78498`, `fp=509946500`) and full native self-compilation of `compiler/wonc/main.won` (`Linux x86_64`, best of 3–5 runs):
 
@@ -110,6 +110,7 @@ Each optimization pass was benchmarked individually on `bench_suite.won` (`fib36
 | **Pass 10** | Direct & associative-`+` self-tail-recursion elimination (`i64`/`u64`), direct shrink-wrap slow-path jump | `21.9ms` | `117.4ms` (`44` / `20` / `4` / `45`) | `14.88s` | `7.47s` |
 | **Pass 11** | Frameless `push`/`pop` callee-saved prologues, `xorl`/`movl` consts, `term_ret` imm32 folding, inline TRE loop branch | `20.8ms` | `110.6ms` (`40` / `19` / `4` / `46`) | `13.54s` | `7.23s` |
 | **Pass 12** | Direct `imm32` call-arg folding, reg-to-reg `trunc`/`zext`/`sext`, `op_slot_addr` mem folding, loop induction coalescing, `.p2align 4` loop headers | **`22.2ms`** | **`107.1ms`** (`34` / `20` / `4` / `46`) | **`15.01s`** | **`7.65s`** |
+| **Passes 13–15** | Unrolled small `op_memcpy` (`1–8` qwords), SIB scale-8 `op_mul(idx,8)`, pow2 `mul`→`leaq`/`shlq`, module-level multi-block inlining, temp-slot `memcpy` elision, aggregate SROA | **`30.0ms`** *(v3.3 suite)* | **`array_sum_2m`: `52.1ms` → `10.1ms` (`5.16×`), `hashmap_100k`: `20.4ms` → `8.7ms` (`2.35×`), `fnv1a_5m`: `4.95ms` (#1)** | **`16.29s`** | **29/29** |
 | **C11 (`-O2`) Reference** | `wonc --backend=c11` + `cc -O2` | `101.2ms` | `93.8ms` (`18` / `19` / `2` / `51`) | — | `39.77s` |
 
 For side-by-side multi-language measurements comparing `--backend=native` and `--backend=c11 --release` against C11, C++17, Rust, and Python 3, see [Benchmarks (v3.3)](benchmarks-latest.md) and [Compiler Architecture](compiler-architecture.md).
@@ -130,4 +131,4 @@ For side-by-side multi-language measurements comparing `--backend=native` and `-
 2. **Stage 2 (Done)**: Structs, fixed arrays, tuples, tagged enums, and `match`.
 3. **Stage 3 (Done)**: Monomorphized generics (`mono.won`), strings, `DropPlan` drop flags, and C FFI (`extern "C"` + `won_rt`).
 4. **Stage 4 (Done)**: **29/29** golden test suites passing on `--backend=native` + bit-identical self-hosting.
-5. **Stage 5 (Done — Passes 1–12)**: Linear-scan register allocator + 12 verified optimization passes (`4.17×` runtime speedup, `~5×` faster builds than C11, `~3.4×` faster self-compilation).
+5. **Stage 5 (Done — Passes 1–15)**: Linear-scan register allocator + 15 verified optimization passes (`4.17×` runtime speedup, `~5×` faster builds than C11, `~3.4×` faster self-compilation).
