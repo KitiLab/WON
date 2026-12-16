@@ -111,7 +111,7 @@ pub fn compile_c_native(t: TargetID, c_path: *const u8, c_len: u64, out_path: *c
         var rhc: i32 = 1
         unsafe:
             rhc = won_rt::won_rt_host_target_code()
-        if rhc == 1:
+        if rhc == 1 or rhc == 4:
             let f_gc = "-Wl,--gc-sections"
             let f_strip = "-s"
             append_arg(&mut args, f_gc.as_bytes().as_ptr(), 17)
@@ -134,7 +134,7 @@ pub fn compile_c_native(t: TargetID, c_path: *const u8, c_len: u64, out_path: *c
         var nhc: i32 = 1
         unsafe:
             nhc = won_rt::won_rt_host_target_code()
-        if nhc == 1:
+        if nhc == 1 or nhc == 4:
             let f_gc4 = "-Wl,--gc-sections"
             let f_strip4 = "-s"
             append_arg(&mut args, f_gc4.as_bytes().as_ptr(), 17)
@@ -155,7 +155,7 @@ pub fn compile_c_native(t: TargetID, c_path: *const u8, c_len: u64, out_path: *c
         var lhc: i32 = 1
         unsafe:
             lhc = won_rt::won_rt_host_target_code()
-        if lhc == 1:
+        if lhc == 1 or lhc == 4:
             let f_gc5 = "-Wl,--gc-sections"
             let f_strip5 = "-s"
             append_arg(&mut args, f_gc5.as_bytes().as_ptr(), 17)
@@ -179,7 +179,7 @@ pub fn compile_c_native(t: TargetID, c_path: *const u8, c_len: u64, out_path: *c
         var hc: i32 = 1
         unsafe:
             hc = won_rt::won_rt_host_target_code()
-        if hc == 1:
+        if hc == 1 or hc == 4:
             let f_pie_l = "-pie"
             append_arg(&mut args, f_pie_l.as_bytes().as_ptr(), 4)
     else:
@@ -214,13 +214,22 @@ pub fn compile_c_native(t: TargetID, c_path: *const u8, c_len: u64, out_path: *c
         let ls = "-lsqlite3"
         append_arg(&mut args, ls.as_bytes().as_ptr(), 9)
 
-    let cc = match t:
+    var cc_host: i32 = 1
+    unsafe:
+        cc_host = won_rt::won_rt_host_target_code()
+    var cc: &str = match t:
         TargetID::LinuxX86_64GNU => "gcc"
         TargetID::MacOSX86_64 => "clang"
         TargetID::MacOSARM64 => "clang"
         TargetID::LinuxARM64GNU => "aarch64-linux-gnu-gcc"
         TargetID::WindowsX86_64 => "x86_64-w64-mingw32-gcc"
         TargetID::Wasm32WASI => "clang"
+    if cc_host == 4:
+        let is_larm = match t:
+            TargetID::LinuxARM64GNU => true
+            _ => false
+        if is_larm:
+            cc = "gcc"
     if c_len > 0:
         var c0: u8 = 0
         unsafe:

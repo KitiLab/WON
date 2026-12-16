@@ -36,7 +36,7 @@ WON is a **100% self-hosted, natively compiled systems programming language** de
 
 ## Quickstart
 
-WON requires **only a standard C11 compiler (`clang` or `gcc`)**—no Go, no Python runtime dependency, and no LLVM SDK download.
+WON requires **only a standard C11 compiler (`clang` or `gcc`)**: no Go, no Python runtime dependency, and no LLVM SDK download.
 
 ### 1. Install
 
@@ -109,7 +109,7 @@ WON separates its production C11 backend from its experimental direct-IR backend
 Measured on `Linux x86_64` (15-trial median, equal `-O3` + symbol stripping across all compiled languages, pure-WON `Vec[i64]` & `HashMap[i64, i64]` loops with zero C-intrinsic shortcuts). The harness supports 7 languages (Zig and Go are optional and report `NOT INSTALLED` when absent on the host). Reproducible via `python3 benchmarks/v1_5_suite/run_benchmarks.py --wonc ./dist/bin/wonc --trials 15`.
 
 <p align="center">
-  <img src="docs/assets/won-benchmarks.svg" alt="WON v3.1.0 Fair Benchmarks — WON vs C vs C++ vs Rust vs Python" width="100%" />
+  <img src="docs/assets/won-benchmarks.svg" alt="WON v3.1.0 Fair Benchmarks - WON vs C vs C++ vs Rust vs Python" width="100%" />
 </p>
 
 | Language | `fib_30` (ms) | `fnv1a_5m` (ms) | `array_sum_2m` (ms) | `hashmap_100k` (ms) | Startup (ms) | Compile (ms) | Binary (B) |
@@ -118,7 +118,7 @@ Measured on `Linux x86_64` (15-trial median, equal `-O3` + symbol stripping acro
 | **C (C11 `-O3 -s`)** | 1.121 | 5.003 | 6.054 | 5.312 | 0.546 | 100.8 | 14,504 |
 | **C++17 (`-O3 -s`)** | 1.109 | 5.010 | 12.964 | 4.730 | 0.449 | 467.7 | 18,792 |
 | **Rust (`-C opt-level=3 -C strip=symbols`)** | 1.796 | 4.977 | 7.625 | 5.119 | 0.625 | 330.7 | 355,768 |
-| **Python 3** | 70.176 | 295.895 | 80.841 | 14.356 | 9.422 | — | — |
+| **Python 3** | 70.176 | 295.895 | 80.841 | 14.356 | 9.422 | - | - |
 
 > Full report & JSON data: [`benchmarks/v1_5_suite/REPORT.md`](benchmarks/v1_5_suite/REPORT.md) • Fair multi-core HPC suite (4×-unrolled `restrict` C baseline): [`benchmarks/v2_1_hpc/run_hpc_bench.py`](benchmarks/v2_1_hpc/run_hpc_bench.py)
 
@@ -173,7 +173,7 @@ fn main() -> i32:
 
 ## Documentation & Community
 
-- **Documentation Site (7 Languages)**: [`https://kitilab.github.io/WON/`](https://kitilab.github.io/WON/) (`en`, `zh`, `ko`, `ja`, `es`, `fr`, `de`)
+- **Documentation Site**: [`https://kitilab.github.io/WON/`](https://kitilab.github.io/WON/) (Full docs in English; localized quickstart overviews: [简体中文](https://kitilab.github.io/WON/zh/) · [한국어](https://kitilab.github.io/WON/ko/) · [日本語](https://kitilab.github.io/WON/ja/) · [Español](https://kitilab.github.io/WON/es/) · [Français](https://kitilab.github.io/WON/fr/) · [Deutsch](https://kitilab.github.io/WON/de/))
 - **Language Spec & Stdlib**: [`docs/language-spec/README.md`](docs/language-spec/README.md) • [`std/README.md`](std/README.md) • [`docs/registry.md`](docs/registry.md)
 - **Compiler & Security**: [`docs/compiler-architecture.md`](docs/compiler-architecture.md) • [`docs/memory-model.md`](docs/memory-model.md) • [`docs/security-model.md`](docs/security-model.md) • [`docs/decisions/ADR-001-c-codegen-backend.md`](docs/decisions/ADR-001-c-codegen-backend.md)–[`ADR-012`](docs/decisions/ADR-012-native-string-aggregate-layout-and-allocator.md)
 - **Governance**: [`CONTRIBUTING.md`](CONTRIBUTING.md) • [`GOVERNANCE.md`](GOVERNANCE.md) • [`SECURITY.md`](SECURITY.md) • [`AGENTS.md`](AGENTS.md)

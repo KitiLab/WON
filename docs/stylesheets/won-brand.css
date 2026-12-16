@@ -1,287 +1,217 @@
-/* WON Programming Language — Flagship Brand Styling (Emerald & Obsidian) */
+/* WON Documentation — Clean Technical Reference Styling (Go / Python Docs Aesthetic) */
 
-:root,
+:root {
+  --md-text-font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --md-code-font: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
 [data-md-color-scheme="default"] {
-  --md-primary-fg-color: #0a0f0d;
-  --md-primary-fg-color--light: #16221d;
-  --md-primary-fg-color--dark: #050807;
-  --md-primary-bg-color: #ffffff;
-  --md-accent-fg-color: #15803d;
-  --md-typeset-a-color: #15803d;
-  --md-default-fg-color: #0f172a;
-  --md-default-fg-color--light: #334155;
-  --md-default-fg-color--lighter: #475569;
+  --md-primary-fg-color: #ffffff;
+  --md-primary-fg-color--light: #f8fafc;
+  --md-primary-fg-color--dark: #e2e8f0;
+  --md-primary-bg-color: #0f172a;
+  --md-primary-bg-color--light: #475569;
+  --md-accent-fg-color: #166534;
+  --md-typeset-a-color: #166534;
+  --md-default-fg-color: #111827;
+  --md-default-fg-color--light: #4b5563;
+  --md-default-fg-color--lighter: #6b7280;
   --md-default-bg-color: #ffffff;
-  --md-code-bg-color: #f8fafc;
-  --md-code-fg-color: #0f172a;
-  --won-card-bg: #f8fafc;
-  --won-card-border: #e2e8f0;
-  --won-card-hover-border: #15803d;
-  --won-muted: #475569;
+  --md-code-bg-color: #f6f8fa;
+  --md-code-fg-color: #111827;
+  --won-border: #e5e7eb;
+  --won-surface: #f9fafb;
 }
 
 [data-md-color-scheme="slate"] {
-  --md-primary-fg-color: #0a0f0d;
-  --md-primary-fg-color--light: #16221d;
-  --md-primary-fg-color--dark: #050807;
-  --md-accent-fg-color: #51b57f;
-  --md-typeset-a-color: #51b57f;
-  --md-default-bg-color: #0b0f13;
+  --md-primary-fg-color: #0f1419;
+  --md-primary-fg-color--light: #161d24;
+  --md-primary-fg-color--dark: #090d11;
+  --md-primary-bg-color: #e6edf3;
+  --md-accent-fg-color: #4ade80;
+  --md-typeset-a-color: #4ade80;
+  --md-default-bg-color: #0d1117;
   --md-default-fg-color: #e6edf3;
-  --md-default-fg-color--light: #9fb1c4;
-  --md-code-bg-color: #111820;
-  --won-card-bg: #11171c;
-  --won-card-border: #1f2c27;
-  --won-card-hover-border: #51b57f;
-  --won-muted: #94a3b8;
+  --md-default-fg-color--light: #9ca3af;
+  --md-code-bg-color: #161b22;
+  --won-border: #30363d;
+  --won-surface: #161b22;
 }
 
-/* Crisp wordmark sizing in the MkDocs Material top header */
+/* Flat, crisp header bar with hairline border (like go.dev/doc and docs.python.org) */
+.md-header {
+  box-shadow: none;
+  border-bottom: 1px solid var(--won-border);
+}
+
 .md-header__button.md-logo img,
 .md-header__button.md-logo svg {
   height: 1.45rem;
   width: auto;
 }
 
-/* Strong top navigation tabs contrast on obsidian bar */
+/* Clean secondary tab bar */
 .md-tabs {
-  background-color: #0f1714;
-  border-bottom: 1px solid rgba(81, 181, 127, 0.25);
+  background-color: var(--won-surface);
+  border-bottom: 1px solid var(--won-border);
+  box-shadow: none;
 }
 
-.md-tabs__link {
-  opacity: 0.82;
-  font-weight: 500;
-  letter-spacing: 0.01em;
-}
-
-.md-tabs__link--active,
-.md-tabs__link:hover {
+[data-md-color-scheme="default"] .md-tabs__link {
+  color: #374151;
   opacity: 1;
-  color: #51b57f;
+  font-weight: 500;
 }
 
-/* Clean typography & spacing */
-.md-typeset h1,
-.md-typeset h2,
-.md-typeset h3,
-.md-typeset h4 {
-  letter-spacing: -0.015em;
-  font-weight: 700;
+[data-md-color-scheme="default"] .md-tabs__link--active,
+[data-md-color-scheme="default"] .md-tabs__link:hover {
+  color: #166534;
+  font-weight: 600;
 }
 
-[data-md-color-scheme="default"] .md-typeset h1,
-[data-md-color-scheme="default"] .md-typeset h2,
-[data-md-color-scheme="default"] .md-typeset h3,
-[data-md-color-scheme="default"] .md-typeset h4 {
-  color: #0f172a;
+[data-md-color-scheme="slate"] .md-tabs__link {
+  color: #9ca3af;
+  opacity: 1;
+  font-weight: 500;
 }
 
-[data-md-color-scheme="default"] .md-typeset h2 {
-  border-bottom: 1px solid #e2e8f0;
-  padding-bottom: 0.35rem;
+[data-md-color-scheme="slate"] .md-tabs__link--active,
+[data-md-color-scheme="slate"] .md-tabs__link:hover {
+  color: #4ade80;
+  font-weight: 600;
 }
 
-[data-md-color-scheme="slate"] .md-typeset h2 {
-  border-bottom: 1px solid #1e293b;
-  padding-bottom: 0.35rem;
-}
-
-/* Polished code blocks & inline code */
-.md-typeset pre > code {
-  border-radius: 8px;
-}
-
-[data-md-color-scheme="default"] .md-typeset pre > code {
-  border: 1px solid #cbd5e1;
-}
-
-[data-md-color-scheme="slate"] .md-typeset pre > code {
-  border: 1px solid #1f2937;
-}
-
-[data-md-color-scheme="default"] .md-typeset code:not(pre code) {
-  background-color: #eef2f6;
-  color: #0f172a;
-  border: 1px solid #dbe2ea;
+/* Search bar readability on white header */
+[data-md-color-scheme="default"] .md-search__form {
+  background-color: #f3f4f6;
+  border: 1px solid #d1d5db;
   border-radius: 4px;
 }
 
-/* Tables with crisp headers and readable padding */
-.md-typeset table:not([class]) {
-  border-radius: 8px;
-  overflow: hidden;
-  font-size: 0.82rem;
+[data-md-color-scheme="default"] .md-search__input {
+  color: #111827;
 }
 
-[data-md-color-scheme="default"] .md-typeset table:not([class]) {
-  border: 1px solid #cbd5e1;
+[data-md-color-scheme="default"] .md-search__input::placeholder,
+[data-md-color-scheme="default"] .md-search__icon {
+  color: #6b7280;
 }
 
-[data-md-color-scheme="default"] .md-typeset table:not([class]) th {
-  background-color: #f1f5f9;
-  color: #0f172a;
+/* Technical manual typography */
+.md-typeset {
+  font-size: 0.84rem;
+  line-height: 1.62;
+}
+
+.md-typeset h1 {
+  font-size: 1.85rem;
   font-weight: 700;
-}
-
-[data-md-color-scheme="slate"] .md-typeset table:not([class]) th {
-  background-color: #131c18;
-  color: #e6edf3;
-  font-weight: 700;
-}
-
-[data-md-color-scheme="default"] .md-nav__link--active {
-  color: #15803d;
-  font-weight: 600;
-}
-
-[data-md-color-scheme="default"] .md-nav__title {
-  color: #0f172a;
-}
-
-/* Flagship obsidian hero banner */
-.won-hero {
-  text-align: center;
-  padding: 2.4rem 1.75rem 2rem;
-  margin: 0.25rem 0 1.75rem;
-  border-radius: 14px;
-  background: radial-gradient(circle at top right, rgba(81, 181, 127, 0.16), transparent 55%),
-              linear-gradient(135deg, #070b09 0%, #0f1b16 100%);
-  border: 1px solid rgba(81, 181, 127, 0.35);
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.22);
-  color: #e6edf3;
-}
-
-.won-hero img {
-  max-width: 250px;
-  width: 58%;
-  height: auto;
+  letter-spacing: -0.02em;
   margin-bottom: 0.75rem;
+  color: var(--md-default-fg-color);
 }
 
-.won-hero p {
-  margin: 0 auto 1.15rem;
-  max-width: 680px;
-  color: #cbd5e1;
+.md-typeset h2 {
+  font-size: 1.3rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  border-bottom: 1px solid var(--won-border);
+  padding-bottom: 0.3rem;
+  margin-top: 2rem;
+}
+
+.md-typeset h3 {
   font-size: 1.02rem;
-  line-height: 1.55;
-}
-
-.won-hero strong {
-  color: #ffffff;
-}
-
-.won-hero-meta {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 0.5rem;
-  margin-bottom: 1.25rem;
-}
-
-.won-pill {
-  display: inline-block;
-  padding: 0.2rem 0.65rem;
-  border-radius: 999px;
-  font-size: 0.72rem;
   font-weight: 600;
-  letter-spacing: 0.02em;
-  background: rgba(81, 181, 127, 0.14);
-  color: #7ee2ab;
-  border: 1px solid rgba(81, 181, 127, 0.35);
 }
 
-.won-hero-actions {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 0.75rem;
+.md-typeset a:hover {
+  text-decoration: underline;
 }
 
-.won-btn {
-  display: inline-block;
-  padding: 0.55rem 1.2rem;
-  border-radius: 8px;
-  font-size: 0.85rem;
-  font-weight: 600;
-  text-decoration: none !important;
-  transition: transform 0.14s ease, box-shadow 0.14s ease, border-color 0.14s ease;
+/* Crisp code blocks without decorative shadows */
+.md-typeset pre > code {
+  border: 1px solid var(--won-border);
+  border-radius: 4px;
 }
 
-.won-btn:hover {
-  transform: translateY(-1px);
+.md-typeset code:not(pre code) {
+  border-radius: 3px;
+  padding: 0.1em 0.35em;
+  border: 1px solid var(--won-border);
 }
 
-.won-btn-primary {
-  background: linear-gradient(135deg, #22c55e, #15803d);
-  color: #ffffff !important;
-  box-shadow: 0 4px 14px rgba(34, 197, 94, 0.28);
-}
-
-.won-btn-secondary {
-  background: rgba(255, 255, 255, 0.06);
-  color: #e6edf3 !important;
-  border: 1px solid rgba(255, 255, 255, 0.22);
-}
-
-.won-btn-secondary:hover {
-  border-color: #51b57f;
-}
-
-/* Responsive feature & navigation card grid */
-.won-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
-  gap: 0.9rem;
-  margin: 1.1rem 0 1.6rem;
-}
-
-.won-card {
-  background: var(--won-card-bg);
-  border: 1px solid var(--won-card-border);
-  border-radius: 10px;
-  padding: 1rem 1.1rem;
-  transition: border-color 0.16s ease, transform 0.16s ease;
-}
-
-.won-card:hover {
-  border-color: var(--won-card-hover-border);
-  transform: translateY(-2px);
-}
-
-.won-card h3 {
-  margin: 0 0 0.4rem !important;
-  font-size: 0.94rem !important;
-  border: none !important;
-  padding: 0 !important;
-}
-
-.won-card p {
-  margin: 0;
+/* Clean documentation tables (Go / Python reference style) */
+.md-typeset table:not([class]) {
+  border: 1px solid var(--won-border);
+  border-radius: 4px;
+  box-shadow: none;
   font-size: 0.82rem;
-  line-height: 1.5;
-  color: var(--won-muted);
 }
 
-/* Status pills for backend / feature honesty tables */
-.won-status-prod {
-  display: inline-block;
-  padding: 0.12rem 0.5rem;
-  border-radius: 999px;
-  font-size: 0.72rem;
-  font-weight: 700;
-  background: rgba(16, 185, 129, 0.15);
-  color: #10b981;
-  border: 1px solid rgba(16, 185, 129, 0.35);
+.md-typeset table:not([class]) th {
+  background-color: var(--won-surface);
+  color: var(--md-default-fg-color);
+  font-weight: 600;
+  border-bottom: 1px solid var(--won-border);
 }
 
-.won-status-exp {
-  display: inline-block;
-  padding: 0.12rem 0.5rem;
-  border-radius: 999px;
-  font-size: 0.72rem;
-  font-weight: 700;
-  background: rgba(245, 158, 11, 0.15);
-  color: #d97706;
-  border: 1px solid rgba(245, 158, 11, 0.35);
+.md-typeset table:not([class]) td {
+  border-top: 1px solid var(--won-border);
+}
+
+/* Classic 2-column Python/Go documentation index table */
+.won-doc-index {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.85rem 1.75rem;
+  margin: 1.25rem 0 1.75rem;
+  padding: 1.15rem 1.25rem;
+  background-color: var(--won-surface);
+  border: 1px solid var(--won-border);
+  border-radius: 6px;
+}
+
+@media screen and (max-width: 720px) {
+  .won-doc-index {
+    grid-template-columns: 1fr;
+  }
+}
+
+.won-doc-index-item {
+  padding-bottom: 0.2rem;
+}
+
+.won-doc-index-item a {
+  font-weight: 600;
+  font-size: 0.9rem;
+}
+
+.won-doc-index-item p {
+  margin: 0.2rem 0 0;
+  font-size: 0.8rem;
+  color: var(--md-default-fg-color--light);
+  line-height: 1.45;
+}
+
+/* Compact inline metadata strip (like docs.python.org) */
+.won-meta-line {
+  font-size: 0.8rem;
+  color: var(--md-default-fg-color--light);
+  margin: -0.35rem 0 1.25rem;
+}
+
+/* Keyboard focus visibility */
+a:focus-visible,
+button:focus-visible,
+summary:focus-visible {
+  outline: 2px solid var(--md-accent-fg-color);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    transition: none !important;
+    animation: none !important;
+  }
 }

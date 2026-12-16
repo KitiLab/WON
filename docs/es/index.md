@@ -1,10 +1,6 @@
-<div class="won-hero" markdown="1">
+# Resumen de Documentación de WON 3.1.0
 
-![WON Programming Language Logo](../assets/won-logo.svg)
-
-**Claridad estilo Python. Velocidad nativa de clase C. Cero GC. Cero GIL. Python integrado sin IPC.**
-
-</div>
+> Esta página es la guía rápida e índice en español. La especificación completa del lenguaje y la referencia de la biblioteca estándar se mantienen en inglés.
 
 WON (`v3.1.0`, Edición 2026) es un **lenguaje de programación de sistemas 100% autoalojado y libre de Go** que compila código `.won` a través de un Typed IR (TIR) verificado hacia **C11** portable (`--backend=c11`), **LLVM IR** directo con pistas `noalias` del verificador de préstamos (`--backend=llvm`), o binarios nativos rápidos con **QBE IL** (`--backend=qbe`).
 
@@ -60,9 +56,9 @@ Consulta el informe completo de 7 lenguajes y la suite HPC multinúcleo en la p�
 
 ## Próximos pasos
 
-- **[Especificación del lenguaje](../language-spec/README.md)** — sintaxis, sistema de tipos, propiedad/NLL, `match`, genéricos, traits y `unsafe`/FFI
-- **[Biblioteca estándar (`std/`)](../stdlib.md)** — `Vec`, `HashMap`, `Arena`, `SpscI64`, `tensor` SIMD AVX2/NEON, `Mutex`/`Scope`, `Poller`, CPython integrado, Arrow y DLPack v1.0
-- **[Registro disperso y LSP](../registry.md)** — `won publish`, `won add <pkg>@^1.0`, `won update`, `won lsp` en vivo y extensión para VS Code
-- **[CLI y herramientas para agentes IA](../toolchain/CLI-AND-TOOLCHAIN.md)** — `won check --format=json`, `won query`, `won fix`, `won explain` y la [Guía IA de WON](../ai/WON-AI-GUIDE.md)
-- **[Compilador y bootstrap](../compiler-architecture.md)** — arranque en frío desde semilla C11 y convergencia Stage 2 == Stage 3
-- **[Registros de decisión de arquitectura (ADR)](../decisions/ADR-001-c-codegen-backend.md)** — ADR-001 a ADR-012
+- **[Especificación del lenguaje](../language-spec/README.md)**: sintaxis, sistema de tipos, propiedad/NLL, `match`, genéricos, traits y `unsafe`/FFI
+- **[Biblioteca estándar (`std/`)](../stdlib.md)**: `Vec`, `HashMap`, `Arena`, `SpscI64`, `tensor` SIMD AVX2/NEON, `Mutex`/`Scope`, `Poller`, CPython integrado, Arrow y DLPack v1.0
+- **[Registro disperso y LSP](../registry.md)**: `won publish`, `won add <pkg>@^1.0`, `won update`, `won lsp` en vivo y extensión para VS Code
+- **[CLI y herramientas para agentes IA](../toolchain/CLI-AND-TOOLCHAIN.md)**: `won check --format=json`, `won query`, `won fix`, `won explain` y la [Guía IA de WON](../ai/WON-AI-GUIDE.md)
+- **[Compilador y bootstrap](../compiler-architecture.md)**: arranque en frío desde semilla C11 y convergencia Stage 2 == Stage 3
+- **[Registros de decisión de arquitectura (ADR)](../decisions/ADR-001-c-codegen-backend.md)**: ADR-001 a ADR-012

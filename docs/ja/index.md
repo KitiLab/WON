@@ -1,10 +1,6 @@
-<div class="won-hero" markdown="1">
+# WON 3.1.0 ドキュメント概要
 
-![WON Programming Language Logo](../assets/won-logo.svg)
-
-**Python のような明瞭さ。C クラスのネイティブ速度。GC なし。GIL なし。Zero-IPC 組み込み Python。**
-
-</div>
+> このページは日本語のクイックスタートとドキュメント索引です。完全な言語仕様と標準ライブラリリファレンスは現在英語で提供されています。
 
 WON（`v3.1.0`, Edition 2026）は、**100% セルフホスト・Go 非依存のシステムプログラミング言語**です。検証済み Typed IR（TIR）を介して `.won` ソースをポータブルな **C11**（`--backend=c11`）、ボローチェッカーによる `noalias` ヒント付きの直接 **LLVM IR**（`--backend=llvm`）、または高速な **QBE IL**（`--backend=qbe`）ネイティブバイナリへコンパイルします。
 
@@ -60,9 +56,9 @@ wonc build --release -o /tmp/hello hello.won && /tmp/hello
 
 ## 次のステップ
 
-- **[言語仕様](../language-spec/README.md)** — 構文、型システム、所有権/NLL、`match`、ジェネリクス、トレイト、`unsafe`/FFI
-- **[標準ライブラリ (`std/`)](../stdlib.md)** — `Vec`、`HashMap`、`Arena`、`SpscI64`、AVX2/NEON SIMD `tensor`、`Mutex`/`Scope`、`Poller`、組み込み CPython、Arrow & DLPack v1.0
-- **[スパースレジストリと LSP](../registry.md)** — `won publish`、`won add <pkg>@^1.0`、`won update`、ライブ `won lsp`、VS Code 拡張
-- **[CLI と AI エージェントツール](../toolchain/CLI-AND-TOOLCHAIN.md)** — `won check --format=json`、`won query`、`won fix`、`won explain`、[WON AI ガイド](../ai/WON-AI-GUIDE.md)
-- **[コンパイラとブートストラップ](../compiler-architecture.md)** — コールド C11 シードブートストラップと Stage 2 == Stage 3 収束
-- **[アーキテクチャ決定記録 (ADR)](../decisions/ADR-001-c-codegen-backend.md)** — ADR-001 〜 ADR-012
+- **[言語仕様](../language-spec/README.md)**: 構文、型システム、所有権/NLL、`match`、ジェネリクス、トレイト、`unsafe`/FFI
+- **[標準ライブラリ (`std/`)](../stdlib.md)**: `Vec`、`HashMap`、`Arena`、`SpscI64`、AVX2/NEON SIMD `tensor`、`Mutex`/`Scope`、`Poller`、組み込み CPython、Arrow & DLPack v1.0
+- **[スパースレジストリと LSP](../registry.md)**: `won publish`、`won add <pkg>@^1.0`、`won update`、ライブ `won lsp`、VS Code 拡張
+- **[CLI と AI エージェントツール](../toolchain/CLI-AND-TOOLCHAIN.md)**: `won check --format=json`、`won query`、`won fix`、`won explain`、[WON AI ガイド](../ai/WON-AI-GUIDE.md)
+- **[コンパイラとブートストラップ](../compiler-architecture.md)**: コールド C11 シードブートストラップと Stage 2 == Stage 3 収束
+- **[アーキテクチャ決定記録 (ADR)](../decisions/ADR-001-c-codegen-backend.md)**: ADR-001 〜 ADR-012

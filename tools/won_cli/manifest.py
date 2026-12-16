@@ -29,6 +29,8 @@ def host_target() -> str:
         if mach in ("arm64", "aarch64"):
             return "macos-arm64"
         return "macos-x86_64"
+    if mach in ("arm64", "aarch64"):
+        return "linux-arm64-gnu"
     return "linux-x86_64-gnu"
 
 
@@ -110,7 +112,7 @@ def render_manifest(name: str, template: str, deps: dict[str, str] | None = None
         "[build]",
         'module_roots = ["src", "tests"]',
         f"native_libs = [{libs_str}]",
-        'targets = ["linux-x86_64-gnu", "macos-x86_64", "macos-arm64"]',
+        'targets = ["linux-x86_64-gnu", "linux-arm64-gnu", "macos-x86_64", "macos-arm64"]',
         "",
         "[test]",
         'dir = "tests"',

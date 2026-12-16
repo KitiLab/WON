@@ -1,10 +1,6 @@
-<div class="won-hero" markdown="1">
+# WON 3.1.0 Dokumentationsübersicht
 
-![WON Programming Language Logo](../assets/won-logo.svg)
-
-**Python-artige Klarheit. Native C-Geschwindigkeit. Kein GC. Kein GIL. Eingebettetes Python ohne IPC.**
-
-</div>
+> Diese Seite enthält den deutschsprachigen Schnellstart und Index. Die vollständige Sprachspezifikation und Standardbibliothek-Referenz werden auf Englisch gepflegt.
 
 WON (`v3.1.0`, Edition 2026) ist eine **zu 100 % selbstgehostete, Go-freie Systemprogrammiersprache**, die `.won`-Quellcode über eine verifizierte Typed IR (TIR) in portables **C11** (`--backend=c11`), direktes **LLVM IR** mit `noalias`-Hinweisen des Borrow Checkers (`--backend=llvm`) oder schnelle **QBE IL**-Native-Binaries (`--backend=qbe`) kompiliert.
 
@@ -60,9 +56,9 @@ Den vollständigen 7-Sprachen-Bericht sowie die Multi-Core-HPC-Suite findest du 
 
 ## Weiterführende Links
 
-- **[Sprachspezifikation](../language-spec/README.md)** — Syntax, Typsystem, Ownership/NLL, `match`, Generics, Traits und `unsafe`/FFI
-- **[Standardbibliothek (`std/`)](../stdlib.md)** — `Vec`, `HashMap`, `Arena`, `SpscI64`, AVX2/NEON-SIMD-`tensor`, `Mutex`/`Scope`, `Poller`, eingebettetes CPython, Arrow & DLPack v1.0
-- **[Sparse Registry & Editor-LSP](../registry.md)** — `won publish`, `won add <pkg>@^1.0`, `won update`, Live-`won lsp` und VS Code-Erweiterung
-- **[CLI & KI-Agenten-Tooling](../toolchain/CLI-AND-TOOLCHAIN.md)** — `won check --format=json`, `won query`, `won fix`, `won explain` und [WON AI Guide](../ai/WON-AI-GUIDE.md)
-- **[Compiler & Bootstrap](../compiler-architecture.md)** — Cold-C11-Seed-Bootstrap und Stage 2 == Stage 3 Konvergenz
-- **[Architecture Decision Records (ADR)](../decisions/ADR-001-c-codegen-backend.md)** — ADR-001 bis ADR-012
+- **[Sprachspezifikation](../language-spec/README.md)**: Syntax, Typsystem, Ownership/NLL, `match`, Generics, Traits und `unsafe`/FFI
+- **[Standardbibliothek (`std/`)](../stdlib.md)**: `Vec`, `HashMap`, `Arena`, `SpscI64`, AVX2/NEON-SIMD-`tensor`, `Mutex`/`Scope`, `Poller`, eingebettetes CPython, Arrow & DLPack v1.0
+- **[Sparse Registry & Editor-LSP](../registry.md)**: `won publish`, `won add <pkg>@^1.0`, `won update`, Live-`won lsp` und VS Code-Erweiterung
+- **[CLI & KI-Agenten-Tooling](../toolchain/CLI-AND-TOOLCHAIN.md)**: `won check --format=json`, `won query`, `won fix`, `won explain` und [WON AI Guide](../ai/WON-AI-GUIDE.md)
+- **[Compiler & Bootstrap](../compiler-architecture.md)**: Cold-C11-Seed-Bootstrap und Stage 2 == Stage 3 Konvergenz
+- **[Architecture Decision Records (ADR)](../decisions/ADR-001-c-codegen-backend.md)**: ADR-001 bis ADR-012

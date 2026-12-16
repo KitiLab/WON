@@ -1,22 +1,20 @@
-site_name: WON Programming Language
-site_description: Pythonic clarity. C-class native speed. Zero GC. Zero GIL. 100% self-hosted systems language.
+site_name: WON Documentation
+site_description: Official documentation for the WON programming language (v3.1.0, Edition 2026).
 site_url: https://kitilab.github.io/WON/
 repo_url: https://github.com/KitiLab/WON
 repo_name: KitiLab/WON
 edit_uri: edit/main/docs/
-copyright: Copyright &copy; 2026 KitiLab — WON Programming Language (Apache-2.0 / MIT)
+copyright: Copyright &copy; 2026 KitiLab · Apache-2.0 / MIT
 
 theme:
   name: material
-  logo: assets/won-logo.svg
+  logo: assets/won-favicon.svg
   favicon: assets/won-favicon.svg
-  font:
-    text: Inter
-    code: JetBrains Mono
+  font: false
   palette:
     - media: "(prefers-color-scheme: light)"
       scheme: default
-      primary: black
+      primary: white
       accent: green
       toggle:
         icon: material/brightness-7
@@ -29,19 +27,14 @@ theme:
         icon: material/brightness-4
         name: Switch to light mode
   features:
-    - navigation.instant
-    - navigation.tracking
     - navigation.tabs
-    - navigation.tabs.sticky
     - navigation.sections
     - navigation.path
     - navigation.top
     - navigation.footer
     - search.suggest
     - search.highlight
-    - search.share
     - content.code.copy
-    - content.code.annotate
     - content.tabs.link
 
 extra:
@@ -50,28 +43,6 @@ extra:
     - icon: fontawesome/brands/github
       link: https://github.com/KitiLab/WON
       name: KitiLab/WON on GitHub
-  alternate:
-    - name: English
-      link: /WON/
-      lang: en
-    - name: 简体中文
-      link: /WON/zh/
-      lang: zh
-    - name: 한국어
-      link: /WON/ko/
-      lang: ko
-    - name: 日本語
-      link: /WON/ja/
-      lang: ja
-    - name: Español
-      link: /WON/es/
-      lang: es
-    - name: Français
-      link: /WON/fr/
-      lang: fr
-    - name: Deutsch
-      link: /WON/de/
-      lang: de
 
 extra_css:
   - stylesheets/won-brand.css
@@ -96,7 +67,7 @@ markdown_extensions:
       permalink: true
 
 nav:
-  - Home: index.md
+  - Documentation: index.md
   - Language:
       - Design Overview: language-design.md
       - Specification Index: language-spec/README.md
@@ -143,11 +114,11 @@ nav:
       - ADR-010 Self-Hosting Bootstrap: decisions/ADR-010-compiler-self-hosting-bootstrap-pipeline.md
       - ADR-011 Ownership & Borrow Checking: decisions/ADR-011-ownership-and-borrow-checking-semantics.md
       - ADR-012 Native String Layout: decisions/ADR-012-native-string-aggregate-layout-and-allocator.md
-  - Languages:
-      - English: index.md
-      - 简体中文 (Chinese): zh/index.md
-      - 한국어 (Korean): ko/index.md
-      - 日本語 (Japanese): ja/index.md
-      - Español (Spanish): es/index.md
-      - Français (French): fr/index.md
-      - Deutsch (German): de/index.md
+  - Translations:
+      - English (Full Docs): index.md
+      - 简体中文 (Overview): zh/index.md
+      - 한국어 (Overview): ko/index.md
+      - 日本語 (Overview): ja/index.md
+      - Español (Overview): es/index.md
+      - Français (Overview): fr/index.md
+      - Deutsch (Overview): de/index.md
