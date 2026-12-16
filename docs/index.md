@@ -155,15 +155,15 @@ For source bootstrap and a complete walkthrough, see the [Getting Started Tutori
     </div>
     <div class="won-vbars">
       <div class="won-vbar-col"><span class="won-vbar-val">0.619</span><div class="won-vbar-fill is-kats" style="height:29.4%"></div></div>
-      <div class="won-vbar-col"><span class="won-vbar-val">1.117</span><div class="won-vbar-fill" style="height:54.5%"></div></div>
-      <div class="won-vbar-col"><span class="won-vbar-val">1.164</span><div class="won-vbar-fill" style="height:55.5%"></div></div>
+      <div class="won-vbar-col"><span class="won-vbar-val">1.117</span><div class="won-vbar-fill" style="height:53.1%"></div></div>
+      <div class="won-vbar-col"><span class="won-vbar-val">1.164</span><div class="won-vbar-fill" style="height:55.3%"></div></div>
       <div class="won-vbar-col"><span class="won-vbar-val">1.204</span><div class="won-vbar-fill is-c11" style="height:57.3%"></div></div>
       <div class="won-vbar-col"><span class="won-vbar-val">2.103</span><div class="won-vbar-fill is-rust" style="height:100%"></div></div>
     </div>
     <div class="won-vbar-labels">
       <span class="won-vbar-lbl is-won">WON<br>KATS</span>
       <span class="won-vbar-lbl">C++17</span>
-      <span class="won-vbar-lbl">C11</span>
+      <span class="won-vbar-lbl">C</span>
       <span class="won-vbar-lbl is-won">WON<br>C11</span>
       <span class="won-vbar-lbl">Rust</span>
     </div>
@@ -177,14 +177,14 @@ For source bootstrap and a complete walkthrough, see the [Getting Started Tutori
     </div>
     <div class="won-vbars">
       <div class="won-vbar-col"><span class="won-vbar-val">28.5</span><div class="won-vbar-fill is-kats" style="height:5.9%"></div></div>
-      <div class="won-vbar-col"><span class="won-vbar-val">89.5</span><div class="won-vbar-fill" style="height:18.5%"></div></div>
+      <div class="won-vbar-col"><span class="won-vbar-val">89.5</span><div class="won-vbar-fill" style="height:18.4%"></div></div>
       <div class="won-vbar-col"><span class="won-vbar-val">196.6</span><div class="won-vbar-fill is-c11" style="height:40.4%"></div></div>
-      <div class="won-vbar-col"><span class="won-vbar-val">249.1</span><div class="won-vbar-fill is-rust" style="height:51.9%"></div></div>
+      <div class="won-vbar-col"><span class="won-vbar-val">249.1</span><div class="won-vbar-fill is-rust" style="height:51.2%"></div></div>
       <div class="won-vbar-col"><span class="won-vbar-val">486.1</span><div class="won-vbar-fill" style="height:100%"></div></div>
     </div>
     <div class="won-vbar-labels">
       <span class="won-vbar-lbl is-won">WON<br>KATS</span>
-      <span class="won-vbar-lbl">C11<br>(GCC)</span>
+      <span class="won-vbar-lbl">C<br>(GCC)</span>
       <span class="won-vbar-lbl is-won">WON<br>C11</span>
       <span class="won-vbar-lbl">Rust</span>
       <span class="won-vbar-lbl">C++17</span>
@@ -193,4 +193,4 @@ For source bootstrap and a complete walkthrough, see the [Getting Started Tutori
   </div>
 </div>
 
-Full 15-trial charts (`array_sum_2m`, `fnv1a_5m`, `hashmap_100k`), tables, checksums, and reproduction commands are on the [Benchmarks (v4.0)](benchmarks-latest.md) page.
+Full 15-trial charts (`fib_30`, `fnv1a_5m`, `array_sum_2m`, `hashmap_100k`, startup, compile time, binary size), tables, checksums, and reproduction commands are on the [Benchmarks (v4.0)](benchmarks-latest.md) page.
