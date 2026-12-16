@@ -1,0 +1,176 @@
+#import <won_rt.h>
+import std::collections::vec
+import compiler::wonc::cache::cache
+import compiler::wonc::codegen::kats::ir
+import compiler::wonc::codegen::kats::eval
+import compiler::wonc::codegen::kats::prove
+
+// ============================================================
+// WON AI-Native Semantic & IR Graph Exporter (Milestone 4)
+//
+// Emits a structured JSON graph (`won.graph/v1`) containing:
+//   - SHA-256 content digest of the merged source
+//   - Per-function purity, arity, block/value/slot metrics
+//   - Directed internal call graph edges
+//   - Static proof certificate counts
+// ============================================================
+
+fn g_str(out: &mut vec::ByteBuf, s: &str):
+    let _a = vec::bytebuf_append(&mut (*out), s.as_bytes().as_ptr(), s.len() as u64)
+
+fn g_u64(out: &mut vec::ByteBuf, v: u64):
+    if v == 0:
+        vec::bytebuf_push(&mut (*out), 48 as u8)
+        return
+    var digits = vec::bytebuf_new()
+    var n = v
+    while n > 0:
+        let d = (n % 10) as u8
+        vec::bytebuf_push(&mut digits, (48 as u8) + d)
+        n = n / 10
+    var i = digits.len
+    while i > 0:
+        i = i - 1
+        var b: u8 = 0
+        unsafe:
+            b = won_rt::won_rt_byte_at(digits.ptr as *const u8, i)
+        vec::bytebuf_push(&mut (*out), b)
+    vec::bytebuf_free(&mut digits)
+
+fn g_qbytes(out: &mut vec::ByteBuf, ptr: *const u8, len: u64):
+    vec::bytebuf_push(&mut (*out), 34 as u8)
+    var i: u64 = 0
+    while i < len:
+        var b: u8 = 0
+        unsafe:
+            b = won_rt::won_rt_byte_at(ptr, i)
+        if b == (34 as u8) or b == (92 as u8):
+            vec::bytebuf_push(&mut (*out), 92 as u8)
+            vec::bytebuf_push(&mut (*out), b)
+        elif b >= (32 as u8) and b < (127 as u8):
+            vec::bytebuf_push(&mut (*out), b)
+        i = i + 1
+    vec::bytebuf_push(&mut (*out), 34 as u8)
+
+pub fn emit_semantic_graph_json(src_ptr: *const u8, src_len: u64, m: &ir::IrModule, psum: &prove::ProofSummary) -> vec::ByteBuf:
+    var out = vec::bytebuf_new()
+    var digest = cache::sha256_hex(src_ptr, src_len)
+    var pure = eval::compute_pure_funcs(m)
+
+    let fc = m.func_count
+    var total_blocks: i64 = 0
+    var total_insts: i64 = 0
+    var pure_cnt: i64 = 0
+    var fid: i64 = 0
+    while fid < fc:
+        if vec::i64buf_get(&pure, fid as u64) == 1:
+            pure_cnt = pure_cnt + 1
+        let b0 = ir::fn_blk_start(m, fid)
+        let bc = ir::fn_blk_count(m, fid)
+        total_blocks = total_blocks + bc
+        var bi: i64 = 0
+        while bi < bc:
+            total_insts = total_insts + ir::blk_inst_count(m, b0 + bi)
+            bi = bi + 1
+        fid = fid + 1
+
+    vec::bytebuf_push(&mut out, 123 as u8)
+    g_str(&mut out, "\"schema\":\"won.graph/v1\",\"compiler_version\":\"4.0.0-aether\",\"sha256\":")
+    g_qbytes(&mut out, digest.ptr as *const u8, digest.len)
+
+    g_str(&mut out, ",\"summary\":")
+    vec::bytebuf_push(&mut out, 123 as u8)
+    g_str(&mut out, "\"func_count\":")
+    g_u64(&mut out, fc as u64)
+    g_str(&mut out, ",\"pure_func_count\":")
+    g_u64(&mut out, pure_cnt as u64)
+    g_str(&mut out, ",\"block_count\":")
+    g_u64(&mut out, total_blocks as u64)
+    g_str(&mut out, ",\"inst_count\":")
+    g_u64(&mut out, total_insts as u64)
+    g_str(&mut out, ",\"checks_eliminated\":")
+    g_u64(&mut out, psum.checks_eliminated as u64)
+    g_str(&mut out, ",\"range_proven\":")
+    g_u64(&mut out, psum.range_proven as u64)
+    g_str(&mut out, ",\"non_null_proven\":")
+    g_u64(&mut out, psum.non_null_proven as u64)
+    g_str(&mut out, ",\"div_safe_proven\":")
+    g_u64(&mut out, psum.div_safe_proven as u64)
+    g_str(&mut out, ",\"non_escaping_slots\":")
+    g_u64(&mut out, psum.non_escaping_slots as u64)
+    vec::bytebuf_push(&mut out, 125 as u8)
+
+    // Functions array
+    g_str(&mut out, ",\"functions\":[")
+    fid = 0
+    while fid < fc:
+        if fid > 0:
+            vec::bytebuf_push(&mut out, 44 as u8)
+        vec::bytebuf_push(&mut out, 123 as u8)
+        g_str(&mut out, "\"id\":")
+        g_u64(&mut out, fid as u64)
+        g_str(&mut out, ",\"name\":")
+        let noff = ir::fn_name_off(m, fid) as u64
+        let nlen = ir::fn_name_len(m, fid) as u64
+        var nptr: *const u8 = src_ptr
+        unsafe:
+            nptr = won_rt::won_rt_ptr_add(src_ptr as *mut unit, noff) as *const u8
+        g_qbytes(&mut out, nptr, nlen)
+        g_str(&mut out, ",\"is_main\":")
+        if ir::fn_is_main(m, fid) != 0:
+            g_str(&mut out, "true")
+        else:
+            g_str(&mut out, "false")
+        g_str(&mut out, ",\"is_pure\":")
+        if vec::i64buf_get(&pure, fid as u64) == 1:
+            g_str(&mut out, "true")
+        else:
+            g_str(&mut out, "false")
+        g_str(&mut out, ",\"params\":")
+        g_u64(&mut out, ir::fn_param_count(m, fid) as u64)
+        g_str(&mut out, ",\"blocks\":")
+        g_u64(&mut out, ir::fn_blk_count(m, fid) as u64)
+        g_str(&mut out, ",\"values\":")
+        g_u64(&mut out, ir::fn_val_count(m, fid) as u64)
+        g_str(&mut out, ",\"slots\":")
+        g_u64(&mut out, ir::fn_slot_count(m, fid) as u64)
+        vec::bytebuf_push(&mut out, 125 as u8)
+        fid = fid + 1
+    g_str(&mut out, "]")
+
+    // Call edges array
+    g_str(&mut out, ",\"call_edges\":[")
+    var edge_cnt: i64 = 0
+    fid = 0
+    while fid < fc:
+        let b0 = ir::fn_blk_start(m, fid)
+        let bc = ir::fn_blk_count(m, fid)
+        var bi: i64 = 0
+        while bi < bc:
+            let bid = b0 + bi
+            let is0 = ir::blk_inst_start(m, bid)
+            let ic = ir::blk_inst_count(m, bid)
+            var ii: i64 = 0
+            while ii < ic:
+                let iid = is0 + ii
+                if ir::inst_op(m, iid) == ir::op_call():
+                    let callee = ir::inst_a(m, iid)
+                    if callee >= 0 and callee < fc:
+                        if edge_cnt > 0:
+                            vec::bytebuf_push(&mut out, 44 as u8)
+                        vec::bytebuf_push(&mut out, 91 as u8)
+                        g_u64(&mut out, fid as u64)
+                        vec::bytebuf_push(&mut out, 44 as u8)
+                        g_u64(&mut out, callee as u64)
+                        vec::bytebuf_push(&mut out, 93 as u8)
+                        edge_cnt = edge_cnt + 1
+                ii = ii + 1
+            bi = bi + 1
+        fid = fid + 1
+    g_str(&mut out, "]")
+    vec::bytebuf_push(&mut out, 125 as u8)
+    g_str(&mut out, "\n")
+
+    vec::bytebuf_free(&mut digest)
+    vec::i64buf_free(&mut pure)
+    return out

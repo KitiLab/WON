@@ -1,0 +1,383 @@
+import std::collections::vec
+import compiler::wonc::codegen::kats::ir
+import compiler::wonc::codegen::kats::kats_dom
+
+// ============================================================
+// WON KATS Proof-Carrying Optimization Engine (Milestone 3)
+//
+// Sound SSA abstract interpretation (value-range + non-null +
+// non-escaping stack slot analysis) over KATS SSA IR.
+// Statically proves bounds/sign/non-null invariants, deletes
+// redundant runtime checks, and emits verifiable proof counts
+// via `--emit-proofs`.
+// ============================================================
+
+pub struct ProofSummary:
+    pub var funcs_analyzed: i64
+    pub var range_proven: i64
+    pub var non_null_proven: i64
+    pub var div_safe_proven: i64
+    pub var non_escaping_slots: i64
+    pub var checks_eliminated: i64
+
+pub fn summary_new() -> ProofSummary:
+    return ProofSummary {
+        funcs_analyzed: 0,
+        range_proven: 0,
+        non_null_proven: 0,
+        div_safe_proven: 0,
+        non_escaping_slots: 0,
+        checks_eliminated: 0,
+    }
+
+fn safe_add_bound(x: i64) -> bool:
+    return x >= -1000000000000 and x <= 1000000000000
+
+fn safe_mul_bound(x: i64) -> bool:
+    return x >= 0 and x <= 1000000000
+
+pub fn prove_func(m: &mut ir::IrModule, fid: i64, sum: &mut ProofSummary) -> bool:
+    let v0 = ir::fn_val_start(&(*m), fid)
+    let vc = ir::fn_val_count(&(*m), fid)
+    let b0 = ir::fn_blk_start(&(*m), fid)
+    let bc = ir::fn_blk_count(&(*m), fid)
+    let s0 = ir::fn_slot_start(&(*m), fid)
+    let sc = ir::fn_slot_count(&(*m), fid)
+    if vc <= 0 or bc <= 0:
+        return false
+
+    sum.funcs_analyzed = sum.funcs_analyzed + 1
+
+    // Per-SSA-value abstract domain:
+    //   has_rng[i] == 1 => value is proven in [lo[i], hi[i]] (signed i64)
+    //   non_null[i] == 1 => value is statically proven != 0
+    var has_rng = vec::i64buf_new()
+    var lo = vec::i64buf_new()
+    var hi = vec::i64buf_new()
+    var non_null = vec::i64buf_new()
+    var vi: i64 = 0
+    while vi < vc:
+        vec::i64buf_push(&mut has_rng, 0)
+        vec::i64buf_push(&mut lo, 0)
+        vec::i64buf_push(&mut hi, 0)
+        vec::i64buf_push(&mut non_null, 0)
+        vi = vi + 1
+
+    // Escape analysis for local stack slots:
+    //   slot_esc[s] == 0 => slot never escapes this function
+    var slot_esc = vec::i64buf_new()
+    var si: i64 = 0
+    while si < sc:
+        vec::i64buf_push(&mut slot_esc, 0)
+        si = si + 1
+    var val_slot_origin = vec::i64buf_new()
+    vi = 0
+    while vi < vc:
+        vec::i64buf_push(&mut val_slot_origin, -1)
+        vi = vi + 1
+
+    var changed = false
+
+    // Pass 1: Forward abstract transfer over reachable blocks (dominance-ordered SSA)
+    var d = kats_dom::compute_dom_and_loops(&(*m), fid)
+    var bi: i64 = 0
+    while bi < bc:
+        if vec::i64buf_get(&(d.rpo_pos), bi as u64) >= 0:
+            let bid = b0 + bi
+            let is0 = ir::blk_inst_start(&(*m), bid)
+            let ic = ir::blk_inst_count(&(*m), bid)
+            var ii: i64 = 0
+            while ii < ic:
+                let iid = is0 + ii
+                let op = ir::inst_op(&(*m), iid)
+                let rv = ir::inst_res(&(*m), iid)
+                let ty = ir::inst_ty(&(*m), iid)
+                let a = ir::inst_a(&(*m), iid)
+                let b = ir::inst_b(&(*m), iid)
+
+                if op != 0 and rv >= v0 and rv - v0 < vc:
+                    let ri = (rv - v0) as u64
+                    if op == ir::op_const_int():
+                        vec::i64buf_set(&mut has_rng, ri, 1)
+                        vec::i64buf_set(&mut lo, ri, a)
+                        vec::i64buf_set(&mut hi, ri, a)
+                        if a != 0:
+                            vec::i64buf_set(&mut non_null, ri, 1)
+                    elif op == ir::op_slot_addr():
+                        vec::i64buf_set(&mut non_null, ri, 1)
+                        let sl = a - s0
+                        if sl >= 0 and sl < sc:
+                            vec::i64buf_set(&mut val_slot_origin, ri, sl)
+                    elif op == ir::op_str_ptr() or op == ir::op_fn_addr():
+                        vec::i64buf_set(&mut non_null, ri, 1)
+                    elif op == ir::op_copy():
+                        if a >= v0 and a - v0 < vc:
+                            let ai = (a - v0) as u64
+                            let hr = vec::i64buf_get(&has_rng, ai)
+                            let alo = vec::i64buf_get(&lo, ai)
+                            let ahi = vec::i64buf_get(&hi, ai)
+                            let ann = vec::i64buf_get(&non_null, ai)
+                            let aso = vec::i64buf_get(&val_slot_origin, ai)
+                            vec::i64buf_set(&mut has_rng, ri, hr)
+                            vec::i64buf_set(&mut lo, ri, alo)
+                            vec::i64buf_set(&mut hi, ri, ahi)
+                            vec::i64buf_set(&mut non_null, ri, ann)
+                            vec::i64buf_set(&mut val_slot_origin, ri, aso)
+                    elif op == ir::op_ptr_add():
+                        if a >= v0 and a - v0 < vc:
+                            let ai = (a - v0) as u64
+                            let aso = vec::i64buf_get(&val_slot_origin, ai)
+                            if aso >= 0:
+                                vec::i64buf_set(&mut val_slot_origin, ri, aso)
+                            if vec::i64buf_get(&non_null, ai) == 1 and b >= v0 and b - v0 < vc:
+                                let bi_idx = (b - v0) as u64
+                                if vec::i64buf_get(&has_rng, bi_idx) == 1 and vec::i64buf_get(&lo, bi_idx) >= 0 and vec::i64buf_get(&hi, bi_idx) <= 1048576:
+                                    vec::i64buf_set(&mut non_null, ri, 1)
+                    elif op == ir::op_zext():
+                        let sty = ir::val_ty(&(*m), a)
+                        if sty == ir::ty_i1():
+                            vec::i64buf_set(&mut has_rng, ri, 1)
+                            vec::i64buf_set(&mut lo, ri, 0)
+                            vec::i64buf_set(&mut hi, ri, 1)
+                        elif sty == ir::ty_u8():
+                            vec::i64buf_set(&mut has_rng, ri, 1)
+                            vec::i64buf_set(&mut lo, ri, 0)
+                            vec::i64buf_set(&mut hi, ri, 255)
+                        elif sty == ir::ty_u16():
+                            vec::i64buf_set(&mut has_rng, ri, 1)
+                            vec::i64buf_set(&mut lo, ri, 0)
+                            vec::i64buf_set(&mut hi, ri, 65535)
+                        elif sty == ir::ty_u32():
+                            vec::i64buf_set(&mut has_rng, ri, 1)
+                            vec::i64buf_set(&mut lo, ri, 0)
+                            vec::i64buf_set(&mut hi, ri, 4294967295)
+                        if a >= v0 and a - v0 < vc:
+                            let ai = (a - v0) as u64
+                            if vec::i64buf_get(&has_rng, ai) == 1 and vec::i64buf_get(&lo, ai) >= 0:
+                                let alo = vec::i64buf_get(&lo, ai)
+                                let ahi = vec::i64buf_get(&hi, ai)
+                                if vec::i64buf_get(&has_rng, ri) == 0 or ahi < vec::i64buf_get(&hi, ri):
+                                    vec::i64buf_set(&mut has_rng, ri, 1)
+                                    vec::i64buf_set(&mut lo, ri, alo)
+                                    vec::i64buf_set(&mut hi, ri, ahi)
+                    elif op == ir::op_bit_and():
+                        if b >= v0 and b - v0 < vc:
+                            let bi_idx = (b - v0) as u64
+                            if vec::i64buf_get(&has_rng, bi_idx) == 1:
+                                let blo = vec::i64buf_get(&lo, bi_idx)
+                                let bhi = vec::i64buf_get(&hi, bi_idx)
+                                if blo >= 0 and blo == bhi:
+                                    vec::i64buf_set(&mut has_rng, ri, 1)
+                                    vec::i64buf_set(&mut lo, ri, 0)
+                                    vec::i64buf_set(&mut hi, ri, bhi)
+                        if vec::i64buf_get(&has_rng, ri) == 0 and a >= v0 and a - v0 < vc:
+                            let ai = (a - v0) as u64
+                            if vec::i64buf_get(&has_rng, ai) == 1:
+                                let alo = vec::i64buf_get(&lo, ai)
+                                let ahi = vec::i64buf_get(&hi, ai)
+                                if alo >= 0 and alo == ahi:
+                                    vec::i64buf_set(&mut has_rng, ri, 1)
+                                    vec::i64buf_set(&mut lo, ri, 0)
+                                    vec::i64buf_set(&mut hi, ri, ahi)
+                    elif op == ir::op_add():
+                        if a >= v0 and a - v0 < vc and b >= v0 and b - v0 < vc:
+                            let ai = (a - v0) as u64
+                            let bi_idx = (b - v0) as u64
+                            if vec::i64buf_get(&has_rng, ai) == 1 and vec::i64buf_get(&has_rng, bi_idx) == 1:
+                                let alo = vec::i64buf_get(&lo, ai)
+                                let ahi = vec::i64buf_get(&hi, ai)
+                                let blo = vec::i64buf_get(&lo, bi_idx)
+                                let bhi = vec::i64buf_get(&hi, bi_idx)
+                                if safe_add_bound(alo) and safe_add_bound(ahi) and safe_add_bound(blo) and safe_add_bound(bhi):
+                                    vec::i64buf_set(&mut has_rng, ri, 1)
+                                    vec::i64buf_set(&mut lo, ri, alo + blo)
+                                    vec::i64buf_set(&mut hi, ri, ahi + bhi)
+                                    if alo + blo > 0 or ahi + bhi < 0:
+                                        vec::i64buf_set(&mut non_null, ri, 1)
+                    elif op == ir::op_sub():
+                        if a >= v0 and a - v0 < vc and b >= v0 and b - v0 < vc:
+                            let ai = (a - v0) as u64
+                            let bi_idx = (b - v0) as u64
+                            if vec::i64buf_get(&has_rng, ai) == 1 and vec::i64buf_get(&has_rng, bi_idx) == 1:
+                                let alo = vec::i64buf_get(&lo, ai)
+                                let ahi = vec::i64buf_get(&hi, ai)
+                                let blo = vec::i64buf_get(&lo, bi_idx)
+                                let bhi = vec::i64buf_get(&hi, bi_idx)
+                                if safe_add_bound(alo) and safe_add_bound(ahi) and safe_add_bound(blo) and safe_add_bound(bhi):
+                                    vec::i64buf_set(&mut has_rng, ri, 1)
+                                    vec::i64buf_set(&mut lo, ri, alo - bhi)
+                                    vec::i64buf_set(&mut hi, ri, ahi - blo)
+                                    if alo - bhi > 0 or ahi - blo < 0:
+                                        vec::i64buf_set(&mut non_null, ri, 1)
+                    elif op == ir::op_mul():
+                        if a >= v0 and a - v0 < vc and b >= v0 and b - v0 < vc:
+                            let ai = (a - v0) as u64
+                            let bi_idx = (b - v0) as u64
+                            if vec::i64buf_get(&has_rng, ai) == 1 and vec::i64buf_get(&has_rng, bi_idx) == 1:
+                                let alo = vec::i64buf_get(&lo, ai)
+                                let ahi = vec::i64buf_get(&hi, ai)
+                                let blo = vec::i64buf_get(&lo, bi_idx)
+                                let bhi = vec::i64buf_get(&hi, bi_idx)
+                                if safe_mul_bound(alo) and safe_mul_bound(ahi) and safe_mul_bound(blo) and safe_mul_bound(bhi):
+                                    vec::i64buf_set(&mut has_rng, ri, 1)
+                                    vec::i64buf_set(&mut lo, ri, alo * blo)
+                                    vec::i64buf_set(&mut hi, ri, ahi * bhi)
+                                    if alo * blo > 0:
+                                        vec::i64buf_set(&mut non_null, ri, 1)
+                    elif op == ir::op_sdiv() or op == ir::op_srem() or op == ir::op_udiv() or op == ir::op_urem():
+                        if b >= v0 and b - v0 < vc:
+                            let bi_idx = (b - v0) as u64
+                            if vec::i64buf_get(&non_null, bi_idx) == 1:
+                                sum.div_safe_proven = sum.div_safe_proven + 1
+                            elif vec::i64buf_get(&has_rng, bi_idx) == 1:
+                                let blo = vec::i64buf_get(&lo, bi_idx)
+                                let bhi = vec::i64buf_get(&hi, bi_idx)
+                                if blo > 0 or bhi < 0:
+                                    sum.div_safe_proven = sum.div_safe_proven + 1
+                    elif op == ir::op_icmp_eq() or op == ir::op_icmp_ne() or op == ir::op_icmp_slt() or op == ir::op_icmp_sle() or op == ir::op_icmp_sgt() or op == ir::op_icmp_sge() or op == ir::op_icmp_ult() or op == ir::op_icmp_ule() or op == ir::op_icmp_ugt() or op == ir::op_icmp_uge():
+                        vec::i64buf_set(&mut has_rng, ri, 1)
+                        vec::i64buf_set(&mut lo, ri, 0)
+                        vec::i64buf_set(&mut hi, ri, 1)
+                        // Attempt static proof discharge!
+                        var proven: i64 = -1
+                        var is_nn_proof = false
+                        if a >= v0 and a - v0 < vc and b >= v0 and b - v0 < vc:
+                            let ai = (a - v0) as u64
+                            let bi_idx = (b - v0) as u64
+                            let a_hr = vec::i64buf_get(&has_rng, ai)
+                            let b_hr = vec::i64buf_get(&has_rng, bi_idx)
+                            let alo = vec::i64buf_get(&lo, ai)
+                            let ahi = vec::i64buf_get(&hi, ai)
+                            let blo = vec::i64buf_get(&lo, bi_idx)
+                            let bhi = vec::i64buf_get(&hi, bi_idx)
+                            let ann = vec::i64buf_get(&non_null, ai)
+                            let bnn = vec::i64buf_get(&non_null, bi_idx)
+                            // Non-null proof: ptr == 0 or ptr != 0
+                            if op == ir::op_icmp_eq():
+                                if ann == 1 and b_hr == 1 and blo == 0 and bhi == 0:
+                                    proven = 0
+                                    is_nn_proof = true
+                                elif bnn == 1 and a_hr == 1 and alo == 0 and ahi == 0:
+                                    proven = 0
+                                    is_nn_proof = true
+                            elif op == ir::op_icmp_ne():
+                                if ann == 1 and b_hr == 1 and blo == 0 and bhi == 0:
+                                    proven = 1
+                                    is_nn_proof = true
+                                elif bnn == 1 and a_hr == 1 and alo == 0 and ahi == 0:
+                                    proven = 1
+                                    is_nn_proof = true
+                            // Range-based comparison proof
+                            if proven < 0 and a_hr == 1 and b_hr == 1:
+                                if op == ir::op_icmp_eq():
+                                    if ahi < blo or alo > bhi:
+                                        proven = 0
+                                    elif alo == ahi and blo == bhi and alo == blo:
+                                        proven = 1
+                                elif op == ir::op_icmp_ne():
+                                    if ahi < blo or alo > bhi:
+                                        proven = 1
+                                    elif alo == ahi and blo == bhi and alo == blo:
+                                        proven = 0
+                                elif op == ir::op_icmp_slt():
+                                    if ahi < blo:
+                                        proven = 1
+                                    elif alo >= bhi:
+                                        proven = 0
+                                elif op == ir::op_icmp_sle():
+                                    if ahi <= blo:
+                                        proven = 1
+                                    elif alo > bhi:
+                                        proven = 0
+                                elif op == ir::op_icmp_sgt():
+                                    if alo > bhi:
+                                        proven = 1
+                                    elif ahi <= blo:
+                                        proven = 0
+                                elif op == ir::op_icmp_sge():
+                                    if alo >= bhi:
+                                        proven = 1
+                                    elif ahi < blo:
+                                        proven = 0
+                                elif op == ir::op_icmp_ult() and alo >= 0 and blo >= 0:
+                                    if ahi < blo:
+                                        proven = 1
+                                    elif alo >= bhi:
+                                        proven = 0
+                                elif op == ir::op_icmp_ule() and alo >= 0 and blo >= 0:
+                                    if ahi <= blo:
+                                        proven = 1
+                                    elif alo > bhi:
+                                        proven = 0
+                                elif op == ir::op_icmp_ugt() and alo >= 0 and blo >= 0:
+                                    if alo > bhi:
+                                        proven = 1
+                                    elif ahi <= blo:
+                                        proven = 0
+                                elif op == ir::op_icmp_uge() and alo >= 0 and blo >= 0:
+                                    if alo >= bhi:
+                                        proven = 1
+                                    elif ahi < blo:
+                                        proven = 0
+                        if proven >= 0:
+                            ir::set_inst(&mut (*m), iid, ir::op_const_int(), rv, ty, proven, 0)
+                            vec::i64buf_set(&mut lo, ri, proven)
+                            vec::i64buf_set(&mut hi, ri, proven)
+                            if proven != 0:
+                                vec::i64buf_set(&mut non_null, ri, 1)
+                            if is_nn_proof:
+                                sum.non_null_proven = sum.non_null_proven + 1
+                            else:
+                                sum.range_proven = sum.range_proven + 1
+                            sum.checks_eliminated = sum.checks_eliminated + 1
+                            changed = true
+
+                // Escape tracking: check if any slot address escapes via call or mem_store value
+                if op == ir::op_mem_store() and b >= v0 and b - v0 < vc:
+                    let so = vec::i64buf_get(&val_slot_origin, (b - v0) as u64)
+                    if so >= 0 and so < sc:
+                        vec::i64buf_set(&mut slot_esc, so as u64, 1)
+                elif op == ir::op_call() or op == ir::op_call_extern():
+                    let xs = ir::inst_extra_start(&(*m), iid)
+                    let xc = ir::inst_extra_count(&(*m), iid)
+                    var ci: i64 = 0
+                    while ci < xc:
+                        let cav = ir::call_arg_val(&(*m), xs + ci)
+                        if cav >= v0 and cav - v0 < vc:
+                            let so = vec::i64buf_get(&val_slot_origin, (cav - v0) as u64)
+                            if so >= 0 and so < sc:
+                                vec::i64buf_set(&mut slot_esc, so as u64, 1)
+                        ci = ci + 1
+                ii = ii + 1
+
+            if ir::blk_term_kind(&(*m), bid) == ir::term_ret():
+                let rtv = ir::blk_term_a(&(*m), bid)
+                if rtv >= v0 and rtv - v0 < vc:
+                    let so = vec::i64buf_get(&val_slot_origin, (rtv - v0) as u64)
+                    if so >= 0 and so < sc:
+                        vec::i64buf_set(&mut slot_esc, so as u64, 1)
+        bi = bi + 1
+
+    si = 0
+    while si < sc:
+        if vec::i64buf_get(&slot_esc, si as u64) == 0:
+            sum.non_escaping_slots = sum.non_escaping_slots + 1
+        si = si + 1
+
+    kats_dom::dom_free(&mut d)
+    vec::i64buf_free(&mut has_rng)
+    vec::i64buf_free(&mut lo)
+    vec::i64buf_free(&mut hi)
+    vec::i64buf_free(&mut non_null)
+    vec::i64buf_free(&mut slot_esc)
+    vec::i64buf_free(&mut val_slot_origin)
+    return changed
+
+pub fn prove_module(m: &mut ir::IrModule) -> ProofSummary:
+    var sum = summary_new()
+    let fc = m.func_count
+    var fid: i64 = 0
+    while fid < fc:
+        let _ch = prove_func(&mut (*m), fid, &mut sum)
+        fid = fid + 1
+    return sum

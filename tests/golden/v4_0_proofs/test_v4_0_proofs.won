@@ -1,0 +1,32 @@
+// Golden test: Milestone 3 — KATS Proof-Carrying Optimization (--emit-proofs)
+
+fn masked_lookup(x: i64) -> i64:
+    let idx = x & 63
+    // Range prover proves idx in [0, 63]: both bounds checks are statically discharged!
+    if idx < 0:
+        return -1
+    if idx >= 64:
+        return -2
+    // Range prover proves denom in [1, 16]: division-by-zero is statically impossible!
+    let denom = (x & 15) + 1
+    let q = (idx + 100) / denom
+    return q
+
+fn byte_check(b: u8) -> i64:
+    let v = b as i64
+    // Range prover proves v in [0, 255]: both checks are statically discharged!
+    if v < 0:
+        return -10
+    if v >= 256:
+        return -20
+    return v + 1
+
+fn main() -> i32:
+    let a = masked_lookup(100)
+    // idx = 100 & 63 = 36; denom = (100 & 15) + 1 = 5; q = 136 / 5 = 27
+    if a != 27:
+        return 1
+    let b = byte_check(200 as u8)
+    if b != 201:
+        return 2
+    return 0

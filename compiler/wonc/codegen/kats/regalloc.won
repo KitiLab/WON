@@ -42,7 +42,13 @@ pub fn gpr_name(r: i64) -> &str:
         return "%r9"
     if r == 7:
         return "%r10"
-    return "%r11"
+    if r == 8:
+        return "%r11"
+    if r == 9:
+        return "%rdi"
+    if r == 10:
+        return "%rsi"
+    return "%rdx"
 
 pub fn xmm_alloc_name(r: i64) -> &str:
     let k = r - 100
@@ -137,6 +143,7 @@ pub fn allocate_func(m: &ir::IrModule, fid: i64) -> FuncAlloc:
     var start_pos = vec::i64buf_new()
     var end_pos = vec::i64buf_new()
     var is_entry_param = vec::i64buf_new()
+    var is_any_entry_param = vec::i64buf_new()
     var hint_val = vec::i64buf_new()
     var last_read = vec::i64buf_new()
     var be_target = vec::i64buf_new()
@@ -149,6 +156,7 @@ pub fn allocate_func(m: &ir::IrModule, fid: i64) -> FuncAlloc:
         vec::i64buf_push(&mut start_pos, -1)
         vec::i64buf_push(&mut end_pos, -1)
         vec::i64buf_push(&mut is_entry_param, 0)
+        vec::i64buf_push(&mut is_any_entry_param, 0)
         vec::i64buf_push(&mut hint_val, -1)
         vec::i64buf_push(&mut last_read, -1)
         vec::i64buf_push(&mut be_target, -1)
@@ -160,6 +168,8 @@ pub fn allocate_func(m: &ir::IrModule, fid: i64) -> FuncAlloc:
     var blk_end = vec::i64buf_new()
     var call_positions = vec::i64buf_new()
     var call_blocks = vec::i64buf_new()
+    var ext_clob_pos = vec::i64buf_new()
+    var ext_clob_blks = vec::i64buf_new()
     var dom_info = kats_dom::compute_dom_and_loops(m, fid)
     var back_edges = vec::i64buf_new()
 
@@ -176,8 +186,10 @@ pub fn allocate_func(m: &ir::IrModule, fid: i64) -> FuncAlloc:
         while pi < bpc:
             let pv = ir::bparam_val(m, bps + pi)
             mark_def(pv, v0, vc, pos, &mut start_pos, &mut end_pos)
-            if bi == 0 and bpc > 4 and pv >= v0 and pv - v0 < vc:
-                vec::i64buf_set(&mut is_entry_param, (pv - v0) as u64, 1)
+            if bi == 0 and pv >= v0 and pv - v0 < vc:
+                vec::i64buf_set(&mut is_any_entry_param, (pv - v0) as u64, 1)
+                if bpc > 4:
+                    vec::i64buf_set(&mut is_entry_param, (pv - v0) as u64, 1)
             pi = pi + 1
         pos = pos + 1
 
@@ -208,6 +220,9 @@ pub fn allocate_func(m: &ir::IrModule, fid: i64) -> FuncAlloc:
                     ci = ci + 1
                 vec::i64buf_push(&mut call_positions, pos)
                 vec::i64buf_push(&mut call_blocks, bid)
+            if op == ir::op_memcpy() or op == ir::op_sdiv() or op == ir::op_srem() or op == ir::op_udiv() or op == ir::op_urem():
+                vec::i64buf_push(&mut ext_clob_pos, pos)
+                vec::i64buf_push(&mut ext_clob_blks, bid)
 
             // Coalescing hint: prefer reusing operand `a`'s register when `a` dies here
             if res >= v0 and res - v0 < vc and a >= v0 and a - v0 < vc:
@@ -397,7 +412,7 @@ pub fn allocate_func(m: &ir::IrModule, fid: i64) -> FuncAlloc:
     var gpr_owner = vec::i64buf_new()
     var gpr_pinned = vec::i64buf_new()
     var gi: i64 = 0
-    while gi < 9:
+    while gi < 12:
         vec::i64buf_push(&mut gpr_owner, -1)
         vec::i64buf_push(&mut gpr_pinned, 0)
         gi = gi + 1
@@ -453,7 +468,7 @@ pub fn allocate_func(m: &ir::IrModule, fid: i64) -> FuncAlloc:
 
         // Expire finished intervals (strictly before `st`)
         var r: i64 = 0
-        while r < 9:
+        while r < 12:
             let own = vec::i64buf_get(&gpr_owner, r as u64)
             if own >= 0 and vec::i64buf_get(&end_pos, own as u64) < st:
                 vec::i64buf_set(&mut gpr_owner, r as u64, -1)
@@ -472,8 +487,11 @@ pub fn allocate_func(m: &ir::IrModule, fid: i64) -> FuncAlloc:
             def_bid = -1
         let call_kind = has_call_in_interval(&call_positions, &call_blocks, &dom_info, def_bid, st, en)
         let is_ep = vec::i64buf_get(&is_entry_param, idx as u64) != 0
+        let is_ep_any = vec::i64buf_get(&is_any_entry_param, idx as u64) != 0
         let crosses = call_kind == 2 or is_ep
         let crosses_any = call_kind != 0 or is_ep
+        let ext_clob = has_call_in_interval(&ext_clob_pos, &ext_clob_blks, &dom_info, def_bid, st, en)
+        let can_use_arg_regs = (not crosses_any) and (not is_ep_any) and (ext_clob == 0)
 
         if ir::ty_is_float(vty):
             if not crosses_any:
@@ -535,7 +553,7 @@ pub fn allocate_func(m: &ir::IrModule, fid: i64) -> FuncAlloc:
             if hv_g >= 0:
                 let hr_g = vec::i64buf_get(&val_reg, hv_g as u64)
                 if hr_g >= 0 and hr_g < 100:
-                    let elig = (hr_g < 5) or (not crosses and (call_kind == 0 or hr_g >= 7))
+                    let elig = (hr_g < 5) or (hr_g < 9 and not crosses and (call_kind == 0 or hr_g >= 7)) or (hr_g >= 9 and can_use_arg_regs)
                     if elig:
                         let g_own = vec::i64buf_get(&gpr_owner, hr_g as u64)
                         let g_hv_en = vec::i64buf_get(&end_pos, hv_g as u64)
@@ -545,7 +563,7 @@ pub fn allocate_func(m: &ir::IrModule, fid: i64) -> FuncAlloc:
                         var g_ext_en = g_hv_en
                         if g_own_en > g_ext_en:
                             g_ext_en = g_own_en
-                        let g_ext_call_ok = (hr_g < 5) or (has_call_in_interval(&call_positions, &call_blocks, &dom_info, ir::val_def_bb(m, v0 + hv_g), st, g_ext_en) == 0)
+                        let g_ext_call_ok = (hr_g < 5) or ((has_call_in_interval(&call_positions, &call_blocks, &dom_info, ir::val_def_bb(m, v0 + hv_g), st, g_ext_en) == 0) and (hr_g < 9 or has_call_in_interval(&ext_clob_pos, &ext_clob_blks, &dom_info, ir::val_def_bb(m, v0 + hv_g), st, g_ext_en) == 0))
                         let g_be_direct = g_own == hv_g and vec::i64buf_get(&be_target, idx as u64) == hv_g and vec::i64buf_get(&be_safe, idx as u64) == 1 and g_ext_call_ok
                         let g_be_chain = g_own >= 0 and g_own != hv_g and vec::i64buf_get(&be_target, idx as u64) == hv_g and vec::i64buf_get(&be_safe, idx as u64) == 1 and vec::i64buf_get(&be_target, g_own as u64) == hv_g and vec::i64buf_get(&last_read, g_own as u64) == st and g_ext_call_ok
                         if g_own < 0 or (g_own == hv_g and g_hv_en == st) or g_be_direct or g_be_chain:
@@ -564,6 +582,13 @@ pub fn allocate_func(m: &ir::IrModule, fid: i64) -> FuncAlloc:
                             free_r = rk
                             break
                         rk = rk + 1
+            if free_r < 0 and can_use_arg_regs:
+                var rk: i64 = 9
+                while rk < 12:
+                    if vec::i64buf_get(&gpr_owner, rk as u64) < 0:
+                        free_r = rk
+                        break
+                    rk = rk + 1
             if free_r < 0:
                 var rk: i64 = 0
                 while rk < 5:
@@ -579,7 +604,9 @@ pub fn allocate_func(m: &ir::IrModule, fid: i64) -> FuncAlloc:
             else:
                 // Spill furthest-ending eligible GPR
                 var max_r: i64 = 5
-                if not crosses_any:
+                if can_use_arg_regs:
+                    max_r = 12
+                elif not crosses_any:
                     max_r = 9
                 var far_r: i64 = -1
                 var far_en = en
@@ -617,6 +644,9 @@ pub fn allocate_func(m: &ir::IrModule, fid: i64) -> FuncAlloc:
     vec::i64buf_free(&mut start_pos)
     vec::i64buf_free(&mut end_pos)
     vec::i64buf_free(&mut is_entry_param)
+    vec::i64buf_free(&mut is_any_entry_param)
+    vec::i64buf_free(&mut ext_clob_pos)
+    vec::i64buf_free(&mut ext_clob_blks)
     vec::i64buf_free(&mut hint_val)
     vec::i64buf_free(&mut last_read)
     vec::i64buf_free(&mut be_target)

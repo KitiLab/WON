@@ -2,6 +2,8 @@
 import std::collections::vec
 import compiler::wonc::codegen::kats::ir
 import compiler::wonc::codegen::kats::opt
+import compiler::wonc::codegen::kats::eval
+import compiler::wonc::codegen::kats::prove
 import compiler::wonc::codegen::kats::kats_dom
 
 // ============================================================
@@ -1934,7 +1936,7 @@ fn kats_hoist_readonly_slot_loads(m: &mut ir::IrModule, fid: i64, d: &kats_dom::
                                 has_write = true
                                 break
                             ii = ii + 1
-                    elif clh >= 0 and kats_dom::dominates(d, hdr, chk_b):
+                    elif clh >= 0 and kats_dom::dominates(d, b0 + hdr, b0 + chk_b):
                         has_write = true
                 chk_b = chk_b + 1
 
@@ -1988,7 +1990,7 @@ fn kats_hoist_readonly_slot_loads(m: &mut ir::IrModule, fid: i64, d: &kats_dom::
                                         ld_addr = pa
                                     let ld_ty = ir::inst_ty(&(*m), iid)
                                     let new_v = ir::add_val(&mut (*m), fid, ld_ty, ph_bid)
-                                    let _il = ir::append_existing_inst_to_block(&mut (*m), ph_bid, ir::op_mem_load(), new_v, ld_ty, ld_addr, 0, 0, 0)
+                                    let _il = ir::append_existing_inst_to_block(&mut (*m), ph_bid, ir::op_mem_load(), new_v, ld_ty, ld_addr, off_b, 0, 0)
                                     let new_vc_k = m.val_count - ir::fn_val_start(&(*m), fid)
                                     vec::i64buf_set(&mut (m.funcs), (fid * 12 + 11) as u64, new_vc_k)
                                     ir::erase_inst(&mut (*m), iid)
@@ -2066,7 +2068,8 @@ fn unwrap_trivial_val(m: &ir::IrModule, fid: i64, vid: i64) -> i64:
         if iid < 0:
             break
         let op = ir::inst_op(m, iid)
-        if op == ir::op_copy() or op == ir::op_zext() or op == ir::op_sext():
+        let uty = ir::inst_ty(m, iid)
+        if op == ir::op_copy() or op == ir::op_zext() or op == ir::op_sext() or (op == ir::op_trunc() and (uty == ir::ty_i64() or uty == ir::ty_u64() or uty == ir::ty_ptr())):
             cur = ir::inst_a(m, iid)
         else:
             break
@@ -2194,7 +2197,7 @@ fn kats_simd_vectorize_sum(m: &mut ir::IrModule, fid: i64, d: &kats_dom::KatsDom
                                                         if base_bb != hdr_bid and base_bb != body_bid:
                                                             var u_off = off_v
                                                             var o_iid = find_def_inst_in_fn(&(*m), fid, u_off)
-                                                            if o_iid >= 0 and (ir::inst_op(&(*m), o_iid) == ir::op_copy() or ir::inst_op(&(*m), o_iid) == ir::op_zext() or ir::inst_op(&(*m), o_iid) == ir::op_sext()):
+                                                            if o_iid >= 0 and (ir::inst_op(&(*m), o_iid) == ir::op_copy() or ir::inst_op(&(*m), o_iid) == ir::op_zext() or ir::inst_op(&(*m), o_iid) == ir::op_sext() or ir::inst_op(&(*m), o_iid) == ir::op_trunc()):
                                                                 u_off = ir::inst_a(&(*m), o_iid)
                                                                 o_iid = find_def_inst_in_fn(&(*m), fid, u_off)
                                                             var scale_ok = false
@@ -2206,13 +2209,13 @@ fn kats_simd_vectorize_sum(m: &mut ir::IrModule, fid: i64, d: &kats_dom::KatsDom
                                                                 let uoa_iid = find_def_inst_in_fn(&(*m), fid, uoa)
                                                                 if uoa_iid >= 0:
                                                                     let uoop = ir::inst_op(&(*m), uoa_iid)
-                                                                    if uoop == ir::op_copy() or uoop == ir::op_zext() or uoop == ir::op_sext():
+                                                                    if uoop == ir::op_copy() or uoop == ir::op_zext() or uoop == ir::op_sext() or uoop == ir::op_trunc():
                                                                         uoa = ir::inst_a(&(*m), uoa_iid)
                                                                 var uob = ob
                                                                 let uob_iid = find_def_inst_in_fn(&(*m), fid, uob)
                                                                 if uob_iid >= 0:
                                                                     let uoop2 = ir::inst_op(&(*m), uob_iid)
-                                                                    if uoop2 == ir::op_copy() or uoop2 == ir::op_zext() or uoop2 == ir::op_sext():
+                                                                    if uoop2 == ir::op_copy() or uoop2 == ir::op_zext() or uoop2 == ir::op_sext() or uoop2 == ir::op_trunc():
                                                                         uob = ir::inst_a(&(*m), uob_iid)
                                                                 var c_sc: i64 = 0
                                                                 if oop == ir::op_mul():
@@ -2354,9 +2357,13 @@ fn kats_simd_vectorize_sum(m: &mut ir::IrModule, fid: i64, d: &kats_dom::KatsDom
         hdr = hdr + 1
     return false
 
-pub fn optimize_module_kats(m: &mut ir::IrModule):
-    // Run baseline module inlining, TRE & constant folding first
+pub fn optimize_module_kats_with_proofs(m: &mut ir::IrModule) -> prove::ProofSummary:
+    // Fold pure constant-argument calls via the KATS comptime IR VM before inlining expands them
+    let _ct_pre = eval::fold_comptime_calls(&mut (*m))
+    // Run baseline module inlining, TRE & constant folding
     opt::optimize_module(&mut (*m))
+    // Second pass catches newly exposed constant calls after inlining/folding
+    let _ct_post = eval::fold_comptime_calls(&mut (*m))
 
     let fc0 = m.func_count
     var rfid: i64 = 0
@@ -2364,6 +2371,7 @@ pub fn optimize_module_kats(m: &mut ir::IrModule):
         let _rs = kats_rec_specialize(&mut (*m), rfid)
         rfid = rfid + 1
 
+    var psum = prove::summary_new()
     let fc = m.func_count
     var fid: i64 = 0
     while fid < fc:
@@ -2374,16 +2382,19 @@ pub fn optimize_module_kats(m: &mut ir::IrModule):
             var c2 = kats_gvn_bce(&mut (*m), fid, &d)
             var c3 = kats_licm_and_dead_loop(&mut (*m), fid, &d)
             var c4 = kats_dom_bce(&mut (*m), fid, &d)
+            var c4p = false
+            if round == 0:
+                c4p = prove::prove_func(&mut (*m), fid, &mut psum)
             var c5 = false
             if not c1 and not c3 and not c4:
                 c5 = kats_cfg_simplify(&mut (*m), fid, &d)
             var c5b = kats_local_slot_fwd(&mut (*m), fid, &d)
             var c6 = false
             if not c1 and not c3 and not c4 and not c5:
-                c6 = false
+                c6 = kats_hoist_readonly_slot_loads(&mut (*m), fid, &d)
             var c7 = kats_dce(&mut (*m), fid, &d)
             kats_dom::dom_free(&mut d)
-            if c1 or c2 or c3 or c4 or c5 or c5b or c6 or c7:
+            if c1 or c2 or c3 or c4 or c4p or c5 or c5b or c6 or c7:
                 let _cont = round
             else:
                 break
@@ -2394,3 +2405,7 @@ pub fn optimize_module_kats(m: &mut ir::IrModule):
         let _vok = kats_simd_vectorize_sum(&mut (*m), fid, &dv)
         kats_dom::dom_free(&mut dv)
         fid = fid + 1
+    return psum
+
+pub fn optimize_module_kats(m: &mut ir::IrModule):
+    let _ps = optimize_module_kats_with_proofs(&mut (*m))

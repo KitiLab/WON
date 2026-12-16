@@ -1,0 +1,38 @@
+// Golden test: Milestone 2 — KATS Comptime IR VM & Constant-Call Folding
+
+fn factorial(n: i64) -> i64:
+    if n <= 1:
+        return 1
+    return n * factorial(n - 1)
+
+fn gcd(a: i64, b: i64) -> i64:
+    var x = a
+    var y = b
+    while y != 0:
+        let t = x % y
+        x = y
+        y = t
+    return x
+
+fn sum_squares(n: i64) -> i64:
+    var acc: i64 = 0
+    var i: i64 = 1
+    while i <= n:
+        acc = acc + i * i
+        i = i + 1
+    return acc
+
+fn main() -> i32:
+    let f12 = factorial(12)
+    let g = gcd(1071, 462)
+    let sq = sum_squares(10)
+    // 479001600 + 21 + 385 = 479002006
+    if f12 != 479001600:
+        return 1
+    if g != 21:
+        return 2
+    if sq != 385:
+        return 3
+    if f12 + g + sq != 479002006:
+        return 4
+    return 0

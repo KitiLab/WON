@@ -18,6 +18,9 @@ import compiler::wonc::codegen::kats::lower
 import compiler::wonc::codegen::kats::x86_64_macos
 import compiler::wonc::codegen::kats::aarch64
 import compiler::wonc::codegen::kats::kats_opt
+import compiler::wonc::codegen::kats::eval
+import compiler::wonc::codegen::kats::prove
+import compiler::wonc::graph::graph
 import compiler::wonc::modules::loader
 import compiler::wonc::bindgen::bindgen
 import compiler::wonc::cache::cache
@@ -577,7 +580,7 @@ fn main() -> i32:
     var json_mode: bool = false
     var i_scan: i32 = 2
     while i_scan < argc:
-        if arg_eq(i_scan, "--format=json") or arg_eq(i_scan, "--json"):
+        if arg_eq(i_scan, "--format=json") or arg_eq(i_scan, "--json") or arg_eq(i_scan, "--diag-format=json"):
             json_mode = true
         i_scan = i_scan + 1
 
@@ -630,12 +633,15 @@ fn main() -> i32:
     let is_parse = arg_eq(1, "parse")
     let is_query = arg_eq(1, "query")
     let is_audit = arg_eq(1, "audit")
-    if !is_check and !is_build and !is_inspect and !is_parse and !is_query and !is_audit:
+    let is_eval = arg_eq(1, "eval")
+    let is_graph = arg_eq(1, "graph")
+    if !is_check and !is_build and !is_inspect and !is_parse and !is_query and !is_audit and !is_eval and !is_graph:
         println("wonc error: unknown subcommand")
         return 1
 
     var emit_c: bool = false
     var emit_asm_only: bool = false
+    var emit_proofs: bool = false
     var backend_mode: i32 = 0
     var allow_unverified_ownership: bool = false
     var strict_ownership: bool = false
@@ -659,6 +665,8 @@ fn main() -> i32:
             backend_mode = 1
         elif arg_eq(i, "--emit-asm"):
             emit_asm_only = true
+        elif arg_eq(i, "--emit-proofs"):
+            emit_proofs = true
             backend_mode = 1
         elif arg_eq(i, "--allow-unverified-ownership"):
             allow_unverified_ownership = true
@@ -666,7 +674,7 @@ fn main() -> i32:
             strict_ownership = true
         elif arg_eq(i, "--dump-tir"):
             dump_tir = true
-        elif arg_eq(i, "--format=json") or arg_eq(i, "--json"):
+        elif arg_eq(i, "--format=json") or arg_eq(i, "--json") or arg_eq(i, "--diag-format=json"):
             json_mode = true
         elif arg_eq(i, "--release"):
             opt_level = 1
@@ -1230,6 +1238,92 @@ fn main() -> i32:
         write_stdout_buf(&tb)
         vec::bytebuf_free(&mut tb)
 
+    if is_graph:
+        var lr = lower::lower_program(merged_src.ptr as *const u8, &(p.ar), prog_id)
+        if not lr.ok:
+            println("[ERROR] WON-GRAPH-001: lowering failed")
+            ir::module_free(&mut (lr.module))
+            vec::bytebuf_free(&mut (lr.err_msg))
+            tir::tir_free(&mut tp)
+            checker::semantic_free(&mut sem)
+            ast::arena_free(&mut (p.ar))
+            lexer::ts_free(&mut (p.ts))
+            diag::report_free(&mut rep)
+            vec::bytebuf_free(&mut merged_src)
+            return 1
+        let psum = kats_opt::optimize_module_kats_with_proofs(&mut (lr.module))
+        var gjson = graph::emit_semantic_graph_json(merged_src.ptr as *const u8, merged_src.len, &(lr.module), &psum)
+        write_stdout_buf(&gjson)
+        vec::bytebuf_free(&mut gjson)
+        ir::module_free(&mut (lr.module))
+        vec::bytebuf_free(&mut (lr.err_msg))
+        tir::tir_free(&mut tp)
+        checker::semantic_free(&mut sem)
+        ast::arena_free(&mut (p.ar))
+        lexer::ts_free(&mut (p.ts))
+        diag::report_free(&mut rep)
+        vec::bytebuf_free(&mut merged_src)
+        return 0
+
+    if is_eval:
+        var lr = lower::lower_program(merged_src.ptr as *const u8, &(p.ar), prog_id)
+        if not lr.ok:
+            println("[ERROR] WON-EVAL-001: lowering failed")
+            ir::module_free(&mut (lr.module))
+            vec::bytebuf_free(&mut (lr.err_msg))
+            tir::tir_free(&mut tp)
+            checker::semantic_free(&mut sem)
+            ast::arena_free(&mut (p.ar))
+            lexer::ts_free(&mut (p.ts))
+            diag::report_free(&mut rep)
+            vec::bytebuf_free(&mut merged_src)
+            return 1
+        kats_opt::optimize_module_kats(&mut (lr.module))
+        let er = eval::eval_main(&(lr.module), 2000000)
+        var ev_rc: i32 = 0
+        if er.ok:
+            if json_mode:
+                var jb = vec::bytebuf_new()
+                vec::bytebuf_push(&mut jb, 123 as u8)
+                jb_str(&mut jb, "\"command\":\"eval\",\"status\":\"ok\",\"value\":")
+                if er.value < 0:
+                    jb_str(&mut jb, "-")
+                    jb_u64(&mut jb, (0 - er.value) as u64)
+                else:
+                    jb_u64(&mut jb, er.value as u64)
+                jb_str(&mut jb, ",\"steps\":")
+                jb_u64(&mut jb, er.steps_used as u64)
+                vec::bytebuf_push(&mut jb, 125 as u8)
+                jb_str(&mut jb, "\n")
+                write_stdout_buf(&jb)
+                vec::bytebuf_free(&mut jb)
+            else:
+                println("wonc eval:", er.value, "(steps:", er.steps_used, ")")
+        else:
+            ev_rc = 1
+            if json_mode:
+                var jb = vec::bytebuf_new()
+                vec::bytebuf_push(&mut jb, 123 as u8)
+                jb_str(&mut jb, "\"command\":\"eval\",\"status\":\"error\",\"err_code\":")
+                jb_u64(&mut jb, er.err_code as u64)
+                jb_str(&mut jb, ",\"steps\":")
+                jb_u64(&mut jb, er.steps_used as u64)
+                vec::bytebuf_push(&mut jb, 125 as u8)
+                jb_str(&mut jb, "\n")
+                write_stdout_buf(&jb)
+                vec::bytebuf_free(&mut jb)
+            else:
+                println("[ERROR] WON-EVAL-002: eval aborted (code=", er.err_code, "steps=", er.steps_used, ")")
+        ir::module_free(&mut (lr.module))
+        vec::bytebuf_free(&mut (lr.err_msg))
+        tir::tir_free(&mut tp)
+        checker::semantic_free(&mut sem)
+        ast::arena_free(&mut (p.ar))
+        lexer::ts_free(&mut (p.ts))
+        diag::report_free(&mut rep)
+        vec::bytebuf_free(&mut merged_src)
+        return ev_rc
+
     if backend_mode == 1:
         var n_out_ptr: *const u8
         var n_out_len: u64 = 0
@@ -1280,7 +1374,32 @@ fn main() -> i32:
             diag::report_free(&mut rep)
             vec::bytebuf_free(&mut merged_src)
             return 1
-        kats_opt::optimize_module_kats(&mut (lr.module))
+        let psum = kats_opt::optimize_module_kats_with_proofs(&mut (lr.module))
+        if emit_proofs:
+            if json_mode:
+                var pb = vec::bytebuf_new()
+                vec::bytebuf_push(&mut pb, 123 as u8)
+                jb_str(&mut pb, "\"proofs\":")
+                vec::bytebuf_push(&mut pb, 123 as u8)
+                jb_str(&mut pb, "\"funcs_analyzed\":")
+                jb_u64(&mut pb, psum.funcs_analyzed as u64)
+                jb_str(&mut pb, ",\"checks_eliminated\":")
+                jb_u64(&mut pb, psum.checks_eliminated as u64)
+                jb_str(&mut pb, ",\"range_proven\":")
+                jb_u64(&mut pb, psum.range_proven as u64)
+                jb_str(&mut pb, ",\"non_null_proven\":")
+                jb_u64(&mut pb, psum.non_null_proven as u64)
+                jb_str(&mut pb, ",\"div_safe_proven\":")
+                jb_u64(&mut pb, psum.div_safe_proven as u64)
+                jb_str(&mut pb, ",\"non_escaping_slots\":")
+                jb_u64(&mut pb, psum.non_escaping_slots as u64)
+                vec::bytebuf_push(&mut pb, 125 as u8)
+                vec::bytebuf_push(&mut pb, 125 as u8)
+                jb_str(&mut pb, "\n")
+                write_stdout_buf(&pb)
+                vec::bytebuf_free(&mut pb)
+            else:
+                println("[KATS PROOFS] funcs=", psum.funcs_analyzed, "checks_eliminated=", psum.checks_eliminated, "range=", psum.range_proven, "non_null=", psum.non_null_proven, "div_safe=", psum.div_safe_proven, "non_escaping_slots=", psum.non_escaping_slots)
         let vr = verify::verify_module(&(lr.module))
         if not vr.ok:
             let ec_nv = "WON-NAT-003"

@@ -245,9 +245,9 @@ impl[K, V] HashMap[K, V]:
             self.rehash(ncap)
         let cap = self.cap
         let mask = cap - 1
-        let states = self.states
-        let keys = self.keys
-        let vals = self.vals
+        let states: *mut u8 = self.states
+        let keys: *mut unit = self.keys
+        let vals: *mut unit = self.vals
         var idx: u64 = 0
         unsafe:
             idx = won_hash_val[K](key) & mask
@@ -288,9 +288,9 @@ impl[K, V] HashMap[K, V]:
         if cap == 0 or self.len == 0:
             return None
         let mask = cap - 1
-        let states = self.states
-        let keys = self.keys
-        let vals = self.vals
+        let states: *mut u8 = self.states
+        let keys: *mut unit = self.keys
+        let vals: *mut unit = self.vals
         var idx: u64 = 0
         unsafe:
             idx = won_hash_val[K](key) & mask

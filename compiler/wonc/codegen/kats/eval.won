@@ -1,0 +1,528 @@
+import std::collections::vec
+import compiler::wonc::codegen::kats::ir
+
+// ============================================================
+// WON KATS Comptime SSA IR Virtual Machine (Milestone 2)
+//
+// Deterministic, gas-metered interpreter over flat KATS SSA IR.
+// Powers:
+//   1. Automatic compile-time folding of pure constant-argument
+//      function calls inside `kats_opt::optimize_module_kats`.
+//   2. Zero-linker in-memory execution via `wonc eval <file.won>`.
+// ============================================================
+
+pub struct EvalResult:
+    pub ok: bool
+    pub value: i64
+    pub var steps_used: i64
+    pub err_code: i64
+
+// err_code: 0=ok, 1=impure/unsupported_op, 2=gas_exceeded, 3=depth_exceeded, 4=div_by_zero, 5=no_main
+
+fn is_eval_int_ty(ty: i64) -> bool:
+    return ty == ir::ty_i64() or ty == ir::ty_u64() or ty == ir::ty_i32() or ty == ir::ty_u32() or ty == ir::ty_i16() or ty == ir::ty_u16() or ty == ir::ty_i8() or ty == ir::ty_u8() or ty == ir::ty_i1()
+
+fn mask_to_ty(v: i64, ty: i64) -> i64:
+    if ty == ir::ty_i1():
+        return v & 1
+    if ty == ir::ty_u8():
+        return v & 255
+    if ty == ir::ty_i8():
+        let b = v & 255
+        if b >= 128:
+            return b - 256
+        return b
+    if ty == ir::ty_u16():
+        return v & 65535
+    if ty == ir::ty_i16():
+        let w = v & 65535
+        if w >= 32768:
+            return w - 65536
+        return w
+    if ty == ir::ty_u32():
+        return ((v as u64) & 4294967295) as i64
+    if ty == ir::ty_i32():
+        let u = (v as u64) & 4294967295
+        if u >= 2147483648:
+            return (u as i64) - 4294967296
+        return u as i64
+    return v
+
+fn is_pure_op(op: i64) -> bool:
+    if op == 0:
+        return true
+    if op == ir::op_const_int() or op == ir::op_copy() or op == ir::op_slot_load() or op == ir::op_slot_store():
+        return true
+    if op == ir::op_add() or op == ir::op_sub() or op == ir::op_mul() or op == ir::op_sdiv() or op == ir::op_srem() or op == ir::op_udiv() or op == ir::op_urem() or op == ir::op_neg():
+        return true
+    if op == ir::op_bit_and() or op == ir::op_bit_or() or op == ir::op_bit_xor() or op == ir::op_shl() or op == ir::op_shr() or op == ir::op_ashr() or op == ir::op_log_not():
+        return true
+    if op == ir::op_icmp_eq() or op == ir::op_icmp_ne() or op == ir::op_icmp_slt() or op == ir::op_icmp_sle() or op == ir::op_icmp_sgt() or op == ir::op_icmp_sge() or op == ir::op_icmp_ult() or op == ir::op_icmp_ule() or op == ir::op_icmp_ugt() or op == ir::op_icmp_uge():
+        return true
+    if op == ir::op_zext() or op == ir::op_sext() or op == ir::op_trunc() or op == ir::op_call():
+        return true
+    return false
+
+pub fn compute_pure_funcs(m: &ir::IrModule) -> vec::I64Buf:
+    let fc = m.func_count
+    var pure = vec::i64buf_new()
+    var fid: i64 = 0
+    while fid < fc:
+        var ok: i64 = 1
+        let rty = ir::fn_ret_ty(m, fid)
+        if rty != ir::ty_void() and not is_eval_int_ty(rty):
+            ok = 0
+        let b0 = ir::fn_blk_start(m, fid)
+        let bc = ir::fn_blk_count(m, fid)
+        if bc <= 0:
+            ok = 0
+        if ok == 1:
+            let eb_ps = ir::blk_param_start(m, b0)
+            let eb_pc = ir::blk_param_count(m, b0)
+            var pi: i64 = 0
+            while pi < eb_pc:
+                if not is_eval_int_ty(ir::bparam_ty(m, eb_ps + pi)):
+                    ok = 0
+                    break
+                pi = pi + 1
+        if ok == 1:
+            var bi: i64 = 0
+            while bi < bc and ok == 1:
+                let bid = b0 + bi
+                let is0 = ir::blk_inst_start(m, bid)
+                let ic = ir::blk_inst_count(m, bid)
+                var ii: i64 = 0
+                while ii < ic:
+                    let op = ir::inst_op(m, is0 + ii)
+                    if not is_pure_op(op):
+                        ok = 0
+                        break
+                    ii = ii + 1
+                bi = bi + 1
+        vec::i64buf_push(&mut pure, ok)
+        fid = fid + 1
+
+    // Fixed-point propagation: a function calling an impure callee becomes impure
+    var changed = true
+    while changed:
+        changed = false
+        fid = 0
+        while fid < fc:
+            if vec::i64buf_get(&pure, fid as u64) == 1:
+                let b0 = ir::fn_blk_start(m, fid)
+                let bc = ir::fn_blk_count(m, fid)
+                var bi: i64 = 0
+                while bi < bc:
+                    let bid = b0 + bi
+                    let is0 = ir::blk_inst_start(m, bid)
+                    let ic = ir::blk_inst_count(m, bid)
+                    var ii: i64 = 0
+                    while ii < ic:
+                        let iid = is0 + ii
+                        if ir::inst_op(m, iid) == ir::op_call():
+                            let callee = ir::inst_a(m, iid)
+                            if callee < 0 or callee >= fc or vec::i64buf_get(&pure, callee as u64) == 0:
+                                vec::i64buf_set(&mut pure, fid as u64, 0)
+                                changed = true
+                                break
+                        ii = ii + 1
+                    if vec::i64buf_get(&pure, fid as u64) == 0:
+                        break
+                    bi = bi + 1
+            fid = fid + 1
+    return pure
+
+fn eval_frame(m: &ir::IrModule, fid: i64, args: &vec::I64Buf, arg_off: u64, arg_cnt: i64, steps_left: &mut i64, depth: i64, max_depth: i64) -> EvalResult:
+    if depth > max_depth:
+        return EvalResult { ok: false, value: 0, steps_used: 0, err_code: 3 }
+    let v0 = ir::fn_val_start(m, fid)
+    let vc = ir::fn_val_count(m, fid)
+    let b0 = ir::fn_blk_start(m, fid)
+    let bc = ir::fn_blk_count(m, fid)
+    let s0 = ir::fn_slot_start(m, fid)
+    let sc = ir::fn_slot_count(m, fid)
+    if bc <= 0:
+        return EvalResult { ok: false, value: 0, steps_used: 0, err_code: 1 }
+
+    var vals = vec::i64buf_new()
+    var vi: i64 = 0
+    while vi < vc:
+        vec::i64buf_push(&mut vals, 0)
+        vi = vi + 1
+    var slots = vec::i64buf_new()
+    var si: i64 = 0
+    while si < sc:
+        vec::i64buf_push(&mut slots, 0)
+        si = si + 1
+    var tmp_edge = vec::i64buf_new()
+
+    // Bind entry block parameters
+    let eb_ps = ir::blk_param_start(m, b0)
+    let eb_pc = ir::blk_param_count(m, b0)
+    var pi: i64 = 0
+    while pi < eb_pc and pi < arg_cnt:
+        let pv = ir::bparam_val(m, eb_ps + pi)
+        if pv >= v0 and pv - v0 < vc:
+            let av = vec::i64buf_get(args, arg_off + (pi as u64))
+            vec::i64buf_set(&mut vals, (pv - v0) as u64, mask_to_ty(av, ir::val_ty(m, pv)))
+        pi = pi + 1
+
+    var cur_bid = b0
+    var res_ok = false
+    var res_val: i64 = 0
+    var res_err: i64 = 1
+
+    while true:
+        if *steps_left <= 0:
+            res_err = 2
+            break
+        let is0 = ir::blk_inst_start(m, cur_bid)
+        let ic = ir::blk_inst_count(m, cur_bid)
+        var ii: i64 = 0
+        var aborted = false
+        while ii < ic:
+            if *steps_left <= 0:
+                res_err = 2
+                aborted = true
+                break
+            *steps_left = *steps_left - 1
+            let iid = is0 + ii
+            let op = ir::inst_op(m, iid)
+            let rv = ir::inst_res(m, iid)
+            let ty = ir::inst_ty(m, iid)
+            let a = ir::inst_a(m, iid)
+            let b = ir::inst_b(m, iid)
+            if op == 0:
+                let _nop = 0
+            elif op == ir::op_const_int():
+                if rv >= v0 and rv - v0 < vc:
+                    vec::i64buf_set(&mut vals, (rv - v0) as u64, mask_to_ty(a, ty))
+            elif op == ir::op_copy():
+                if rv >= v0 and rv - v0 < vc and a >= v0 and a - v0 < vc:
+                    let cpy_v = vec::i64buf_get(&vals, (a - v0) as u64)
+                    vec::i64buf_set(&mut vals, (rv - v0) as u64, cpy_v)
+            elif op == ir::op_slot_load():
+                let sl = a - s0
+                if sl >= 0 and sl < sc and rv >= v0 and rv - v0 < vc:
+                    vec::i64buf_set(&mut vals, (rv - v0) as u64, vec::i64buf_get(&slots, sl as u64))
+            elif op == ir::op_slot_store():
+                let sl = a - s0
+                if sl >= 0 and sl < sc and b >= v0 and b - v0 < vc:
+                    vec::i64buf_set(&mut slots, sl as u64, vec::i64buf_get(&vals, (b - v0) as u64))
+            elif op == ir::op_call():
+                let callee = a
+                let ex_st = ir::inst_extra_start(m, iid)
+                let ex_cnt = ir::inst_extra_count(m, iid)
+                var cargs = vec::i64buf_new()
+                var ci: i64 = 0
+                while ci < ex_cnt:
+                    let cav = ir::call_arg_val(m, ex_st + ci)
+                    var cv: i64 = 0
+                    if cav >= v0 and cav - v0 < vc:
+                        cv = vec::i64buf_get(&vals, (cav - v0) as u64)
+                    vec::i64buf_push(&mut cargs, cv)
+                    ci = ci + 1
+                let sub = eval_frame(m, callee, &cargs, 0, ex_cnt, &mut (*steps_left), depth + 1, max_depth)
+                vec::i64buf_free(&mut cargs)
+                if not sub.ok:
+                    res_err = sub.err_code
+                    aborted = true
+                    break
+                if rv >= v0 and rv - v0 < vc:
+                    vec::i64buf_set(&mut vals, (rv - v0) as u64, mask_to_ty(sub.value, ty))
+            else:
+                var va: i64 = 0
+                var vb: i64 = 0
+                if a >= v0 and a - v0 < vc:
+                    va = vec::i64buf_get(&vals, (a - v0) as u64)
+                if b >= v0 and b - v0 < vc:
+                    vb = vec::i64buf_get(&vals, (b - v0) as u64)
+                var out_v: i64 = 0
+                if op == ir::op_add():
+                    out_v = ((va as u64) + (vb as u64)) as i64
+                elif op == ir::op_sub():
+                    out_v = ((va as u64) - (vb as u64)) as i64
+                elif op == ir::op_mul():
+                    out_v = ((va as u64) * (vb as u64)) as i64
+                elif op == ir::op_sdiv():
+                    if vb == 0:
+                        res_err = 4
+                        aborted = true
+                        break
+                    out_v = va / vb
+                elif op == ir::op_srem():
+                    if vb == 0:
+                        res_err = 4
+                        aborted = true
+                        break
+                    out_v = va % vb
+                elif op == ir::op_udiv():
+                    if vb == 0:
+                        res_err = 4
+                        aborted = true
+                        break
+                    out_v = ((va as u64) / (vb as u64)) as i64
+                elif op == ir::op_urem():
+                    if vb == 0:
+                        res_err = 4
+                        aborted = true
+                        break
+                    out_v = ((va as u64) % (vb as u64)) as i64
+                elif op == ir::op_neg():
+                    out_v = (0 - (va as u64)) as i64
+                elif op == ir::op_bit_and():
+                    out_v = va & vb
+                elif op == ir::op_bit_or():
+                    out_v = va | vb
+                elif op == ir::op_bit_xor():
+                    out_v = va ^ vb
+                elif op == ir::op_shl():
+                    out_v = ((va as u64) << ((vb as u64) & 63)) as i64
+                elif op == ir::op_shr():
+                    out_v = ((va as u64) >> ((vb as u64) & 63)) as i64
+                elif op == ir::op_ashr():
+                    out_v = va >> ((vb as u64) & 63)
+                elif op == ir::op_log_not():
+                    if va == 0:
+                        out_v = 1
+                    else:
+                        out_v = 0
+                elif op == ir::op_icmp_eq():
+                    if va == vb:
+                        out_v = 1
+                elif op == ir::op_icmp_ne():
+                    if va != vb:
+                        out_v = 1
+                elif op == ir::op_icmp_slt():
+                    if va < vb:
+                        out_v = 1
+                elif op == ir::op_icmp_sle():
+                    if va <= vb:
+                        out_v = 1
+                elif op == ir::op_icmp_sgt():
+                    if va > vb:
+                        out_v = 1
+                elif op == ir::op_icmp_sge():
+                    if va >= vb:
+                        out_v = 1
+                elif op == ir::op_icmp_ult():
+                    if (va as u64) < (vb as u64):
+                        out_v = 1
+                elif op == ir::op_icmp_ule():
+                    if (va as u64) <= (vb as u64):
+                        out_v = 1
+                elif op == ir::op_icmp_ugt():
+                    if (va as u64) > (vb as u64):
+                        out_v = 1
+                elif op == ir::op_icmp_uge():
+                    if (va as u64) >= (vb as u64):
+                        out_v = 1
+                elif op == ir::op_zext():
+                    let sty = ir::val_ty(m, a)
+                    if sty == ir::ty_i1():
+                        out_v = va & 1
+                    elif sty == ir::ty_u8() or sty == ir::ty_i8():
+                        out_v = va & 255
+                    elif sty == ir::ty_u16() or sty == ir::ty_i16():
+                        out_v = va & 65535
+                    elif sty == ir::ty_u32() or sty == ir::ty_i32():
+                        out_v = ((va as u64) & 4294967295) as i64
+                    else:
+                        out_v = va
+                elif op == ir::op_sext():
+                    out_v = mask_to_ty(va, ir::val_ty(m, a))
+                elif op == ir::op_trunc():
+                    out_v = mask_to_ty(va, ty)
+                else:
+                    res_err = 1
+                    aborted = true
+                    break
+                if rv >= v0 and rv - v0 < vc:
+                    vec::i64buf_set(&mut vals, (rv - v0) as u64, mask_to_ty(out_v, ty))
+            ii = ii + 1
+
+        if aborted:
+            break
+
+        // Terminator
+        *steps_left = *steps_left - 1
+        let tk = ir::blk_term_kind(m, cur_bid)
+        if tk == ir::term_ret():
+            let ret_v = ir::blk_term_a(m, cur_bid)
+            if ret_v >= v0 and ret_v - v0 < vc:
+                res_val = vec::i64buf_get(&vals, (ret_v - v0) as u64)
+            else:
+                res_val = 0
+            res_ok = true
+            res_err = 0
+            break
+        elif tk == ir::term_jmp():
+            let dst = ir::blk_term_a(m, cur_bid)
+            let ast = ir::blk_term_b(m, cur_bid)
+            let ac = ir::blk_term_c(m, cur_bid)
+            let dst_ps = ir::blk_param_start(m, dst)
+            tmp_edge.len = 0
+            var ei: i64 = 0
+            while ei < ac:
+                let eav = ir::edge_arg_val(m, ast + ei)
+                var ev: i64 = 0
+                if eav >= v0 and eav - v0 < vc:
+                    ev = vec::i64buf_get(&vals, (eav - v0) as u64)
+                vec::i64buf_push(&mut tmp_edge, ev)
+                ei = ei + 1
+            ei = 0
+            while ei < ac:
+                let dpv = ir::bparam_val(m, dst_ps + ei)
+                if dpv >= v0 and dpv - v0 < vc:
+                    vec::i64buf_set(&mut vals, (dpv - v0) as u64, vec::i64buf_get(&tmp_edge, ei as u64))
+                ei = ei + 1
+            cur_bid = dst
+        elif tk == ir::term_br():
+            let cv = ir::blk_term_a(m, cur_bid)
+            let tbb = ir::blk_term_b(m, cur_bid)
+            let ebb = ir::blk_term_c(m, cur_bid)
+            let bxi = ir::blk_term_d(m, cur_bid)
+            var cond_val: i64 = 0
+            if cv >= v0 and cv - v0 < vc:
+                cond_val = vec::i64buf_get(&vals, (cv - v0) as u64)
+            var dst = ebb
+            var ast = ir::br_else_arg_start(m, bxi)
+            var ac = ir::br_else_arg_count(m, bxi)
+            if cond_val != 0:
+                dst = tbb
+                ast = ir::br_then_arg_start(m, bxi)
+                ac = ir::br_then_arg_count(m, bxi)
+            let dst_ps = ir::blk_param_start(m, dst)
+            tmp_edge.len = 0
+            var ei: i64 = 0
+            while ei < ac:
+                let eav = ir::edge_arg_val(m, ast + ei)
+                var ev: i64 = 0
+                if eav >= v0 and eav - v0 < vc:
+                    ev = vec::i64buf_get(&vals, (eav - v0) as u64)
+                vec::i64buf_push(&mut tmp_edge, ev)
+                ei = ei + 1
+            ei = 0
+            while ei < ac:
+                let dpv = ir::bparam_val(m, dst_ps + ei)
+                if dpv >= v0 and dpv - v0 < vc:
+                    vec::i64buf_set(&mut vals, (dpv - v0) as u64, vec::i64buf_get(&tmp_edge, ei as u64))
+                ei = ei + 1
+            cur_bid = dst
+        else:
+            res_err = 1
+            break
+
+    vec::i64buf_free(&mut vals)
+    vec::i64buf_free(&mut slots)
+    vec::i64buf_free(&mut tmp_edge)
+    return EvalResult { ok: res_ok, value: res_val, steps_used: 0, err_code: res_err }
+
+pub fn eval_main(m: &ir::IrModule, budget: i64) -> EvalResult:
+    let fc = m.func_count
+    var main_fid: i64 = -1
+    var fid: i64 = 0
+    while fid < fc:
+        if ir::fn_is_main(m, fid) != 0:
+            main_fid = fid
+            break
+        fid = fid + 1
+    if main_fid < 0:
+        return EvalResult { ok: false, value: 0, steps_used: 0, err_code: 5 }
+    var pure = compute_pure_funcs(m)
+    let is_p = vec::i64buf_get(&pure, main_fid as u64)
+    vec::i64buf_free(&mut pure)
+    if is_p == 0:
+        return EvalResult { ok: false, value: 0, steps_used: 0, err_code: 1 }
+    var empty_args = vec::i64buf_new()
+    var steps_left = budget
+    var r = eval_frame(m, main_fid, &empty_args, 0, 0, &mut steps_left, 0, 64)
+    vec::i64buf_free(&mut empty_args)
+    r.steps_used = budget - steps_left
+    return r
+
+// ============================================================
+// Compile-Time Constant-Call Folding Pass
+// Replaces pure op_call(const_args...) with op_const_int(result)
+// ============================================================
+pub fn fold_comptime_calls(m: &mut ir::IrModule) -> i64:
+    var pure = compute_pure_funcs(&(*m))
+    let fc = m.func_count
+    var total_folded: i64 = 0
+
+    var fid: i64 = 0
+    while fid < fc:
+        let v0 = ir::fn_val_start(&(*m), fid)
+        let vc = ir::fn_val_count(&(*m), fid)
+        let b0 = ir::fn_blk_start(&(*m), fid)
+        let bc = ir::fn_blk_count(&(*m), fid)
+        if vc > 0 and bc > 0:
+            // Collect known constant values in this function
+            var is_const = vec::i64buf_new()
+            var const_val = vec::i64buf_new()
+            var vi: i64 = 0
+            while vi < vc:
+                vec::i64buf_push(&mut is_const, 0)
+                vec::i64buf_push(&mut const_val, 0)
+                vi = vi + 1
+            var bi: i64 = 0
+            while bi < bc:
+                let bid = b0 + bi
+                let is0 = ir::blk_inst_start(&(*m), bid)
+                let ic = ir::blk_inst_count(&(*m), bid)
+                var ii: i64 = 0
+                while ii < ic:
+                    let iid = is0 + ii
+                    if ir::inst_op(&(*m), iid) == ir::op_const_int():
+                        let rv = ir::inst_res(&(*m), iid)
+                        if rv >= v0 and rv - v0 < vc:
+                            vec::i64buf_set(&mut is_const, (rv - v0) as u64, 1)
+                            vec::i64buf_set(&mut const_val, (rv - v0) as u64, ir::inst_a(&(*m), iid))
+                    ii = ii + 1
+                bi = bi + 1
+
+            // Fold pure calls whose arguments are all compile-time constants
+            bi = 0
+            while bi < bc:
+                let bid = b0 + bi
+                let is0 = ir::blk_inst_start(&(*m), bid)
+                let ic = ir::blk_inst_count(&(*m), bid)
+                var ii: i64 = 0
+                while ii < ic:
+                    let iid = is0 + ii
+                    if ir::inst_op(&(*m), iid) == ir::op_call():
+                        let callee = ir::inst_a(&(*m), iid)
+                        let rv = ir::inst_res(&(*m), iid)
+                        let rty = ir::inst_ty(&(*m), iid)
+                        if callee >= 0 and callee < fc and callee != fid and rv >= v0 and rv - v0 < vc and is_eval_int_ty(rty) and vec::i64buf_get(&pure, callee as u64) == 1:
+                            let ex_st = ir::inst_extra_start(&(*m), iid)
+                            let ex_cnt = ir::inst_extra_count(&(*m), iid)
+                            var all_const = true
+                            var cargs = vec::i64buf_new()
+                            var ci: i64 = 0
+                            while ci < ex_cnt:
+                                let cav = ir::call_arg_val(&(*m), ex_st + ci)
+                                if cav >= v0 and cav - v0 < vc and vec::i64buf_get(&is_const, (cav - v0) as u64) == 1:
+                                    vec::i64buf_push(&mut cargs, vec::i64buf_get(&const_val, (cav - v0) as u64))
+                                else:
+                                    all_const = false
+                                    break
+                                ci = ci + 1
+                            if all_const:
+                                var steps_left: i64 = 16000
+                                let er = eval_frame(&(*m), callee, &cargs, 0, ex_cnt, &mut steps_left, 0, 48)
+                                if er.ok:
+                                    ir::set_inst(&mut (*m), iid, ir::op_const_int(), rv, rty, er.value, 0)
+                                    vec::i64buf_set(&mut is_const, (rv - v0) as u64, 1)
+                                    vec::i64buf_set(&mut const_val, (rv - v0) as u64, er.value)
+                                    total_folded = total_folded + 1
+                            vec::i64buf_free(&mut cargs)
+                    ii = ii + 1
+                bi = bi + 1
+
+            vec::i64buf_free(&mut is_const)
+            vec::i64buf_free(&mut const_val)
+        fid = fid + 1
+
+    vec::i64buf_free(&mut pure)
+    return total_folded
