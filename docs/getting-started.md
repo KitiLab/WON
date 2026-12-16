@@ -1,10 +1,10 @@
 # Getting Started with WON
 
-This tutorial walks through installing WON, writing your first program, structuring a multi-file project with `won.toml`, running tests, and using ownership checks.
+This tutorial walks through installing WON, writing your first program, compiling with both the default C11 backend and the self-hosted native `x86_64` backend, structuring a multi-file project with `won.toml`, running tests, and using compile-time ownership checks.
 
 ## Prerequisites
 
-WON compiles through C11 and requires only a standard C11 compiler (`clang` or `gcc`). No Go or Python runtime is needed.
+WON requires only a standard C11 compiler (`clang` or `gcc`) for bootstrapping and the default C11 backend. No Go, Python runtime, or LLVM SDK is needed.
 
 ## 1. Install the Toolchain
 
@@ -55,14 +55,27 @@ fn main() -> i32:
     return 0
 ```
 
-Compile and run with the default C11 backend:
+Compile and run with the **default C11 backend** (`--release` for maximum `-O3` runtime speed and ~14.5 KB stripped binaries):
 
 ```bash
 wonc build --release -o /tmp/hello hello.won
 /tmp/hello
 ```
 
-Expected output:
+Or compile directly with the **self-hosted Native `x86_64` backend** (`--backend=native` — zero C/LLVM codegen, ~5× faster compile times, works from any working directory on Linux & macOS `x86_64`):
+
+```bash
+wonc build --backend=native -o /tmp/hello_nat hello.won
+/tmp/hello_nat
+```
+
+To inspect the emitted `x86_64` assembly, add `--emit-asm`:
+
+```bash
+wonc build --backend=native --emit-asm -o /tmp/hello_nat hello.won
+```
+
+Expected output from both backends:
 
 ```text
 Hello from WON 3.3.0! area=42
@@ -114,6 +127,7 @@ won check --format=json src/main.won
 ## 5. Next Steps
 
 - Read the [Language Specification](language-spec/README.md) for grammar, types, ownership, and concurrency rules.
-- Browse the [Standard Library Reference](stdlib.md) for `Vec`, `HashMap`, `Arena`, `Scope`, `Mutex`, and SIMD `tensor`.
+- Explore the [Native `x86_64` Backend](native-backend.md) for SSA IR passes, register allocation, and native self-hosting.
+- Browse the [Standard Library Reference](stdlib.md) for `Vec`, `HashMap`, `Arena`, `Scope`, `Mutex`, SIMD `tensor`, and portable GPU compute.
 - See [Embedded Python & Interop](embedded-python.md) to call CPython in-process with `PyMemoryView`.
 - Check the [CLI & Toolchain Guide](toolchain/CLI-AND-TOOLCHAIN.md) for `won query`, `won fix`, and `won lsp`.

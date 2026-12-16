@@ -95,7 +95,7 @@ nav:
       - Memory Model: memory-model.md
       - Security Model: security-model.md
       - Bootstrap Convergence: self-hosting/BOOTSTRAP-CONVERGENCE.md
-      - Benchmarks (v3.1): benchmarks-latest.md
+      - Benchmarks (v3.3): benchmarks-latest.md
       - Benchmark Methodology: benchmarking.md
       - Roadmap: roadmap.md
       - Architecture Decisions:

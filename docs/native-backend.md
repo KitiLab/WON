@@ -6,14 +6,14 @@ It does **not** use LLVM, Clang, GCC, or QBE to generate code. It emits `x86_64`
 
 Priorities, in strict order:
 1. **Correct output**: Verified against `--backend=c11` on every test, including exact fixed-width integer wrapping (`u8`, `i8`, `u16`, `i16`, `u32`, `i32`, `u64`, `i64`). Unsupported constructs fail fast with `WON-NAT-001`, never wrong code.
-2. **Fast builds**: Flat arena IR, single-pass lowering, linear-scan register allocation, and cached runtime object (`~5×` faster builds than C11).
-3. **Fast programs**: 12 individually verified optimization passes taking runtime within `1.14×` of GCC `-O2`.
+2. **Fast builds**: Flat arena IR, single-pass lowering, linear-scan register allocation, and cached runtime object (`~5×` faster builds than C11 — `27.3 ms` vs. `137.3 ms` on the v3.3.0 benchmark suite).
+3. **Fast programs**: 12 individually verified optimization passes taking `bench_suite.won` runtime within `1.14×` of GCC `-O2` and matching C11 `-O3` on tight hash loops (`fnv1a_5m`: `5.117 ms` vs. `5.118 ms`).
 
 ---
 
 ## Pipeline Overview
 
-```
+```text
 Checked AST + TypeContext + MonoTable + DropPlan
                     |
                     v
@@ -41,7 +41,7 @@ Checked AST + TypeContext + MonoTable + DropPlan
 |---|---|
 | `compiler/wonc/codegen/native/ir.won` | Flat-arena typed SSA IR with block parameters (`IrModule`, `IrFunc`, `IrBlock`, `IrInst`). |
 | `compiler/wonc/codegen/native/lower.won` | Lowers checked AST + `MonoTable` + `DropPlan` to SSA IR, including direct `won_rt_*` intrinsics, fixed-width wrapping `op_trunc`, and conditional drop flags. |
-| `compiler/wonc/codegen/native/opt.won` | SSA optimization passes: scalar slot canonicalization, register-pressure-aware Pruned SSA `mem2reg`, constant folding & DCE (including `trunc`/`zext`/`sext`), algebraic strength reduction, small-function inlining, and direct self-tail-call elimination. |
+| `compiler/wonc/codegen/native/opt.won` | SSA optimization passes: scalar slot canonicalization, register-pressure-aware Pruned SSA `mem2reg`, constant folding & DCE (including `trunc`/`zext`/`sext`), algebraic strength reduction, small-function inlining, and direct + associative-`+` self-tail-recursion elimination. |
 | `compiler/wonc/codegen/native/verify.won` | Linear-time IR verifier enforcing block completeness, edge-argument arity/types, strict type soundness, and stack-slot bounds before code emission. |
 | `compiler/wonc/codegen/native/regalloc.won` | Linear-scan register allocator over 9 allocatable GPRs (`%rbx`, `%r12–%r15`, `%r8–%r11`) and 8 XMMs (`%xmm8–%xmm15`), with backward-edge live-interval handling, zero-frame leaf parameter allocation, and loop back-edge induction coalescing. |
 | `compiler/wonc/codegen/native/x86_64_macos.won` | System V AMD64 instruction selector and assembly emitter for both macOS Mach-O (`_`-prefixed symbols, `__TEXT`/`__DATA` sections) and Linux ELF. |
@@ -111,6 +111,8 @@ Each optimization pass was benchmarked individually on `bench_suite.won` (`fib36
 | **Pass 11** | Frameless `push`/`pop` callee-saved prologues, `xorl`/`movl` consts, `term_ret` imm32 folding, inline TRE loop branch | `20.8ms` | `110.6ms` (`40` / `19` / `4` / `46`) | `13.54s` | `7.23s` |
 | **Pass 12** | Direct `imm32` call-arg folding, reg-to-reg `trunc`/`zext`/`sext`, `op_slot_addr` mem folding, loop induction coalescing, `.p2align 4` loop headers | **`22.2ms`** | **`107.1ms`** (`34` / `20` / `4` / `46`) | **`15.01s`** | **`7.65s`** |
 | **C11 (`-O2`) Reference** | `wonc --backend=c11` + `cc -O2` | `101.2ms` | `93.8ms` (`18` / `19` / `2` / `51`) | — | `39.77s` |
+
+For side-by-side multi-language measurements comparing `--backend=native` and `--backend=c11 --release` against C11, C++17, Rust, and Python 3, see [Benchmarks (v3.3)](benchmarks-latest.md) and [Compiler Architecture](compiler-architecture.md).
 
 ---
 

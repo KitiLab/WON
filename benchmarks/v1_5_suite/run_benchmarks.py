@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""WON v3.1.0 multi-language fair benchmark suite (WON, C, C++, Rust, Zig, Go, Python)."""
+"""WON v3.3.0 multi-language fair benchmark suite (WON C11, WON Native x86_64, C, C++, Rust, Zig, Go, Python)."""
 
 from __future__ import annotations
 
@@ -100,10 +100,10 @@ def bench_language(
 
 def render_markdown(meta: dict, rows: list[dict]) -> str:
     lines = [
-        "# WON v3.1.0 Fair Benchmark Report",
+        "# WON v3.3.0 Fair Benchmark Report",
         "",
         f"> **Host**: `{meta['system']} {meta['machine']}` | **Trials**: `{meta['trials']}` (median) | **Generated**: `{meta['timestamp']}`",
-        "> **Fairness rules**: Equal optimization & symbol-stripping flags across all compiled languages (`-O3` + dead-strip/strip for WON/C/C++, `-C opt-level=3 -C strip=symbols` for Rust, `-OReleaseFast -fstrip` for Zig, `-ldflags=\"-s -w\"` for Go). Pure-WON `Vec[i64]` and `HashMap[i64, i64]` loops (no C-intrinsic shortcuts).",
+        "> **Fairness rules**: Equal optimization & symbol-stripping flags across C-toolchain compiled languages (`-O3` + dead-strip/strip for WON C11, C11, C++17; `-C opt-level=3 -C strip=symbols` for Rust; `-OReleaseFast -fstrip` for Zig; `-ldflags=\"-s -w\"` for Go). **WON (Native x86_64)** uses the zero-C-codegen `--backend=native` SSA IR + 12-pass optimizer directly. Pure-WON `Vec[i64]` and `HashMap[i64, i64]` loops (no C-intrinsic shortcuts).",
         "",
         "| Language | Status | `fib_30` (ms) | `fnv1a_5m` (ms) | `array_sum_2m` (ms) | `hashmap_100k` (ms) | Startup (ms) | Compile (ms) | Binary (B) |",
         "|---|---|---:|---:|---:|---:|---:|---:|---:|",
@@ -124,7 +124,7 @@ def render_markdown(meta: dict, rows: list[dict]) -> str:
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="Run WON v2.6 7-language fair benchmark suite")
+    ap = argparse.ArgumentParser(description="Run WON v3.3.0 multi-language fair benchmark suite")
     ap.add_argument("--wonc", required=True, help="Path to wonc compiler binary")
     ap.add_argument("--trials", type=int, default=15, help="Number of measured trials per language")
     ap.add_argument("--quick", action="store_true", help="Quick CI mode (3 trials, skips slow Python 5M loop)")
@@ -135,9 +135,10 @@ def main() -> int:
     wonc_bin = Path(args.wonc).resolve()
     rows: list[dict] = []
     is_macos = platform.system() == "Darwin"
+    is_x86_64 = platform.machine().lower() in ("x86_64", "amd64")
     c_strip_flags = ["-Wl,-dead_strip"] if is_macos else ["-ffunction-sections", "-fdata-sections", "-Wl,--gc-sections", "-s"]
 
-    with tempfile.TemporaryDirectory(prefix="won_v26_bench_") as td:
+    with tempfile.TemporaryDirectory(prefix="won_v33_bench_") as td:
         tdir = Path(td)
 
         # Tiny startup probe sources
@@ -154,12 +155,12 @@ def main() -> int:
         go_hi = tdir / "hi.go"
         go_hi.write_text("package main\nfunc main(){}\n", encoding="utf-8")
 
-        # 1. WON
-        won_bin = tdir / "bench_won"
-        won_hi_bin = tdir / "hi_won"
+        # 1a. WON (C11 --release)
+        won_bin = tdir / "bench_won_c11"
+        won_hi_bin = tdir / "hi_won_c11"
         subprocess.run([str(wonc_bin), "build", "--release", "-o", str(won_hi_bin), str(won_hi)], cwd=str(REPO_ROOT), check=True, capture_output=True)
         rows.append(bench_language(
-            "WON",
+            "WON (C11 --release)",
             [str(wonc_bin), "build", "--release", "-o", str(won_bin), str(SRC_DIR / "bench.won")],
             [str(won_bin)],
             [str(won_hi_bin)],
@@ -167,6 +168,24 @@ def main() -> int:
             REPO_ROOT,
             trials,
         ))
+
+        # 1b. WON (Native x86_64)
+        if is_x86_64:
+            won_nat_bin = tdir / "bench_won_native"
+            won_nat_hi_bin = tdir / "hi_won_native"
+            # Warm cached won_rt_native.o via startup probe build
+            subprocess.run([str(wonc_bin), "build", "--backend=native", "-o", str(won_nat_hi_bin), str(won_hi)], cwd=str(REPO_ROOT), check=True, capture_output=True)
+            rows.append(bench_language(
+                "WON (Native x86_64)",
+                [str(wonc_bin), "build", "--backend=native", "-o", str(won_nat_bin), str(SRC_DIR / "bench.won")],
+                [str(won_nat_bin)],
+                [str(won_nat_hi_bin)],
+                won_nat_bin,
+                REPO_ROOT,
+                trials,
+            ))
+        else:
+            rows.append({"language": "WON (Native x86_64)", "status": "UNSUPPORTED_ARCH"})
 
         # 2. C (C11)
         cc = shutil.which("cc") or shutil.which("gcc") or shutil.which("clang")
@@ -277,7 +296,7 @@ def main() -> int:
 
     # Verify all measured FNV checksums match WON
     measured = [r for r in rows if r["status"] == "MEASURED"]
-    assert measured and measured[0]["language"] == "WON", f"WON benchmark failed: {rows[0]}"
+    assert measured and measured[0]["language"].startswith("WON"), f"WON benchmark failed: {rows[0]}"
     ref_fnv = measured[0]["fnv_checksum"]
     for r in measured:
         assert r["fnv_checksum"] == ref_fnv, f"FNV mismatch for {r['language']}: {r['fnv_checksum']} != {ref_fnv}"

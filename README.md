@@ -8,7 +8,7 @@
 
 [![Version](https://img.shields.io/badge/version-v3.3.0-51B57F?style=for-the-badge)](VERSION)
 [![Edition](https://img.shields.io/badge/edition-2026-0A0F0D?style=for-the-badge)](docs/phase-5/v1.0-stability-guarantee.md)
-[![Default Backend](https://img.shields.io/badge/backend-C11%20(Default)-10B981?style=for-the-badge)](docs/compiler-architecture.md)
+[![Backends](https://img.shields.io/badge/backends-C11%20%7C%20Native%20x86__64-0D9488?style=for-the-badge)](docs/native-backend.md)
 [![Bootstrap](https://img.shields.io/badge/bootstrap-100%25%20Go--Free%20Seed-3A9464?style=for-the-badge)](docs/self-hosting/GO-RETIREMENT-RECORD.md)
 [![Safety](https://img.shields.io/badge/safety-ASan%2BUBSan%20%7C%20TSan%200%20Races-f59e0b?style=for-the-badge)](docs/phase-4/acceptance-report.md)
 [![Docs](https://img.shields.io/badge/docs-kitilab.github.io%2FWON-0ea5e9?style=for-the-badge)](https://kitilab.github.io/WON/)
@@ -26,13 +26,13 @@ WON is a **100% self-hosted, natively compiled systems programming language** de
 
 | Area | What WON Delivers Today (`v3.3.0`) |
 |---|---|
-| **Portable C11 Native Core** | Self-hosted `.won -> TIR -> C11` compiler (`compiler/wonc/`) emits `restrict`-annotated C11 compiled by `clang` or `gcc` into **14.5 KB** stripped binaries with **0.44 ms** startup and zero GC pauses. |
-| **Self-Hosted Native `x86_64` Backend** | Direct `.won -> SSA IR -> Opt (Passes 1–12) -> RegAlloc -> x86_64` codegen (`--backend=native`, [`docs/native-backend.md`](docs/native-backend.md)) with zero LLVM/Clang/QBE codegen: **~5× faster builds**, **29/29** golden tests, fixed-width wrapping parity with C11, and bit-identical Stage 2 == Stage 3 self-hosting on macOS & Linux. |
+| **Portable C11 Native Core** | Self-hosted `.won -> TIR -> C11` compiler (`compiler/wonc/`) emits `restrict`-annotated C11 compiled by `clang` or `gcc` into **14.5 KB** stripped binaries with **0.41 ms** startup and zero GC pauses. |
+| **Self-Hosted Native `x86_64` Backend** | Direct `.won -> SSA IR -> Opt (Passes 1–12) -> RegAlloc -> x86_64` codegen (`--backend=native`, [`docs/native-backend.md`](docs/native-backend.md)) with zero LLVM/Clang/QBE codegen: **5× faster builds** (`27.3 ms` vs. `137.3 ms`), **29/29** golden tests, fixed-width wrapping parity with C11, and bit-identical Stage 2 == Stage 3 self-hosting on macOS & Linux. |
 | **Ownership & NLL Checking** | Affine moves, backward-CFG fixed-point NLL borrow checking (`WON-MEM-001`..`006`), call-move disarm (`__won_move`), deterministic LHS drop-before-overwrite, exhaustive payload-enum `match`, and trait-bounded generics (`WON-TRT-003`). |
-| **100% Self-Hosted (Go Retired)** | Cold-bootstraps in ~15 seconds from a single plain-text C11 seed ([`bootstrap/seed/wonc.won.c`](bootstrap/seed/wonc.won.c)) with zero checked-in binaries; Stage 2 and Stage 3 converge bit-for-bit. |
+| **100% Self-Hosted (Go Retired)** | Cold-bootstraps in ~15 seconds from a single plain-text C11 seed ([`bootstrap/seed/wonc.won.c`](bootstrap/seed/wonc.won.c)) with zero checked-in binaries; Stage 2 and Stage 3 converge bit-for-bit on both C11 and Native `x86_64`. |
 | **Zero-GIL Concurrency & SIMD** | Structured `pthread` `Scope`, `AtomicI64`, `Mutex[T].with_lock`, bounded `ChanI64`, lock-free `SpscI64` (**0 TSan data races**), plus AVX2/NEON SIMD tensor kernels (`dot_f64`, `dot_f32`, `cosine_sim_f64`, `axpy_f64`, 32×32 tiled `matmul_f64`). |
 | **In-Process Embedded Python** | Embed CPython directly inside native WON binaries (`std::python::cpython`) with direct `PyMemoryView` buffer sharing (zero-IPC in-process mutation) and C-ABI export adapters for Apache Arrow (`std::python::arrow`) and DLPack (`std::python::dlpack`). |
-| **Native AI-Ready Toolchain** | Zero-Python native `won` CLI (`compiler/won/main.won`) with structured JSON diagnostics, `won query`, `won fix`, `won explain`, sparse package registry (`won publish` / `won add` / `won update`, `won bridge` (Rust/Python/C++ FFI scaffolding)), `won lsp`, and VS Code extension (`editors/vscode/`). |
+| **Native AI-Ready Toolchain** | Zero-Python native `won` CLI (`compiler/won/main.won`) with structured JSON diagnostics, `won query`, `won fix`, `won explain`, sparse package registry (`won publish` / `won add` / `won update`), `won bridge` (Rust/Python/C++ FFI scaffolding), `won lsp`, and VS Code extension (`editors/vscode/`). |
 | **Security & Process Hardening** | Static capability audit (`WON-CAP-001` / `WON-SEC-001`), `--hardened` compiler flags, overflow-checked C runtime (`won_rt.h`), and OS process hardening (`std::security::sandbox`: `PR_SET_NO_NEW_PRIVS`, `RLIMIT_CORE=0`, `umask`). |
 
 ## Quickstart
@@ -96,36 +96,37 @@ won check --format=json hello.won
 bash tools/verify_all.sh
 ```
 
-Verifies cold C11 seed bootstrap (`Stage 2 == Stage 3` bit-identical C11), **28/28** golden test suites (native + ASan+UBSan), self-hosted regression suite, native `won` CLI/LSP/AI loop, Markdown link integrity, Phase 4 capability audit + fuzzer + TSan 0-race gate, standalone release bundle, and Phase 6 embedded Python.
+Verifies cold C11 seed bootstrap (`Stage 2 == Stage 3` bit-identical C11), **29/29** golden test suites (native + ASan+UBSan), self-hosted regression suite, native `won` CLI/LSP/AI loop, Markdown link integrity, Phase 4 capability audit + fuzzer + TSan 0-race gate, standalone release bundle, and Phase 6 embedded Python.
 
 ## Compiler Backends
 
-WON separates its production C11 backend from its experimental direct-IR backends so there are no surprises when compiling full programs:
+WON separates its production C11 backend, its self-hosted direct `x86_64` native backend, and its experimental IR backends so there are no surprises when compiling full programs:
 
 | Backend | Flag | Status | Supported Scope |
 |---|---|---|---|
 | **C11** | `--backend=c11` *(default)* | **Production** | Full WON Edition 2026 language: structs, payload enums, `match`, generics, traits, NLL ownership + `Drop`, `std/`, C FFI, `--hardened`, Linux x86_64/ARM64, macOS ARM64/x86_64, WASI (`--target=wasm32-wasi`). |
-| **Native `x86_64`** | `--backend=native` / `--emit-asm` | **Self-Hosted (Passes 1–12)** | Direct SSA IR + 12-pass optimizer + linear-scan regalloc + Mach-O/ELF `x86_64` emitter ([`docs/native-backend.md`](docs/native-backend.md)). Passes **29/29** golden tests, wraps fixed-width integers identically to C11, works from any cwd, and self-hosts bit-identically (Stage 2 == Stage 3) on macOS & Linux. Unsupported constructs fail fast with `WON-NAT-001`. |
+| **Native `x86_64`** | `--backend=native` / `--emit-asm` | **Self-Hosted (Passes 1–12)** | Direct SSA IR + 12-pass optimizer + linear-scan regalloc + Mach-O/ELF `x86_64` emitter ([`docs/native-backend.md`](docs/native-backend.md)). Passes **29/29** golden tests, wraps fixed-width integers identically to C11, works from any working directory, and self-hosts bit-identically (Stage 2 == Stage 3) on macOS & Linux. Unsupported constructs fail fast with `WON-NAT-001`. |
 | **LLVM IR** | `--backend=llvm` / `--emit-llvm` | **Experimental** | Scalar `i64`/function/control-flow/reference subset with `noalias` on `&mut T`. Unsupported constructs fail fast with `WON-BE-001`. |
 | **QBE IL** | `--backend=qbe` / `--emit-qbe` | **Experimental** | Scalar `i64`/function/control-flow subset for fast prototyping. Unsupported constructs fail fast with `WON-BE-001`. |
 
 ## Verified Benchmarks
 
-Measured on `Linux x86_64` (15-trial median, equal `-O3` + symbol stripping across all compiled languages, pure-WON `Vec[i64]` & `HashMap[i64, i64]` loops with zero C-intrinsic shortcuts). The harness supports 7 languages (Zig and Go are optional and report `NOT INSTALLED` when absent on the host). Reproducible via `python3 benchmarks/v1_5_suite/run_benchmarks.py --wonc ./dist/bin/wonc --trials 15`.
+Measured on `Linux x86_64` (15-trial median, equal `-O3` + symbol stripping across C-toolchain compiled languages, direct `--backend=native` for `WON (Native x86_64)`, pure-WON `Vec[i64]` & `HashMap[i64, i64]` loops with zero C-intrinsic shortcuts). Zig and Go are optional and report `NOT INSTALLED` when absent on the host. Reproducible via `python3 benchmarks/v1_5_suite/run_benchmarks.py --wonc ./dist/bin/wonc --trials 15`.
 
 <p align="center">
-  <img src="docs/assets/won-benchmarks.svg" alt="WON v3.3.0 Fair Benchmarks - WON vs C vs C++ vs Rust vs Python" width="100%" />
+  <img src="docs/assets/won-benchmarks.svg" alt="WON v3.3.0 Fair Benchmarks - WON C11 & Native x86_64 vs C, C++, Rust, Python" width="100%" />
 </p>
 
 | Language | `fib_30` (ms) | `fnv1a_5m` (ms) | `array_sum_2m` (ms) | `hashmap_100k` (ms) | Startup (ms) | Compile (ms) | Binary (B) |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| **WON (`--release`)** | **1.118** | **5.000** | **6.456** | **6.149** | **0.439** | **126.3** | **14,512** |
-| **C (C11 `-O3 -s`)** | 1.121 | 5.003 | 6.054 | 5.312 | 0.546 | 100.8 | 14,504 |
-| **C++17 (`-O3 -s`)** | 1.109 | 5.010 | 12.964 | 4.730 | 0.449 | 467.7 | 18,792 |
-| **Rust (`-C opt-level=3 -C strip=symbols`)** | 1.796 | 4.977 | 7.625 | 5.119 | 0.625 | 330.7 | 355,768 |
-| **Python 3** | 70.176 | 295.895 | 80.841 | 14.356 | 9.422 | - | - |
+| **WON (C11 `--release`)** | **1.178** | **5.105** | **5.492** | **5.493** | **0.414** | 137.3 | **14,512** |
+| **WON (`--backend=native`)** | 2.361 | **5.117** | 52.126 | 20.356 | 0.446 | **27.3** | 107,328 |
+| **C (C11 `-O3 -s`)** | 1.144 | 5.118 | 7.302 | 6.003 | 0.410 | 86.5 | 14,504 |
+| **C++17 (`-O3 -s`)** | 1.148 | 5.163 | 14.641 | 5.035 | 0.405 | 452.6 | 18,792 |
+| **Rust (`-C opt-level=3 -C strip=symbols`)** | 2.075 | 5.150 | 7.093 | 4.478 | 0.551 | 595.4 | 355,816 |
+| **Python 3** | 71.939 | 303.887 | 72.925 | 14.086 | 8.577 | — | — |
 
-> Full report & JSON data: [`benchmarks/v1_5_suite/REPORT.md`](benchmarks/v1_5_suite/REPORT.md) • Fair multi-core HPC suite (4×-unrolled `restrict` C baseline): [`benchmarks/v2_1_hpc/run_hpc_bench.py`](benchmarks/v2_1_hpc/run_hpc_bench.py)
+> Full report & JSON data: [`benchmarks/v1_5_suite/REPORT.md`](benchmarks/v1_5_suite/REPORT.md) • Native backend pass progression (Passes 1–12): [`docs/native-backend.md`](docs/native-backend.md) • Multi-core HPC suite: [`benchmarks/v2_1_hpc/run_hpc_bench.py`](benchmarks/v2_1_hpc/run_hpc_bench.py)
 
 ## Embedded Python
 
@@ -157,7 +158,7 @@ fn main() -> i32:
 ## Architecture
 
 <p align="center">
-  <img src="docs/assets/won-architecture.svg" alt="WON Self-Hosted Compiler & Ecosystem Architecture" width="100%" />
+  <img src="docs/assets/won-architecture.svg" alt="WON v3.3.0 Self-Hosted Compiler & Native Backend Architecture" width="100%" />
 </p>
 
 ## Standard Library (`std/`)

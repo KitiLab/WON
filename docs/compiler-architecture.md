@@ -1,117 +1,92 @@
 # WON Compiler Architecture
 
-> **Document Status**: `IMPLEMENTED` (Phase 0B–2B.3 Frontend, Semantics, Ownership CFG, Borrow/NLL, Provenance, Drop Elaboration & FFI Contracts; Phase 2C.0 Backend-Neutral TIR Model & Verifier; Phase 2C.1 TIR-Driven C11 Backend & Initial Native FFI Resource Drop Execution; Phase 2C.2.0–2C.2.2 Native Aggregate Layout & Owned String Runtime `IMPLEMENTED`; [ADR-012](decisions/ADR-012-native-string-aggregate-layout-and-allocator.md) `ACCEPTED`)  
+> **Document Status**: `IMPLEMENTED` (`v3.3.0`, Edition 2026 — 100% self-hosted Go-free compiler in `compiler/wonc/`, production TIR-driven C11 backend, self-hosted Native `x86_64` SSA IR backend with Passes 1–12, experimental LLVM/QBE backends, and bit-identical Stage 2 == Stage 3 convergence)  
 > **Author**: KitiLab Engineering  
-> **Last Updated**: Phase 2C.2.2 (Owned String Runtime & Drop Verified)  
 > **Normative Specification**: [docs/language-spec/compiler-and-ir-requirements.md](language-spec/compiler-and-ir-requirements.md)  
-> **Phase 2A–2C Details**: [Typed Semantic Model](compiler/phase-2a-typed-semantic-model.md), [Semantic Analysis Pipeline](compiler/phase-2a-semantic-analysis.md), [C11 Backend Capability Matrix](compiler/phase-2a.2-backend-capability-matrix.md), [Phase 2B.0 Ownership & CFG Architecture](compiler/phase-2b.0-ownership-architecture.md), [Phase 2B.1.1 CFG Soundness Closure](compiler/phase-2b.1.1-cfg-soundness-closure.md), [Phase 2B.1.2 Match Pattern Closure](compiler/phase-2b.1.2-match-pattern-ownership-closure.md), [Phase 2B.2 Borrow Checker, NLL & Provenance](compiler/phase-2b.2-borrow-checker-nll-provenance.md), [Phase 2B.2.1 Mutability & Provenance Closure](compiler/phase-2b.2.1-mutability-and-provenance-closure.md), [Phase 2B.2.2 Authority & Invariant Closure](compiler/phase-2b.2.2-authority-and-invariant-closure.md), [Phase 2B.3 Drop Elaboration & FFI Contracts](compiler/phase-2b.3-drop-elaboration.md), [Phase 2C.0 Backend-Neutral TIR Foundation](compiler/phase-2c.0-tir-foundation.md), [Phase 2C.1 TIR-Driven C11 Backend](compiler/phase-2c.1-tir-c11-backend.md), [Phase 2C.2 Native Layout & Resource Representation (`IMPLEMENTED`)](compiler/phase-2c.2-native-layout-and-resource-representation.md), [ADR-012 (`ACCEPTED`)](decisions/ADR-012-native-string-aggregate-layout-and-allocator.md)
+> **Native Backend Deep-Dive**: [docs/native-backend.md](native-backend.md)  
+> **Detailed Design Records**: [Typed Semantic Model](compiler/phase-2a-typed-semantic-model.md) · [Semantic Analysis Pipeline](compiler/phase-2a-semantic-analysis.md) · [Backend Capability Matrix](compiler/phase-2a.2-backend-capability-matrix.md) · [Ownership & CFG](compiler/phase-2b.0-ownership-architecture.md) · [Borrow Checker & NLL](compiler/phase-2b.2-borrow-checker-nll-provenance.md) · [Drop Elaboration](compiler/phase-2b.3-drop-elaboration.md) · [TIR Foundation](compiler/phase-2c.0-tir-foundation.md) · [TIR C11 Backend](compiler/phase-2c.1-tir-c11-backend.md) · [Native Layout](compiler/phase-2c.2-native-layout-and-resource-representation.md) · [ADR-010](decisions/ADR-010-compiler-self-hosting-bootstrap-pipeline.md) · [ADR-012](decisions/ADR-012-native-string-aggregate-layout-and-allocator.md)
 
 ---
 
-## 1. Architectural Overview & Pipeline
+## 1. Architectural Overview & Dual-Backend Pipeline
 
-The WON compiler (`wonc`) employs a multi-stage, modular architecture designed for high compilation throughput, actionable error diagnostics, and native code generation.
+The WON compiler (`wonc`, implemented 100% in WON under `compiler/wonc/`) uses a modular frontend shared across **two full self-hosted codegen backends** — a portable **C11 backend** (`--backend=c11`, default) and a direct **Native `x86_64` backend** (`--backend=native`) — plus experimental LLVM IR and QBE IL emitters.
+
+![WON v3.3.0 Self-Hosted Compiler & Native Backend Architecture](assets/won-architecture.svg)
+
+```text
+                       WON Source Code (.won)
+                                 |
+                                 v
+        1. Lexer & Indentation Parser (lexer/, parser/, ast/)
+                                 |
+                                 v
+        2. Module Resolver & Symbol Table (modules/, symbols/)
+                                 |
+                                 v
+        3. Type Checker, Traits & Monomorphization (types/, checker/)
+                                 |
+                                 v
+        4. Ownership CFG, NLL Borrow Checker & DropPlan (cfg/, borrow/, drop/)
+                                 |
+                                 v
+        5. Verified TIR & Static Capability Audit (tir/, security/)
+                       /                   \
+                      /                     \
+                     v                       v
+  [Production Default: --backend=c11]   [Self-Hosted Native: --backend=native]
+  • restrict-annotated ISO C11          • Flat-arena Typed SSA IR (ir.won, lower.won)
+  • Fixed-width wrapping casts          • 12 Optimization Passes (opt.won)
+  • clang / gcc -O3 + strip             • Linear-time IR Verifier (verify.won)
+  • Linux x64/ARM64, macOS, WASI        • Linear-scan RegAlloc (regalloc.won)
+  • ~14.5 KB stripped binaries          • Direct Mach-O / ELF x86_64 (x86_64_macos.won)
+                                        • System as/ld + cached won_rt_native.o
+                                        • ~5x faster builds, zero C/LLVM codegen
+```
 
 > [!NOTE]
-> For formal specifications of the compiler stages and Typed Intermediate Representation (TIR), refer directly to:
-> - **[compiler-and-ir-requirements.md](language-spec/compiler-and-ir-requirements.md)**: TIR structure, basic-block CFG, and multi-backend design.
-> - **[self-hosting-and-bootstrap.md](language-spec/self-hosting-and-bootstrap.md)**: 4-stage self-hosting roadmap and Go bootstrap retirement criteria.
-
-```
-┌─────────────────────────────────────────────────────────────┐
-│                    WON Source Code (.won)                   │
-└──────────────────────────────┬──────────────────────────────┘
-                               │
-                               ▼
-┌─────────────────────────────────────────────────────────────┐
-│                   Stage 1: Lexical Analysis                 │
-│         - Token stream with precise SourceSpans             │
-└──────────────────────────────┬──────────────────────────────┘
-                               │
-                               ▼
-┌─────────────────────────────────────────────────────────────┐
-│                Stage 2: Parsing & AST Construction          │
-│         - Abstract Syntax Tree with recovery mechanisms     │
-└──────────────────────────────┬──────────────────────────────┘
-                               │
-                               ▼
-┌─────────────────────────────────────────────────────────────┐
-│           Stage 3: Type Checking & Type Inference           │
-│         - Bidirectional local inference                     │
-│         - Trait resolution & generic constraint validation  │
-└──────────────────────────────┬──────────────────────────────┘
-                               │
-                               ▼
-┌─────────────────────────────────────────────────────────────┐
-│     Stage 4: Typed Intermediate Representation (TIR)        │
-│         - Control Flow Graph (CFG)                          │
-│         - Ownership-lite borrow verification                │
-│         - Move semantics & drop-flag insertion              │
-└──────────────────────────────┬──────────────────────────────┘
-                               │
-                               ▼
-┌─────────────────────────────────────────────────────────────┐
-│                Stage 5: High-Level Optimizations            │
-│         - Dead code elimination                             │
-│         - Constant folding & monomorphization               │
-│         - Inline expansion heuristics                       │
-└──────────────────────────────┬──────────────────────────────┘
-                               │
-                               ▼
-┌─────────────────────────────────────────────────────────────┐
-│               Stage 6: C Code Generation (AOT)              │
-│         - Standard ISO C99/C11 generation                   │
-│         - Clean mapping to C functions, structs, and types  │
-└──────────────────────────────┬──────────────────────────────┘
-                               │
-                               ▼
-┌─────────────────────────────────────────────────────────────┐
-│              Stage 7: Native Toolchain Invocation           │
-│         - Clang / GCC invocation with -O3 and -flto         │
-│         - Static linking against musl / glibc               │
-└──────────────────────────────┬──────────────────────────────┘
-                               │
-                               ▼
-┌─────────────────────────────────────────────────────────────┐
-│              Statically Linked Native Executable            │
-└─────────────────────────────────────────────────────────────┘
-```
+> For formal specifications of the compiler stages, TIR, and bootstrap chain, refer directly to:
+> - **[compiler-and-ir-requirements.md](language-spec/compiler-and-ir-requirements.md)**: TIR structure, basic-block CFG, and multi-backend contracts.
+> - **[self-hosting-and-bootstrap.md](language-spec/self-hosting-and-bootstrap.md)**: Go-free cold bootstrap from `bootstrap/seed/wonc.won.c` and Stage 2 == Stage 3 convergence.
+> - **[native-backend.md](native-backend.md)**: Full pass-by-pass documentation of `--backend=native` (Passes 1–12).
 
 ---
 
-## 2. Typed Intermediate Representation (TIR)
+## 2. Typed Intermediate Representation (TIR) & Fixed-Width Semantics
 
-TIR is the central semantic foundation of the WON compiler. It serves three vital roles:
+TIR is the central semantic boundary between the WON frontend and downstream backends:
 
-1. **Explicit Memory Semantics**: TIR represents every allocation, variable move, borrow initiation, and resource drop as explicit low-level primitives.
-2. **Control Flow Graph (CFG)**: Basic blocks with explicit branching, phi nodes, or scoped variables enable deterministic data-flow analysis.
-3. **Target Independence**: TIR isolates the frontend syntax and type system from the final code generation target. All physical memory layout, padding, allocator shims, ZST elision, and LP64 C11 ABI mapping belong downstream in the target-layout layer specified by [phase-2c.2-native-layout-and-resource-representation.md](compiler/phase-2c.2-native-layout-and-resource-representation.md) (`SPECIFIED`, [ADR-012](decisions/ADR-012-native-string-aggregate-layout-and-allocator.md) `ACCEPTED`).
-
----
-
-## 3. Rationale for the Initial C Code Generation Backend
-
-WON initially adopts a standard C code generation backend rather than generating LLVM IR or machine code directly. This is an intentional architectural strategy (formalized in [ADR-001](decisions/ADR-001-c-codegen-backend.md)):
-
-- **Access to Decades of Optimizer Engineering**: GCC and Clang contain over three decades of sophisticated vectorization, loop unrolling, register allocation, and target-specific optimizations.
-- **Universal Portability**: Standard C runs on every CPU architecture (x86_64, aarch64, RISC-V, WebAssembly, and embedded microcontrollers).
-- **Direct C Interoperability Validation**: Emitting C makes validating C header interop, struct alignments, and FFI boundaries transparent and debuggable.
-- **Rapid Semantic Iteration**: Enables the team to refine the language syntax, type checker, and ownership model without getting bogged down in low-level ABI calling conventions or LLVM API breaking changes.
+1. **Explicit Memory Semantics**: Every move, borrow, call-move disarm, and conditional resource drop is elaborated deterministically before codegen.
+2. **Control Flow Graph (CFG)**: Basic blocks with backward-CFG fixed-point NLL liveness analysis (`WON-MEM-001`..`006`) verify memory safety without a garbage collector.
+3. **Target Independence & Wrapping Parity**: Both `--backend=c11` and `--backend=native` enforce identical fixed-width two's-complement wrapping for `u8`/`i8`/`u16`/`i16`/`u32`/`i32`/`u64`/`i64` across arithmetic, shifts, and casts.
 
 ---
 
-## 4. Future Backend Evaluation
+## 3. Codegen Backends
 
-While the C backend serves as the permanent baseline and portable reference implementation, the compiler architecture is strictly decoupled to permit alternative backends in later phases:
-
-- **Dedicated LLVM Backend**: Direct LLVM IR generation for tighter compiler control, faster single-pass compilation, and advanced JIT or debug symbol integration.
-- **QBE Backend**: A lightweight, fast C compiler backend offering near-instant compilation speeds for development workflows and fast test loops.
-- **Cranelift Backend**: Fast native code generator with sub-second compilation latency, suitable for rapid edit-compile-test cycles.
+| Backend | Flag | Status | Architecture & Trade-offs |
+|---|---|---|---|
+| **C11** | `--backend=c11` *(default)* | **Production** | Emits `restrict`-annotated ISO C11 compiled by `clang` or `gcc` (`-O3`). Delivers maximum runtime optimization, universal portability (Linux x86_64/ARM64, macOS ARM64/x86_64, WASI), seamless C FFI validation, and ~14.5 KB stripped binaries ([ADR-001](decisions/ADR-001-c-codegen-backend.md)). |
+| **Native `x86_64`** | `--backend=native` / `--emit-asm` | **Self-Hosted (Passes 1–12)** | Direct `.won -> SSA IR -> Opt (1–12) -> Verify -> RegAlloc -> x86_64` codegen in `compiler/wonc/codegen/native/`. Zero LLVM/Clang/GCC/QBE codegen, **~5× faster builds**, **29/29** golden tests passing, and bit-identical Stage 2 == Stage 3 self-hosting on Linux & macOS ([native-backend.md](native-backend.md)). |
+| **LLVM IR** | `--backend=llvm` / `--emit-llvm` | **Experimental** | Scalar `i64`/function/control-flow/reference subset with `noalias` on `&mut T`. Unsupported constructs fail fast with `WON-BE-001`. |
+| **QBE IL** | `--backend=qbe` / `--emit-qbe` | **Experimental** | Scalar `i64`/function/control-flow subset for prototyping. Unsupported constructs fail fast with `WON-BE-001`. |
 
 ---
 
-## 5. Library-First Architecture & Tooling
+## 4. Go-Free Cold Bootstrap & Convergence
 
-The compiler is organized as a reusable library (`libwonc`) with a thin CLI wrapper (`won`):
-- All compiler phases can be invoked programmatically.
-- Diagnostics, AST queries, and symbol resolution are exposed via standard programmatic APIs and JSON streams for IDEs and AI coding agents.
+WON has zero Go dependencies and zero checked-in binary blobs. Cold bootstrap builds `wonc` from a single plain-text C11 seed (`bootstrap/seed/wonc.won.c`) using only `clang` or `gcc`:
+
+1. **Seed → Stage 1**: Compile `bootstrap/seed/wonc.won.c` with `cc -std=c11 -O2` to produce `wonc_seed`.
+2. **Stage 1 → Stage 2**: `wonc_seed` compiles `compiler/wonc/main.won` into `wonc2`.
+3. **Stage 2 → Stage 3**: `wonc2` compiles `compiler/wonc/main.won` into `wonc3`.
+4. **Convergence Gate**: `wonc2.won.c` and `wonc3.won.c` are verified **bit-identical** in CI (`tools/verify_all.sh`), and `--backend=native` independently verifies **bit-identical Stage 2 == Stage 3 `x86_64` assembly** on both Linux and macOS.
+
+---
+
+## 5. Modular Toolchain & AI-Native Query Interface
+
+The compiler frontend is structured cleanly for both human engineers and AI coding agents:
+
+- **Native Zero-Python CLI (`compiler/won/main.won`)**: `won new`, `won check`, `won build`, `won run`, `won test`, `won fmt`, `won doctor`, `won publish` / `won add` / `won update`, `won bridge`, and `won lsp`.
+- **Vendor-Agnostic JSON Diagnostics**: `won check --format=json`, `won query`, `won explain <code>`, and `won fix` expose structured diagnostics, source spans, and symbol tables with zero AI-provider lock-in ([ADR-004](decisions/ADR-004-ai-independent-compiler-query-interface.md)).
