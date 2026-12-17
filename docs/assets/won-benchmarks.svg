@@ -55,7 +55,7 @@
   <text x="411" y="233" text-anchor="middle" fill="#94a3b8" font-family="Inter,system-ui,sans-serif" font-size="9">Rust</text>
   <rect x="456" y="62" width="206" height="186" rx="10" fill="#111c33" stroke="#1e293b" stroke-width="1"/>
   <text x="468" y="81" fill="#f1f5f9" font-family="Inter,system-ui,sans-serif" font-size="12" font-weight="700">array_sum_2m (ms)</text>
-  <text x="468" y="95" fill="#34d399" font-family="Inter,system-ui,sans-serif" font-size="9.5">KATS beats Rust, C11 & C++17</text>
+  <text x="468" y="95" fill="#34d399" font-family="Inter,system-ui,sans-serif" font-size="9.5">KATS beats Rust, C11 &amp; C++17</text>
   <line x1="468" y1="218" x2="650" y2="218" stroke="#1e293b" stroke-width="1"/>
   <rect x="472" y="153" width="26" height="65" rx="4" fill="#10b981"/>
   <text x="485" y="149" text-anchor="middle" fill="#e2e8f0" font-family="JetBrains Mono,monospace" font-size="8.5" font-weight="600">7.515</text>
