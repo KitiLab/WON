@@ -3885,7 +3885,7 @@ fn lower_block(m: &mut ir::IrModule, src: *const u8, ar: &ast::AstArena, blk_id:
     ctx.scope_depth = ctx.scope_depth - 1
     return term
 
-fn lower_fn_body(m: &mut ir::IrModule, src: *const u8, ar: &ast::AstArena, did: i64, fi: i64, ctx: &mut LowerCtx):
+fn lower_fn_body(m: &mut ir::IrModule, src: *const u8, ar: &ast::AstArena, did: i64, fi: i64, run_opt: bool, ctx: &mut LowerCtx):
     hashmap::hashmap_i64_free(&mut (ctx.locals_map))
     ctx.locals_map = hashmap::hashmap_i64_new()
     hashmap::hashmap_i64_free(&mut (ctx.closures_map))
@@ -3961,8 +3961,9 @@ fn lower_fn_body(m: &mut ir::IrModule, src: *const u8, ar: &ast::AstArena, did: 
                     let mv = lower_match(&mut (*m), src, ar, match_eid, &mut (*ctx), true)
                     if not ctx.had_err:
                         if has_sret:
-                            let sv = ctx.sret_val
-                            emit_store_to_addr(&mut (*m), &mut (*ctx), sv, ret_tag, mv.vid)
+                            if is_agg(mv.tag):
+                                let sv = ctx.sret_val
+                                emit_store_to_addr(&mut (*m), &mut (*ctx), sv, ret_tag, mv.vid)
                             emit_drops_down_to(&mut (*m), &mut (*ctx), 0)
                             ir::set_term_ret(&mut (*m), ctx.cur_bb, -1)
                         else:
@@ -3987,8 +3988,9 @@ fn lower_fn_body(m: &mut ir::IrModule, src: *const u8, ar: &ast::AstArena, did: 
             ir::set_term_ret(&mut (*m), ctx.cur_bb, zv)
 
     ir::fn_finalize(&mut (*m), fi)
-    opt::optimize_func(&mut (*m), fi)
-    ir::fn_finalize(&mut (*m), fi)
+    if run_opt:
+        opt::optimize_func(&mut (*m), fi)
+        ir::fn_finalize(&mut (*m), fi)
 
 fn register_c_import_name(src: *const u8, off: u64, n: u64, map: &mut hashmap::HashMapI64):
     // Extract header stem from `#import <stdio.h>` -> `stdio`
@@ -4368,7 +4370,7 @@ pub fn lower_program_opts(src: *const u8, ar: &ast::AstArena, prog_id: i64, run_
     while fi < fn_ast_ids.len and (not ctx.had_err):
         let did = vec::i64buf_get(&fn_ast_ids, fi)
         let ir_fid = vec::i64buf_get(&fn_ir_ids, fi)
-        lower_fn_body(&mut m, src, ar, did, ir_fid, &mut ctx)
+        lower_fn_body(&mut m, src, ar, did, ir_fid, run_opt, &mut ctx)
         fi = fi + 1
 
     // Pass 3: Drain monomorphized generic functions AND spawned task thunks to fixed point
@@ -4391,7 +4393,7 @@ pub fn lower_program_opts(src: *const u8, ar: &ast::AstArena, prog_id: i64, run_
             vec::i64buf_push(&mut (ctx.cur_subst_hashes), vec::i64buf_get(&(ctx.mono_subst_pool), ((pst + pi) * 2) as u64))
             vec::i64buf_push(&mut (ctx.cur_subst_tags), vec::i64buf_get(&(ctx.mono_subst_pool), ((pst + pi) * 2 + 1) as u64))
             pi = pi + 1
-        lower_fn_body(&mut m, src, ar, did, ir_fid, &mut ctx)
+        lower_fn_body(&mut m, src, ar, did, ir_fid, run_opt, &mut ctx)
         ctx.cur_self_tag = -1
         wi = wi + 1
 
@@ -4445,8 +4447,9 @@ pub fn lower_program_opts(src: *const u8, ar: &ast::AstArena, prog_id: i64, run_
               let zv = emit_const(&mut m, &mut ctx, ir::ty_i64(), 0)
               ir::set_term_ret(&mut m, ctx.cur_bb, zv)
           ir::fn_finalize(&mut m, tfid)
-          opt::optimize_func(&mut m, tfid)
-          ir::fn_finalize(&mut m, tfid)
+          if run_opt:
+              opt::optimize_func(&mut m, tfid)
+              ir::fn_finalize(&mut m, tfid)
           sw_i = sw_i + 1
 
     if not ctx.had_err and run_opt:

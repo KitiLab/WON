@@ -1,10 +1,10 @@
-# WON 4.0.3 ("AETHER Turbo") Documentation
+# WON 4.1.0 ("AETHER Turbo") Documentation
 
 <p class="won-meta-line">
   Edition 2026 · 100% Self-Hosted (C11 + KATS Native x86_64/ARM64) · Comptime VM + Proof Engine + Semantic Graph · Apache-2.0 / MIT · <a href="https://github.com/KitiLab/WON">GitHub</a>
 </p>
 
-WON is a statically typed, natively compiled systems programming language with indentation-based syntax, compile-time ownership and NLL borrow checking, zero garbage collection, and zero GIL. **WON v4.0.3 ("AETHER Turbo")** upgrades the 100% self-hosted compiler (`wonc`) with four integrated capabilities on top of its shared Typed SSA IR: **KATS Turbo** (12 GPRs, Hot/Cold block layout, 4-wide `2× v128` SIMD), a deterministic **`comptime` IR VM** (`wonc eval`), a **Proof-Carrying Optimizer** (`--emit-proofs`), and an **AI-Native Semantic Graph** (`wonc graph`). **v4.0.3** builds on the 4-wave **63/63** security & soundness audit with Wave A DX fixes: non-consuming `&self`/`&mut self` method-receiver borrows, Ubuntu `umask 0002` `0600` cache fix + `--release` shipped `wonc`, pre-inline `wonc graph` purity & call edges, `--target=<triple>`, `--backend`/`--template` validation, and full `line:col` human diagnostics.
+WON is a statically typed, natively compiled systems programming language with indentation-based syntax, compile-time ownership and NLL borrow checking, zero garbage collection, and zero GIL. **WON v4.1.0 ("AETHER Turbo")** upgrades the 100% self-hosted compiler (`wonc`) with four integrated capabilities on top of its shared Typed SSA IR: **KATS Turbo** (12 GPRs, Hot/Cold block layout, 4-wide `2× v128` SIMD), a deterministic **`comptime` IR VM** (`wonc eval`), a **Proof-Carrying Optimizer** (`--emit-proofs`), and an **AI-Native Semantic Graph** (`wonc graph`). **v4.1.0** builds on the 4-wave **63/63** security & soundness audit with Wave A DX fixes: non-consuming `&self`/`&mut self` method-receiver borrows, Ubuntu `umask 0002` `0600` cache fix + `--release` shipped `wonc`, pre-inline `wonc graph` purity & call edges, `--target=<triple>`, `--backend`/`--template` validation, and full `line:col` human diagnostics. **v4.1.0 (Wave B)** closes the C11/KATS parity bugs found in independent sandbox evaluation: full statement and nested-`match` emission in C11 `match` arms, non-generic `impl` `Type::method()` dispatch and `&mut` receiver calls in C11, KATS `WON-NAT-003` fix on all-early-return aggregate matches, unoptimized `call_edges` in `wonc graph`, explicit `WON-PAT-001` diagnostics for nested pattern bindings, and `--help` handling on `wonc` subcommands.
 
 ## Documentation Index
 
@@ -68,7 +68,7 @@ For source bootstrap and a complete walkthrough, see the [Getting Started Tutori
 ## AETHER Core Architecture
 
 <div class="won-arch">
-  <div class="won-arch-eyebrow">WON v4.0.3 — 100% Self-Hosted Compiler Pipeline</div>
+  <div class="won-arch-eyebrow">WON v4.1.0 — 100% Self-Hosted Compiler Pipeline</div>
   <div class="won-arch-flow">
     <div class="won-arch-node">
       <div class="won-arch-step">01 · FRONTEND</div>
@@ -145,7 +145,7 @@ For source bootstrap and a complete walkthrough, see the [Getting Started Tutori
   </div>
 </div>
 
-## Fair Benchmarks (v4.0.3)
+## Fair Benchmarks (v4.1.0)
 
 <div class="won-chart-grid">
   <div class="won-chart-card">

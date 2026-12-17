@@ -75,7 +75,7 @@ pub fn emit_semantic_graph_json(src_ptr: *const u8, src_len: u64, m: &ir::IrModu
         fid = fid + 1
 
     vec::bytebuf_push(&mut out, 123 as u8)
-    g_str(&mut out, "\"schema\":\"won.graph/v1\",\"compiler_version\":\"4.0.3-aether\",\"sha256\":")
+    g_str(&mut out, "\"schema\":\"won.graph/v1\",\"compiler_version\":\"4.1.0-aether\",\"sha256\":")
     g_qbytes(&mut out, digest.ptr as *const u8, digest.len)
 
     g_str(&mut out, ",\"summary\":")

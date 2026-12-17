@@ -384,7 +384,7 @@ fn check_sized_value_type(src: *const u8, ar: &ast::AstArena, tid: i64, resolved
         let off = ast::node_off(ar, tid)
         emit_err(&mut (*rep), src, off, "WON-TYP-006", "unsized type cannot be used by value; use a reference")
 
-fn bind_match_pattern(src: *const u8, ar: &ast::AstArena, pat: i64, res: &mut SemanticResult):
+fn bind_match_pattern(src: *const u8, ar: &ast::AstArena, pat: i64, res: &mut SemanticResult, rep: &mut diag::DiagReport):
     if pat < 0:
         return
     let pk = ast::node_kind(ar, pat)
@@ -401,6 +401,11 @@ fn bind_match_pattern(src: *const u8, ar: &ast::AstArena, pat: i64, res: &mut Se
                     let kh = symbols::hash_span(src, off, length)
                     let _s = symbols::scope_insert(&mut (res.symtab), symbols::sym_var(), kh, types::ty_invalid(), symbols::flag_defined(), arg)
                     let _ig = 0
+            elif arg >= 0:
+                let apk = ast::node_kind(ar, arg)
+                if (apk == ast::nk_call() or apk == ast::nk_ns_call() or apk == ast::nk_path()) and ast::node_c(ar, arg) > 0:
+                    emit_err(&mut (*rep), src, ast::node_off(ar, arg), "WON-PAT-001", "nested pattern binding is not yet supported; bind the inner value and match in a second stage")
+                bind_match_pattern(src, ar, arg, &mut (*res), &mut (*rep))
             i = i + 1
 
 fn infer_expr(src: *const u8, ar: &ast::AstArena, eid: i64, expected_ty: i64, cur_fn_ret: i64, in_unsafe: bool, res: &mut SemanticResult, rep: &mut diag::DiagReport) -> i64:
@@ -899,7 +904,7 @@ fn infer_expr(src: *const u8, ar: &ast::AstArena, eid: i64, expected_ty: i64, cu
                     if pc >= 0 and ast::node_kind(ar, pc) == ast::nk_ident():
                         let _p3 = vec::i64buf_push(&mut covered, symbols::hash_span(src, ast::node_off(ar, pc), ast::node_len(ar, pc)))
             let _asc = symbols::scope_push(&mut (res.symtab), symbols::scope_match_arm(), 0)
-            bind_match_pattern(src, ar, pat, &mut (*res))
+            bind_match_pattern(src, ar, pat, &mut (*res), &mut (*rep))
             var arm_ty = types::ty_invalid()
             if body >= 0:
                 let bnk = ast::node_kind(ar, body)
