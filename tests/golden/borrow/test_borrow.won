@@ -116,7 +116,7 @@ fn main() -> i32:
         true, ""))
 
     failures = failures + print_ok("borrow.disjoint_field_borrows_ok", run_borrow_case(
-        "struct Pair:\n    a: i64\n    b: i64\nfn use2(x: &mut i64, y: &mut i64) -> i64:\n    return 0\nfn f() -> i64:\n    var p = Pair { a: 1, b: 2 }\n    let ra = &mut p.a\n    let rb = &mut p.b\n    return use2(ra, rb)\n",
+        "struct Pair:\n    var a: i64\n    var b: i64\nfn use2(x: &mut i64, y: &mut i64) -> i64:\n    return 0\nfn f() -> i64:\n    var p = Pair { a: 1, b: 2 }\n    let ra = &mut p.a\n    let rb = &mut p.b\n    return use2(ra, rb)\n",
         true, ""))
 
     failures = failures + print_ok("borrow.multi_shared_borrows_ok", run_borrow_case(

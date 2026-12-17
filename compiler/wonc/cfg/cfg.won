@@ -758,12 +758,22 @@ fn resolve_cfg_type(src: *const u8, ar: &ast::AstArena, tid: i64, tctx: &mut typ
     if nk == ast::nk_type_named():
         let off = ast::node_off(ar, tid)
         let length = ast::node_len(ar, tid)
+        let ga = ast::node_a(ar, tid)
+        let gb = ast::node_b(ar, tid)
+        var ta = types::ty_invalid()
+        var tb = types::ty_invalid()
+        if ga >= 0:
+            ta = resolve_cfg_type(src, ar, ga, &mut (*tctx), symtab)
+        if gb >= 0:
+            tb = resolve_cfg_type(src, ar, gb, &mut (*tctx), symtab)
         let bty = types::resolve_builtin_type_name(&(*tctx), src, off, length)
         if bty != types::ty_invalid():
             return bty
         let kh = symbols::hash_span(src, off, length)
         let sid = symbols::scope_lookup(symtab, kh)
         if sid > 0:
+            if symbols::sym_kind(symtab, sid) == symbols::sym_enum() and (ta != types::ty_invalid() or tb != types::ty_invalid()):
+                return types::type_enum_gen(&mut (*tctx), sid, ta, tb)
             return symbols::sym_type(symtab, sid)
         return types::ty_invalid()
     if nk == ast::nk_type_ref():

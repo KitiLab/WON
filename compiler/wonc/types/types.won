@@ -412,9 +412,17 @@ fn type_is_copy_depth(ctx: &TypeContext, id: i64, depth: i64) -> bool:
             i = i + 1
         return true
     if k == kind_enum():
-        if type_extra_count(ctx, id) > 0:
+        if !is_derived_copy(ctx, type_sym_id(ctx, id)):
             return false
-        return is_derived_copy(ctx, type_sym_id(ctx, id))
+        let cnt = type_extra_count(ctx, id) as u64
+        if cnt > 0:
+            let st = type_extra_start(ctx, id) as u64
+            var i: u64 = 0
+            while i < cnt:
+                if !type_is_copy_depth(ctx, vec::i64buf_get(&(ctx.extra), st + i), depth + 1):
+                    return false
+                i = i + 1
+        return true
     if k == kind_struct():
         if type_extra_count(ctx, id) > 0:
             return false

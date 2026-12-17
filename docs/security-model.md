@@ -2,7 +2,7 @@
 
 > **Document Status**: `IMPLEMENTED` (Phase 4 core security, capability audit, hardened builds & process hardening; Landlock/Seatbelt kernel profiles `PLANNED`)  
 > **Author**: KitiLab Engineering  
-> **Last Updated**: 2026-12-14 (Phase 4)
+> **Last Updated**: 2026-12-17 (v4.0.2 — 63/63 Audit Hardening Complete)
 
 ---
 
@@ -60,3 +60,15 @@ In Phase 4, the WON runtime will provide optional declarative sandboxing primiti
 - **Linux**: Integration with Linux Landlock LSM and seccomp-bpf to restrict filesystem and syscall access.
 - **OpenBSD**: Native support for `pledge(2)` and `unveil(2)`.
 - **macOS / Windows**: Support for sandbox profiles and AppContainers.
+
+
+---
+
+## 6. v4.0.2 Security & Soundness Audit Hardening (63/63 Remediated)
+
+WON `v4.0.2` remediates all **63 findings** (20 Critical, 29 High, 13 Medium, 1 Low) identified during the full source audit of the self-hosted compiler, KATS native backend, C11 runtime/stdlib, and CI/installer toolchain:
+
+1. **Toolchain, Installer & CI Supply Chain**: Replaced predictable `/tmp/` cache files with per-user `0700` `O_NOFOLLOW` SHA-256-keyed caches; removed CWD `dist/bin/wonc` and `std/` hijacking in favor of trusted `WON_HOME` / executable-relative roots; added strict CLI/package/TOML/bridge input validation; hardened `install.sh` (version pinning, HTTPS enforcement, checksum/temp-dir safety); and SHA-pinned GitHub Actions workflows.
+2. **KATS Native Backend Soundness**: Fixed signed loop bounds in SIMD auto-vectorization, restricted recursion specialization to pure single-parameter functions, preserved trapping/infinite loops in empty-loop elimination, fixed 128-bit `v128` spill/reload and `paddq` register clobbering, invalidated GVN store-to-load forwarding on `op_slot_store`, guarded `INT64_MIN / -1`, fixed x86-64 IEEE-754 NaN `fcmp` and `ctz(0)`, fixed stack-passed `f32` ABI and AArch64 `v128` offset validation, and tightened regalloc/IR verifier checks.
+3. **C11 Runtime & Standard Library Memory Safety**: Hardened `won_rt_fstr_*` against integer overflow and OOM `NULL` dereferences; eliminated `Drop` double-free/UAF in `HashMap` and `Vec` (`get_ref()`, safe `contains()`); guarded `BumpArena` index overflow, `SlotPool` free-list desync, and `sync` OOM/channel capacity overflow; fixed DLPack v1.0 `dtype` handling, atomic Arrow release + `offset`, and idempotent FFI `Drop`; added `MSG_NOSIGNAL`/`SO_NOSIGPIPE` to TCP send; and blocked HTTP header injection and request smuggling in `std::net::http`.
+4. **Compiler Frontend, Ownership & Capability Enforcement**: Closed `String` <-> struct `can_assign` confusion, locked down `as` casts in safe code, enforced dynamic `#import <...>` `unsafe` FFI gating, added recursive place mutability checks (`&mut` and nested fields), restricted `Copy` on payload enums while preserving conditional `Copy` for `Option[T]`/`Result[T, E]`, tightened NLL temp-origin/exit-state/tuple-drop tracking and fixpoint convergence, unified capability auditing across calls/aliases/paths, enforced strict radix/overflow literal checks, and added a 256-level parser recursion depth cap.
