@@ -260,12 +260,61 @@ fn default_agents_md() -> string::String:
     string::string_push_str(&mut s, "- Avoid overlapping `&mut` borrows in a single call expression (`WON-MEM-005`).\n")
     return s
 
+fn extract_pkg_basename(path: &string::String) -> string::String:
+    var end: u64 = path.len
+    while end > 0:
+        var b: u8 = 0
+        unsafe:
+            b = won_rt::won_rt_byte_at(path.ptr as *const u8, end - 1)
+        if b == 47 as u8:
+            end = end - 1
+        else:
+            break
+    var start: u64 = end
+    while start > 0:
+        var b: u8 = 0
+        unsafe:
+            b = won_rt::won_rt_byte_at(path.ptr as *const u8, start - 1)
+        if b == 47 as u8:
+            break
+        start = start - 1
+    if end <= start:
+        return string::string_new()
+    return string::string_from_bytes(unsafe_ptr_add(path.ptr as *const u8, start), end - start)
+
+fn has_path_traversal(path: &string::String) -> bool:
+    var i: u64 = 0
+    while i < path.len:
+        var b: u8 = 0
+        unsafe:
+            b = won_rt::won_rt_byte_at(path.ptr as *const u8, i)
+        if b < 32 as u8 or b == 127 as u8 or b == 34 as u8 or b == 92 as u8:
+            return true
+        if b == 46 as u8 and i + 1 < path.len:
+            var b2: u8 = 0
+            unsafe:
+                b2 = won_rt::won_rt_byte_at(path.ptr as *const u8, i + 1)
+            if b2 == 46 as u8:
+                let prev_ok = i == 0 or (unsafe_byte_at_str(path, i - 1) == 47 as u8)
+                let next_ok = (i + 2 == path.len) or (unsafe_byte_at_str(path, i + 2) == 47 as u8)
+                if prev_ok and next_ok:
+                    return true
+        i = i + 1
+    return false
+
+fn unsafe_byte_at_str(s: &string::String, idx: u64) -> u8:
+    var b: u8 = 0
+    unsafe:
+        b = won_rt::won_rt_byte_at(s.ptr as *const u8, idx)
+    return b
+
 fn cmd_new(argc: i32) -> i64:
     if argc < 3:
         println("won new error: missing project name")
         return 1
     let name = arg_str(2)
-    if not is_valid_pkg_name(&name):
+    let pkg_name = extract_pkg_basename(&name)
+    if has_path_traversal(&name) or not is_valid_pkg_name(&pkg_name):
         println(f"won new error: invalid project name '{name.as_str()}' (use lowercase letters, digits, '-' or '_')")
         return 1
     var tmpl = string::string_from("minimal-cli")
@@ -285,7 +334,7 @@ fn cmd_new(argc: i32) -> i64:
     var toml_path = string::string_from(name.as_str())
     string::string_push_str(&mut toml_path, "/won.toml")
     var toml = string::string_from("[package]\nname = \"")
-    string::string_push_str(&mut toml, name.as_str())
+    string::string_push_str(&mut toml, pkg_name.as_str())
     string::string_push_str(&mut toml, "\"\nversion = \"0.1.0\"\nedition = \"2026\"\n\n[capabilities]\nallow = [\"io\"]\n")
     let _ = fs::write_string(toml_path.as_str(), toml.as_str())
 
