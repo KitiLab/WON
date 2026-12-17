@@ -1,6 +1,6 @@
 # KATS Native Backend & AETHER Turbo (`--backend=kats`)
 
-**KATS** (**K**ernel **A**OT **T**race & **S**IMD) is WON's self-hosted native optimizing compiler backend inside `compiler/wonc/codegen/kats/`. In **WON v4.2.0 ("AETHER Turbo")**, KATS expands into a four-pillar native engine: **KATS Turbo** (12 GPRs, Hot/Cold block layout, 4-wide `2× v128` SIMD), a deterministic **`comptime` IR VM** (`eval.won`), a **Proof-Carrying Optimizer** (`prove.won`), and an **AI-Native Semantic Graph** (`compiler/wonc/graph/graph.won`).
+**KATS** (**K**ernel **A**OT **T**race & **S**IMD) is WON's self-hosted native optimizing compiler backend inside `compiler/wonc/codegen/kats/`. In **WON v4.2.0 ("AETHER Turbo")**, KATS expands into a four-pillar native engine: **KATS Turbo** (12 GPRs, Hot/Cold block layout, 8-wide `4× v128` SIMD), a deterministic **`comptime` IR VM** (`eval.won`), a **Proof-Carrying Optimizer** (`prove.won`), and an **AI-Native Semantic Graph** (`compiler/wonc/graph/graph.won`).
 
 It does **not** use LLVM, Clang, GCC, or QBE to generate code. It emits native **`x86_64`** (SSE2) and **`aarch64`** (NEON) assembly directly for **macOS (Mach-O)** and **Linux (ELF)**, links against a tiny cached runtime object (`std/runtime/won_rt_native.c`), passes **31/31 golden test suites** with exact `--backend=c11` parity, and achieves **bit-identical Stage 2 == Stage 3 self-hosting**.
 
@@ -22,7 +22,7 @@ It does **not** use LLVM, Clang, GCC, or QBE to generate code. It emits native *
     <div class="won-arch-node">
       <div class="won-arch-step">3 · OPTIMIZE</div>
       <div class="won-arch-name">Dominator &amp; 4-Wide SIMD</div>
-      <div class="won-arch-desc"><code>opt.won</code>, <code>kats_dom.won</code>, <code>kats_opt.won</code> — GVN, LICM, BCE, <code>2× v128</code>.</div>
+      <div class="won-arch-desc"><code>opt.won</code>, <code>kats_dom.won</code>, <code>kats_opt.won</code> — GVN, LICM, BCE, <code>4× v128</code>.</div>
     </div>
     <div class="won-arch-node">
       <div class="won-arch-step">4 · EMIT</div>
@@ -42,7 +42,7 @@ It does **not** use LLVM, Clang, GCC, or QBE to generate code. It emits native *
 | `eval.won` | **M2 (`comptime` IR VM)**: Deterministic, gas-metered SSA interpreter (`wonc eval`), function purity classifier, and compile-time constant-call folding. |
 | `prove.won` | **M3 (Proof-Carrying Optimizer)**: SSA value-range, non-null, division-safety, and stack-slot escape analysis powering `--emit-proofs` and redundant-check elimination. |
 | `kats_dom.won` | Reverse post-order (RPO) CFG ordering, Cooper-Harvey-Kennedy Dominator Tree (`idom`, `dominates`), and natural loop + preheader detection. |
-| `kats_opt.won` | Pre-TRE recurrence specialization, dominator-tree GVN + local load forwarding, readonly slot load hoisting, LICM + dead/empty-loop elimination, dominated & proof-driven BCE, 64-bit `op_trunc` unwrapping for **4-wide (`2× v128`) SIMD auto-vectorization**, and post-pass DCE. |
+| `kats_opt.won` | Pre-TRE recurrence specialization, dominator-tree GVN + local load forwarding, readonly slot load hoisting, LICM + dead/empty-loop elimination, dominated & proof-driven BCE, 64-bit `op_trunc` unwrapping for **8-wide (`4× v128`) SIMD auto-vectorization**, and post-pass DCE. |
 | `verify.won` | Linear-time IR verifier enforcing block completeness, edge-argument arity/types, strict type soundness, and stack-slot bounds before code emission. |
 | `regalloc.won` | **Loop-Weighted 12-GPR** linear-scan register allocator using `dom_info.in_loop` nesting weights (`1`/`10`/`100`/`1000`) to pin hot loop variables in registers, with backward-edge liveness, zero-frame leaf parameter allocation, and loop back-edge coalescing. |
 | `x86_64_macos.won` | System V AMD64 instruction selector and SSE2 (`paddq`, `pcmpeqb`+`pmovmskb` 16-way SwissTable probing, `bsfq`) emitter with **Hot/Cold layout**, unconditional immediate folding, `testq` zero-compare peephole, and dead-block pruning for macOS Mach-O and Linux ELF. |
@@ -88,4 +88,4 @@ Verified bit-identical on `Linux x86_64` (`v4.2.0`):
 - **KATS (`Stage 2 == Stage 3`)**: `687a11ddcc0f37631c4dea85a8e41c9acdc629a1037c652b1ed1707c6900f1ce`
 - **C11 Bootstrap Seed (`Stage 1 == Stage 2`)**: `ca1d5a5d47c591dcfb0793a5ffb39570e8e1855e84758bf8ab7f2d9df07b8f1e`
 
-For full 15-trial multi-language measurements, see [Benchmarks (v4.0)](benchmarks-latest.md).
+For full 15-trial multi-language measurements, see [Benchmarks (v4.2)](benchmarks-latest.md).
