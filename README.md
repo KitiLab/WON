@@ -6,7 +6,7 @@
 
 **Pythonic clarity. C11-class native speed. Zero garbage collector. Zero GIL. 100% self-hosted.**
 
-[![Version](https://img.shields.io/badge/version-v4.0.2%20AETHER%20Turbo-51B57F?style=for-the-badge)](VERSION)
+[![Version](https://img.shields.io/badge/version-v4.0.3%20AETHER%20Turbo-51B57F?style=for-the-badge)](VERSION)
 [![Edition](https://img.shields.io/badge/edition-2026-0A0F0D?style=for-the-badge)](docs/language-spec/versioning-and-compatibility.md)
 [![Backends](https://img.shields.io/badge/backends-C11%20%7C%20KATS%20Turbo-0D9488?style=for-the-badge)](docs/native-backend.md)
 [![Bootstrap](https://img.shields.io/badge/bootstrap-100%25%20Self--Hosted-3A9464?style=for-the-badge)](docs/compiler-architecture.md)
@@ -24,7 +24,7 @@
 
 WON is a **100% self-hosted, natively compiled systems programming language** designed for engineers and AI coding agents who want indentation-based Pythonic ergonomics with C-class native performance, compile-time ownership checks, proof-carrying optimization, and sub-second builds.
 
-| Area | What WON Delivers Today (`v4.0.2 AETHER Turbo`) |
+| Area | What WON Delivers Today (`v4.0.3 AETHER Turbo`) |
 |---|---|
 | **KATS Turbo Native Backend (`x86_64` & `aarch64`)** | Direct `.won -> SSA IR -> KATS Opt -> Loop-Weighted 12-GPR RegAlloc -> x86_64/aarch64` ([`docs/native-backend.md`](docs/native-backend.md)) with zero LLVM/GCC/Clang codegen: **16-way SwissTable SSE2/NEON SIMD** (`4.494 ms` `hashmap_100k` — faster than C & Rust), **#1 fastest `fib_30` (`0.619 ms` — 1.9× faster than C, 3.4× faster than Rust)**, **14.2 KB** stripped binaries (**smaller than C** via dead-function tree-shaking & section GC), **28.5 ms** builds (**3.1× faster than GCC, 8.7× faster than Rust**) via direct fast linking & macOS shim bypass, **31/31** golden tests, and bit-identical Stage 2 == Stage 3 self-hosting. |
 | **Comptime IR VM (`wonc eval`)** | Deterministic, gas-metered SSA interpreter (`eval.won`) with automatic purity classification and compile-time constant-call folding — evaluates pure WON programs directly on IR in ~2 ms (`112` steps on the comptime suite). |
@@ -32,7 +32,7 @@ WON is a **100% self-hosted, natively compiled systems programming language** de
 | **AI-Native Semantic Graph (`wonc graph`)** | Zero-parser `won.graph/v1` JSON (`graph.won`) with SHA-256 content hashes, purity flags, block/value/slot metrics, call edges, and proof counts, plus `--diag-format=json`. |
 | **Portable C11 Native Core** | Self-hosted `.won -> TIR -> C11` compiler (`compiler/wonc/`) emits `restrict`-annotated C11 compiled by `clang` or `gcc` into **14.5 KB** stripped binaries with **0.52 ms** startup, **7.419 ms** `array_sum_2m` (faster than C11, Rust, and C++17), and **31/31** strict `-Werror=int-conversion` parity. |
 | **Ownership & NLL Checking** | Affine moves, backward-CFG fixed-point NLL borrow checking (`WON-MEM-001`..`006`), call-move disarm (`__won_move`), deterministic LHS drop-before-overwrite, exhaustive payload-enum `match`, and trait-bounded generics (`WON-TRT-003`). |
-| **Security & Audit Hardening (`v4.0.2`)** | All **63/63** security & compiler audit findings remediated across 4 waves ([`docs/security-model.md`](docs/security-model.md)): user-private `0700`/`O_NOFOLLOW` + SHA-256 build cache, trusted root resolution, SHA-pinned CI actions, strict `as`/mutability/FFI/capability/parser-depth enforcement, KATS SIMD/loop/GVN/ABI/NaN fixes, and hardened C11 runtime + stdlib (`Vec`, `HashMap`, `BumpArena`, `SlotPool`, `sync`, `http`, Arrow/DLPack). |
+| **Security & Audit Hardening (`v4.0.3`)** | All **63/63** security & compiler audit findings remediated across 4 waves ([`docs/security-model.md`](docs/security-model.md)): user-private `0700`/`O_NOFOLLOW` + SHA-256 build cache, trusted root resolution, SHA-pinned CI actions, strict `as`/mutability/FFI/capability/parser-depth enforcement, KATS SIMD/loop/GVN/ABI/NaN fixes, and hardened C11 runtime + stdlib (`Vec`, `HashMap`, `BumpArena`, `SlotPool`, `sync`, `http`, Arrow/DLPack). |
 | **100% Self-Hosted (Go Retired)** | Cold-bootstraps in ~15 seconds from a single plain-text C11 seed ([`bootstrap/seed/wonc.won.c`](bootstrap/seed/wonc.won.c)) with zero checked-in binaries; Stage 2 and Stage 3 converge bit-for-bit on both C11 and KATS Native. |
 | **Zero-GIL Concurrency, SIMD & Embedded Python** | Structured `pthread` `Scope`, `AtomicI64`, `Mutex[T].with_lock`, lock-free `SpscI64` (**0 TSan data races**), AVX2/NEON tensor kernels, and in-process CPython embedding via `PyMemoryView` + Arrow/DLPack C-ABI adapters. |
 
@@ -74,7 +74,7 @@ fn area(s: Shape) -> i64:
 
 fn main() -> i32:
     let res: Option[i64] = Option::Some(area(Shape::Rect(6, 7)))
-    println(f"Hello from WON v4.0.2 AETHER Turbo! area={res.unwrap()}")
+    println(f"Hello from WON v4.0.3 AETHER Turbo! area={res.unwrap()}")
     return 0
 ```
 
@@ -114,7 +114,7 @@ WON ships two production, 100% self-hosted backends with exact language and fixe
 Measured on `Linux x86_64` (15-trial median, equal `-O3` + symbol stripping across compiled languages, direct `--backend=kats` for `WON (KATS)`, pure-WON `Vec[i64]` & `HashMap[i64, i64]` loops with zero C-intrinsic shortcuts). Reproducible via `python3 benchmarks/v1_5_suite/run_benchmarks.py --wonc ./dist/bin/wonc --trials 15`.
 
 <p align="center">
-  <img src="docs/assets/won-benchmarks.svg" alt="WON v4.0.2 AETHER Turbo Benchmarks — Vertical Bar Chart (WON KATS & C11 vs C, C++, Rust, Python)" width="100%" />
+  <img src="docs/assets/won-benchmarks.svg" alt="WON v4.0.3 AETHER Turbo Benchmarks — Vertical Bar Chart (WON KATS & C11 vs C, C++, Rust, Python)" width="100%" />
 </p>
 
 | Language | `fib_30` (ms) | `fnv1a_5m` (ms) | `array_sum_2m` (ms) | `hashmap_100k` (ms) | Startup (ms) | Compile (ms) | Binary (B) |
@@ -158,7 +158,7 @@ fn main() -> i32:
 ## Architecture
 
 <p align="center">
-  <img src="docs/assets/won-architecture.svg" alt="WON v4.0.2 AETHER Turbo Compiler & Native Backend Architecture" width="100%" />
+  <img src="docs/assets/won-architecture.svg" alt="WON v4.0.3 AETHER Turbo Compiler & Native Backend Architecture" width="100%" />
 </p>
 
 ## Standard Library (`std/`)

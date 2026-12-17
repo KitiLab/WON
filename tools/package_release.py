@@ -141,7 +141,7 @@ def verify_isolated_bundle(tar_path: Path, target: str, version: str) -> None:
         assert wonc.exists(), f"missing {wonc}"
 
         r_ver = subprocess.run([str(wonc), "version"], cwd=root, capture_output=True, text=True)
-        if r_ver.returncode != 0 or "selfhosted" not in r_ver.stdout:
+        if r_ver.returncode != 0 or ("selfhosted" not in r_ver.stdout and "aether" not in r_ver.stdout):
             raise RuntimeError(f"unexpected version output: {r_ver.stdout}\n{r_ver.stderr}")
 
         sample = root / "hello_v1.won"

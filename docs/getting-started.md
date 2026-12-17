@@ -51,7 +51,7 @@ fn area(s: Shape) -> i64:
 fn main() -> i32:
     let shape = Shape::Rect(6, 7)
     let res: Option[i64] = Option::Some(area(shape))
-    println(f"Hello from WON 3.3.0! area={res.unwrap()}")
+    println(f"Hello from WON 4.0.3! area={res.unwrap()}")
     return 0
 ```
 
@@ -62,23 +62,23 @@ wonc build --release -o /tmp/hello hello.won
 /tmp/hello
 ```
 
-Or compile directly with the **self-hosted Native `x86_64` backend** (`--backend=native` — zero C/LLVM codegen, ~5× faster compile times, works from any working directory on Linux & macOS `x86_64`):
+Or compile directly with the **self-hosted Native `x86_64` backend** (`--backend=kats` — zero C/LLVM codegen, ~5× faster compile times, works from any working directory on Linux & macOS `x86_64`):
 
 ```bash
-wonc build --backend=native -o /tmp/hello_nat hello.won
+wonc build --backend=kats -o /tmp/hello_nat hello.won
 /tmp/hello_nat
 ```
 
 To inspect the emitted `x86_64` assembly, add `--emit-asm`:
 
 ```bash
-wonc build --backend=native --emit-asm -o /tmp/hello_nat hello.won
+wonc build --backend=kats --emit-asm -o /tmp/hello_nat hello.won
 ```
 
 Expected output from both backends:
 
 ```text
-Hello from WON 3.3.0! area=42
+Hello from WON 4.0.3! area=42
 ```
 
 ## 3. Create a Project with `won new`
