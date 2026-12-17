@@ -156,7 +156,7 @@ fn print_version(json_mode: bool):
     let tname = driver::target_name(tgt)
     let fmt = driver::target_obj_format(tgt)
     if !json_mode:
-        println("wonc version 4.3.0-aether (WON Stage 1/2)")
+        println("wonc version 4.4.0-nova (WON Stage 1/2)")
         println(tname)
         println(fmt)
         return
@@ -168,7 +168,7 @@ fn print_version(json_mode: bool):
     jb_str(&mut out, ",")
     jb_qstr(&mut out, "compiler_version")
     jb_str(&mut out, ":")
-    jb_qstr(&mut out, "4.3.0-aether")
+    jb_qstr(&mut out, "4.4.0-nova")
     jb_str(&mut out, ",")
     jb_qstr(&mut out, "command")
     jb_str(&mut out, ":")
@@ -411,7 +411,7 @@ fn emit_json_result(cmd: &str, status: &str, tname: &str, src: *const u8, ar: &a
     jb_str(&mut out, ",")
     jb_qstr(&mut out, "compiler_version")
     jb_str(&mut out, ":")
-    jb_qstr(&mut out, "4.3.0-aether")
+    jb_qstr(&mut out, "4.4.0-nova")
     jb_str(&mut out, ",")
     jb_qstr(&mut out, "command")
     jb_str(&mut out, ":")
@@ -574,7 +574,7 @@ fn main() -> i32:
     unsafe:
         argc = won_rt::won_rt_argc()
     if argc < 2:
-        println("usage: wonc [version|--version|check|build|inspect] [-o out] [--emit-c] [--release] [--debug] [--format=json] [--target t] <file.won>")
+        println("usage: wonc [version|--version|check|build|inspect] [-o out] [--emit-asm] [--backend-c] [--release] [--debug] [--format=json] [--target t] <file.won>")
         return 1
 
     var json_mode: bool = false
@@ -588,7 +588,7 @@ fn main() -> i32:
         println("wonc — WON Self-Hosted Compiler (Stage 1/2)")
         println("Usage: wonc <command> [options] <file.won>")
         println("Commands: version | check | build | inspect | parse | query | audit | bindings")
-        println("Options:  -o <out> | --backend=c11|kats | --emit-c | --emit-asm | --release | --native | --lto | --debug | --hardened | --format=json | --target <triple> | --allow-caps=<csv>")
+        println("Options:  -o <out> | --emit-asm | --emit-proofs | --backend-c | --emit-c | --release | --debug | --hardened | --format=json | --target <triple> | --allow-caps=<csv>")
         return 0
 
     if arg_eq(1, "version") or arg_eq(1, "--version"):
@@ -640,16 +640,17 @@ fn main() -> i32:
         return 1
 
     if argc >= 3 and (arg_eq(2, "--help") or arg_eq(2, "-h")):
-        println("wonc — WON Self-Hosted Compiler (4.3.0-aether)")
+        println("wonc — WON Self-Hosted Compiler (4.4.0-nova)")
         println("Usage: wonc <command> [options] <file.won>")
         println("Commands: version | check | build | inspect | parse | query | audit | eval | graph | bindings")
-        println("Options:  -o <out> | --backend=c11|kats | --emit-c | --emit-asm | --release | --native | --lto | --debug | --hardened | --format=json | --target <triple> | --allow-caps=<csv>")
+        println("Options:  -o <out> | --emit-asm | --emit-proofs | --backend-c | --emit-c | --release | --debug | --hardened | --format=json | --target <triple> | --allow-caps=<csv>")
         return 0
 
     var emit_c: bool = false
     var emit_asm_only: bool = false
     var emit_proofs: bool = false
-    var backend_mode: i32 = 0
+    var backend_mode: i32 = 1
+    var backend_explicit = false
     var allow_unverified_ownership: bool = false
     var strict_ownership: bool = false
     var dump_tir: bool = false
@@ -668,12 +669,16 @@ fn main() -> i32:
     while i < argc:
         if arg_eq(i, "--emit-c"):
             emit_c = true
-        elif arg_eq(i, "--backend=c11"):
+            if not backend_explicit:
+                backend_mode = 0
+        elif arg_eq(i, "--backend-c") or arg_eq(i, "--backend=c11") or arg_eq(i, "--backend=c"):
             backend_mode = 0
+            backend_explicit = true
         elif arg_eq(i, "--backend=kats") or arg_eq(i, "--backend=native"):
             backend_mode = 1
+            backend_explicit = true
         elif arg_starts_with(i, "--backend="):
-            println("wonc error: unknown backend (expected --backend=c11 or --backend=kats)")
+            println("wonc error: unknown backend (expected --backend=kats or --backend-c / --backend=c11)")
             return 1
         elif arg_eq(i, "--emit-asm"):
             emit_asm_only = true
@@ -696,8 +701,12 @@ fn main() -> i32:
             opt_level = 5
         elif arg_eq(i, "--debug"):
             opt_level = 2
+            if not backend_explicit:
+                backend_mode = 0
         elif arg_eq(i, "--hardened"):
             opt_level = 3
+            if not backend_explicit:
+                backend_mode = 0
         elif arg_eq(i, "--allow-caps"):
             if i + 1 < argc:
                 i = i + 1
@@ -766,6 +775,9 @@ fn main() -> i32:
             return 1
         tgt = driver::target_from_code(tcode)
         tname = driver::target_name(tgt)
+    if backend_mode == 1 and not backend_explicit:
+        if not x86_64_macos::is_supported_x86_64_target(tgt) and not aarch64::is_supported_arm64_target(tgt):
+            backend_mode = 0
 
     if src_idx < 0:
         println("wonc error: missing input .won file")
@@ -941,7 +953,7 @@ fn main() -> i32:
         return 0
 
     if is_query:
-        var ckey = cache::build_cache_key("4.3.0-aether", tname, "query", merged_src.ptr as *const u8, merged_src.len)
+        var ckey = cache::build_cache_key("4.4.0-nova", tname, "query", merged_src.ptr as *const u8, merged_src.len)
         var qb = vec::bytebuf_new()
         vec::bytebuf_push(&mut qb, 123 as u8)
         jb_qstr(&mut qb, "schema_version")

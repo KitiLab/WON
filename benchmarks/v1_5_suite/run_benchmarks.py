@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""WON v3.3.0 multi-language fair benchmark suite (WON C11, WON KATS, C, C++, Rust, Zig, Go, Python)."""
+"""WON v4.4.0 multi-language fair benchmark suite (WON C11, WON KATS, C, C++, Rust, Zig, Go, Python)."""
 
 from __future__ import annotations
 
@@ -103,7 +103,7 @@ def render_markdown(meta: dict, rows: list[dict]) -> str:
         f"# WON v{(REPO_ROOT / 'VERSION').read_text(encoding='utf-8').strip()} Fair Benchmark Report",
         "",
         f"> **Host**: `{meta['system']} {meta['machine']}` | **Trials**: `{meta['trials']}` (median) | **Generated**: `{meta['timestamp']}`",
-        "> **Fairness rules**: Equal optimization & symbol-stripping flags across C-toolchain compiled languages (`-O3` + dead-strip/strip for WON C11, C11, C++17; `-C opt-level=3 -C strip=symbols` for Rust; `-OReleaseFast -fstrip` for Zig; `-ldflags=\"-s -w\"` for Go). **WON (KATS)** uses the zero-C-codegen `--backend=kats` Dominator-SSA + SIMD native optimizer directly. Pure-WON `Vec[i64]` and `HashMap[i64, i64]` loops (no C-intrinsic shortcuts).",
+        "> **Fairness rules**: Equal optimization & symbol-stripping flags across compiled languages (`-O3` + dead-strip/strip for C11, C++17, and WON `--backend-c`; `-C opt-level=3 -C strip=symbols` for Rust; `-OReleaseFast -fstrip` for Zig; `-ldflags=\"-s -w\"` for Go). **WON (KATS)** is the default `wonc build` native SSA + SIMD backend (zero C compiler in the build path). Pure-WON `Vec[i64]` and `HashMap[i64, i64]` loops (no C-intrinsic shortcuts).",
         "",
         "| Language | `fib_30` (ms) | `fnv1a_5m` (ms) | `array_sum_2m` (ms) | `hashmap_100k` (ms) | Startup (ms) | Compile (ms) | Binary (B) |",
         "|---|---:|---:|---:|---:|---:|---:|---:|",
@@ -123,7 +123,7 @@ def render_markdown(meta: dict, rows: list[dict]) -> str:
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="Run WON v3.3.0 multi-language fair benchmark suite")
+    ap = argparse.ArgumentParser(description="Run WON v4.4.0 multi-language fair benchmark suite")
     ap.add_argument("--wonc", required=True, help="Path to wonc compiler binary")
     ap.add_argument("--trials", type=int, default=15, help="Number of measured trials per language")
     ap.add_argument("--quick", action="store_true", help="Quick CI mode (3 trials, skips slow Python 5M loop)")
@@ -134,7 +134,7 @@ def main() -> int:
     wonc_bin = Path(args.wonc).resolve()
     rows: list[dict] = []
     is_macos = platform.system() == "Darwin"
-    is_x86_64 = platform.machine().lower() in ("x86_64", "amd64")
+    is_kats_arch = platform.machine().lower() in ("x86_64", "amd64", "arm64", "aarch64")
     c_strip_flags = ["-Wl,-dead_strip"] if is_macos else ["-ffunction-sections", "-fdata-sections", "-Wl,--gc-sections", "-s"]
 
     with tempfile.TemporaryDirectory(prefix="won_v33_bench_") as td:
@@ -154,29 +154,15 @@ def main() -> int:
         go_hi = tdir / "hi.go"
         go_hi.write_text("package main\nfunc main(){}\n", encoding="utf-8")
 
-        # 1a. WON (C11 --release)
-        won_bin = tdir / "bench_won_c11"
-        won_hi_bin = tdir / "hi_won_c11"
-        subprocess.run([str(wonc_bin), "build", "--release", "-o", str(won_hi_bin), str(won_hi)], cwd=str(REPO_ROOT), check=True, capture_output=True)
-        rows.append(bench_language(
-            "WON (C11 --release)",
-            [str(wonc_bin), "build", "--release", "-o", str(won_bin), str(SRC_DIR / "bench.won")],
-            [str(won_bin)],
-            [str(won_hi_bin)],
-            won_bin,
-            REPO_ROOT,
-            trials,
-        ))
-
-        # 1b. WON (Native x86_64)
-        if is_x86_64:
-            won_nat_bin = tdir / "bench_won_native"
-            won_nat_hi_bin = tdir / "hi_won_native"
+        # 1a. WON (KATS default native backend)
+        if is_kats_arch:
+            won_nat_bin = tdir / "bench_won_kats"
+            won_nat_hi_bin = tdir / "hi_won_kats"
             # Warm cached won_rt_native.o via startup probe build
-            subprocess.run([str(wonc_bin), "build", "--backend=kats", "-o", str(won_nat_hi_bin), str(won_hi)], cwd=str(REPO_ROOT), check=True, capture_output=True)
+            subprocess.run([str(wonc_bin), "build", "-o", str(won_nat_hi_bin), str(won_hi)], cwd=str(REPO_ROOT), check=True, capture_output=True)
             rows.append(bench_language(
                 "WON (KATS)",
-                [str(wonc_bin), "build", "--backend=kats", "-o", str(won_nat_bin), str(SRC_DIR / "bench.won")],
+                [str(wonc_bin), "build", "-o", str(won_nat_bin), str(SRC_DIR / "bench.won")],
                 [str(won_nat_bin)],
                 [str(won_nat_hi_bin)],
                 won_nat_bin,
@@ -185,6 +171,20 @@ def main() -> int:
             ))
         else:
             rows.append({"language": "WON (KATS)", "status": "UNSUPPORTED_ARCH"})
+
+        # 1b. WON (C11 bootstrap/portability --backend-c --release)
+        won_bin = tdir / "bench_won_c11"
+        won_hi_bin = tdir / "hi_won_c11"
+        subprocess.run([str(wonc_bin), "build", "--backend-c", "--release", "-o", str(won_hi_bin), str(won_hi)], cwd=str(REPO_ROOT), check=True, capture_output=True)
+        rows.append(bench_language(
+            "WON (C11 --backend-c)",
+            [str(wonc_bin), "build", "--backend-c", "--release", "-o", str(won_bin), str(SRC_DIR / "bench.won")],
+            [str(won_bin)],
+            [str(won_hi_bin)],
+            won_bin,
+            REPO_ROOT,
+            trials,
+        ))
 
         # 2. C (C11)
         cc = shutil.which("cc") or shutil.which("gcc") or shutil.which("clang")

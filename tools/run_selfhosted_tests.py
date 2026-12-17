@@ -179,7 +179,7 @@ def main() -> int:
             bin_path = tmp_dir / name
             src_path.write_text(src, encoding="utf-8")
 
-            b = run_cmd([str(wonc), "build", "-o", str(bin_path), str(src_path)], cwd=repo_root)
+            b = run_cmd(([str(wonc), "build", "--backend-c", "-o", str(bin_path), str(src_path)] if args.asan else [str(wonc), "build", "-o", str(bin_path), str(src_path)]), cwd=repo_root)
             assert b.returncode == 0, f"{name} build failed:\n{b.stdout}\n{b.stderr}"
 
             r = run_cmd([str(bin_path)], cwd=tmp_dir)

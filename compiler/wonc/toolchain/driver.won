@@ -3,6 +3,7 @@ import std::collections::vec
 import std::process::process
 import std::io::files
 import std::crypto::sha256
+import compiler::wonc::codegen::kats::x86_enc
 
 @derive(Copy)
 pub enum TargetID:
@@ -442,12 +443,27 @@ pub fn compile_native_asm(t: TargetID, asm_path: *const u8, asm_len: u64, out_pa
 
     // Step 1: Content-addressed .o object cache (skips system assembler on cache hit)
     var obj_cached_hit = false
+    // Step 1a-direct: Self-hosted x86_64 machine-code + ELF64 .o encoder (bypasses SHA-256 cache & external `as` on Linux x86_64)
+    if (not is_macos) and (not is_arm64) and (not cross_linux_arm64):
+        let dfd = files::read_file_bytes(asm_path, asm_len)
+        if dfd.err == 0 and dfd.len > 0:
+            var direct_obj = vec::bytebuf_new()
+            if x86_enc::assemble_x86_64_elf64(dfd.ptr as *const u8, dfd.len, &mut direct_obj):
+                var wrc: i32 = -1
+                unsafe:
+                    wrc = won_rt::won_rt_file_write(obj_path.ptr as *const u8, obj_path.len, direct_obj.ptr as *const u8, direct_obj.len)
+                if wrc == 0:
+                    obj_cached_hit = true
+            vec::bytebuf_free(&mut direct_obj)
+        files::free_file_data(dfd)
+
     var obj_cache_path = vec::bytebuf_new()
     var asm_cd_len: u64 = 0
     var asm_cd_ptr: *mut u8 = 0 as *mut u8
-    unsafe:
-        asm_cd_ptr = won_rt::won_rt_cache_dir(&mut asm_cd_len)
-    if asm_cd_len > 0:
+    if not obj_cached_hit:
+        unsafe:
+            asm_cd_ptr = won_rt::won_rt_cache_dir(&mut asm_cd_len)
+    if (not obj_cached_hit) and asm_cd_len > 0:
         let afd = files::read_file_bytes(asm_path, asm_len)
         if afd.err == 0 and afd.len > 0:
             var ahex = sha256::sha256_hex(afd.ptr as *const u8, afd.len)
@@ -483,7 +499,7 @@ pub fn compile_native_asm(t: TargetID, asm_path: *const u8, asm_len: u64, out_pa
         unsafe:
             won_rt::won_rt_free(asm_cd_ptr as *mut unit)
 
-    // Step 1b: System assembler (as / aarch64-linux-gnu-as) on cache miss
+    // Step 1b: System assembler (as / aarch64-linux-gnu-as) on cache miss / fallback
     if not obj_cached_hit:
       var as_args = vec::bytebuf_new()
       if is_macos:
@@ -771,6 +787,19 @@ pub fn compile_native_asm(t: TargetID, asm_path: *const u8, asm_len: u64, out_pa
             append_arg(&mut dl_args, obj_path.ptr as *const u8, obj_path.len)
             if has_rt_obj:
                 append_arg(&mut dl_args, rt_obj.ptr as *const u8, rt_obj.len)
+            var fast_args = vec::bytebuf_new()
+            vec::bytebuf_append(&mut fast_args, dl_args.ptr as *const u8, dl_args.len)
+            append_arg(&mut fast_args, f_lc.as_bytes().as_ptr(), f_lc.len() as u64)
+            append_arg(&mut fast_args, crtn.as_bytes().as_ptr(), crtn.len() as u64)
+            let fleo = process::run_exec(fast_ld.as_bytes().as_ptr(), fast_ld.len() as u64, fast_args.ptr as *const u8, fast_args.len)
+            let flrc = fleo.exit_code
+            process::free_exec_output(fleo)
+            vec::bytebuf_free(&mut fast_args)
+            if flrc == 0:
+                vec::bytebuf_free(&mut dl_args)
+                vec::bytebuf_free(&mut rt_obj)
+                vec::bytebuf_free(&mut obj_path)
+                return 0
             append_arg(&mut dl_args, f_lc.as_bytes().as_ptr(), f_lc.len() as u64)
             append_arg(&mut dl_args, f_lm.as_bytes().as_ptr(), f_lm.len() as u64)
             append_arg(&mut dl_args, f_lp.as_bytes().as_ptr(), f_lp.len() as u64)

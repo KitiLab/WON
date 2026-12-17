@@ -39,8 +39,8 @@ fi
 
 echo "==> [1/8] Cold Go-free bootstrap (bootstrap/seed/wonc.won.c -> Stage 2 -> Stage 3 convergence)..."
 "${CC_BIN}" -std=c11 -O2 -w -I"${REPO_ROOT}/std/runtime" "${SEED_C}" -o "${TMP_DIR}/wonc_seed" "${SEED_LDFLAGS[@]}"
-(cd "${REPO_ROOT}" && "${TMP_DIR}/wonc_seed" build -o "${TMP_DIR}/wonc2" compiler/wonc/main.won)
-(cd "${REPO_ROOT}" && "${TMP_DIR}/wonc2" build -o "${TMP_DIR}/wonc3" compiler/wonc/main.won)
+(cd "${REPO_ROOT}" && "${TMP_DIR}/wonc_seed" build --backend-c -o "${TMP_DIR}/wonc2" compiler/wonc/main.won)
+(cd "${REPO_ROOT}" && "${TMP_DIR}/wonc2" build --backend-c -o "${TMP_DIR}/wonc3" compiler/wonc/main.won)
 
 if ! cmp -s "${TMP_DIR}/wonc2.won.c" "${TMP_DIR}/wonc3.won.c"; then
     echo "ERROR: Stage-2 and Stage-3 C11 outputs differ!" >&2
@@ -48,6 +48,14 @@ if ! cmp -s "${TMP_DIR}/wonc2.won.c" "${TMP_DIR}/wonc3.won.c"; then
 fi
 STAGE_SHA="$(sha256_of "${TMP_DIR}/wonc2.won.c")"
 echo "    [PASS] Go-free Stage 2 == Stage 3 bit-identical C11 (sha256=${STAGE_SHA})"
+(cd "${REPO_ROOT}" && "${TMP_DIR}/wonc2" build -o "${TMP_DIR}/wonc2_kats" compiler/wonc/main.won)
+(cd "${REPO_ROOT}" && "${TMP_DIR}/wonc2_kats" build -o "${TMP_DIR}/wonc3_kats" compiler/wonc/main.won)
+if ! cmp -s "${TMP_DIR}/wonc2_kats.s" "${TMP_DIR}/wonc3_kats.s"; then
+    echo "ERROR: Stage-2 and Stage-3 KATS native outputs differ!" >&2
+    exit 1
+fi
+KATS_SHA="$(sha256_of "${TMP_DIR}/wonc2_kats.s")"
+echo "    [PASS] Go-free Stage 2 == Stage 3 bit-identical KATS native (sha256=${KATS_SHA})"
 
 echo "==> [2/8] Running Go-free golden tests (native + ASan+UBSan)..."
 (cd "${REPO_ROOT}" && python3 tools/run_golden_tests.py --wonc "${TMP_DIR}/wonc2")
@@ -100,7 +108,7 @@ if [[ -n "${DETECTED_LIBPY}" && -z "${WON_LIBPYTHON:-}" ]]; then
     export WON_LIBPYTHON="${DETECTED_LIBPY}"
 fi
 
-(cd "${REPO_ROOT}" && "${TMP_DIR}/wonc2" build -o "${TMP_DIR}/p6_example" examples/phase6_embedded_python/main.won)
+(cd "${REPO_ROOT}" && "${TMP_DIR}/wonc2" build --backend-c -o "${TMP_DIR}/p6_example" examples/phase6_embedded_python/main.won)
 P6_OUT="$("${TMP_DIR}/p6_example")"
 if [[ "${P6_OUT}" != "EMBEDDED_PYTHON_ZEROCOPY_OK" ]]; then
     echo "ERROR: Phase 6 example unexpected output: ${P6_OUT}" >&2

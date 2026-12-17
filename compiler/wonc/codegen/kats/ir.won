@@ -655,6 +655,10 @@ pub fn op_v128_match_byte() -> i64:
     return 60
 pub fn op_ctz64() -> i64:
     return 61
+pub fn op_v128_pack_i64x2() -> i64:
+    return 62
+pub fn op_v128_store() -> i64:
+    return 63
 
 pub fn set_blk_term_b(m: &mut IrModule, bid: i64, b: i64):
     vec::i64buf_set(&mut (m.blocks), (bid * 10 + 7) as u64, b)

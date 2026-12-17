@@ -211,8 +211,8 @@ impl[K, V] HashMap[K, V]:
         var v_null: bool = false
         var s_null: bool = false
         unsafe:
-            n_keys = won_alloc_array[K](new_cap)
-            n_vals = won_alloc_array[V](new_cap)
+            n_keys = won_realloc_array[K](0 as *mut unit, new_cap)
+            n_vals = won_realloc_array[V](0 as *mut unit, new_cap)
             n_states = won_alloc_array[u8](new_cap) as *mut u8
             k_null = won_rt::won_rt_ptr_is_null(n_keys as *const unit)
             v_null = won_rt::won_rt_ptr_is_null(n_vals as *const unit)
@@ -322,7 +322,7 @@ impl[K, V] HashMap[K, V]:
                     won_rt::won_rt_set_byte(states, target, tag)
                 self.len = self.len + 1
                 return
-            if first_tomb == cap:
+            if self.tombstones > 0 and first_tomb == cap:
                 var m_tomb: u64 = 0
                 unsafe:
                     m_tomb = won_rt::won_rt_simd_match_byte16(states as *const u8, g, 1 as u8)

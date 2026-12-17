@@ -11,6 +11,12 @@
 #endif
 #endif
 
+#ifdef __linux__
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE
+#endif
+#endif
+
 #ifndef _POSIX_C_SOURCE
 #define _POSIX_C_SOURCE 200809L
 #endif
@@ -39,7 +45,11 @@
 #include <sys/time.h>
 #include <sys/resource.h>
 #ifdef __linux__
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE
+#endif
 #include <sys/prctl.h>
+#include <sys/mman.h>
 #endif
 #ifdef __APPLE__
 #include <crt_externs.h>
@@ -48,22 +58,132 @@
 
 extern char **environ;
 
+#if defined(__linux__) && defined(MADV_HUGEPAGE)
+typedef struct {
+    void *ptr;
+    size_t cap;
+} WonRtHpSlot;
+
+static WonRtHpSlot won_rt_hp_tbl[16];
+static atomic_flag won_rt_hp_lock = ATOMIC_FLAG_INIT;
+
+static inline void won_rt_hp_acquire(void) {
+    while (atomic_flag_test_and_set_explicit(&won_rt_hp_lock, memory_order_acquire)) {}
+}
+static inline void won_rt_hp_release(void) {
+    atomic_flag_clear_explicit(&won_rt_hp_lock, memory_order_release);
+}
+static inline size_t won_rt_hp_round2m(size_t n) {
+    const size_t hp = (size_t)(2u << 20);
+    return (n + hp - 1u) & ~(hp - 1u);
+}
+static inline void *won_rt_hp_mmap(size_t bytes) {
+    size_t abytes = won_rt_hp_round2m(bytes);
+    void *p = mmap(NULL, abytes, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    if (p == MAP_FAILED) return NULL;
+    (void)madvise(p, abytes, MADV_HUGEPAGE);
+    won_rt_hp_acquire();
+    for (int i = 0; i < 16; i++) {
+        if (won_rt_hp_tbl[i].ptr == NULL) {
+            won_rt_hp_tbl[i].ptr = p;
+            won_rt_hp_tbl[i].cap = abytes;
+            won_rt_hp_release();
+            return p;
+        }
+    }
+    won_rt_hp_release();
+    munmap(p, abytes);
+    return NULL;
+}
+#endif
+
 WON_RT_API void *won_rt_alloc(uint64_t bytes) {
     if (bytes == 0) {
         return NULL;
     }
+#if defined(__linux__) && defined(MADV_HUGEPAGE)
+    if (bytes >= (2u << 20)) {
+        void *hp = won_rt_hp_mmap((size_t)bytes);
+        if (hp != NULL) return hp;
+    }
+#endif
     return calloc(1, (size_t)bytes);
 }
 
 WON_RT_API void *won_rt_realloc(void *ptr, uint64_t new_bytes) {
     if (new_bytes == 0) {
-        free(ptr);
+        if (ptr != NULL) {
+#if defined(__linux__) && defined(MADV_HUGEPAGE)
+            if ((((uintptr_t)ptr) & 4095u) == 0u) {
+                won_rt_hp_acquire();
+                for (int i = 0; i < 16; i++) {
+                    if (won_rt_hp_tbl[i].ptr == ptr) {
+                        size_t cap = won_rt_hp_tbl[i].cap;
+                        won_rt_hp_tbl[i].ptr = NULL;
+                        won_rt_hp_tbl[i].cap = 0;
+                        won_rt_hp_release();
+                        munmap(ptr, cap);
+                        return NULL;
+                    }
+                }
+                won_rt_hp_release();
+            }
+#endif
+            free(ptr);
+        }
         return NULL;
     }
+#if defined(__linux__) && defined(MADV_HUGEPAGE)
+    if (ptr == NULL && new_bytes >= (2u << 20)) {
+        void *hp = won_rt_hp_mmap((size_t)new_bytes);
+        if (hp != NULL) return hp;
+    }
+    if (ptr != NULL && ((((uintptr_t)ptr) & 4095u) == 0u)) {
+        won_rt_hp_acquire();
+        for (int i = 0; i < 16; i++) {
+            if (won_rt_hp_tbl[i].ptr == ptr) {
+                size_t old_cap = won_rt_hp_tbl[i].cap;
+                size_t new_cap = won_rt_hp_round2m((size_t)new_bytes);
+                if (new_cap <= old_cap) {
+                    won_rt_hp_release();
+                    return ptr;
+                }
+                void *np = mremap(ptr, old_cap, new_cap, MREMAP_MAYMOVE);
+                if (np != MAP_FAILED) {
+                    (void)madvise(np, new_cap, MADV_HUGEPAGE);
+                    won_rt_hp_tbl[i].ptr = np;
+                    won_rt_hp_tbl[i].cap = new_cap;
+                    won_rt_hp_release();
+                    return np;
+                }
+                won_rt_hp_release();
+                return NULL;
+            }
+        }
+        won_rt_hp_release();
+    }
+#endif
     return realloc(ptr, (size_t)new_bytes);
 }
 
 WON_RT_API void won_rt_free(void *ptr) {
+    if (ptr == NULL) return;
+#if defined(__linux__) && defined(MADV_HUGEPAGE)
+    if ((((uintptr_t)ptr) & 4095u) == 0u) {
+        won_rt_hp_acquire();
+        for (int i = 0; i < 16; i++) {
+            if (won_rt_hp_tbl[i].ptr == ptr) {
+                size_t cap = won_rt_hp_tbl[i].cap;
+                won_rt_hp_tbl[i].ptr = NULL;
+                won_rt_hp_tbl[i].cap = 0;
+                won_rt_hp_release();
+                munmap(ptr, cap);
+                return;
+            }
+        }
+        won_rt_hp_release();
+    }
+#endif
     free(ptr);
 }
 
@@ -1003,9 +1123,8 @@ WON_RT_API bool won_rt_parse_f64(const uint8_t *p, uint64_t len, double *out) {
 
 /* v1.2 Generics Runtime: Raw Mutex/Condvar, Atomic Arc Refcount, Generic Hashing */
 WON_RT_API uint64_t won_rt_hash_u64(uint64_t x) {
-    x = (x ^ (x >> 30)) * UINT64_C(0xbf58476d1ce4e5b9);
-    x = (x ^ (x >> 27)) * UINT64_C(0x94d049bb133111eb);
-    return x ^ (x >> 31);
+    x = x * UINT64_C(0x9e3779b97f4a7c15);
+    return x ^ (x >> 33);
 }
 
 WON_RT_API uint64_t won_rt_hash_bytes(const uint8_t *p, uint64_t len) {

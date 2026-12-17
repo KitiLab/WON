@@ -90,7 +90,7 @@ def main() -> int:
             expected = (suite / "expected.stdout").read_text(encoding="utf-8")
             out_bin = td_path / src.stem
 
-            b = run_cmd([str(wonc), "build", "--allow-unverified-ownership", "-o", str(out_bin), str(src)], repo_root, base_env)
+            b = run_cmd(([str(wonc), "build", "--backend-c", "--allow-unverified-ownership", "-o", str(out_bin), str(src)] if args.asan else [str(wonc), "build", "--allow-unverified-ownership", "-o", str(out_bin), str(src)]), repo_root, base_env)
             if b.returncode != 0:
                 print(f"[FAIL] {rel}: wonc build failed:\n{b.stdout}\n{b.stderr}", file=sys.stderr)
                 failed += 1

@@ -1,11 +1,14 @@
+#import <won_rt.h>
 import std::collections::vec
 
 // ============================================================
-// KATS Hyperion (M1): Self-Hosted x86_64 Machine-Code Encoder
-// & Minimal ELF64 Relocatable Object (.o) Writer
+// KATS NOVA: Self-Hosted x86_64 Machine-Code Assembler
+// & Direct ELF64 Relocatable Object (.o) Writer
 //
-// Encodes raw x86_64 REX/ModRM/SIB/disp/imm opcodes directly
-// into a ByteBuf with zero text-assembly formatting overhead.
+// Encodes x86_64 AT&T assembly directly into raw machine code
+// + ELF64 .o bytes in-process, bypassing external `as`!
+// Returns false on any unsupported directive/mnemonic so the
+// driver can fall back cleanly to system `as`.
 // ============================================================
 
 pub fn push_u8(buf: &mut vec::ByteBuf, v: u8):
@@ -25,6 +28,13 @@ pub fn push_u64_le(buf: &mut vec::ByteBuf, v: u64):
     push_u32_le(&mut (*buf), v & 4294967295)
     push_u32_le(&mut (*buf), (v >> 32) & 4294967295)
 
+fn patch_u32_le(buf: &mut vec::ByteBuf, off: u64, v: u64):
+    unsafe:
+        won_ptr_write[u8]((*buf).ptr as *mut unit, off, (v & 255) as u8)
+        won_ptr_write[u8]((*buf).ptr as *mut unit, off + 1, ((v >> 8) & 255) as u8)
+        won_ptr_write[u8]((*buf).ptr as *mut unit, off + 2, ((v >> 16) & 255) as u8)
+        won_ptr_write[u8]((*buf).ptr as *mut unit, off + 3, ((v >> 24) & 255) as u8)
+
 // REX prefix: 0100 W R X B
 pub fn enc_rex(buf: &mut vec::ByteBuf, w: i64, r: i64, x: i64, b: i64):
     let byte = 64 | ((w & 1) << 3) | ((r & 1) << 2) | ((x & 1) << 1) | (b & 1)
@@ -33,6 +43,11 @@ pub fn enc_rex(buf: &mut vec::ByteBuf, w: i64, r: i64, x: i64, b: i64):
 // ModRM byte: [mod:2][reg:3][rm:3]
 pub fn enc_modrm(buf: &mut vec::ByteBuf, mod_bits: i64, reg: i64, rm: i64):
     let byte = ((mod_bits & 3) << 6) | ((reg & 7) << 3) | (rm & 7)
+    vec::bytebuf_push(&mut (*buf), byte as u8)
+
+// SIB byte: [scale:2][index:3][base:3]
+fn enc_sib(buf: &mut vec::ByteBuf, ss: i64, index: i64, base: i64):
+    let byte = ((ss & 3) << 6) | ((index & 7) << 3) | (base & 7)
     vec::bytebuf_push(&mut (*buf), byte as u8)
 
 // movq src, dst (r64 -> r64): REX.W 89 /r
@@ -87,14 +102,14 @@ pub fn enc_pop_r(buf: &mut vec::ByteBuf, reg: i64):
 pub fn enc_ret(buf: &mut vec::ByteBuf):
     push_u8(&mut (*buf), 195 as u8)
 
-// jmp rel32: E9 disp32 (returns offset of disp32 for backpatching)
+// jmp rel32: E9 disp32
 pub fn enc_jmp_rel32(buf: &mut vec::ByteBuf, rel: i64) -> u64:
     push_u8(&mut (*buf), 233 as u8)
     let patch_off = buf.len
     push_u32_le(&mut (*buf), (rel as u64) & 4294967295)
     return patch_off
 
-// call rel32: E8 disp32 (returns offset of disp32 for backpatching/reloc)
+// call rel32: E8 disp32
 pub fn enc_call_rel32(buf: &mut vec::ByteBuf, rel: i64) -> u64:
     push_u8(&mut (*buf), 232 as u8)
     let patch_off = buf.len
@@ -103,7 +118,6 @@ pub fn enc_call_rel32(buf: &mut vec::ByteBuf, rel: i64) -> u64:
 
 // Emit a minimal 64-byte ELF64 ET_REL header for x86_64
 pub fn emit_elf64_rel_header(out: &mut vec::ByteBuf, shoff: u64, shnum: u64, shstrndx: u64):
-    // e_ident: 0x7F 'E' 'L' 'F', ELFCLASS64(2), ELFDATA2LSB(1), EV_CURRENT(1), SYSV(0)
     push_u8(&mut (*out), 127 as u8)
     push_u8(&mut (*out), 69 as u8)
     push_u8(&mut (*out), 76 as u8)
@@ -115,16 +129,1291 @@ pub fn emit_elf64_rel_header(out: &mut vec::ByteBuf, shoff: u64, shnum: u64, shs
     while pad < 9:
         push_u8(&mut (*out), 0 as u8)
         pad = pad + 1
-    push_u16_le(&mut (*out), 1)   // ET_REL
-    push_u16_le(&mut (*out), 62)  // EM_X86_64
-    push_u32_le(&mut (*out), 1)   // EV_CURRENT
-    push_u64_le(&mut (*out), 0)   // e_entry
-    push_u64_le(&mut (*out), 0)   // e_phoff
+    push_u16_le(&mut (*out), 1)
+    push_u16_le(&mut (*out), 62)
+    push_u32_le(&mut (*out), 1)
+    push_u64_le(&mut (*out), 0)
+    push_u64_le(&mut (*out), 0)
     push_u64_le(&mut (*out), shoff)
-    push_u32_le(&mut (*out), 0)   // e_flags
-    push_u16_le(&mut (*out), 64)  // e_ehsize
-    push_u16_le(&mut (*out), 0)   // e_phentsize
-    push_u16_le(&mut (*out), 0)   // e_phnum
-    push_u16_le(&mut (*out), 64)  // e_shentsize
+    push_u32_le(&mut (*out), 0)
+    push_u16_le(&mut (*out), 64)
+    push_u16_le(&mut (*out), 0)
+    push_u16_le(&mut (*out), 0)
+    push_u16_le(&mut (*out), 64)
     push_u16_le(&mut (*out), shnum)
     push_u16_le(&mut (*out), shstrndx)
+
+// ============================================================
+// Byte-slice helpers
+// ============================================================
+
+fn byte_at(p: *const u8, i: u64) -> u8:
+    var b: u8 = 0
+    unsafe:
+        b = won_rt::won_rt_byte_at(p, i)
+    return b
+
+fn slice_eq_lit(p: *const u8, st: u64, len: u64, lit: &str) -> bool:
+    let llen = lit.len() as u64
+    if len != llen:
+        return false
+    let lp = lit.as_bytes().as_ptr()
+    var i: u64 = 0
+    while i < len:
+        if byte_at(p, st + i) != byte_at(lp, i):
+            return false
+        i = i + 1
+    return true
+
+fn slice_eq_slice(p1: *const u8, s1: u64, l1: u64, p2: *const u8, s2: u64, l2: u64) -> bool:
+    if l1 != l2:
+        return false
+    var i: u64 = 0
+    while i < l1:
+        if byte_at(p1, s1 + i) != byte_at(p2, s2 + i):
+            return false
+        i = i + 1
+    return true
+
+fn is_space(c: u8) -> bool:
+    return c == (32 as u8) or c == (9 as u8) or c == (13 as u8)
+
+fn parse_i64_slice(p: *const u8, st: u64, len: u64, out_v: &mut i64) -> bool:
+    if len == 0:
+        return false
+    var i: u64 = 0
+    var neg = false
+    let c0 = byte_at(p, st)
+    if c0 == (45 as u8):
+        neg = true
+        i = 1
+    elif c0 == (43 as u8):
+        i = 1
+    if i >= len:
+        return false
+    var base: u64 = 10
+    if i + 2 <= len and byte_at(p, st + i) == (48 as u8) and (byte_at(p, st + i + 1) == (120 as u8) or byte_at(p, st + i + 1) == (88 as u8)):
+        base = 16
+        i = i + 2
+        if i >= len:
+            return false
+    var acc: u64 = 0
+    while i < len:
+        let ch = byte_at(p, st + i)
+        var d: u64 = 99
+        if ch >= (48 as u8) and ch <= (57 as u8):
+            d = (ch - (48 as u8)) as u64
+        elif base == 16 and ch >= (97 as u8) and ch <= (102 as u8):
+            d = ((ch - (97 as u8)) as u64) + 10
+        elif base == 16 and ch >= (65 as u8) and ch <= (70 as u8):
+            d = ((ch - (65 as u8)) as u64) + 10
+        if d >= base:
+            return false
+        acc = acc * base + d
+        i = i + 1
+    if neg:
+        *out_v = (0 - (acc as i64))
+    else:
+        *out_v = acc as i64
+    return true
+
+// Register kind:
+//   0 = invalid
+//   1 = GPR64 (0..15)
+//   2 = GPR32 (0..15)
+//   3 = GPR8  (0..15, low byte)
+//   4 = XMM   (0..15)
+fn parse_reg(p: *const u8, st: u64, len: u64, out_num: &mut i64) -> i64:
+    if len < 3 or byte_at(p, st) != (37 as u8):
+        return 0
+    let s = st + 1
+    let l = len - 1
+    // XMM0..XMM15
+    if l >= 4 and byte_at(p, s) == (120 as u8) and byte_at(p, s + 1) == (109 as u8) and byte_at(p, s + 2) == (109 as u8):
+        var n: i64 = 0
+        if parse_i64_slice(p, s + 3, l - 3, &mut n) and n >= 0 and n <= 15:
+            *out_num = n
+            return 4
+        return 0
+    // r8..r15 (+ d / b)
+    if byte_at(p, s) == (114 as u8) and l >= 2:
+        let c1 = byte_at(p, s + 1)
+        if c1 >= (48 as u8) and c1 <= (57 as u8):
+            let last = byte_at(p, s + l - 1)
+            var kind: i64 = 1
+            var dl = l - 1
+            if last == (100 as u8):
+                kind = 2
+                dl = dl - 1
+            elif last == (98 as u8):
+                kind = 3
+                dl = dl - 1
+            var n: i64 = 0
+            if parse_i64_slice(p, s + 1, dl, &mut n) and n >= 8 and n <= 15:
+                *out_num = n
+                return kind
+            return 0
+    if slice_eq_lit(p, s, l, "rax"):
+        *out_num = 0
+        return 1
+    if slice_eq_lit(p, s, l, "rcx"):
+        *out_num = 1
+        return 1
+    if slice_eq_lit(p, s, l, "rdx"):
+        *out_num = 2
+        return 1
+    if slice_eq_lit(p, s, l, "rbx"):
+        *out_num = 3
+        return 1
+    if slice_eq_lit(p, s, l, "rsp"):
+        *out_num = 4
+        return 1
+    if slice_eq_lit(p, s, l, "rbp"):
+        *out_num = 5
+        return 1
+    if slice_eq_lit(p, s, l, "rsi"):
+        *out_num = 6
+        return 1
+    if slice_eq_lit(p, s, l, "rdi"):
+        *out_num = 7
+        return 1
+    if slice_eq_lit(p, s, l, "eax"):
+        *out_num = 0
+        return 2
+    if slice_eq_lit(p, s, l, "ecx"):
+        *out_num = 1
+        return 2
+    if slice_eq_lit(p, s, l, "edx"):
+        *out_num = 2
+        return 2
+    if slice_eq_lit(p, s, l, "ebx"):
+        *out_num = 3
+        return 2
+    if slice_eq_lit(p, s, l, "esp"):
+        *out_num = 4
+        return 2
+    if slice_eq_lit(p, s, l, "ebp"):
+        *out_num = 5
+        return 2
+    if slice_eq_lit(p, s, l, "esi"):
+        *out_num = 6
+        return 2
+    if slice_eq_lit(p, s, l, "edi"):
+        *out_num = 7
+        return 2
+    if slice_eq_lit(p, s, l, "al"):
+        *out_num = 0
+        return 3
+    if slice_eq_lit(p, s, l, "cl"):
+        *out_num = 1
+        return 3
+    if slice_eq_lit(p, s, l, "dl"):
+        *out_num = 2
+        return 3
+    if slice_eq_lit(p, s, l, "bl"):
+        *out_num = 3
+        return 3
+    if slice_eq_lit(p, s, l, "spl"):
+        *out_num = 4
+        return 3
+    if slice_eq_lit(p, s, l, "bpl"):
+        *out_num = 5
+        return 3
+    if slice_eq_lit(p, s, l, "sil"):
+        *out_num = 6
+        return 3
+    if slice_eq_lit(p, s, l, "dil"):
+        *out_num = 7
+        return 3
+    return 0
+
+// Parsed operand
+struct Opnd:
+    var kind: i64       // 0=none, 1=reg64, 2=reg32, 3=reg8, 4=xmm, 5=imm, 6=mem, 7=rip_sym, 8=sym
+    var reg: i64
+    var base: i64
+    var index: i64      // -1 if none
+    var scale: i64      // 1,2,4,8
+    var disp: i64
+    var sym_st: u64
+    var sym_len: u64
+
+fn opnd_none() -> Opnd:
+    return Opnd { kind: 0, reg: -1, base: -1, index: -1, scale: 1, disp: 0, sym_st: 0, sym_len: 0 }
+
+fn parse_opnd(p: *const u8, raw_st: u64, raw_len: u64) -> Opnd:
+    var st = raw_st
+    var en = raw_st + raw_len
+    while st < en and is_space(byte_at(p, st)):
+        st = st + 1
+    while en > st and is_space(byte_at(p, en - 1)):
+        en = en - 1
+    let len = en - st
+    if len == 0:
+        return opnd_none()
+    let c0 = byte_at(p, st)
+    // Immediate: $num
+    if c0 == (36 as u8):
+        var v: i64 = 0
+        if parse_i64_slice(p, st + 1, len - 1, &mut v):
+            return Opnd { kind: 5, reg: -1, base: -1, index: -1, scale: 1, disp: v, sym_st: 0, sym_len: 0 }
+        return opnd_none()
+    // Register: %...
+    if c0 == (37 as u8):
+        var rn: i64 = -1
+        let rk = parse_reg(p, st, len, &mut rn)
+        if rk > 0:
+            return Opnd { kind: rk, reg: rn, base: -1, index: -1, scale: 1, disp: 0, sym_st: 0, sym_len: 0 }
+        return opnd_none()
+    // Check for '(' -> memory or RIP-relative
+    var lp: i64 = -1
+    var i: u64 = 0
+    while i < len:
+        if byte_at(p, st + i) == (40 as u8):
+            lp = i as i64
+            break
+        i = i + 1
+    if lp >= 0:
+        if byte_at(p, en - 1) != (41 as u8):
+            return opnd_none()
+        let in_st = st + (lp as u64) + 1
+        let in_len = (len - (lp as u64)) - 2
+        // sym(%rip)
+        if slice_eq_lit(p, in_st, in_len, "%rip"):
+            if lp == 0:
+                return opnd_none()
+            return Opnd { kind: 7, reg: -1, base: -1, index: -1, scale: 1, disp: 0, sym_st: st, sym_len: lp as u64 }
+        // disp(base[,index[,scale]])
+        var disp: i64 = 0
+        if lp > 0:
+            if not parse_i64_slice(p, st, lp as u64, &mut disp):
+                return opnd_none()
+        // Split inside parens by ','
+        var c1: i64 = -1
+        var c2: i64 = -1
+        var j: u64 = 0
+        while j < in_len:
+            if byte_at(p, in_st + j) == (44 as u8):
+                if c1 < 0:
+                    c1 = j as i64
+                elif c2 < 0:
+                    c2 = j as i64
+                else:
+                    return opnd_none()
+            j = j + 1
+        if c1 < 0:
+            var breg: i64 = -1
+            if parse_reg(p, in_st, in_len, &mut breg) != 1:
+                return opnd_none()
+            return Opnd { kind: 6, reg: -1, base: breg, index: -1, scale: 1, disp: disp, sym_st: 0, sym_len: 0 }
+        else:
+            var breg: i64 = -1
+            if parse_reg(p, in_st, c1 as u64, &mut breg) != 1:
+                return opnd_none()
+            var idx_en = in_len
+            if c2 >= 0:
+                idx_en = c2 as u64
+            var ireg: i64 = -1
+            if parse_reg(p, in_st + (c1 as u64) + 1, idx_en - ((c1 as u64) + 1), &mut ireg) != 1:
+                return opnd_none()
+            if ireg == 4:
+                return opnd_none()
+            var sc: i64 = 1
+            if c2 >= 0:
+                if not parse_i64_slice(p, in_st + (c2 as u64) + 1, in_len - ((c2 as u64) + 1), &mut sc):
+                    return opnd_none()
+                if sc != 1 and sc != 2 and sc != 4 and sc != 8:
+                    return opnd_none()
+            return Opnd { kind: 6, reg: -1, base: breg, index: ireg, scale: sc, disp: disp, sym_st: 0, sym_len: 0 }
+    // Bare symbol / label
+    return Opnd { kind: 8, reg: -1, base: -1, index: -1, scale: 1, disp: 0, sym_st: st, sym_len: len }
+
+fn fits_i8(v: i64) -> bool:
+    return v >= -128 and v <= 127
+
+fn fits_i32(v: i64) -> bool:
+    return v >= -2147483648 and v <= 2147483647
+
+fn enc_mem_rex(buf: &mut vec::ByteBuf, w: i64, reg_field: i64, m: &Opnd, force_rex: bool):
+    let r = (reg_field >> 3) & 1
+    var x: i64 = 0
+    if m.index >= 0:
+        x = (m.index >> 3) & 1
+    let b = (m.base >> 3) & 1
+    if w != 0 or r != 0 or x != 0 or b != 0 or force_rex:
+        enc_rex(&mut (*buf), w, r, x, b)
+
+fn enc_mem_tail(buf: &mut vec::ByteBuf, reg_field: i64, m: &Opnd):
+    let reg3 = reg_field & 7
+    let base3 = m.base & 7
+    var mod_b: i64 = 2
+    if m.disp == 0 and base3 != 5:
+        mod_b = 0
+    elif fits_i8(m.disp):
+        mod_b = 1
+    if m.index >= 0:
+        var ss: i64 = 0
+        if m.scale == 2:
+            ss = 1
+        elif m.scale == 4:
+            ss = 2
+        elif m.scale == 8:
+            ss = 3
+        enc_modrm(&mut (*buf), mod_b, reg3, 4)
+        enc_sib(&mut (*buf), ss, m.index, m.base)
+    else:
+        enc_modrm(&mut (*buf), mod_b, reg3, base3)
+        if base3 == 4:
+            enc_sib(&mut (*buf), 0, 4, 4)
+    if mod_b == 1:
+        push_u8(&mut (*buf), (m.disp & 255) as u8)
+    elif mod_b == 2:
+        push_u32_le(&mut (*buf), (m.disp as u64) & 4294967295)
+
+// ============================================================
+// Symbol table & Fixup tracking
+// ============================================================
+
+struct AsmState:
+    var text: vec::ByteBuf
+    var rodata: vec::ByteBuf
+    var cur_sec: i64        // 1 = .text, 2 = .rodata
+    // Symbols stored in flat ByteBuf + I64Bufs
+    var sym_names: vec::ByteBuf
+    var sym_off: vec::I64Buf
+    var sym_len: vec::I64Buf
+    var sym_sec: vec::I64Buf     // 0=undef, 1=.text, 2=.rodata
+    var sym_val: vec::I64Buf     // byte offset in section
+    var sym_globl: vec::I64Buf   // 1 if .globl
+    var sym_elf_idx: vec::I64Buf // index in final ELF .symtab
+    // Fixups in .text
+    var fix_off: vec::I64Buf     // offset of 4-byte disp32 in .text
+    var fix_sym: vec::I64Buf     // index into sym_* arrays
+    var fix_kind: vec::I64Buf    // 1=local_or_plt_call, 2=rip_pc32, 3=branch_rel32
+
+fn asm_new() -> AsmState:
+    return AsmState {
+        text: vec::bytebuf_new(),
+        rodata: vec::bytebuf_new(),
+        cur_sec: 1,
+        sym_names: vec::bytebuf_new(),
+        sym_off: vec::i64buf_new(),
+        sym_len: vec::i64buf_new(),
+        sym_sec: vec::i64buf_new(),
+        sym_val: vec::i64buf_new(),
+        sym_globl: vec::i64buf_new(),
+        sym_elf_idx: vec::i64buf_new(),
+        fix_off: vec::i64buf_new(),
+        fix_sym: vec::i64buf_new(),
+        fix_kind: vec::i64buf_new(),
+    }
+
+fn asm_free(st: &mut AsmState):
+    vec::bytebuf_free(&mut (st.text))
+    vec::bytebuf_free(&mut (st.rodata))
+    vec::bytebuf_free(&mut (st.sym_names))
+    vec::i64buf_free(&mut (st.sym_off))
+    vec::i64buf_free(&mut (st.sym_len))
+    vec::i64buf_free(&mut (st.sym_sec))
+    vec::i64buf_free(&mut (st.sym_val))
+    vec::i64buf_free(&mut (st.sym_globl))
+    vec::i64buf_free(&mut (st.sym_elf_idx))
+    vec::i64buf_free(&mut (st.fix_off))
+    vec::i64buf_free(&mut (st.fix_sym))
+    vec::i64buf_free(&mut (st.fix_kind))
+
+fn intern_sym(st: &mut AsmState, p: *const u8, off: u64, len: u64) -> i64:
+    let cnt = st.sym_off.len
+    var i: u64 = 0
+    while i < cnt:
+        let so = vec::i64buf_get_unchecked(&(st.sym_off), i) as u64
+        let sl = vec::i64buf_get_unchecked(&(st.sym_len), i) as u64
+        if sl == len and slice_eq_slice(st.sym_names.ptr as *const u8, so, sl, p, off, len):
+            return i as i64
+        i = i + 1
+    let noff = st.sym_names.len as i64
+    var src_p: *const u8 = p
+    unsafe:
+        src_p = won_rt::won_rt_ptr_add(p as *mut u8, off) as *const u8
+    vec::bytebuf_append(&mut (st.sym_names), src_p, len)
+    vec::i64buf_push(&mut (st.sym_off), noff)
+    vec::i64buf_push(&mut (st.sym_len), len as i64)
+    vec::i64buf_push(&mut (st.sym_sec), 0)
+    vec::i64buf_push(&mut (st.sym_val), 0)
+    vec::i64buf_push(&mut (st.sym_globl), 0)
+    vec::i64buf_push(&mut (st.sym_elf_idx), -1)
+    return cnt as i64
+
+fn add_fixup(st: &mut AsmState, patch_off: u64, sym_id: i64, kind: i64):
+    vec::i64buf_push(&mut (st.fix_off), patch_off as i64)
+    vec::i64buf_push(&mut (st.fix_sym), sym_id)
+    vec::i64buf_push(&mut (st.fix_kind), kind)
+
+fn jcc_opcode(p: *const u8, st: u64, len: u64) -> i64:
+    if slice_eq_lit(p, st, len, "je") or slice_eq_lit(p, st, len, "jz"):
+        return 132
+    if slice_eq_lit(p, st, len, "jne") or slice_eq_lit(p, st, len, "jnz"):
+        return 133
+    if slice_eq_lit(p, st, len, "jb") or slice_eq_lit(p, st, len, "jc"):
+        return 130
+    if slice_eq_lit(p, st, len, "jae") or slice_eq_lit(p, st, len, "jnc"):
+        return 131
+    if slice_eq_lit(p, st, len, "jbe"):
+        return 134
+    if slice_eq_lit(p, st, len, "ja"):
+        return 135
+    if slice_eq_lit(p, st, len, "jl"):
+        return 140
+    if slice_eq_lit(p, st, len, "jge"):
+        return 141
+    if slice_eq_lit(p, st, len, "jle"):
+        return 142
+    if slice_eq_lit(p, st, len, "jg"):
+        return 143
+    return -1
+
+fn setcc_opcode(p: *const u8, st: u64, len: u64) -> i64:
+    if slice_eq_lit(p, st, len, "sete") or slice_eq_lit(p, st, len, "setz"):
+        return 148
+    if slice_eq_lit(p, st, len, "setne") or slice_eq_lit(p, st, len, "setnz"):
+        return 149
+    if slice_eq_lit(p, st, len, "setb"):
+        return 146
+    if slice_eq_lit(p, st, len, "setae"):
+        return 147
+    if slice_eq_lit(p, st, len, "setbe"):
+        return 150
+    if slice_eq_lit(p, st, len, "seta"):
+        return 151
+    if slice_eq_lit(p, st, len, "setl"):
+        return 156
+    if slice_eq_lit(p, st, len, "setge"):
+        return 157
+    if slice_eq_lit(p, st, len, "setle"):
+        return 158
+    if slice_eq_lit(p, st, len, "setg"):
+        return 159
+    return -1
+
+fn alu_ext(p: *const u8, st: u64, len: u64) -> i64:
+    if slice_eq_lit(p, st, len, "addq"):
+        return 0
+    if slice_eq_lit(p, st, len, "orq"):
+        return 1
+    if slice_eq_lit(p, st, len, "andq"):
+        return 4
+    if slice_eq_lit(p, st, len, "subq"):
+        return 5
+    if slice_eq_lit(p, st, len, "xorq"):
+        return 6
+    if slice_eq_lit(p, st, len, "cmpq"):
+        return 7
+    return -1
+
+fn encode_inst(st: &mut AsmState, p: *const u8, mn_st: u64, mn_len: u64, n_ops: i64, o1: &Opnd, o2: &Opnd, o3: &Opnd) -> bool:
+    // 0-operand instructions
+    if n_ops == 0:
+        if slice_eq_lit(p, mn_st, mn_len, "ret"):
+            enc_ret(&mut (st.text))
+            return true
+        if slice_eq_lit(p, mn_st, mn_len, "cqto"):
+            push_u8(&mut (st.text), 72 as u8)
+            push_u8(&mut (st.text), 153 as u8)
+            return true
+        if slice_eq_lit(p, mn_st, mn_len, "nop"):
+            push_u8(&mut (st.text), 144 as u8)
+            return true
+        return false
+
+    // 1-operand instructions
+    if n_ops == 1:
+        if slice_eq_lit(p, mn_st, mn_len, "pushq") and o1.kind == 1:
+            enc_push_r(&mut (st.text), o1.reg)
+            return true
+        if slice_eq_lit(p, mn_st, mn_len, "popq") and o1.kind == 1:
+            enc_pop_r(&mut (st.text), o1.reg)
+            return true
+        if slice_eq_lit(p, mn_st, mn_len, "idivq") and o1.kind == 1:
+            enc_rex(&mut (st.text), 1, 0, 0, (o1.reg >> 3) & 1)
+            push_u8(&mut (st.text), 247 as u8)
+            enc_modrm(&mut (st.text), 3, 7, o1.reg)
+            return true
+        if slice_eq_lit(p, mn_st, mn_len, "divq") and o1.kind == 1:
+            enc_rex(&mut (st.text), 1, 0, 0, (o1.reg >> 3) & 1)
+            push_u8(&mut (st.text), 247 as u8)
+            enc_modrm(&mut (st.text), 3, 6, o1.reg)
+            return true
+        if slice_eq_lit(p, mn_st, mn_len, "negq") and o1.kind == 1:
+            enc_rex(&mut (st.text), 1, 0, 0, (o1.reg >> 3) & 1)
+            push_u8(&mut (st.text), 247 as u8)
+            enc_modrm(&mut (st.text), 3, 3, o1.reg)
+            return true
+        if slice_eq_lit(p, mn_st, mn_len, "jmp") and o1.kind == 8:
+            let sid = intern_sym(&mut (*st), p, o1.sym_st, o1.sym_len)
+            let poff = enc_jmp_rel32(&mut (st.text), 0)
+            add_fixup(&mut (*st), poff, sid, 3)
+            return true
+        if slice_eq_lit(p, mn_st, mn_len, "call") and o1.kind == 8:
+            let sid = intern_sym(&mut (*st), p, o1.sym_st, o1.sym_len)
+            let poff = enc_call_rel32(&mut (st.text), 0)
+            add_fixup(&mut (*st), poff, sid, 1)
+            return true
+        let jop = jcc_opcode(p, mn_st, mn_len)
+        if jop >= 0 and o1.kind == 8:
+            let sid = intern_sym(&mut (*st), p, o1.sym_st, o1.sym_len)
+            push_u8(&mut (st.text), 15 as u8)
+            push_u8(&mut (st.text), jop as u8)
+            let poff = st.text.len
+            push_u32_le(&mut (st.text), 0)
+            add_fixup(&mut (*st), poff, sid, 3)
+            return true
+        let sop = setcc_opcode(p, mn_st, mn_len)
+        if sop >= 0 and o1.kind == 3:
+            if o1.reg >= 4:
+                enc_rex(&mut (st.text), 0, 0, 0, (o1.reg >> 3) & 1)
+            push_u8(&mut (st.text), 15 as u8)
+            push_u8(&mut (st.text), sop as u8)
+            enc_modrm(&mut (st.text), 3, 0, o1.reg)
+            return true
+        return false
+
+    // 3-operand instructions
+    if n_ops == 3:
+        if slice_eq_lit(p, mn_st, mn_len, "imulq") and o1.kind == 5 and o2.kind == 1 and o3.kind == 1:
+            enc_rex(&mut (st.text), 1, (o3.reg >> 3) & 1, 0, (o2.reg >> 3) & 1)
+            if fits_i8(o1.disp):
+                push_u8(&mut (st.text), 107 as u8)
+                enc_modrm(&mut (st.text), 3, o3.reg, o2.reg)
+                push_u8(&mut (st.text), (o1.disp & 255) as u8)
+                return true
+            elif fits_i32(o1.disp):
+                push_u8(&mut (st.text), 105 as u8)
+                enc_modrm(&mut (st.text), 3, o3.reg, o2.reg)
+                push_u32_le(&mut (st.text), (o1.disp as u64) & 4294967295)
+                return true
+            return false
+        if slice_eq_lit(p, mn_st, mn_len, "pshufd") and o1.kind == 5 and o2.kind == 4 and o3.kind == 4:
+            push_u8(&mut (st.text), 102 as u8)
+            if o3.reg >= 8 or o2.reg >= 8:
+                enc_rex(&mut (st.text), 0, (o3.reg >> 3) & 1, 0, (o2.reg >> 3) & 1)
+            push_u8(&mut (st.text), 15 as u8)
+            push_u8(&mut (st.text), 112 as u8)
+            enc_modrm(&mut (st.text), 3, o3.reg, o2.reg)
+            push_u8(&mut (st.text), (o1.disp & 255) as u8)
+            return true
+        return false
+
+    if n_ops != 2:
+        return false
+
+    // 2-operand instructions
+    // ALU64: addq, orq, andq, subq, xorq, cmpq
+    let aext = alu_ext(p, mn_st, mn_len)
+    if aext >= 0:
+        if o1.kind == 1 and o2.kind == 1:
+            enc_rex(&mut (st.text), 1, (o1.reg >> 3) & 1, 0, (o2.reg >> 3) & 1)
+            push_u8(&mut (st.text), ((aext << 3) + 1) as u8)
+            enc_modrm(&mut (st.text), 3, o1.reg, o2.reg)
+            return true
+        if o1.kind == 6 and o2.kind == 1:
+            enc_mem_rex(&mut (st.text), 1, o2.reg, o1, false)
+            push_u8(&mut (st.text), ((aext << 3) + 3) as u8)
+            enc_mem_tail(&mut (st.text), o2.reg, o1)
+            return true
+        if o1.kind == 5 and o2.kind == 1:
+            if fits_i8(o1.disp):
+                enc_rex(&mut (st.text), 1, 0, 0, (o2.reg >> 3) & 1)
+                push_u8(&mut (st.text), 131 as u8)
+                enc_modrm(&mut (st.text), 3, aext, o2.reg)
+                push_u8(&mut (st.text), (o1.disp & 255) as u8)
+                return true
+            elif fits_i32(o1.disp):
+                enc_rex(&mut (st.text), 1, 0, 0, (o2.reg >> 3) & 1)
+                push_u8(&mut (st.text), 129 as u8)
+                enc_modrm(&mut (st.text), 3, aext, o2.reg)
+                push_u32_le(&mut (st.text), (o1.disp as u64) & 4294967295)
+                return true
+            return false
+        return false
+
+    // movq
+    if slice_eq_lit(p, mn_st, mn_len, "movq"):
+        if o1.kind == 1 and o2.kind == 1:
+            enc_mov_rr(&mut (st.text), o1.reg, o2.reg)
+            return true
+        if o1.kind == 6 and o2.kind == 1:
+            enc_mem_rex(&mut (st.text), 1, o2.reg, o1, false)
+            push_u8(&mut (st.text), 139 as u8)
+            enc_mem_tail(&mut (st.text), o2.reg, o1)
+            return true
+        if o1.kind == 1 and o2.kind == 6:
+            enc_mem_rex(&mut (st.text), 1, o1.reg, o2, false)
+            push_u8(&mut (st.text), 137 as u8)
+            enc_mem_tail(&mut (st.text), o1.reg, o2)
+            return true
+        if o1.kind == 5 and o2.kind == 1 and fits_i32(o1.disp):
+            enc_rex(&mut (st.text), 1, 0, 0, (o2.reg >> 3) & 1)
+            push_u8(&mut (st.text), 199 as u8)
+            enc_modrm(&mut (st.text), 3, 0, o2.reg)
+            push_u32_le(&mut (st.text), (o1.disp as u64) & 4294967295)
+            return true
+        if o1.kind == 5 and o2.kind == 6 and fits_i32(o1.disp):
+            enc_mem_rex(&mut (st.text), 1, 0, o2, false)
+            push_u8(&mut (st.text), 199 as u8)
+            enc_mem_tail(&mut (st.text), 0, o2)
+            push_u32_le(&mut (st.text), (o1.disp as u64) & 4294967295)
+            return true
+        if o1.kind == 4 and o2.kind == 1:
+            // movq %xmm, %r64: 66 REX.W 0F 7E /r
+            push_u8(&mut (st.text), 102 as u8)
+            enc_rex(&mut (st.text), 1, (o1.reg >> 3) & 1, 0, (o2.reg >> 3) & 1)
+            push_u8(&mut (st.text), 15 as u8)
+            push_u8(&mut (st.text), 126 as u8)
+            enc_modrm(&mut (st.text), 3, o1.reg, o2.reg)
+            return true
+        if o1.kind == 1 and o2.kind == 4:
+            // movq %r64, %xmm: 66 REX.W 0F 6E /r
+            push_u8(&mut (st.text), 102 as u8)
+            enc_rex(&mut (st.text), 1, (o2.reg >> 3) & 1, 0, (o1.reg >> 3) & 1)
+            push_u8(&mut (st.text), 15 as u8)
+            push_u8(&mut (st.text), 110 as u8)
+            enc_modrm(&mut (st.text), 3, o2.reg, o1.reg)
+            return true
+        return false
+
+    // movabsq
+    if slice_eq_lit(p, mn_st, mn_len, "movabsq") and o1.kind == 5 and o2.kind == 1:
+        enc_mov_ri64(&mut (st.text), o2.reg, o1.disp as u64)
+        return true
+
+    // movl
+    if slice_eq_lit(p, mn_st, mn_len, "movl"):
+        if o1.kind == 5 and o2.kind == 2:
+            if o2.reg >= 8:
+                enc_rex(&mut (st.text), 0, 0, 0, 1)
+            push_u8(&mut (st.text), (184 + (o2.reg & 7)) as u8)
+            push_u32_le(&mut (st.text), (o1.disp as u64) & 4294967295)
+            return true
+        if o1.kind == 2 and o2.kind == 6:
+            enc_mem_rex(&mut (st.text), 0, o1.reg, o2, false)
+            push_u8(&mut (st.text), 137 as u8)
+            enc_mem_tail(&mut (st.text), o1.reg, o2)
+            return true
+        if o1.kind == 6 and o2.kind == 2:
+            enc_mem_rex(&mut (st.text), 0, o2.reg, o1, false)
+            push_u8(&mut (st.text), 139 as u8)
+            enc_mem_tail(&mut (st.text), o2.reg, o1)
+            return true
+        return false
+
+    // movb
+    if slice_eq_lit(p, mn_st, mn_len, "movb"):
+        if o1.kind == 3 and o2.kind == 6:
+            enc_mem_rex(&mut (st.text), 0, o1.reg, o2, o1.reg >= 4)
+            push_u8(&mut (st.text), 136 as u8)
+            enc_mem_tail(&mut (st.text), o1.reg, o2)
+            return true
+        if o1.kind == 5 and o2.kind == 6 and fits_i8(o1.disp):
+            enc_mem_rex(&mut (st.text), 0, 0, o2, false)
+            push_u8(&mut (st.text), 198 as u8)
+            enc_mem_tail(&mut (st.text), 0, o2)
+            push_u8(&mut (st.text), (o1.disp & 255) as u8)
+            return true
+        return false
+
+    // movzbl / movzbq
+    if slice_eq_lit(p, mn_st, mn_len, "movzbl"):
+        if o1.kind == 3 and o2.kind == 2:
+            if o2.reg >= 8 or o1.reg >= 4:
+                enc_rex(&mut (st.text), 0, (o2.reg >> 3) & 1, 0, (o1.reg >> 3) & 1)
+            push_u8(&mut (st.text), 15 as u8)
+            push_u8(&mut (st.text), 182 as u8)
+            enc_modrm(&mut (st.text), 3, o2.reg, o1.reg)
+            return true
+        if o1.kind == 6 and o2.kind == 2:
+            enc_mem_rex(&mut (st.text), 0, o2.reg, o1, false)
+            push_u8(&mut (st.text), 15 as u8)
+            push_u8(&mut (st.text), 182 as u8)
+            enc_mem_tail(&mut (st.text), o2.reg, o1)
+            return true
+        return false
+
+    if slice_eq_lit(p, mn_st, mn_len, "movzbq"):
+        if o1.kind == 3 and o2.kind == 1:
+            enc_rex(&mut (st.text), 1, (o2.reg >> 3) & 1, 0, (o1.reg >> 3) & 1)
+            push_u8(&mut (st.text), 15 as u8)
+            push_u8(&mut (st.text), 182 as u8)
+            enc_modrm(&mut (st.text), 3, o2.reg, o1.reg)
+            return true
+        if o1.kind == 6 and o2.kind == 1:
+            enc_mem_rex(&mut (st.text), 1, o2.reg, o1, false)
+            push_u8(&mut (st.text), 15 as u8)
+            push_u8(&mut (st.text), 182 as u8)
+            enc_mem_tail(&mut (st.text), o2.reg, o1)
+            return true
+        return false
+
+    // leaq
+    if slice_eq_lit(p, mn_st, mn_len, "leaq") and o2.kind == 1:
+        if o1.kind == 6:
+            enc_mem_rex(&mut (st.text), 1, o2.reg, o1, false)
+            push_u8(&mut (st.text), 141 as u8)
+            enc_mem_tail(&mut (st.text), o2.reg, o1)
+            return true
+        if o1.kind == 7:
+            let sid = intern_sym(&mut (*st), p, o1.sym_st, o1.sym_len)
+            enc_rex(&mut (st.text), 1, (o2.reg >> 3) & 1, 0, 0)
+            push_u8(&mut (st.text), 141 as u8)
+            enc_modrm(&mut (st.text), 0, o2.reg, 5)
+            let poff = st.text.len
+            push_u32_le(&mut (st.text), 0)
+            add_fixup(&mut (*st), poff, sid, 2)
+            return true
+        return false
+
+    // testq
+    if slice_eq_lit(p, mn_st, mn_len, "testq") and o1.kind == 1 and o2.kind == 1:
+        enc_rex(&mut (st.text), 1, (o1.reg >> 3) & 1, 0, (o2.reg >> 3) & 1)
+        push_u8(&mut (st.text), 133 as u8)
+        enc_modrm(&mut (st.text), 3, o1.reg, o2.reg)
+        return true
+
+    // xorl
+    if slice_eq_lit(p, mn_st, mn_len, "xorl") and o1.kind == 2 and o2.kind == 2:
+        if o1.reg >= 8 or o2.reg >= 8:
+            enc_rex(&mut (st.text), 0, (o1.reg >> 3) & 1, 0, (o2.reg >> 3) & 1)
+        push_u8(&mut (st.text), 49 as u8)
+        enc_modrm(&mut (st.text), 3, o1.reg, o2.reg)
+        return true
+
+    // imulq (2-operand)
+    if slice_eq_lit(p, mn_st, mn_len, "imulq") and o2.kind == 1:
+        if o1.kind == 1:
+            enc_rex(&mut (st.text), 1, (o2.reg >> 3) & 1, 0, (o1.reg >> 3) & 1)
+            push_u8(&mut (st.text), 15 as u8)
+            push_u8(&mut (st.text), 175 as u8)
+            enc_modrm(&mut (st.text), 3, o2.reg, o1.reg)
+            return true
+        if o1.kind == 6:
+            enc_mem_rex(&mut (st.text), 1, o2.reg, o1, false)
+            push_u8(&mut (st.text), 15 as u8)
+            push_u8(&mut (st.text), 175 as u8)
+            enc_mem_tail(&mut (st.text), o2.reg, o1)
+            return true
+        return false
+
+    // shifts: shlq, shrq, sarq
+    if slice_eq_lit(p, mn_st, mn_len, "shlq") or slice_eq_lit(p, mn_st, mn_len, "shrq") or slice_eq_lit(p, mn_st, mn_len, "sarq"):
+        var sext: i64 = 4
+        if slice_eq_lit(p, mn_st, mn_len, "shrq"):
+            sext = 5
+        elif slice_eq_lit(p, mn_st, mn_len, "sarq"):
+            sext = 7
+        if o1.kind == 5 and o2.kind == 1:
+            enc_rex(&mut (st.text), 1, 0, 0, (o2.reg >> 3) & 1)
+            push_u8(&mut (st.text), 193 as u8)
+            enc_modrm(&mut (st.text), 3, sext, o2.reg)
+            push_u8(&mut (st.text), (o1.disp & 255) as u8)
+            return true
+        if o1.kind == 3 and o1.reg == 1 and o2.kind == 1:
+            enc_rex(&mut (st.text), 1, 0, 0, (o2.reg >> 3) & 1)
+            push_u8(&mut (st.text), 211 as u8)
+            enc_modrm(&mut (st.text), 3, sext, o2.reg)
+            return true
+        return false
+
+    // bsfq
+    if slice_eq_lit(p, mn_st, mn_len, "bsfq") and o1.kind == 1 and o2.kind == 1:
+        enc_rex(&mut (st.text), 1, (o2.reg >> 3) & 1, 0, (o1.reg >> 3) & 1)
+        push_u8(&mut (st.text), 15 as u8)
+        push_u8(&mut (st.text), 188 as u8)
+        enc_modrm(&mut (st.text), 3, o2.reg, o1.reg)
+        return true
+
+    // cmoveq
+    if slice_eq_lit(p, mn_st, mn_len, "cmoveq") and o1.kind == 1 and o2.kind == 1:
+        enc_rex(&mut (st.text), 1, (o2.reg >> 3) & 1, 0, (o1.reg >> 3) & 1)
+        push_u8(&mut (st.text), 15 as u8)
+        push_u8(&mut (st.text), 68 as u8)
+        enc_modrm(&mut (st.text), 3, o2.reg, o1.reg)
+        return true
+
+    // SSE2 instructions
+    if slice_eq_lit(p, mn_st, mn_len, "movd") and o1.kind == 2 and o2.kind == 4:
+        push_u8(&mut (st.text), 102 as u8)
+        if o2.reg >= 8 or o1.reg >= 8:
+            enc_rex(&mut (st.text), 0, (o2.reg >> 3) & 1, 0, (o1.reg >> 3) & 1)
+        push_u8(&mut (st.text), 15 as u8)
+        push_u8(&mut (st.text), 110 as u8)
+        enc_modrm(&mut (st.text), 3, o2.reg, o1.reg)
+        return true
+
+    if slice_eq_lit(p, mn_st, mn_len, "movdqa") and o1.kind == 4 and o2.kind == 4:
+        push_u8(&mut (st.text), 102 as u8)
+        if o2.reg >= 8 or o1.reg >= 8:
+            enc_rex(&mut (st.text), 0, (o2.reg >> 3) & 1, 0, (o1.reg >> 3) & 1)
+        push_u8(&mut (st.text), 15 as u8)
+        push_u8(&mut (st.text), 111 as u8)
+        enc_modrm(&mut (st.text), 3, o2.reg, o1.reg)
+        return true
+
+    if slice_eq_lit(p, mn_st, mn_len, "movdqu"):
+        if o1.kind == 6 and o2.kind == 4:
+            push_u8(&mut (st.text), 243 as u8)
+            enc_mem_rex(&mut (st.text), 0, o2.reg, o1, false)
+            push_u8(&mut (st.text), 15 as u8)
+            push_u8(&mut (st.text), 111 as u8)
+            enc_mem_tail(&mut (st.text), o2.reg, o1)
+            return true
+        if o1.kind == 4 and o2.kind == 6:
+            push_u8(&mut (st.text), 243 as u8)
+            enc_mem_rex(&mut (st.text), 0, o1.reg, o2, false)
+            push_u8(&mut (st.text), 15 as u8)
+            push_u8(&mut (st.text), 127 as u8)
+            enc_mem_tail(&mut (st.text), o1.reg, o2)
+            return true
+        return false
+
+    if slice_eq_lit(p, mn_st, mn_len, "pmovmskb") and o1.kind == 4 and o2.kind == 2:
+        push_u8(&mut (st.text), 102 as u8)
+        if o2.reg >= 8 or o1.reg >= 8:
+            enc_rex(&mut (st.text), 0, (o2.reg >> 3) & 1, 0, (o1.reg >> 3) & 1)
+        push_u8(&mut (st.text), 15 as u8)
+        push_u8(&mut (st.text), 215 as u8)
+        enc_modrm(&mut (st.text), 3, o2.reg, o1.reg)
+        return true
+
+    if o1.kind == 4 and o2.kind == 4:
+        var sse_op: i64 = -1
+        if slice_eq_lit(p, mn_st, mn_len, "pxor"):
+            sse_op = 239
+        elif slice_eq_lit(p, mn_st, mn_len, "paddq"):
+            sse_op = 212
+        elif slice_eq_lit(p, mn_st, mn_len, "pcmpeqb"):
+            sse_op = 116
+        elif slice_eq_lit(p, mn_st, mn_len, "punpcklbw"):
+            sse_op = 96
+        elif slice_eq_lit(p, mn_st, mn_len, "punpcklwd"):
+            sse_op = 97
+        elif slice_eq_lit(p, mn_st, mn_len, "punpcklqdq"):
+            sse_op = 108
+        if sse_op >= 0:
+            push_u8(&mut (st.text), 102 as u8)
+            if o2.reg >= 8 or o1.reg >= 8:
+                enc_rex(&mut (st.text), 0, (o2.reg >> 3) & 1, 0, (o1.reg >> 3) & 1)
+            push_u8(&mut (st.text), 15 as u8)
+            push_u8(&mut (st.text), sse_op as u8)
+            enc_modrm(&mut (st.text), 3, o2.reg, o1.reg)
+            return true
+
+    return false
+
+fn emit_elf64_shdr(out: &mut vec::ByteBuf, sh_name: u64, sh_type: u64, sh_flags: u64, sh_off: u64, sh_size: u64, sh_link: u64, sh_info: u64, sh_align: u64, sh_entsize: u64):
+    push_u32_le(&mut (*out), sh_name)
+    push_u32_le(&mut (*out), sh_type)
+    push_u64_le(&mut (*out), sh_flags)
+    push_u64_le(&mut (*out), 0)
+    push_u64_le(&mut (*out), sh_off)
+    push_u64_le(&mut (*out), sh_size)
+    push_u32_le(&mut (*out), sh_link)
+    push_u32_le(&mut (*out), sh_info)
+    push_u64_le(&mut (*out), sh_align)
+    push_u64_le(&mut (*out), sh_entsize)
+
+fn emit_elf64_sym(out: &mut vec::ByteBuf, st_name: u64, st_info: u8, st_shndx: u64, st_val: u64, st_size: u64):
+    push_u32_le(&mut (*out), st_name)
+    push_u8(&mut (*out), st_info)
+    push_u8(&mut (*out), 0 as u8)
+    push_u16_le(&mut (*out), st_shndx)
+    push_u64_le(&mut (*out), st_val)
+    push_u64_le(&mut (*out), st_size)
+
+fn align_buf_zero(buf: &mut vec::ByteBuf, align: u64):
+    while (buf.len % align) != 0:
+        push_u8(&mut (*buf), 0 as u8)
+
+// Main entry point: assemble x86_64 AT&T assembly bytes directly into an ELF64 .o ByteBuf.
+// Returns true on success (out_obj populated); returns false to signal fallback to system `as`.
+pub fn assemble_x86_64_elf64(asm_ptr: *const u8, asm_len: u64, out_obj: &mut vec::ByteBuf) -> bool:
+    var st = asm_new()
+    var pos: u64 = 0
+    var ok = true
+
+    while pos < asm_len and ok:
+        var line_st = pos
+        while pos < asm_len and byte_at(asm_ptr, pos) != (10 as u8):
+            pos = pos + 1
+        var line_en = pos
+        if pos < asm_len:
+            pos = pos + 1
+
+        // Strip trailing CR/spaces and leading spaces
+        while line_st < line_en and is_space(byte_at(asm_ptr, line_st)):
+            line_st = line_st + 1
+        while line_en > line_st and is_space(byte_at(asm_ptr, line_en - 1)):
+            line_en = line_en - 1
+        if line_st >= line_en:
+            continue
+        let c0 = byte_at(asm_ptr, line_st)
+        // Skip comments (# or //)
+        if c0 == (35 as u8):
+            continue
+        if c0 == (47 as u8) and line_st + 1 < line_en and byte_at(asm_ptr, line_st + 1) == (47 as u8):
+            continue
+
+        // Label definition: ends with ':'
+        if byte_at(asm_ptr, line_en - 1) == (58 as u8):
+            let llen = (line_en - line_st) - 1
+            if llen == 0:
+                ok = false
+                break
+            let sid = intern_sym(&mut st, asm_ptr, line_st, llen)
+            vec::i64buf_set_unchecked(&mut (st.sym_sec), sid as u64, st.cur_sec)
+            if st.cur_sec == 1:
+                vec::i64buf_set_unchecked(&mut (st.sym_val), sid as u64, st.text.len as i64)
+            else:
+                vec::i64buf_set_unchecked(&mut (st.sym_val), sid as u64, st.rodata.len as i64)
+            continue
+
+        // Directive: starts with '.'
+        if c0 == (46 as u8):
+            var tok_en = line_st
+            while tok_en < line_en and not is_space(byte_at(asm_ptr, tok_en)):
+                tok_en = tok_en + 1
+            let dlen = tok_en - line_st
+            var arg_st = tok_en
+            while arg_st < line_en and is_space(byte_at(asm_ptr, arg_st)):
+                arg_st = arg_st + 1
+            let arg_len = line_en - arg_st
+            if slice_eq_lit(asm_ptr, line_st, dlen, ".text"):
+                st.cur_sec = 1
+                continue
+            if slice_eq_lit(asm_ptr, line_st, dlen, ".globl") or slice_eq_lit(asm_ptr, line_st, dlen, ".global"):
+                if arg_len == 0:
+                    ok = false
+                    break
+                let sid = intern_sym(&mut st, asm_ptr, arg_st, arg_len)
+                vec::i64buf_set_unchecked(&mut (st.sym_globl), sid as u64, 1)
+                continue
+            if slice_eq_lit(asm_ptr, line_st, dlen, ".p2align"):
+                var p2: i64 = 0
+                if not parse_i64_slice(asm_ptr, arg_st, arg_len, &mut p2) or p2 < 0 or p2 > 12:
+                    ok = false
+                    break
+                let align: u64 = (1 as u64) << (p2 as u64)
+                if st.cur_sec == 1:
+                    while (st.text.len % align) != 0:
+                        push_u8(&mut (st.text), 144 as u8)
+                else:
+                    while (st.rodata.len % align) != 0:
+                        push_u8(&mut (st.rodata), 0 as u8)
+                continue
+            if slice_eq_lit(asm_ptr, line_st, dlen, ".section"):
+                if slice_eq_lit(asm_ptr, arg_st, arg_len, ".rodata"):
+                    st.cur_sec = 2
+                    continue
+                if arg_len >= 15 and slice_eq_lit(asm_ptr, arg_st, 15, ".note.GNU-stack"):
+                    continue
+                ok = false
+                break
+            if slice_eq_lit(asm_ptr, line_st, dlen, ".byte"):
+                var bp = arg_st
+                while bp < line_en:
+                    while bp < line_en and is_space(byte_at(asm_ptr, bp)):
+                        bp = bp + 1
+                    var be = bp
+                    while be < line_en and byte_at(asm_ptr, be) != (44 as u8):
+                        be = be + 1
+                    var bt = be
+                    while bt > bp and is_space(byte_at(asm_ptr, bt - 1)):
+                        bt = bt - 1
+                    var bv: i64 = 0
+                    if not parse_i64_slice(asm_ptr, bp, bt - bp, &mut bv):
+                        ok = false
+                        break
+                    if st.cur_sec == 2:
+                        push_u8(&mut (st.rodata), (bv & 255) as u8)
+                    else:
+                        push_u8(&mut (st.text), (bv & 255) as u8)
+                    bp = be
+                    if bp < line_en and byte_at(asm_ptr, bp) == (44 as u8):
+                        bp = bp + 1
+                continue
+            if slice_eq_lit(asm_ptr, line_st, dlen, ".quad"):
+                var qv: i64 = 0
+                if not parse_i64_slice(asm_ptr, arg_st, arg_len, &mut qv):
+                    ok = false
+                    break
+                if st.cur_sec == 2:
+                    push_u64_le(&mut (st.rodata), qv as u64)
+                else:
+                    push_u64_le(&mut (st.text), qv as u64)
+                continue
+            ok = false
+            break
+
+        // Instruction line in .text
+        if st.cur_sec != 1:
+            ok = false
+            break
+        var mn_en = line_st
+        while mn_en < line_en and not is_space(byte_at(asm_ptr, mn_en)):
+            mn_en = mn_en + 1
+        let mn_len = mn_en - line_st
+        var ops_st = mn_en
+        while ops_st < line_en and is_space(byte_at(asm_ptr, ops_st)):
+            ops_st = ops_st + 1
+
+        var o1 = opnd_none()
+        var o2 = opnd_none()
+        var o3 = opnd_none()
+        var n_ops: i64 = 0
+        if ops_st < line_en:
+            var cur_s = ops_st
+            var depth: i64 = 0
+            var k = ops_st
+            while k <= line_en:
+                let at_end = k == line_en
+                var is_comma = false
+                if not at_end:
+                    let ch = byte_at(asm_ptr, k)
+                    if ch == (40 as u8):
+                        depth = depth + 1
+                    elif ch == (41 as u8):
+                        depth = depth - 1
+                    elif ch == (44 as u8) and depth == 0:
+                        is_comma = true
+                if at_end or is_comma:
+                    let parsed = parse_opnd(asm_ptr, cur_s, k - cur_s)
+                    if parsed.kind == 0:
+                        ok = false
+                        break
+                    if n_ops == 0:
+                        o1 = parsed
+                    elif n_ops == 1:
+                        o2 = parsed
+                    elif n_ops == 2:
+                        o3 = parsed
+                    else:
+                        ok = false
+                        break
+                    n_ops = n_ops + 1
+                    cur_s = k + 1
+                k = k + 1
+            if not ok:
+                break
+
+        if not encode_inst(&mut st, asm_ptr, line_st, mn_len, n_ops, &o1, &o2, &o3):
+            ok = false
+            break
+
+    if not ok:
+        asm_free(&mut st)
+        return false
+
+    // Build .strtab, .symtab, .rela.text
+    var strtab = vec::bytebuf_new()
+    push_u8(&mut strtab, 0 as u8)
+    var symtab = vec::bytebuf_new()
+    // Index 0: NULL symbol
+    emit_elf64_sym(&mut symtab, 0, 0 as u8, 0, 0, 0)
+    // Index 1: .text section symbol (STB_LOCAL=0, STT_SECTION=3)
+    emit_elf64_sym(&mut symtab, 0, 3 as u8, 1, 0, 0)
+    // Index 2: .rodata section symbol (STB_LOCAL=0, STT_SECTION=3)
+    emit_elf64_sym(&mut symtab, 0, 3 as u8, 2, 0, 0)
+    let first_global: u64 = 3
+    var next_sym_idx: i64 = 3
+
+    // Emit all global defined symbols + all undefined external symbols
+    let scnt = st.sym_off.len
+    var si: u64 = 0
+    while si < scnt:
+        let ssec = vec::i64buf_get_unchecked(&(st.sym_sec), si)
+        let sglob = vec::i64buf_get_unchecked(&(st.sym_globl), si)
+        if sglob != 0 or ssec == 0:
+            let name_off = strtab.len
+            let soff = vec::i64buf_get_unchecked(&(st.sym_off), si) as u64
+            let slen = vec::i64buf_get_unchecked(&(st.sym_len), si) as u64
+            var np: *const u8 = st.sym_names.ptr as *const u8
+            unsafe:
+                np = won_rt::won_rt_ptr_add(st.sym_names.ptr as *mut u8, soff) as *const u8
+            vec::bytebuf_append(&mut strtab, np, slen)
+            push_u8(&mut strtab, 0 as u8)
+            var sinfo: u8 = 16 as u8 // STB_GLOBAL | STT_NOTYPE
+            var shndx: u64 = 0
+            var sval: u64 = 0
+            if ssec == 1:
+                sinfo = 18 as u8 // STB_GLOBAL | STT_FUNC
+                shndx = 1
+                sval = vec::i64buf_get_unchecked(&(st.sym_val), si) as u64
+            elif ssec == 2:
+                sinfo = 17 as u8 // STB_GLOBAL | STT_OBJECT
+                shndx = 2
+                sval = vec::i64buf_get_unchecked(&(st.sym_val), si) as u64
+            emit_elf64_sym(&mut symtab, name_off, sinfo, shndx, sval, 0)
+            vec::i64buf_set_unchecked(&mut (st.sym_elf_idx), si, next_sym_idx)
+            next_sym_idx = next_sym_idx + 1
+        si = si + 1
+
+    // Resolve fixups -> patch local .text branches directly, emit .rela.text for calls & .rodata
+    var rela_text = vec::bytebuf_new()
+    let fcnt = st.fix_off.len
+    var fi: u64 = 0
+    while fi < fcnt:
+        let poff = vec::i64buf_get_unchecked(&(st.fix_off), fi) as u64
+        let sid = vec::i64buf_get_unchecked(&(st.fix_sym), fi) as u64
+        let fkind = vec::i64buf_get_unchecked(&(st.fix_kind), fi)
+        let ssec = vec::i64buf_get_unchecked(&(st.sym_sec), sid)
+        let sval = vec::i64buf_get_unchecked(&(st.sym_val), sid)
+        let eidx = vec::i64buf_get_unchecked(&(st.sym_elf_idx), sid)
+        if fkind == 3:
+            // Branch to local .text label
+            if ssec != 1:
+                ok = false
+                break
+            let rel = sval - ((poff as i64) + 4)
+            patch_u32_le(&mut (st.text), poff, (rel as u64) & 4294967295)
+        elif fkind == 1:
+            // Call: if defined in .text and local, patch directly; else R_X86_64_PLT32 (type 4)
+            if ssec == 1 and eidx < 0:
+                let rel = sval - ((poff as i64) + 4)
+                patch_u32_le(&mut (st.text), poff, (rel as u64) & 4294967295)
+            elif eidx >= 0:
+                push_u64_le(&mut rela_text, poff)
+                push_u64_le(&mut rela_text, (((eidx as u64) << 32) | 4))
+                push_u64_le(&mut rela_text, (-4 as i64) as u64)
+            else:
+                ok = false
+                break
+        elif fkind == 2:
+            // RIP-relative PC32 (type 2)
+            if ssec == 2:
+                // Local .rodata label -> reference .rodata section sym (idx 2) with addend = sval - 4
+                push_u64_le(&mut rela_text, poff)
+                push_u64_le(&mut rela_text, ((2 as u64) << 32) | 2)
+                push_u64_le(&mut rela_text, (sval - 4) as u64)
+            elif ssec == 1 and eidx < 0:
+                let rel = sval - ((poff as i64) + 4)
+                patch_u32_le(&mut (st.text), poff, (rel as u64) & 4294967295)
+            elif eidx >= 0:
+                push_u64_le(&mut rela_text, poff)
+                push_u64_le(&mut rela_text, (((eidx as u64) << 32) | 2))
+                push_u64_le(&mut rela_text, (-4 as i64) as u64)
+            else:
+                ok = false
+                break
+        fi = fi + 1
+
+    if not ok:
+        vec::bytebuf_free(&mut strtab)
+        vec::bytebuf_free(&mut symtab)
+        vec::bytebuf_free(&mut rela_text)
+        asm_free(&mut st)
+        return false
+
+    // Build .shstrtab
+    var shstrtab = vec::bytebuf_new()
+    push_u8(&mut shstrtab, 0 as u8)
+    let shn_text = shstrtab.len
+    let s_text = ".text"
+    vec::bytebuf_append(&mut shstrtab, s_text.as_bytes().as_ptr(), 5)
+    push_u8(&mut shstrtab, 0 as u8)
+    let shn_rodata = shstrtab.len
+    let s_ro = ".rodata"
+    vec::bytebuf_append(&mut shstrtab, s_ro.as_bytes().as_ptr(), 7)
+    push_u8(&mut shstrtab, 0 as u8)
+    let shn_rela = shstrtab.len
+    let s_rela = ".rela.text"
+    vec::bytebuf_append(&mut shstrtab, s_rela.as_bytes().as_ptr(), 10)
+    push_u8(&mut shstrtab, 0 as u8)
+    let shn_gnu = shstrtab.len
+    let s_gnu = ".note.GNU-stack"
+    vec::bytebuf_append(&mut shstrtab, s_gnu.as_bytes().as_ptr(), 15)
+    push_u8(&mut shstrtab, 0 as u8)
+    let shn_sym = shstrtab.len
+    let s_sym = ".symtab"
+    vec::bytebuf_append(&mut shstrtab, s_sym.as_bytes().as_ptr(), 7)
+    push_u8(&mut shstrtab, 0 as u8)
+    let shn_str = shstrtab.len
+    let s_str = ".strtab"
+    vec::bytebuf_append(&mut shstrtab, s_str.as_bytes().as_ptr(), 7)
+    push_u8(&mut shstrtab, 0 as u8)
+    let shn_shstr = shstrtab.len
+    let s_shstr = ".shstrtab"
+    vec::bytebuf_append(&mut shstrtab, s_shstr.as_bytes().as_ptr(), 9)
+    push_u8(&mut shstrtab, 0 as u8)
+
+    // Compute exact section file offsets
+    // Header = 64 bytes
+    let off_text: u64 = 64
+    let sz_text = st.text.len
+    var cur = off_text + sz_text
+    while (cur % 8) != 0:
+        cur = cur + 1
+    let off_rodata = cur
+    let sz_rodata = st.rodata.len
+    cur = off_rodata + sz_rodata
+    while (cur % 8) != 0:
+        cur = cur + 1
+    let off_rela = cur
+    let sz_rela = rela_text.len
+    cur = off_rela + sz_rela
+    let off_gnu = cur
+    while (cur % 8) != 0:
+        cur = cur + 1
+    let off_sym = cur
+    let sz_sym = symtab.len
+    cur = off_sym + sz_sym
+    let off_str = cur
+    let sz_str = strtab.len
+    cur = off_str + sz_str
+    let off_shstr = cur
+    let sz_shstr = shstrtab.len
+    cur = off_shstr + sz_shstr
+    while (cur % 8) != 0:
+        cur = cur + 1
+    let shoff = cur
+
+    // Emit ELF64 file
+    emit_elf64_rel_header(&mut (*out_obj), shoff, 8, 7)
+    if sz_text > 0:
+        vec::bytebuf_append(&mut (*out_obj), st.text.ptr as *const u8, sz_text)
+    align_buf_zero(&mut (*out_obj), 8)
+    if sz_rodata > 0:
+        vec::bytebuf_append(&mut (*out_obj), st.rodata.ptr as *const u8, sz_rodata)
+    align_buf_zero(&mut (*out_obj), 8)
+    if sz_rela > 0:
+        vec::bytebuf_append(&mut (*out_obj), rela_text.ptr as *const u8, sz_rela)
+    align_buf_zero(&mut (*out_obj), 8)
+    if sz_sym > 0:
+        vec::bytebuf_append(&mut (*out_obj), symtab.ptr as *const u8, sz_sym)
+    if sz_str > 0:
+        vec::bytebuf_append(&mut (*out_obj), strtab.ptr as *const u8, sz_str)
+    if sz_shstr > 0:
+        vec::bytebuf_append(&mut (*out_obj), shstrtab.ptr as *const u8, sz_shstr)
+    align_buf_zero(&mut (*out_obj), 8)
+
+    // 8 Section Headers
+    // 0: NULL
+    emit_elf64_shdr(&mut (*out_obj), 0, 0, 0, 0, 0, 0, 0, 0, 0)
+    // 1: .text (SHT_PROGBITS=1, SHF_ALLOC|SHF_EXECINSTR=6)
+    emit_elf64_shdr(&mut (*out_obj), shn_text, 1, 6, off_text, sz_text, 0, 0, 32, 0)
+    // 2: .rodata (SHT_PROGBITS=1, SHF_ALLOC=2)
+    emit_elf64_shdr(&mut (*out_obj), shn_rodata, 1, 2, off_rodata, sz_rodata, 0, 0, 8, 0)
+    // 3: .rela.text (SHT_RELA=4, SHF_INFO_LINK=0x40, sh_link=5 (.symtab), sh_info=1 (.text))
+    emit_elf64_shdr(&mut (*out_obj), shn_rela, 4, 64, off_rela, sz_rela, 5, 1, 8, 24)
+    // 4: .note.GNU-stack (SHT_PROGBITS=1, flags=0)
+    emit_elf64_shdr(&mut (*out_obj), shn_gnu, 1, 0, off_gnu, 0, 0, 0, 1, 0)
+    // 5: .symtab (SHT_SYMTAB=2, sh_link=6 (.strtab), sh_info=first_global)
+    emit_elf64_shdr(&mut (*out_obj), shn_sym, 2, 0, off_sym, sz_sym, 6, first_global, 8, 24)
+    // 6: .strtab (SHT_STRTAB=3)
+    emit_elf64_shdr(&mut (*out_obj), shn_str, 3, 0, off_str, sz_str, 0, 0, 1, 0)
+    // 7: .shstrtab (SHT_STRTAB=3)
+    emit_elf64_shdr(&mut (*out_obj), shn_shstr, 3, 0, off_shstr, sz_shstr, 0, 0, 1, 0)
+
+    vec::bytebuf_free(&mut strtab)
+    vec::bytebuf_free(&mut symtab)
+    vec::bytebuf_free(&mut rela_text)
+    vec::bytebuf_free(&mut shstrtab)
+    asm_free(&mut st)
+    return true

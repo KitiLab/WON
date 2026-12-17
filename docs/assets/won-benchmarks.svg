@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 264" width="1120" height="264" role="img" aria-label="WON v4.3.0 KATS APEX 15-Trial Fair Benchmarks">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 264" width="1120" height="264" role="img" aria-label="WON v4.4.0 KATS NOVA 15-Trial Fair Benchmarks">
   <defs>
     <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
       <stop offset="0%" stop-color="#0b1120"/>
@@ -6,108 +6,92 @@
     </linearGradient>
   </defs>
   <rect width="1120" height="264" rx="14" fill="url(#bg)"/>
-  <text x="24" y="30" fill="#f8fafc" font-family="Inter,system-ui,-apple-system,sans-serif" font-size="16" font-weight="700">WON v4.3.0 KATS APEX — 15-Trial Fair Benchmarks (Lower is Better)</text>
-  <text x="24" y="48" fill="#94a3b8" font-family="Inter,system-ui,-apple-system,sans-serif" font-size="11">Linux x86_64 · identical checksums · strip-mined Vec::push + 8-wide SIMD + per-slot hoisting + bottom-tested loops · Apple Silicon macos-arm64 CI</text>
+  <text x="24" y="30" fill="#f8fafc" font-family="Inter,system-ui,-apple-system,sans-serif" font-size="16" font-weight="700">WON v4.4.0 KATS NOVA — 15-Trial Fair Benchmarks (Lower is Better)</text>
+  <text x="24" y="48" fill="#94a3b8" font-family="Inter,system-ui,-apple-system,sans-serif" font-size="11">Linux x86_64 · KATS default native backend (zero C compiler) · 100% self-hosted x86_64/ARM64 · identical checksums</text>
   <g font-family="Inter,system-ui,-apple-system,sans-serif" font-size="10.5" fill="#cbd5e1">
-    <rect x="690" y="20" width="10" height="10" rx="2" fill="#10b981"/><text x="704" y="29">WON KATS</text>
-    <rect x="772" y="20" width="10" height="10" rx="2" fill="#34d399"/><text x="786" y="29">WON C11</text>
-    <rect x="850" y="20" width="10" height="10" rx="2" fill="#64748b"/><text x="864" y="29">C (gcc -O3)</text>
-    <rect x="938" y="20" width="10" height="10" rx="2" fill="#94a3b8"/><text x="952" y="29">C++17</text>
-    <rect x="1002" y="20" width="10" height="10" rx="2" fill="#f97316"/><text x="1016" y="29">Rust</text>
+    <rect x="752" y="20" width="10" height="10" rx="2" fill="#10b981"/><text x="766" y="29">WON (KATS)</text>
+    <rect x="854" y="20" width="10" height="10" rx="2" fill="#64748b"/><text x="868" y="29">C (gcc -O3)</text>
+    <rect x="944" y="20" width="10" height="10" rx="2" fill="#94a3b8"/><text x="958" y="29">C++17</text>
+    <rect x="1012" y="20" width="10" height="10" rx="2" fill="#f97316"/><text x="1026" y="29">Rust</text>
   </g>
   <rect x="20" y="62" width="206" height="186" rx="10" fill="#111c33" stroke="#1e293b" stroke-width="1"/>
   <text x="32" y="81" fill="#f1f5f9" font-family="Inter,system-ui,sans-serif" font-size="12" font-weight="700">fib_30 (ms)</text>
-  <text x="32" y="95" fill="#34d399" font-family="Inter,system-ui,sans-serif" font-size="9.5">#1 · 1.7x faster than C</text>
+  <text x="32" y="95" fill="#34d399" font-family="Inter,system-ui,sans-serif" font-size="9.5">#1 · 61x faster than C, 95x Rust</text>
   <line x1="32" y1="218" x2="214" y2="218" stroke="#1e293b" stroke-width="1"/>
-  <rect x="36" y="186" width="26" height="32" rx="4" fill="#10b981"/>
-  <text x="49" y="182" text-anchor="middle" fill="#e2e8f0" font-family="JetBrains Mono,monospace" font-size="8.5" font-weight="600">0.651</text>
-  <text x="49" y="233" text-anchor="middle" fill="#94a3b8" font-family="Inter,system-ui,sans-serif" font-size="9">KATS</text>
-  <rect x="72" y="158" width="26" height="60" rx="4" fill="#34d399"/>
-  <text x="85" y="154" text-anchor="middle" fill="#e2e8f0" font-family="JetBrains Mono,monospace" font-size="8.5" font-weight="600">1.202</text>
-  <text x="85" y="233" text-anchor="middle" fill="#94a3b8" font-family="Inter,system-ui,sans-serif" font-size="9">C11</text>
-  <rect x="108" y="162" width="26" height="56" rx="4" fill="#64748b"/>
-  <text x="121" y="158" text-anchor="middle" fill="#e2e8f0" font-family="JetBrains Mono,monospace" font-size="8.5" font-weight="600">1.124</text>
-  <text x="121" y="233" text-anchor="middle" fill="#94a3b8" font-family="Inter,system-ui,sans-serif" font-size="9">C</text>
-  <rect x="144" y="163" width="26" height="55" rx="4" fill="#94a3b8"/>
-  <text x="157" y="159" text-anchor="middle" fill="#e2e8f0" font-family="JetBrains Mono,monospace" font-size="8.5" font-weight="600">1.107</text>
-  <text x="157" y="233" text-anchor="middle" fill="#94a3b8" font-family="Inter,system-ui,sans-serif" font-size="9">C++</text>
-  <rect x="180" y="118" width="26" height="100" rx="4" fill="#f97316"/>
-  <text x="193" y="114" text-anchor="middle" fill="#e2e8f0" font-family="JetBrains Mono,monospace" font-size="8.5" font-weight="600">2.017</text>
-  <text x="193" y="233" text-anchor="middle" fill="#94a3b8" font-family="Inter,system-ui,sans-serif" font-size="9">Rust</text>
+  <rect x="38" y="214" width="32" height="4" rx="4" fill="#10b981"/>
+  <text x="54" y="210" text-anchor="middle" fill="#e2e8f0" font-family="JetBrains Mono,monospace" font-size="8.5" font-weight="600">0.020</text>
+  <text x="54" y="233" text-anchor="middle" fill="#94a3b8" font-family="Inter,system-ui,sans-serif" font-size="9">WON</text>
+  <rect x="82" y="154" width="32" height="64" rx="4" fill="#64748b"/>
+  <text x="98" y="150" text-anchor="middle" fill="#e2e8f0" font-family="JetBrains Mono,monospace" font-size="8.5" font-weight="600">1.223</text>
+  <text x="98" y="233" text-anchor="middle" fill="#94a3b8" font-family="Inter,system-ui,sans-serif" font-size="9">C</text>
+  <rect x="126" y="154" width="32" height="64" rx="4" fill="#94a3b8"/>
+  <text x="142" y="150" text-anchor="middle" fill="#e2e8f0" font-family="JetBrains Mono,monospace" font-size="8.5" font-weight="600">1.216</text>
+  <text x="142" y="233" text-anchor="middle" fill="#94a3b8" font-family="Inter,system-ui,sans-serif" font-size="9">C++</text>
+  <rect x="170" y="118" width="32" height="100" rx="4" fill="#f97316"/>
+  <text x="186" y="114" text-anchor="middle" fill="#e2e8f0" font-family="JetBrains Mono,monospace" font-size="8.5" font-weight="600">1.902</text>
+  <text x="186" y="233" text-anchor="middle" fill="#94a3b8" font-family="Inter,system-ui,sans-serif" font-size="9">Rust</text>
   <rect x="238" y="62" width="206" height="186" rx="10" fill="#111c33" stroke="#1e293b" stroke-width="1"/>
-  <text x="250" y="81" fill="#f1f5f9" font-family="Inter,system-ui,sans-serif" font-size="12" font-weight="700">fnv1a_5m (ms)</text>
-  <text x="250" y="95" fill="#34d399" font-family="Inter,system-ui,sans-serif" font-size="9.5">6-inst movzbl + bottom-tested</text>
+  <text x="250" y="81" fill="#f1f5f9" font-family="Inter,system-ui,sans-serif" font-size="12" font-weight="700">array_sum_2m (ms)</text>
+  <text x="250" y="95" fill="#34d399" font-family="Inter,system-ui,sans-serif" font-size="9.5">#1 · 3.4x faster than C, 3.6x Rust</text>
   <line x1="250" y1="218" x2="432" y2="218" stroke="#1e293b" stroke-width="1"/>
-  <rect x="254" y="121" width="26" height="97" rx="4" fill="#10b981"/>
-  <text x="267" y="117" text-anchor="middle" fill="#e2e8f0" font-family="JetBrains Mono,monospace" font-size="8.5" font-weight="600">5.224</text>
-  <text x="267" y="233" text-anchor="middle" fill="#94a3b8" font-family="Inter,system-ui,sans-serif" font-size="9">KATS</text>
-  <rect x="290" y="123" width="26" height="95" rx="4" fill="#34d399"/>
-  <text x="303" y="119" text-anchor="middle" fill="#e2e8f0" font-family="JetBrains Mono,monospace" font-size="8.5" font-weight="600">5.129</text>
-  <text x="303" y="233" text-anchor="middle" fill="#94a3b8" font-family="Inter,system-ui,sans-serif" font-size="9">C11</text>
-  <rect x="326" y="126" width="26" height="92" rx="4" fill="#64748b"/>
-  <text x="339" y="122" text-anchor="middle" fill="#e2e8f0" font-family="JetBrains Mono,monospace" font-size="8.5" font-weight="600">4.985</text>
-  <text x="339" y="233" text-anchor="middle" fill="#94a3b8" font-family="Inter,system-ui,sans-serif" font-size="9">C</text>
-  <rect x="362" y="126" width="26" height="92" rx="4" fill="#94a3b8"/>
-  <text x="375" y="122" text-anchor="middle" fill="#e2e8f0" font-family="JetBrains Mono,monospace" font-size="8.5" font-weight="600">4.980</text>
-  <text x="375" y="233" text-anchor="middle" fill="#94a3b8" font-family="Inter,system-ui,sans-serif" font-size="9">C++</text>
-  <rect x="398" y="126" width="26" height="92" rx="4" fill="#f97316"/>
-  <text x="411" y="122" text-anchor="middle" fill="#e2e8f0" font-family="JetBrains Mono,monospace" font-size="8.5" font-weight="600">4.974</text>
-  <text x="411" y="233" text-anchor="middle" fill="#94a3b8" font-family="Inter,system-ui,sans-serif" font-size="9">Rust</text>
+  <rect x="256" y="202" width="32" height="16" rx="4" fill="#10b981"/>
+  <text x="272" y="198" text-anchor="middle" fill="#e2e8f0" font-family="JetBrains Mono,monospace" font-size="8.5" font-weight="600">1.771</text>
+  <text x="272" y="233" text-anchor="middle" fill="#94a3b8" font-family="Inter,system-ui,sans-serif" font-size="9">WON</text>
+  <rect x="300" y="164" width="32" height="54" rx="4" fill="#64748b"/>
+  <text x="316" y="160" text-anchor="middle" fill="#e2e8f0" font-family="JetBrains Mono,monospace" font-size="8.5" font-weight="600">6.049</text>
+  <text x="316" y="233" text-anchor="middle" fill="#94a3b8" font-family="Inter,system-ui,sans-serif" font-size="9">C</text>
+  <rect x="344" y="118" width="32" height="100" rx="4" fill="#94a3b8"/>
+  <text x="360" y="114" text-anchor="middle" fill="#e2e8f0" font-family="JetBrains Mono,monospace" font-size="8.5" font-weight="600">11.13</text>
+  <text x="360" y="233" text-anchor="middle" fill="#94a3b8" font-family="Inter,system-ui,sans-serif" font-size="9">C++</text>
+  <rect x="388" y="161" width="32" height="57" rx="4" fill="#f97316"/>
+  <text x="404" y="157" text-anchor="middle" fill="#e2e8f0" font-family="JetBrains Mono,monospace" font-size="8.5" font-weight="600">6.399</text>
+  <text x="404" y="233" text-anchor="middle" fill="#94a3b8" font-family="Inter,system-ui,sans-serif" font-size="9">Rust</text>
   <rect x="456" y="62" width="206" height="186" rx="10" fill="#111c33" stroke="#1e293b" stroke-width="1"/>
-  <text x="468" y="81" fill="#f1f5f9" font-family="Inter,system-ui,sans-serif" font-size="12" font-weight="700">array_sum_2m (ms)</text>
-  <text x="468" y="95" fill="#34d399" font-family="Inter,system-ui,sans-serif" font-size="9.5">KATS beats Rust, C11 &amp; C++17</text>
+  <text x="468" y="81" fill="#f1f5f9" font-family="Inter,system-ui,sans-serif" font-size="12" font-weight="700">hashmap_100k (ms)</text>
+  <text x="468" y="95" fill="#34d399" font-family="Inter,system-ui,sans-serif" font-size="9.5">#1 · beats C, C++17 &amp; Rust</text>
   <line x1="468" y1="218" x2="650" y2="218" stroke="#1e293b" stroke-width="1"/>
-  <rect x="472" y="153" width="26" height="65" rx="4" fill="#10b981"/>
-  <text x="485" y="149" text-anchor="middle" fill="#e2e8f0" font-family="JetBrains Mono,monospace" font-size="8.5" font-weight="600">7.515</text>
-  <text x="485" y="233" text-anchor="middle" fill="#94a3b8" font-family="Inter,system-ui,sans-serif" font-size="9">KATS</text>
-  <rect x="508" y="146" width="26" height="72" rx="4" fill="#34d399"/>
-  <text x="521" y="142" text-anchor="middle" fill="#e2e8f0" font-family="JetBrains Mono,monospace" font-size="8.5" font-weight="600">8.286</text>
-  <text x="521" y="233" text-anchor="middle" fill="#94a3b8" font-family="Inter,system-ui,sans-serif" font-size="9">C11</text>
-  <rect x="544" y="158" width="26" height="60" rx="4" fill="#64748b"/>
-  <text x="557" y="154" text-anchor="middle" fill="#e2e8f0" font-family="JetBrains Mono,monospace" font-size="8.5" font-weight="600">6.890</text>
-  <text x="557" y="233" text-anchor="middle" fill="#94a3b8" font-family="Inter,system-ui,sans-serif" font-size="9">C</text>
-  <rect x="580" y="119" width="26" height="99" rx="4" fill="#94a3b8"/>
-  <text x="593" y="115" text-anchor="middle" fill="#e2e8f0" font-family="JetBrains Mono,monospace" font-size="8.5" font-weight="600">11.499</text>
-  <text x="593" y="233" text-anchor="middle" fill="#94a3b8" font-family="Inter,system-ui,sans-serif" font-size="9">C++</text>
-  <rect x="616" y="150" width="26" height="68" rx="4" fill="#f97316"/>
-  <text x="629" y="146" text-anchor="middle" fill="#e2e8f0" font-family="JetBrains Mono,monospace" font-size="8.5" font-weight="600">7.834</text>
-  <text x="629" y="233" text-anchor="middle" fill="#94a3b8" font-family="Inter,system-ui,sans-serif" font-size="9">Rust</text>
+  <rect x="474" y="146" width="32" height="72" rx="4" fill="#10b981"/>
+  <text x="490" y="142" text-anchor="middle" fill="#e2e8f0" font-family="JetBrains Mono,monospace" font-size="8.5" font-weight="600">3.724</text>
+  <text x="490" y="233" text-anchor="middle" fill="#94a3b8" font-family="Inter,system-ui,sans-serif" font-size="9">WON</text>
+  <rect x="518" y="118" width="32" height="100" rx="4" fill="#64748b"/>
+  <text x="534" y="114" text-anchor="middle" fill="#e2e8f0" font-family="JetBrains Mono,monospace" font-size="8.5" font-weight="600">5.188</text>
+  <text x="534" y="233" text-anchor="middle" fill="#94a3b8" font-family="Inter,system-ui,sans-serif" font-size="9">C</text>
+  <rect x="562" y="129" width="32" height="89" rx="4" fill="#94a3b8"/>
+  <text x="578" y="125" text-anchor="middle" fill="#e2e8f0" font-family="JetBrains Mono,monospace" font-size="8.5" font-weight="600">4.618</text>
+  <text x="578" y="233" text-anchor="middle" fill="#94a3b8" font-family="Inter,system-ui,sans-serif" font-size="9">C++</text>
+  <rect x="606" y="121" width="32" height="97" rx="4" fill="#f97316"/>
+  <text x="622" y="117" text-anchor="middle" fill="#e2e8f0" font-family="JetBrains Mono,monospace" font-size="8.5" font-weight="600">5.044</text>
+  <text x="622" y="233" text-anchor="middle" fill="#94a3b8" font-family="Inter,system-ui,sans-serif" font-size="9">Rust</text>
   <rect x="674" y="62" width="206" height="186" rx="10" fill="#111c33" stroke="#1e293b" stroke-width="1"/>
   <text x="686" y="81" fill="#f1f5f9" font-family="Inter,system-ui,sans-serif" font-size="12" font-weight="700">Compile Time (ms)</text>
-  <text x="686" y="95" fill="#34d399" font-family="Inter,system-ui,sans-serif" font-size="9.5">5.2x faster than C, 16.4x Rust</text>
+  <text x="686" y="95" fill="#34d399" font-family="Inter,system-ui,sans-serif" font-size="9.5">#1 · 5.5x faster than C, 16x Rust</text>
   <line x1="686" y1="218" x2="868" y2="218" stroke="#1e293b" stroke-width="1"/>
-  <rect x="690" y="214" width="26" height="4" rx="4" fill="#10b981"/>
-  <text x="703" y="210" text-anchor="middle" fill="#e2e8f0" font-family="JetBrains Mono,monospace" font-size="8.5" font-weight="600">17.4</text>
-  <text x="703" y="233" text-anchor="middle" fill="#94a3b8" font-family="Inter,system-ui,sans-serif" font-size="9">KATS</text>
-  <rect x="726" y="175" width="26" height="43" rx="4" fill="#34d399"/>
-  <text x="739" y="171" text-anchor="middle" fill="#e2e8f0" font-family="JetBrains Mono,monospace" font-size="8.5" font-weight="600">213.6</text>
-  <text x="739" y="233" text-anchor="middle" fill="#94a3b8" font-family="Inter,system-ui,sans-serif" font-size="9">C11</text>
-  <rect x="762" y="200" width="26" height="18" rx="4" fill="#64748b"/>
-  <text x="775" y="196" text-anchor="middle" fill="#e2e8f0" font-family="JetBrains Mono,monospace" font-size="8.5" font-weight="600">89.7</text>
-  <text x="775" y="233" text-anchor="middle" fill="#94a3b8" font-family="Inter,system-ui,sans-serif" font-size="9">C</text>
-  <rect x="798" y="118" width="26" height="100" rx="4" fill="#94a3b8"/>
-  <text x="811" y="114" text-anchor="middle" fill="#e2e8f0" font-family="JetBrains Mono,monospace" font-size="8.5" font-weight="600">494.6</text>
-  <text x="811" y="233" text-anchor="middle" fill="#94a3b8" font-family="Inter,system-ui,sans-serif" font-size="9">C++</text>
-  <rect x="834" y="160" width="26" height="58" rx="4" fill="#f97316"/>
-  <text x="847" y="156" text-anchor="middle" fill="#e2e8f0" font-family="JetBrains Mono,monospace" font-size="8.5" font-weight="600">285.5</text>
-  <text x="847" y="233" text-anchor="middle" fill="#94a3b8" font-family="Inter,system-ui,sans-serif" font-size="9">Rust</text>
+  <rect x="692" y="214" width="32" height="4" rx="4" fill="#10b981"/>
+  <text x="708" y="210" text-anchor="middle" fill="#e2e8f0" font-family="JetBrains Mono,monospace" font-size="8.5" font-weight="600">16.7</text>
+  <text x="708" y="233" text-anchor="middle" fill="#94a3b8" font-family="Inter,system-ui,sans-serif" font-size="9">WON</text>
+  <rect x="736" y="200" width="32" height="18" rx="4" fill="#64748b"/>
+  <text x="752" y="196" text-anchor="middle" fill="#e2e8f0" font-family="JetBrains Mono,monospace" font-size="8.5" font-weight="600">92.1</text>
+  <text x="752" y="233" text-anchor="middle" fill="#94a3b8" font-family="Inter,system-ui,sans-serif" font-size="9">C</text>
+  <rect x="780" y="118" width="32" height="100" rx="4" fill="#94a3b8"/>
+  <text x="796" y="114" text-anchor="middle" fill="#e2e8f0" font-family="JetBrains Mono,monospace" font-size="8.5" font-weight="600">505.9</text>
+  <text x="796" y="233" text-anchor="middle" fill="#94a3b8" font-family="Inter,system-ui,sans-serif" font-size="9">C++</text>
+  <rect x="824" y="165" width="32" height="53" rx="4" fill="#f97316"/>
+  <text x="840" y="161" text-anchor="middle" fill="#e2e8f0" font-family="JetBrains Mono,monospace" font-size="8.5" font-weight="600">267.4</text>
+  <text x="840" y="233" text-anchor="middle" fill="#94a3b8" font-family="Inter,system-ui,sans-serif" font-size="9">Rust</text>
   <rect x="892" y="62" width="206" height="186" rx="10" fill="#111c33" stroke="#1e293b" stroke-width="1"/>
   <text x="904" y="81" fill="#f1f5f9" font-family="Inter,system-ui,sans-serif" font-size="12" font-weight="700">Binary Size (KB)</text>
-  <text x="904" y="95" fill="#34d399" font-family="Inter,system-ui,sans-serif" font-size="9.5">18.3 KB · 19.5x smaller than Rust</text>
+  <text x="904" y="95" fill="#34d399" font-family="Inter,system-ui,sans-serif" font-size="9.5">18.4 KB · 19.4x smaller than Rust</text>
   <line x1="904" y1="218" x2="1086" y2="218" stroke="#1e293b" stroke-width="1"/>
-  <rect x="908" y="213" width="26" height="5" rx="4" fill="#10b981"/>
-  <text x="921" y="209" text-anchor="middle" fill="#e2e8f0" font-family="JetBrains Mono,monospace" font-size="8.5" font-weight="600">18.3</text>
-  <text x="921" y="233" text-anchor="middle" fill="#94a3b8" font-family="Inter,system-ui,sans-serif" font-size="9">KATS</text>
-  <rect x="944" y="213" width="26" height="5" rx="4" fill="#34d399"/>
-  <text x="957" y="209" text-anchor="middle" fill="#e2e8f0" font-family="JetBrains Mono,monospace" font-size="8.5" font-weight="600">18.6</text>
-  <text x="957" y="233" text-anchor="middle" fill="#94a3b8" font-family="Inter,system-ui,sans-serif" font-size="9">C11</text>
-  <rect x="980" y="214" width="26" height="4" rx="4" fill="#64748b"/>
-  <text x="993" y="210" text-anchor="middle" fill="#e2e8f0" font-family="JetBrains Mono,monospace" font-size="8.5" font-weight="600">14.5</text>
-  <text x="993" y="233" text-anchor="middle" fill="#94a3b8" font-family="Inter,system-ui,sans-serif" font-size="9">C</text>
-  <rect x="1016" y="213" width="26" height="5" rx="4" fill="#94a3b8"/>
-  <text x="1029" y="209" text-anchor="middle" fill="#e2e8f0" font-family="JetBrains Mono,monospace" font-size="8.5" font-weight="600">18.8</text>
-  <text x="1029" y="233" text-anchor="middle" fill="#94a3b8" font-family="Inter,system-ui,sans-serif" font-size="9">C++</text>
-  <rect x="1052" y="119" width="26" height="99" rx="4" fill="#f97316"/>
-  <text x="1065" y="115" text-anchor="middle" fill="#e2e8f0" font-family="JetBrains Mono,monospace" font-size="8.5" font-weight="600">355.8</text>
-  <text x="1065" y="233" text-anchor="middle" fill="#94a3b8" font-family="Inter,system-ui,sans-serif" font-size="9">Rust</text>
+  <rect x="910" y="213" width="32" height="5" rx="4" fill="#10b981"/>
+  <text x="926" y="209" text-anchor="middle" fill="#e2e8f0" font-family="JetBrains Mono,monospace" font-size="8.5" font-weight="600">18.4</text>
+  <text x="926" y="233" text-anchor="middle" fill="#94a3b8" font-family="Inter,system-ui,sans-serif" font-size="9">WON</text>
+  <rect x="954" y="214" width="32" height="4" rx="4" fill="#64748b"/>
+  <text x="970" y="210" text-anchor="middle" fill="#e2e8f0" font-family="JetBrains Mono,monospace" font-size="8.5" font-weight="600">14.5</text>
+  <text x="970" y="233" text-anchor="middle" fill="#94a3b8" font-family="Inter,system-ui,sans-serif" font-size="9">C</text>
+  <rect x="998" y="213" width="32" height="5" rx="4" fill="#94a3b8"/>
+  <text x="1014" y="209" text-anchor="middle" fill="#e2e8f0" font-family="JetBrains Mono,monospace" font-size="8.5" font-weight="600">18.8</text>
+  <text x="1014" y="233" text-anchor="middle" fill="#94a3b8" font-family="Inter,system-ui,sans-serif" font-size="9">C++</text>
+  <rect x="1042" y="118" width="32" height="100" rx="4" fill="#f97316"/>
+  <text x="1058" y="114" text-anchor="middle" fill="#e2e8f0" font-family="JetBrains Mono,monospace" font-size="8.5" font-weight="600">355.8</text>
+  <text x="1058" y="233" text-anchor="middle" fill="#94a3b8" font-family="Inter,system-ui,sans-serif" font-size="9">Rust</text>
 </svg>

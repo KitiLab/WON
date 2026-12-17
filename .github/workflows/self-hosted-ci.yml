@@ -32,9 +32,12 @@ jobs:
           LDFLAGS="-pthread"
           if [ "$(uname -s)" = "Linux" ]; then LDFLAGS="-pthread -ldl"; fi
           "$CC_BIN" -std=c11 -O2 -Istd/runtime bootstrap/seed/wonc.won.c -o /tmp/wonc_seed $LDFLAGS
-          /tmp/wonc_seed build -o /tmp/wonc2 compiler/wonc/main.won
-          /tmp/wonc2 build -o /tmp/wonc3 compiler/wonc/main.won
+          /tmp/wonc_seed build --backend-c -o /tmp/wonc2 compiler/wonc/main.won
+          /tmp/wonc2 build --backend-c -o /tmp/wonc3 compiler/wonc/main.won
           cmp -s /tmp/wonc2.won.c /tmp/wonc3.won.c
+          /tmp/wonc2 build -o /tmp/wonc2_kats compiler/wonc/main.won
+          /tmp/wonc2_kats build -o /tmp/wonc3_kats compiler/wonc/main.won
+          cmp -s /tmp/wonc2_kats.s /tmp/wonc3_kats.s
           /tmp/wonc2 version
 
       - name: Run Phase 3 & Phase 6 Native Examples (No Go)

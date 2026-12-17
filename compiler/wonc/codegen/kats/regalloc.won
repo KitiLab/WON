@@ -68,14 +68,15 @@ pub fn xmm_alloc_name(r: i64) -> &str:
         return "%xmm14"
     return "%xmm15"
 
-fn mark_use(m: &ir::IrModule, v: i64, v0: i64, vc: i64, pos: i64, cur_bid: i64, cur_blk_st: i64, bw: i64, start_pos: &mut vec::I64Buf, end_pos: &mut vec::I64Buf, last_read: &mut vec::I64Buf, use_weight: &mut vec::I64Buf):
+fn mark_use(m: &ir::IrModule, v: i64, v0: i64, vc: i64, b0: i64, bc: i64, cur_ld: i64, in_loop: &vec::I64Buf, pos: i64, cur_bid: i64, cur_blk_st: i64, bw: i64, start_pos: &mut vec::I64Buf, end_pos: &mut vec::I64Buf, last_read: &mut vec::I64Buf, use_weight: &mut vec::I64Buf):
     if v < v0:
         return
     let idx = v - v0
     if idx >= vc:
         return
     var u_st = pos
-    if ir::val_def_bb(m, v) != cur_bid and cur_blk_st < u_st:
+    let dbb = ir::val_def_bb(m, v)
+    if dbb != cur_bid and cur_blk_st < u_st:
         u_st = cur_blk_st
     let cur_st = vec::i64buf_get(&(*start_pos), idx as u64)
     if cur_st < 0 or u_st < cur_st:
@@ -84,8 +85,13 @@ fn mark_use(m: &ir::IrModule, v: i64, v0: i64, vc: i64, pos: i64, cur_bid: i64, 
         vec::i64buf_set(&mut (*end_pos), idx as u64, pos)
     if pos > vec::i64buf_get(&(*last_read), idx as u64):
         vec::i64buf_set(&mut (*last_read), idx as u64, pos)
+    var w_add = bw
+    if dbb >= b0 and dbb < b0 + bc:
+        let def_ld = vec::i64buf_get(in_loop, (dbb - b0) as u64)
+        if def_ld < cur_ld:
+            w_add = bw * 3
     let cur_w = vec::i64buf_get(&(*use_weight), idx as u64)
-    vec::i64buf_set(&mut (*use_weight), idx as u64, cur_w + bw)
+    vec::i64buf_set(&mut (*use_weight), idx as u64, cur_w + w_add)
 
 fn mark_def(v: i64, v0: i64, vc: i64, pos: i64, bw: i64, start_pos: &mut vec::I64Buf, end_pos: &mut vec::I64Buf, use_weight: &mut vec::I64Buf):
     if v < v0:
@@ -138,6 +144,80 @@ fn has_call_in_interval(call_pos: &vec::I64Buf, call_blks: &vec::I64Buf, d: &kat
         i = i + 1
     return res
 
+fn compute_loop_contiguous_rpo(m: &ir::IrModule, b0: i64, bc: i64, in_loop: &vec::I64Buf, rpo_order: &mut vec::I64Buf, rpo_pos: &mut vec::I64Buf):
+    if bc <= 0:
+        return
+    var visited = vec::i64buf_with_len(bc as u64)
+    var stack_blk = vec::i64buf_new()
+    var stack_st = vec::i64buf_new()
+    var post = vec::i64buf_new()
+    vec::i64buf_set_unchecked(&mut visited, 0, 1)
+    vec::i64buf_push(&mut stack_blk, 0)
+    vec::i64buf_push(&mut stack_st, 0)
+    while stack_blk.len > 0:
+        let top = (stack_blk.len - 1) as u64
+        let rel = vec::i64buf_get_unchecked(&stack_blk, top)
+        let st = vec::i64buf_get_unchecked(&stack_st, top)
+        let bid = b0 + rel
+        let tk = ir::blk_term_kind(m, bid)
+        var pushed = false
+        if tk == ir::term_jmp():
+            if st == 0:
+                vec::i64buf_set_unchecked(&mut stack_st, top, 1)
+                let dst = ir::blk_term_a(m, bid) - b0
+                if dst >= 0 and dst < bc and vec::i64buf_get_unchecked(&visited, dst as u64) == 0:
+                    vec::i64buf_set_unchecked(&mut visited, dst as u64, 1)
+                    vec::i64buf_push(&mut stack_blk, dst)
+                    vec::i64buf_push(&mut stack_st, 0)
+                    pushed = true
+        elif tk == ir::term_br():
+            // Push shallower-loop successor FIRST so it appears LAST in RPO,
+            // and deeper-loop successor SECOND so loop bodies stay contiguous with headers.
+            let t_rel = ir::blk_term_b(m, bid) - b0
+            let e_rel = ir::blk_term_c(m, bid) - b0
+            var t_ld: i64 = -1
+            var e_ld: i64 = -1
+            if t_rel >= 0 and t_rel < bc:
+                t_ld = vec::i64buf_get_unchecked(in_loop, t_rel as u64)
+            if e_rel >= 0 and e_rel < bc:
+                e_ld = vec::i64buf_get_unchecked(in_loop, e_rel as u64)
+            var first_dst = e_rel
+            var second_dst = t_rel
+            if t_ld < e_ld:
+                first_dst = t_rel
+                second_dst = e_rel
+            var cur_st = st
+            if cur_st == 0:
+                vec::i64buf_set_unchecked(&mut stack_st, top, 1)
+                cur_st = 1
+                if first_dst >= 0 and first_dst < bc and vec::i64buf_get_unchecked(&visited, first_dst as u64) == 0:
+                    vec::i64buf_set_unchecked(&mut visited, first_dst as u64, 1)
+                    vec::i64buf_push(&mut stack_blk, first_dst)
+                    vec::i64buf_push(&mut stack_st, 0)
+                    pushed = true
+            if (not pushed) and cur_st == 1:
+                vec::i64buf_set_unchecked(&mut stack_st, top, 2)
+                if second_dst >= 0 and second_dst < bc and vec::i64buf_get_unchecked(&visited, second_dst as u64) == 0:
+                    vec::i64buf_set_unchecked(&mut visited, second_dst as u64, 1)
+                    vec::i64buf_push(&mut stack_blk, second_dst)
+                    vec::i64buf_push(&mut stack_st, 0)
+                    pushed = true
+        if not pushed:
+            vec::i64buf_push(&mut post, rel)
+            stack_blk.len = stack_blk.len - 1
+            stack_st.len = stack_st.len - 1
+    var ri: i64 = (post.len as i64) - 1
+    while ri >= 0:
+        let rel = vec::i64buf_get_unchecked(&post, ri as u64)
+        let rpo_len = (*rpo_order).len as i64
+        vec::i64buf_set_unchecked(&mut (*rpo_pos), rel as u64, rpo_len)
+        vec::i64buf_push(&mut (*rpo_order), rel)
+        ri = ri - 1
+    vec::i64buf_free(&mut visited)
+    vec::i64buf_free(&mut stack_blk)
+    vec::i64buf_free(&mut stack_st)
+    vec::i64buf_free(&mut post)
+
 pub fn allocate_func(m: &ir::IrModule, fid: i64) -> FuncAlloc:
     let v0 = ir::fn_val_start(m, fid)
     let vc = ir::fn_val_count(m, fid)
@@ -172,19 +252,23 @@ pub fn allocate_func(m: &ir::IrModule, fid: i64) -> FuncAlloc:
         vec::i64buf_push(&mut be_safe, 0)
         vi = vi + 1
 
-    var blk_start = vec::i64buf_new()
-    var blk_end = vec::i64buf_new()
+    var blk_start = kats_dom::i64buf_filled(bc as u64, -1)
+    var blk_end = kats_dom::i64buf_filled(bc as u64, -1)
     var call_positions = vec::i64buf_new()
     var call_blocks = vec::i64buf_new()
     var ext_clob_pos = vec::i64buf_new()
     var ext_clob_blks = vec::i64buf_new()
     var dom_info = kats_dom::compute_dom_and_loops(m, fid)
+    var lc_rpo_order = vec::i64buf_new()
+    var lc_rpo_pos = kats_dom::i64buf_filled(bc as u64, -1)
+    compute_loop_contiguous_rpo(m, b0, bc, &(dom_info.in_loop), &mut lc_rpo_order, &mut lc_rpo_pos)
     var back_edges = vec::i64buf_new()
 
-    // Pass 1: Linear numbering & def/use interval collection
+    // Pass 1: Loop-contiguous RPO linear numbering & def/use interval collection
     var pos: i64 = 1
-    var bi: i64 = 0
-    while bi < bc:
+    var ri: u64 = 0
+    while ri < lc_rpo_order.len:
+        let bi = vec::i64buf_get(&lc_rpo_order, ri)
         let bid = b0 + bi
         let b_st = pos
         let ld = vec::i64buf_get(&(dom_info.in_loop), bi as u64)
@@ -195,13 +279,16 @@ pub fn allocate_func(m: &ir::IrModule, fid: i64) -> FuncAlloc:
             bw = 100
         elif ld == 1:
             bw = 10
-        vec::i64buf_push(&mut blk_start, pos)
+        vec::i64buf_set(&mut blk_start, bi as u64, pos)
         let bps = ir::blk_param_start(m, bid)
         let bpc = ir::blk_param_count(m, bid)
         var pi: i64 = 0
         while pi < bpc:
             let pv = ir::bparam_val(m, bps + pi)
-            mark_def(pv, v0, vc, pos, bw, &mut start_pos, &mut end_pos, &mut use_weight)
+            var pbw = bw
+            if ld > 0:
+                pbw = bw * 2
+            mark_def(pv, v0, vc, pos, pbw, &mut start_pos, &mut end_pos, &mut use_weight)
             if bi == 0 and pv >= v0 and pv - v0 < vc:
                 vec::i64buf_set(&mut is_any_entry_param, (pv - v0) as u64, 1)
                 if bpc > 4:
@@ -220,19 +307,19 @@ pub fn allocate_func(m: &ir::IrModule, fid: i64) -> FuncAlloc:
             let b = ir::inst_b(m, iid)
 
             // Mark operand uses at `pos`
-            if op == ir::op_add() or op == ir::op_sub() or op == ir::op_mul() or op == ir::op_sdiv() or op == ir::op_udiv() or op == ir::op_srem() or op == ir::op_urem() or op == ir::op_bit_and() or op == ir::op_bit_or() or op == ir::op_bit_xor() or op == ir::op_shl() or op == ir::op_shr() or op == ir::op_ashr() or op == ir::op_icmp_eq() or op == ir::op_icmp_ne() or op == ir::op_icmp_slt() or op == ir::op_icmp_sle() or op == ir::op_icmp_sgt() or op == ir::op_icmp_sge() or op == ir::op_icmp_ult() or op == ir::op_icmp_ule() or op == ir::op_icmp_ugt() or op == ir::op_icmp_uge() or op == ir::op_fadd() or op == ir::op_fsub() or op == ir::op_fmul() or op == ir::op_fdiv() or op == ir::op_v128_paddq() or op == ir::op_v128_match_byte() or op == ir::op_fcmp_eq() or op == ir::op_fcmp_ne() or op == ir::op_fcmp_lt() or op == ir::op_fcmp_le() or op == ir::op_fcmp_gt() or op == ir::op_fcmp_ge() or op == ir::op_ptr_add() or op == ir::op_mem_store() or op == ir::op_memcpy():
-                mark_use(m, a, v0, vc, pos, bid, b_st, bw, &mut start_pos, &mut end_pos, &mut last_read, &mut use_weight)
-                mark_use(m, b, v0, vc, pos, bid, b_st, bw, &mut start_pos, &mut end_pos, &mut last_read, &mut use_weight)
+            if op == ir::op_add() or op == ir::op_sub() or op == ir::op_mul() or op == ir::op_sdiv() or op == ir::op_udiv() or op == ir::op_srem() or op == ir::op_urem() or op == ir::op_bit_and() or op == ir::op_bit_or() or op == ir::op_bit_xor() or op == ir::op_shl() or op == ir::op_shr() or op == ir::op_ashr() or op == ir::op_icmp_eq() or op == ir::op_icmp_ne() or op == ir::op_icmp_slt() or op == ir::op_icmp_sle() or op == ir::op_icmp_sgt() or op == ir::op_icmp_sge() or op == ir::op_icmp_ult() or op == ir::op_icmp_ule() or op == ir::op_icmp_ugt() or op == ir::op_icmp_uge() or op == ir::op_fadd() or op == ir::op_fsub() or op == ir::op_fmul() or op == ir::op_fdiv() or op == ir::op_v128_paddq() or op == ir::op_v128_match_byte() or op == ir::op_v128_pack_i64x2() or op == ir::op_v128_store() or op == ir::op_fcmp_eq() or op == ir::op_fcmp_ne() or op == ir::op_fcmp_lt() or op == ir::op_fcmp_le() or op == ir::op_fcmp_gt() or op == ir::op_fcmp_ge() or op == ir::op_ptr_add() or op == ir::op_mem_store() or op == ir::op_memcpy():
+                mark_use(m, a, v0, vc, b0, bc, ld, &(dom_info.in_loop), pos, bid, b_st, bw, &mut start_pos, &mut end_pos, &mut last_read, &mut use_weight)
+                mark_use(m, b, v0, vc, b0, bc, ld, &(dom_info.in_loop), pos, bid, b_st, bw, &mut start_pos, &mut end_pos, &mut last_read, &mut use_weight)
             elif op == ir::op_neg() or op == ir::op_fneg() or op == ir::op_log_not() or op == ir::op_sext() or op == ir::op_zext() or op == ir::op_trunc() or op == ir::op_int_to_f64() or op == ir::op_f64_to_int() or op == ir::op_copy() or op == ir::op_mem_load() or op == ir::op_v128_load() or op == ir::op_v128_hadd_i64x2() or op == ir::op_ctz64():
-                mark_use(m, a, v0, vc, pos, bid, b_st, bw, &mut start_pos, &mut end_pos, &mut last_read, &mut use_weight)
+                mark_use(m, a, v0, vc, b0, bc, ld, &(dom_info.in_loop), pos, bid, b_st, bw, &mut start_pos, &mut end_pos, &mut last_read, &mut use_weight)
             elif op == ir::op_slot_store():
-                mark_use(m, b, v0, vc, pos, bid, b_st, bw, &mut start_pos, &mut end_pos, &mut last_read, &mut use_weight)
+                mark_use(m, b, v0, vc, b0, bc, ld, &(dom_info.in_loop), pos, bid, b_st, bw, &mut start_pos, &mut end_pos, &mut last_read, &mut use_weight)
             elif op == ir::op_call() or op == ir::op_call_extern():
                 let ex_st = ir::inst_extra_start(m, iid)
                 let ex_cnt = ir::inst_extra_count(m, iid)
                 var ci: i64 = 0
                 while ci < ex_cnt:
-                    mark_use(m, ir::call_arg_val(m, ex_st + ci), v0, vc, pos, bid, b_st, bw, &mut start_pos, &mut end_pos, &mut last_read, &mut use_weight)
+                    mark_use(m, ir::call_arg_val(m, ex_st + ci), v0, vc, b0, bc, ld, &(dom_info.in_loop), pos, bid, b_st, bw, &mut start_pos, &mut end_pos, &mut last_read, &mut use_weight)
                     ci = ci + 1
                 vec::i64buf_push(&mut call_positions, pos)
                 vec::i64buf_push(&mut call_blocks, bid)
@@ -256,17 +343,18 @@ pub fn allocate_func(m: &ir::IrModule, fid: i64) -> FuncAlloc:
         if tk == ir::term_ret():
             let rv = ir::blk_term_a(m, bid)
             if rv >= 0:
-                mark_use(m, rv, v0, vc, pos, bid, b_st, bw, &mut start_pos, &mut end_pos, &mut last_read, &mut use_weight)
+                mark_use(m, rv, v0, vc, b0, bc, ld, &(dom_info.in_loop), pos, bid, b_st, bw, &mut start_pos, &mut end_pos, &mut last_read, &mut use_weight)
         elif tk == ir::term_jmp():
             let dst = ir::blk_term_a(m, bid)
             let ast = ir::blk_term_b(m, bid)
             let acnt = ir::blk_term_c(m, bid)
             var ei: i64 = 0
             while ei < acnt:
-                mark_use(m, ir::edge_arg_val(m, ast + ei), v0, vc, pos, bid, b_st, bw, &mut start_pos, &mut end_pos, &mut last_read, &mut use_weight)
+                mark_use(m, ir::edge_arg_val(m, ast + ei), v0, vc, b0, bc, ld, &(dom_info.in_loop), pos, bid, b_st, bw, &mut start_pos, &mut end_pos, &mut last_read, &mut use_weight)
                 ei = ei + 1
             mark_edge_dst_writes(m, dst, acnt, v0, vc, pos, bw, &mut start_pos, &mut end_pos, &mut use_weight)
-            if dst <= bid or kats_dom::dominates(&dom_info, dst, bid):
+            let dst_rpo = vec::i64buf_get(&lc_rpo_pos, (dst - b0) as u64)
+            if (dst_rpo >= 0 and dst_rpo <= (ri as i64)) or kats_dom::dominates(&dom_info, dst, bid):
                 vec::i64buf_push(&mut back_edges, dst - b0)
                 vec::i64buf_push(&mut back_edges, pos)
                 let dst_pst = ir::blk_param_start(m, dst)
@@ -371,31 +459,33 @@ pub fn allocate_func(m: &ir::IrModule, fid: i64) -> FuncAlloc:
             let tbb = ir::blk_term_b(m, bid)
             let ebb = ir::blk_term_c(m, bid)
             let bxi = ir::blk_term_d(m, bid)
-            mark_use(m, cv, v0, vc, pos, bid, b_st, bw, &mut start_pos, &mut end_pos, &mut last_read, &mut use_weight)
+            mark_use(m, cv, v0, vc, b0, bc, ld, &(dom_info.in_loop), pos, bid, b_st, bw, &mut start_pos, &mut end_pos, &mut last_read, &mut use_weight)
             let tst = ir::br_then_arg_start(m, bxi)
             let tcnt = ir::br_then_arg_count(m, bxi)
             var ti: i64 = 0
             while ti < tcnt:
-                mark_use(m, ir::edge_arg_val(m, tst + ti), v0, vc, pos, bid, b_st, bw, &mut start_pos, &mut end_pos, &mut last_read, &mut use_weight)
+                mark_use(m, ir::edge_arg_val(m, tst + ti), v0, vc, b0, bc, ld, &(dom_info.in_loop), pos, bid, b_st, bw, &mut start_pos, &mut end_pos, &mut last_read, &mut use_weight)
                 ti = ti + 1
             let est = ir::br_else_arg_start(m, bxi)
             let ecnt = ir::br_else_arg_count(m, bxi)
             var ei: i64 = 0
             while ei < ecnt:
-                mark_use(m, ir::edge_arg_val(m, est + ei), v0, vc, pos, bid, b_st, bw, &mut start_pos, &mut end_pos, &mut last_read, &mut use_weight)
+                mark_use(m, ir::edge_arg_val(m, est + ei), v0, vc, b0, bc, ld, &(dom_info.in_loop), pos, bid, b_st, bw, &mut start_pos, &mut end_pos, &mut last_read, &mut use_weight)
                 ei = ei + 1
             mark_edge_dst_writes(m, tbb, tcnt, v0, vc, pos, bw, &mut start_pos, &mut end_pos, &mut use_weight)
             mark_edge_dst_writes(m, ebb, ecnt, v0, vc, pos, bw, &mut start_pos, &mut end_pos, &mut use_weight)
-            if tbb <= bid or kats_dom::dominates(&dom_info, tbb, bid):
+            let tbb_rpo = vec::i64buf_get(&lc_rpo_pos, (tbb - b0) as u64)
+            if (tbb_rpo >= 0 and tbb_rpo <= (ri as i64)) or kats_dom::dominates(&dom_info, tbb, bid):
                 vec::i64buf_push(&mut back_edges, tbb - b0)
                 vec::i64buf_push(&mut back_edges, pos)
-            if ebb <= bid or kats_dom::dominates(&dom_info, ebb, bid):
+            let ebb_rpo = vec::i64buf_get(&lc_rpo_pos, (ebb - b0) as u64)
+            if (ebb_rpo >= 0 and ebb_rpo <= (ri as i64)) or kats_dom::dominates(&dom_info, ebb, bid):
                 vec::i64buf_push(&mut back_edges, ebb - b0)
                 vec::i64buf_push(&mut back_edges, pos)
 
-        vec::i64buf_push(&mut blk_end, pos)
+        vec::i64buf_set(&mut blk_end, bi as u64, pos)
         pos = pos + 1
-        bi = bi + 1
+        ri = ri + 1
 
     // Pass 2: Extend live ranges across loops (back-edges)
     // Any value defined before or at loop header start and still live inside the loop
@@ -410,6 +500,8 @@ pub fn allocate_func(m: &ir::IrModule, fid: i64) -> FuncAlloc:
             let loop_end = vec::i64buf_get(&back_edges, bei + 1)
             let hdr_pos = vec::i64buf_get(&blk_start, hdr_idx as u64)
             var k: i64 = 0
+            if hdr_pos < 0:
+                k = vc
             while k < vc:
                 let st = vec::i64buf_get(&start_pos, k as u64)
                 let en = vec::i64buf_get(&end_pos, k as u64)
@@ -423,8 +515,7 @@ pub fn allocate_func(m: &ir::IrModule, fid: i64) -> FuncAlloc:
             bei = bei + 2
         be_iter = be_iter + 1
 
-    // Pass 3: Linear Scan Allocation
-    // Track owner (val_idx or -1) for GPR 0..8 and XMM 0..7
+    // Pass 3: Linear Scan Allocation (with 1-round Eviction-Hole Reclamation)
     var gpr_owner = vec::i64buf_new()
     var gpr_pinned = vec::i64buf_new()
     var gi: i64 = 0
@@ -439,6 +530,13 @@ pub fn allocate_func(m: &ir::IrModule, fid: i64) -> FuncAlloc:
         vec::i64buf_push(&mut xmm_owner, -1)
         vec::i64buf_push(&mut xmm_pinned, 0)
         xi = xi + 1
+
+    var pre_spilled = vec::i64buf_with_len(vc as u64)
+    var orig_end_pos = vec::i64buf_new()
+    vi = 0
+    while vi < vc:
+        vec::i64buf_push(&mut orig_end_pos, vec::i64buf_get(&end_pos, vi as u64))
+        vi = vi + 1
 
     var spill_count: i64 = 0
     var used_callee_mask: i64 = 0
@@ -475,12 +573,44 @@ pub fn allocate_func(m: &ir::IrModule, fid: i64) -> FuncAlloc:
             vec::i64buf_set(&mut order, oj, cur_v)
             oi = oi + 1
 
-    var oi: u64 = 0
-    while oi < order.len:
+    var ls_pass: i64 = 0
+    while ls_pass < 2:
+      if ls_pass == 1:
+        // Reset allocation state for reclamation pass
+        spill_count = 0
+        used_callee_mask = 0
+        var r_i: i64 = 0
+        while r_i < 12:
+            vec::i64buf_set(&mut gpr_owner, r_i as u64, -1)
+            vec::i64buf_set(&mut gpr_pinned, r_i as u64, 0)
+            r_i = r_i + 1
+        var x_i: i64 = 0
+        while x_i < 8:
+            vec::i64buf_set(&mut xmm_owner, x_i as u64, -1)
+            vec::i64buf_set(&mut xmm_pinned, x_i as u64, 0)
+            x_i = x_i + 1
+        var v_i: i64 = 0
+        while v_i < vc:
+            vec::i64buf_set(&mut val_reg, v_i as u64, -1)
+            vec::i64buf_set(&mut val_spill, v_i as u64, -1)
+            vec::i64buf_set(&mut end_pos, v_i as u64, vec::i64buf_get(&orig_end_pos, v_i as u64))
+            v_i = v_i + 1
+
+      var evicted_any = false
+      var oi: u64 = 0
+      while oi < order.len:
         let idx = vec::i64buf_get(&order, oi)
         let st = vec::i64buf_get(&start_pos, idx as u64)
         let en = vec::i64buf_get(&end_pos, idx as u64)
         let vty = ir::val_ty(m, v0 + idx)
+        if ls_pass == 1 and vec::i64buf_get(&pre_spilled, idx as u64) != 0:
+            vec::i64buf_set(&mut val_spill, idx as u64, spill_count)
+            if vty == ir::ty_v128():
+                spill_count = spill_count + 2
+            else:
+                spill_count = spill_count + 1
+            oi = oi + 1
+            continue
 
         // Expire finished intervals (strictly before `st`)
         var r: i64 = 0
@@ -556,6 +686,9 @@ pub fn allocate_func(m: &ir::IrModule, fid: i64) -> FuncAlloc:
                         xk = xk + 1
                     if far_x >= 0:
                         let victim = vec::i64buf_get(&xmm_owner, far_x as u64)
+                        if ls_pass == 0:
+                            vec::i64buf_set(&mut pre_spilled, victim as u64, 1)
+                            evicted_any = true
                         vec::i64buf_set(&mut val_reg, victim as u64, -1)
                         vec::i64buf_set(&mut val_spill, victim as u64, spill_count)
                         if ir::val_ty(m, v0 + victim) == ir::ty_v128():
@@ -646,8 +779,15 @@ pub fn allocate_func(m: &ir::IrModule, fid: i64) -> FuncAlloc:
                 while rk < max_r:
                     let own = vec::i64buf_get(&gpr_owner, rk as u64)
                     if own >= 0 and vec::i64buf_get(&gpr_pinned, rk as u64) == 0:
-                        let ow = vec::i64buf_get(&use_weight, own as u64)
+                        var ow = vec::i64buf_get(&use_weight, own as u64)
                         let oen = vec::i64buf_get(&end_pos, own as u64)
+                        if rk < 5 and not crosses:
+                            var o_def_b = ir::val_def_bb(m, v0 + own)
+                            if o_def_b < b0 or o_def_b >= b0 + bc:
+                                o_def_b = -1
+                            let o_st = vec::i64buf_get(&start_pos, own as u64)
+                            if has_call_in_interval(&call_positions, &call_blocks, &dom_info, o_def_b, o_st, oen) == 2:
+                                ow = ow * 16
                         if (ow < best_w) or (ow == best_w and oen > far_en):
                             best_w = ow
                             far_en = oen
@@ -655,6 +795,9 @@ pub fn allocate_func(m: &ir::IrModule, fid: i64) -> FuncAlloc:
                     rk = rk + 1
                 if far_r >= 0:
                     let victim = vec::i64buf_get(&gpr_owner, far_r as u64)
+                    if ls_pass == 0:
+                        vec::i64buf_set(&mut pre_spilled, victim as u64, 1)
+                        evicted_any = true
                     vec::i64buf_set(&mut val_reg, victim as u64, -1)
                     vec::i64buf_set(&mut val_spill, victim as u64, spill_count)
                     spill_count = spill_count + 1
@@ -666,6 +809,12 @@ pub fn allocate_func(m: &ir::IrModule, fid: i64) -> FuncAlloc:
                     vec::i64buf_set(&mut val_spill, idx as u64, spill_count)
                     spill_count = spill_count + 1
         oi = oi + 1
+      if not evicted_any:
+        break
+      ls_pass = ls_pass + 1
+
+    vec::i64buf_free(&mut pre_spilled)
+    vec::i64buf_free(&mut orig_end_pos)
 
     // Only live spilled values need spill slots (dead/erased values keep val_spill = -1)
     vi = 0
@@ -691,6 +840,8 @@ pub fn allocate_func(m: &ir::IrModule, fid: i64) -> FuncAlloc:
     vec::i64buf_free(&mut blk_end)
     vec::i64buf_free(&mut call_positions)
     vec::i64buf_free(&mut call_blocks)
+    vec::i64buf_free(&mut lc_rpo_order)
+    vec::i64buf_free(&mut lc_rpo_pos)
     kats_dom::dom_free(&mut dom_info)
     vec::i64buf_free(&mut back_edges)
     vec::i64buf_free(&mut gpr_owner)

@@ -1377,6 +1377,60 @@ pub fn emit_aarch64(t: driver::TargetID, src: *const u8, m: &ir::IrModule) -> ve
                         emit_s(&mut out, "    rbit x13, x13\n")
                         emit_s(&mut out, "    clz x13, x13\n")
                         emit_store_gpr(&mut out, &fa, v0, spill_base, res, "x13")
+                elif op == ir::op_v128_pack_i64x2():
+                    let xr = val_reg(&fa, v0, res)
+                    var dst_v = "v0"
+                    if xr >= 100:
+                        dst_v = arm_v128(xr)
+                    let ra_p = val_reg(&fa, v0, a)
+                    var ga = "x13"
+                    if ra_p >= 0 and ra_p < 100:
+                        ga = arm_gpr(ra_p)
+                    else:
+                        emit_load_gpr(&mut out, &fa, v0, spill_base, a, "x13")
+                    let rb_p = val_reg(&fa, v0, b)
+                    var gb = "x14"
+                    if rb_p >= 0 and rb_p < 100:
+                        gb = arm_gpr(rb_p)
+                    else:
+                        emit_load_gpr(&mut out, &fa, v0, spill_base, b, "x14")
+                    emit_s(&mut out, "    ins ")
+                    emit_s(&mut out, dst_v)
+                    emit_s(&mut out, ".d[0], ")
+                    emit_s(&mut out, ga)
+                    emit_s(&mut out, "\n    ins ")
+                    emit_s(&mut out, dst_v)
+                    emit_s(&mut out, ".d[1], ")
+                    emit_s(&mut out, gb)
+                    emit_s(&mut out, "\n")
+                    if xr < 100:
+                        emit_store_v128(&mut out, &fa, v0, spill_base, res, "q0", "v0")
+                elif op == ir::op_v128_store():
+                    let ra_v = val_reg(&fa, v0, a)
+                    let off_v = ir::inst_extra_start(m, iid)
+                    var use_imm = off_v == 0 or (off_v > 0 and off_v <= 65520 and (off_v % 16) == 0)
+                    var base_r = "x13"
+                    if use_imm and ra_v >= 0 and ra_v < 100:
+                        base_r = arm_gpr(ra_v)
+                    else:
+                        emit_load_gpr(&mut out, &fa, v0, spill_base, a, "x13")
+                        if not use_imm:
+                            emit_mov_imm64(&mut out, "x16", off_v)
+                            emit_s(&mut out, "    add x13, x13, x16\n")
+                    let br_x = val_reg(&fa, v0, b)
+                    var src_q = "q0"
+                    if br_x >= 100:
+                        src_q = arm_qreg(br_x)
+                    else:
+                        emit_load_v128(&mut out, &fa, v0, spill_base, b, "q0", "v0")
+                    emit_s(&mut out, "    str ")
+                    emit_s(&mut out, src_q)
+                    emit_s(&mut out, ", [")
+                    emit_s(&mut out, base_r)
+                    if use_imm and off_v != 0:
+                        emit_s(&mut out, ", #")
+                        emit_i64(&mut out, off_v)
+                    emit_s(&mut out, "]\n")
                 elif op == ir::op_fadd():
                     emit_load_fpr(&mut out, &fa, v0, spill_base, a, "d0")
                     emit_load_fpr(&mut out, &fa, v0, spill_base, b, "d1")
