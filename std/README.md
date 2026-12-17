@@ -1,6 +1,6 @@
-# WON v4.1.0 Standard Library (`std/`)
+# WON v4.2.0 Standard Library (`std/`)
 
-- **Status**: `IMPLEMENTED` (`v4.1.0-selfhosted`, Edition `2026`, Go-Free Self-Hosted)
+- **Status**: `IMPLEMENTED` (`v4.2.0-selfhosted`, Edition `2026`, Go-Free Self-Hosted)
 
 ## Modules
 

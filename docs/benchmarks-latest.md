@@ -1,4 +1,4 @@
-# WON v4.1.0 (AETHER Turbo) Fair Benchmark Report
+# WON v4.2.0 (AETHER Turbo) Fair Benchmark Report
 
 > **Host**: `Linux x86_64` | **Trials**: `15` (median) | **Generated**: `2026-12-16T21:55:06Z`  
 > **Fairness rules**: Equal optimization & symbol-stripping flags across C-toolchain compiled languages (`-O3` + dead-strip/strip for WON C11, C11, C++17; `-C opt-level=3 -C strip=symbols` for Rust). **WON (KATS)** uses the zero-C-codegen `--backend=kats` Dominator-SSA, Loop-Weighted 12-GPR, 16-Way SwissTable SSE2/NEON SIMD, Dead-Function Tree-Shaking, and Direct Fast Linker pipeline directly. Pure-WON `Vec[i64]` and `HashMap[i64, i64]` loops (no C-intrinsic shortcuts).

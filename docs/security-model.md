@@ -2,7 +2,7 @@
 
 > **Document Status**: `IMPLEMENTED` (Phase 4 core security, capability audit, hardened builds & process hardening; Landlock/Seatbelt kernel profiles `PLANNED`)  
 > **Author**: KitiLab Engineering  
-> **Last Updated**: 2026-12-17 (v4.1.0 — 63/63 Audit Hardening Complete)
+> **Last Updated**: 2026-12-17 (v4.2.0 — 63/63 Audit Hardening Complete)
 
 ---
 
@@ -64,9 +64,9 @@ In Phase 4, the WON runtime will provide optional declarative sandboxing primiti
 
 ---
 
-## 6. v4.1.0 Security & Soundness Audit Hardening (63/63 Remediated)
+## 6. v4.2.0 Security & Soundness Audit Hardening (63/63 Remediated)
 
-WON `v4.1.0` remediates all **63 findings** (20 Critical, 29 High, 13 Medium, 1 Low) identified during the full source audit of the self-hosted compiler, KATS native backend, C11 runtime/stdlib, and CI/installer toolchain:
+WON `v4.2.0` remediates all **63 findings** (20 Critical, 29 High, 13 Medium, 1 Low) identified during the full source audit of the self-hosted compiler, KATS native backend, C11 runtime/stdlib, and CI/installer toolchain:
 
 1. **Toolchain, Installer & CI Supply Chain**: Replaced predictable `/tmp/` cache files with per-user `0700` `O_NOFOLLOW` SHA-256-keyed caches; removed CWD `dist/bin/wonc` and `std/` hijacking in favor of trusted `WON_HOME` / executable-relative roots; added strict CLI/package/TOML/bridge input validation; hardened `install.sh` (version pinning, HTTPS enforcement, checksum/temp-dir safety); and SHA-pinned GitHub Actions workflows.
 2. **KATS Native Backend Soundness**: Fixed signed loop bounds in SIMD auto-vectorization, restricted recursion specialization to pure single-parameter functions, preserved trapping/infinite loops in empty-loop elimination, fixed 128-bit `v128` spill/reload and `paddq` register clobbering, invalidated GVN store-to-load forwarding on `op_slot_store`, guarded `INT64_MIN / -1`, fixed x86-64 IEEE-754 NaN `fcmp` and `ctz(0)`, fixed stack-passed `f32` ABI and AArch64 `v128` offset validation, and tightened regalloc/IR verifier checks.

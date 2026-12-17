@@ -65,7 +65,7 @@ def main() -> int:
         assert r_ver.returncode == 0, r_ver.stdout + r_ver.stderr
         ver = json.loads(r_ver.stdout)
         assert ver["schema_version"] == "won.cli/v1"
-        assert ver["won_version"] in ("1.4.0-native", "2.0.0-native", "2.6.0-native", "4.0.0-aether", "4.0.1-aether", "4.0.2-aether", "4.0.3-aether", "4.1.0-aether")
+        assert ver["won_version"] in ("1.4.0-native", "2.0.0-native", "2.6.0-native", "4.0.0-aether", "4.0.1-aether", "4.0.2-aether", "4.0.3-aether", "4.1.0-aether", "4.2.0-aether")
         assert ver["python_dependency"] is False and ver["go_dependency"] is False
 
         r_doc = run_won(won_bin, ["doctor", "--format=json"], env, ROOT)
@@ -154,7 +154,7 @@ def main() -> int:
         assert r_rpc.returncode == 0, r_rpc.stdout + r_rpc.stderr
         rpc_lines = [json.loads(line) for line in r_rpc.stdout.strip().splitlines()]
         assert len(rpc_lines) == 4
-        assert rpc_lines[0]["result"]["won_version"] in ("1.4.0-native", "2.0.0-native", "2.6.0-native", "4.0.0-aether", "4.0.1-aether", "4.0.2-aether", "4.0.3-aether", "4.1.0-aether")
+        assert rpc_lines[0]["result"]["won_version"] in ("1.4.0-native", "2.0.0-native", "2.6.0-native", "4.0.0-aether", "4.0.1-aether", "4.0.2-aether", "4.0.3-aether", "4.1.0-aether", "4.2.0-aether")
         assert rpc_lines[1]["result"]["code"] == "WON-MEM-001"
         assert rpc_lines[2]["result"]["found"] is True
         assert rpc_lines[3]["result"]["status"] == "shutdown"

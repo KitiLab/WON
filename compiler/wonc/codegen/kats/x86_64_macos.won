@@ -3,6 +3,7 @@ import std::collections::vec
 import compiler::wonc::toolchain::driver
 import compiler::wonc::codegen::kats::ir
 import compiler::wonc::codegen::kats::regalloc
+import compiler::wonc::codegen::kats::kats_dom
 
 // ============================================================
 // WON Native Backend: x86_64 System V AMD64 Assembly Emitter
@@ -292,6 +293,81 @@ fn emit_xmm_reg(idx: i64) -> &str:
     if idx == 6:
         return "%xmm6"
     return "%xmm7"
+
+fn is_empty_jmp_trampoline(m: &ir::IrModule, bid: i64) -> bool:
+    if ir::blk_term_kind(m, bid) != ir::term_jmp() or ir::blk_term_c(m, bid) != 0:
+        return false
+    if ir::blk_param_count(m, bid) != 0:
+        return false
+    let est = ir::blk_inst_start(m, bid)
+    let ecn = ir::blk_inst_count(m, bid)
+    var k: i64 = 0
+    while k < ecn:
+        if ir::inst_op(m, est + k) != 0:
+            return false
+        k = k + 1
+    return true
+
+fn resolve_trampoline_target(m: &ir::IrModule, b0: i64, bc: i64, dst: i64) -> i64:
+    var cur = dst
+    var hops: i64 = 0
+    while hops < 8 and cur >= b0 and cur < b0 + bc:
+        if not is_empty_jmp_trampoline(m, cur):
+            return cur
+        let nxt = ir::blk_term_a(m, cur)
+        if nxt == cur:
+            return cur
+        cur = nxt
+        hops = hops + 1
+    return cur
+
+fn is_val_proven_nonzero_in_bb(m: &ir::IrModule, b0: i64, bc: i64, bid: i64, vid: i64) -> bool:
+    var pred_cnt: i64 = 0
+    var ok_nz = false
+    var pi: i64 = 0
+    while pi < bc:
+        let pbid = b0 + pi
+        let ptk = ir::blk_term_kind(m, pbid)
+        if ptk == ir::term_jmp():
+            if ir::blk_term_a(m, pbid) == bid:
+                pred_cnt = pred_cnt + 1
+        elif ptk == ir::term_br():
+            let pt = ir::blk_term_b(m, pbid)
+            let pe = ir::blk_term_c(m, pbid)
+            if pt == bid:
+                pred_cnt = pred_cnt + 1
+                let cond_v = ir::blk_term_a(m, pbid)
+                if cond_v == vid:
+                    ok_nz = true
+                else:
+                    let pist = ir::blk_inst_start(m, pbid)
+                    let picn = ir::blk_inst_count(m, pbid)
+                    var pk: i64 = 0
+                    while pk < picn:
+                        let piid = pist + pk
+                        if ir::inst_res(m, piid) == cond_v:
+                            let pop = ir::inst_op(m, piid)
+                            if pop == ir::op_icmp_ne() or pop == ir::op_icmp_ugt():
+                                let pa = ir::inst_a(m, piid)
+                                let pb = ir::inst_b(m, piid)
+                                if pa == vid or pb == vid:
+                                    // Verify the other operand is const 0
+                                    var other = pa
+                                    if pa == vid:
+                                        other = pb
+                                    var ck: i64 = 0
+                                    while ck < picn:
+                                        let ciid = pist + ck
+                                        if ir::inst_res(m, ciid) == other and ir::inst_op(m, ciid) == ir::op_const_int() and ir::inst_a(m, ciid) == 0:
+                                            ok_nz = true
+                                            break
+                                        ck = ck + 1
+                            break
+                        pk = pk + 1
+            if pe == bid:
+                pred_cnt = pred_cnt + 1
+        pi = pi + 1
+    return pred_cnt == 1 and ok_nz
 
 fn emit_bb_label(out: &mut vec::ByteBuf, fid: i64, bid: i64):
     emit_s(&mut (*out), "L_f")
@@ -1410,6 +1486,7 @@ pub fn emit_x86_64(tgt: driver::TargetID, src: *const u8, m: &ir::IrModule) -> v
         vec::i64buf_free(&mut bfs_q)
 
         // Identify loop headers (targets of reachable back-edges) and blocks containing calls
+        var ldom = kats_dom::compute_dom_and_loops(m, fid)
         var has_any_loop = false
         lhi = 0
         while lhi < bc:
@@ -1427,19 +1504,20 @@ pub fn emit_x86_64(tgt: driver::TargetID, src: *const u8, m: &ir::IrModule) -> v
                 let ltk = ir::blk_term_kind(m, lbid)
                 if ltk == ir::term_jmp():
                     let ldst = ir::blk_term_a(m, lbid)
-                    if ldst >= b0 and ldst <= lbid:
+                    if ldst >= b0 and ldst < b0 + bc and kats_dom::dominates(&ldom, ldst, lbid):
                         vec::i64buf_set(&mut is_loop_hdr, (ldst - b0) as u64, 1)
                         has_any_loop = true
                 elif ltk == ir::term_br():
                     let lt = ir::blk_term_b(m, lbid)
                     let le = ir::blk_term_c(m, lbid)
-                    if lt >= b0 and lt <= lbid:
+                    if lt >= b0 and lt < b0 + bc and kats_dom::dominates(&ldom, lt, lbid):
                         vec::i64buf_set(&mut is_loop_hdr, (lt - b0) as u64, 1)
                         has_any_loop = true
-                    if le >= b0 and le <= lbid:
+                    if le >= b0 and le < b0 + bc and kats_dom::dominates(&ldom, le, lbid):
                         vec::i64buf_set(&mut is_loop_hdr, (le - b0) as u64, 1)
                         has_any_loop = true
             lhi = lhi + 1
+        kats_dom::dom_free(&mut ldom)
         if sw_jump_bb >= b0 and sw_jump_bb < b0 + bc and tre_acc_cr >= 0:
             vec::i64buf_set(&mut is_loop_hdr, (sw_jump_bb - b0) as u64, 1)
             has_any_loop = true
@@ -1467,6 +1545,24 @@ pub fn emit_x86_64(tgt: driver::TargetID, src: *const u8, m: &ir::IrModule) -> v
                                 vec::i64buf_set(&mut is_cold, (lt - b0) as u64, 1)
                             elif e_call != 0 and t_call == 0 and vec::i64buf_get(&is_loop_hdr, (le - b0) as u64) == 0:
                                 vec::i64buf_set(&mut is_cold, (le - b0) as u64, 1)
+                lhi = lhi + 1
+            // Push empty 0-arg jump-only trampoline blocks to cold so hot loop bodies fall straight through
+            lhi = 1
+            while lhi < bc:
+                if vec::i64buf_get(&blk_live, lhi as u64) != 0 and vec::i64buf_get(&is_loop_hdr, lhi as u64) == 0 and vec::i64buf_get(&is_cold, lhi as u64) == 0:
+                    let lbid = b0 + lhi
+                    if ir::blk_term_kind(m, lbid) == ir::term_jmp() and ir::blk_term_c(m, lbid) == 0:
+                        let est = ir::blk_inst_start(m, lbid)
+                        let ecn = ir::blk_inst_count(m, lbid)
+                        var has_real = false
+                        var ei_k: i64 = 0
+                        while ei_k < ecn:
+                            if ir::inst_op(m, est + ei_k) != 0:
+                                has_real = true
+                                break
+                            ei_k = ei_k + 1
+                        if not has_real:
+                            vec::i64buf_set(&mut is_cold, lhi as u64, 1)
                 lhi = lhi + 1
 
         var emit_order = vec::i64buf_new()
@@ -2196,17 +2292,24 @@ pub fn emit_x86_64(tgt: driver::TargetID, src: *const u8, m: &ir::IrModule) -> v
                 elif op == ir::op_ctz64():
                     let ra_v = val_reg(&fa, v0, a)
                     let rd_v = val_reg(&fa, v0, res)
+                    let ctz_nz = is_val_proven_nonzero_in_bb(m, b0, bc, bid, a)
                     if ra_v >= 0 and ra_v < 100 and rd_v >= 0 and rd_v < 100:
                         emit_s(&mut out, "    bsfq ")
                         emit_s(&mut out, regalloc::gpr_name(ra_v))
                         emit_s(&mut out, ", ")
                         emit_s(&mut out, regalloc::gpr_name(rd_v))
-                        emit_s(&mut out, "\n    movq $64, %rcx\n    cmoveq %rcx, ")
-                        emit_s(&mut out, regalloc::gpr_name(rd_v))
-                        emit_s(&mut out, "\n")
+                        if ctz_nz:
+                            emit_s(&mut out, "\n")
+                        else:
+                            emit_s(&mut out, "\n    movq $64, %rcx\n    cmoveq %rcx, ")
+                            emit_s(&mut out, regalloc::gpr_name(rd_v))
+                            emit_s(&mut out, "\n")
                     else:
                         emit_load_gpr(&mut out, &fa, v0, spill_base, a, "%rax")
-                        emit_s(&mut out, "    bsfq %rax, %rax\n    movq $64, %rcx\n    cmoveq %rcx, %rax\n")
+                        if ctz_nz:
+                            emit_s(&mut out, "    bsfq %rax, %rax\n")
+                        else:
+                            emit_s(&mut out, "    bsfq %rax, %rax\n    movq $64, %rcx\n    cmoveq %rcx, %rax\n")
                         emit_store_gpr(&mut out, &fa, v0, spill_base, res, "%rax")
                 elif op == ir::op_fadd():
                     emit_fp_binop_fconst(&mut out, &fa, v0, spill_base, "addsd", a, b, res, &fconst_idx)
@@ -2695,9 +2798,11 @@ pub fn emit_x86_64(tgt: driver::TargetID, src: *const u8, m: &ir::IrModule) -> v
                         emit_restore_callee_saved(&mut out, eff_callee_mask)
                     emit_s(&mut out, "    movq %rbp, %rsp\n    popq %rbp\n    ret\n")
             elif tk == ir::term_jmp():
-                let dst = ir::blk_term_a(m, bid)
+                var dst = ir::blk_term_a(m, bid)
                 let ast = ir::blk_term_b(m, bid)
                 let acnt = ir::blk_term_c(m, bid)
+                if acnt == 0:
+                    dst = resolve_trampoline_target(m, b0, bc, dst)
                 emit_edge_copies(&mut out, m, &fa, v0, spill_base, dst, ast, acnt)
                 if dst != next_bid:
                     emit_s(&mut out, "    jmp ")
@@ -2705,13 +2810,17 @@ pub fn emit_x86_64(tgt: driver::TargetID, src: *const u8, m: &ir::IrModule) -> v
                     emit_s(&mut out, "\n")
             elif tk == ir::term_br():
                 let cv = ir::blk_term_a(m, bid)
-                let tbb = ir::blk_term_b(m, bid)
-                let ebb = ir::blk_term_c(m, bid)
+                var tbb = ir::blk_term_b(m, bid)
+                var ebb = ir::blk_term_c(m, bid)
                 let bxi = ir::blk_term_d(m, bid)
                 let tst = ir::br_then_arg_start(m, bxi)
                 let tcnt = ir::br_then_arg_count(m, bxi)
                 let est = ir::br_else_arg_start(m, bxi)
                 let ecnt = ir::br_else_arg_count(m, bxi)
+                if tcnt == 0:
+                    tbb = resolve_trampoline_target(m, b0, bc, tbb)
+                if ecnt == 0:
+                    ebb = resolve_trampoline_target(m, b0, bc, ebb)
                 if fused_icmp_iid >= 0:
                     let fop = ir::inst_op(m, fused_icmp_iid)
                     let fa_op = ir::inst_a(m, fused_icmp_iid)

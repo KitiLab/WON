@@ -156,7 +156,7 @@ fn print_version(json_mode: bool):
     let tname = driver::target_name(tgt)
     let fmt = driver::target_obj_format(tgt)
     if !json_mode:
-        println("wonc version 4.1.0-aether (WON Stage 1/2)")
+        println("wonc version 4.2.0-aether (WON Stage 1/2)")
         println(tname)
         println(fmt)
         return
@@ -168,7 +168,7 @@ fn print_version(json_mode: bool):
     jb_str(&mut out, ",")
     jb_qstr(&mut out, "compiler_version")
     jb_str(&mut out, ":")
-    jb_qstr(&mut out, "4.1.0-aether")
+    jb_qstr(&mut out, "4.2.0-aether")
     jb_str(&mut out, ",")
     jb_qstr(&mut out, "command")
     jb_str(&mut out, ":")
@@ -411,7 +411,7 @@ fn emit_json_result(cmd: &str, status: &str, tname: &str, src: *const u8, ar: &a
     jb_str(&mut out, ",")
     jb_qstr(&mut out, "compiler_version")
     jb_str(&mut out, ":")
-    jb_qstr(&mut out, "4.1.0-aether")
+    jb_qstr(&mut out, "4.2.0-aether")
     jb_str(&mut out, ",")
     jb_qstr(&mut out, "command")
     jb_str(&mut out, ":")
@@ -640,7 +640,7 @@ fn main() -> i32:
         return 1
 
     if argc >= 3 and (arg_eq(2, "--help") or arg_eq(2, "-h")):
-        println("wonc — WON Self-Hosted Compiler (4.1.0-aether)")
+        println("wonc — WON Self-Hosted Compiler (4.2.0-aether)")
         println("Usage: wonc <command> [options] <file.won>")
         println("Commands: version | check | build | inspect | parse | query | audit | eval | graph | bindings")
         println("Options:  -o <out> | --backend=c11|kats | --emit-c | --emit-asm | --release | --native | --lto | --debug | --hardened | --format=json | --target <triple> | --allow-caps=<csv>")
@@ -941,7 +941,7 @@ fn main() -> i32:
         return 0
 
     if is_query:
-        var ckey = cache::build_cache_key("4.1.0-aether", tname, "query", merged_src.ptr as *const u8, merged_src.len)
+        var ckey = cache::build_cache_key("4.2.0-aether", tname, "query", merged_src.ptr as *const u8, merged_src.len)
         var qb = vec::bytebuf_new()
         vec::bytebuf_push(&mut qb, 123 as u8)
         jb_qstr(&mut qb, "schema_version")

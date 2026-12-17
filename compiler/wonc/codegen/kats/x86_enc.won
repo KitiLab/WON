@@ -1,0 +1,130 @@
+import std::collections::vec
+
+// ============================================================
+// KATS Hyperion (M1): Self-Hosted x86_64 Machine-Code Encoder
+// & Minimal ELF64 Relocatable Object (.o) Writer
+//
+// Encodes raw x86_64 REX/ModRM/SIB/disp/imm opcodes directly
+// into a ByteBuf with zero text-assembly formatting overhead.
+// ============================================================
+
+pub fn push_u8(buf: &mut vec::ByteBuf, v: u8):
+    vec::bytebuf_push(&mut (*buf), v)
+
+pub fn push_u16_le(buf: &mut vec::ByteBuf, v: u64):
+    vec::bytebuf_push(&mut (*buf), (v & 255) as u8)
+    vec::bytebuf_push(&mut (*buf), ((v >> 8) & 255) as u8)
+
+pub fn push_u32_le(buf: &mut vec::ByteBuf, v: u64):
+    vec::bytebuf_push(&mut (*buf), (v & 255) as u8)
+    vec::bytebuf_push(&mut (*buf), ((v >> 8) & 255) as u8)
+    vec::bytebuf_push(&mut (*buf), ((v >> 16) & 255) as u8)
+    vec::bytebuf_push(&mut (*buf), ((v >> 24) & 255) as u8)
+
+pub fn push_u64_le(buf: &mut vec::ByteBuf, v: u64):
+    push_u32_le(&mut (*buf), v & 4294967295)
+    push_u32_le(&mut (*buf), (v >> 32) & 4294967295)
+
+// REX prefix: 0100 W R X B
+pub fn enc_rex(buf: &mut vec::ByteBuf, w: i64, r: i64, x: i64, b: i64):
+    let byte = 64 | ((w & 1) << 3) | ((r & 1) << 2) | ((x & 1) << 1) | (b & 1)
+    vec::bytebuf_push(&mut (*buf), byte as u8)
+
+// ModRM byte: [mod:2][reg:3][rm:3]
+pub fn enc_modrm(buf: &mut vec::ByteBuf, mod_bits: i64, reg: i64, rm: i64):
+    let byte = ((mod_bits & 3) << 6) | ((reg & 7) << 3) | (rm & 7)
+    vec::bytebuf_push(&mut (*buf), byte as u8)
+
+// movq src, dst (r64 -> r64): REX.W 89 /r
+pub fn enc_mov_rr(buf: &mut vec::ByteBuf, src: i64, dst: i64):
+    enc_rex(&mut (*buf), 1, (src >> 3) & 1, 0, (dst >> 3) & 1)
+    push_u8(&mut (*buf), 137 as u8)
+    enc_modrm(&mut (*buf), 3, src, dst)
+
+// addq src, dst (r64 -> r64): REX.W 01 /r
+pub fn enc_add_rr(buf: &mut vec::ByteBuf, src: i64, dst: i64):
+    enc_rex(&mut (*buf), 1, (src >> 3) & 1, 0, (dst >> 3) & 1)
+    push_u8(&mut (*buf), 1 as u8)
+    enc_modrm(&mut (*buf), 3, src, dst)
+
+// subq src, dst (r64 -> r64): REX.W 29 /r
+pub fn enc_sub_rr(buf: &mut vec::ByteBuf, src: i64, dst: i64):
+    enc_rex(&mut (*buf), 1, (src >> 3) & 1, 0, (dst >> 3) & 1)
+    push_u8(&mut (*buf), 41 as u8)
+    enc_modrm(&mut (*buf), 3, src, dst)
+
+// cmpq src, dst: REX.W 39 /r
+pub fn enc_cmp_rr(buf: &mut vec::ByteBuf, src: i64, dst: i64):
+    enc_rex(&mut (*buf), 1, (src >> 3) & 1, 0, (dst >> 3) & 1)
+    push_u8(&mut (*buf), 57 as u8)
+    enc_modrm(&mut (*buf), 3, src, dst)
+
+// movabsq imm64, dst: REX.W (B8 + rd) imm64
+pub fn enc_mov_ri64(buf: &mut vec::ByteBuf, dst: i64, imm: u64):
+    enc_rex(&mut (*buf), 1, 0, 0, (dst >> 3) & 1)
+    push_u8(&mut (*buf), (184 + (dst & 7)) as u8)
+    push_u64_le(&mut (*buf), imm)
+
+// addq imm32, dst: REX.W 81 /0 imm32
+pub fn enc_add_ri32(buf: &mut vec::ByteBuf, dst: i64, imm: i64):
+    enc_rex(&mut (*buf), 1, 0, 0, (dst >> 3) & 1)
+    push_u8(&mut (*buf), 129 as u8)
+    enc_modrm(&mut (*buf), 3, 0, dst)
+    push_u32_le(&mut (*buf), (imm as u64) & 4294967295)
+
+// pushq reg / popq reg
+pub fn enc_push_r(buf: &mut vec::ByteBuf, reg: i64):
+    if reg >= 8:
+        enc_rex(&mut (*buf), 0, 0, 0, 1)
+    push_u8(&mut (*buf), (80 + (reg & 7)) as u8)
+
+pub fn enc_pop_r(buf: &mut vec::ByteBuf, reg: i64):
+    if reg >= 8:
+        enc_rex(&mut (*buf), 0, 0, 0, 1)
+    push_u8(&mut (*buf), (88 + (reg & 7)) as u8)
+
+// ret: C3
+pub fn enc_ret(buf: &mut vec::ByteBuf):
+    push_u8(&mut (*buf), 195 as u8)
+
+// jmp rel32: E9 disp32 (returns offset of disp32 for backpatching)
+pub fn enc_jmp_rel32(buf: &mut vec::ByteBuf, rel: i64) -> u64:
+    push_u8(&mut (*buf), 233 as u8)
+    let patch_off = buf.len
+    push_u32_le(&mut (*buf), (rel as u64) & 4294967295)
+    return patch_off
+
+// call rel32: E8 disp32 (returns offset of disp32 for backpatching/reloc)
+pub fn enc_call_rel32(buf: &mut vec::ByteBuf, rel: i64) -> u64:
+    push_u8(&mut (*buf), 232 as u8)
+    let patch_off = buf.len
+    push_u32_le(&mut (*buf), (rel as u64) & 4294967295)
+    return patch_off
+
+// Emit a minimal 64-byte ELF64 ET_REL header for x86_64
+pub fn emit_elf64_rel_header(out: &mut vec::ByteBuf, shoff: u64, shnum: u64, shstrndx: u64):
+    // e_ident: 0x7F 'E' 'L' 'F', ELFCLASS64(2), ELFDATA2LSB(1), EV_CURRENT(1), SYSV(0)
+    push_u8(&mut (*out), 127 as u8)
+    push_u8(&mut (*out), 69 as u8)
+    push_u8(&mut (*out), 76 as u8)
+    push_u8(&mut (*out), 70 as u8)
+    push_u8(&mut (*out), 2 as u8)
+    push_u8(&mut (*out), 1 as u8)
+    push_u8(&mut (*out), 1 as u8)
+    var pad: i64 = 0
+    while pad < 9:
+        push_u8(&mut (*out), 0 as u8)
+        pad = pad + 1
+    push_u16_le(&mut (*out), 1)   // ET_REL
+    push_u16_le(&mut (*out), 62)  // EM_X86_64
+    push_u32_le(&mut (*out), 1)   // EV_CURRENT
+    push_u64_le(&mut (*out), 0)   // e_entry
+    push_u64_le(&mut (*out), 0)   // e_phoff
+    push_u64_le(&mut (*out), shoff)
+    push_u32_le(&mut (*out), 0)   // e_flags
+    push_u16_le(&mut (*out), 64)  // e_ehsize
+    push_u16_le(&mut (*out), 0)   // e_phentsize
+    push_u16_le(&mut (*out), 0)   // e_phnum
+    push_u16_le(&mut (*out), 64)  // e_shentsize
+    push_u16_le(&mut (*out), shnum)
+    push_u16_le(&mut (*out), shstrndx)

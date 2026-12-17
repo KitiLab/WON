@@ -1,6 +1,6 @@
 # WON Compiler Architecture
 
-> **Document Status**: `IMPLEMENTED` (`v4.1.0` "AETHER Turbo", Edition 2026 — 100% self-hosted Go-free compiler in `compiler/wonc/`, production TIR-driven C11 backend, KATS Turbo Native `x86_64`/`aarch64` SSA IR backend with 12 GPRs, Hot/Cold layout, 4-wide SIMD, `comptime` IR VM, Proof-Carrying Optimizer, AI-Native Semantic Graph, and bit-identical Stage 2 == Stage 3 convergence)  
+> **Document Status**: `IMPLEMENTED` (`v4.2.0` "AETHER Turbo", Edition 2026 — 100% self-hosted Go-free compiler in `compiler/wonc/`, production TIR-driven C11 backend, KATS Turbo Native `x86_64`/`aarch64` SSA IR backend with 12 GPRs, Hot/Cold layout, 4-wide SIMD, `comptime` IR VM, Proof-Carrying Optimizer, AI-Native Semantic Graph, and bit-identical Stage 2 == Stage 3 convergence)  
 > **Author**: KitiLab Engineering  
 > **Normative Specification**: [docs/language-spec/compiler-and-ir-requirements.md](language-spec/compiler-and-ir-requirements.md)  
 > **KATS Native Backend Deep-Dive**: [docs/native-backend.md](native-backend.md)  
@@ -13,7 +13,7 @@
 The WON compiler (`wonc`, implemented 100% in WON under `compiler/wonc/`) uses a modular frontend shared across **two full self-hosted codegen backends** — a portable **C11 backend** (`--backend=c11`, default) and the **KATS Turbo Native backend** (`--backend=kats`, targeting `x86_64` SSE2 and `aarch64` NEON) — alongside an in-compiler **`comptime` IR VM** (`wonc eval`), a **Proof-Carrying Optimizer** (`--emit-proofs`), and an **AI-Native Semantic Graph** emitter (`wonc graph`).
 
 <div class="won-arch">
-  <div class="won-arch-eyebrow">WON v4.1.0 AETHER Turbo — End-to-End Compilation Architecture</div>
+  <div class="won-arch-eyebrow">WON v4.2.0 AETHER Turbo — End-to-End Compilation Architecture</div>
   <div class="won-arch-flow">
     <div class="won-arch-node">
       <div class="won-arch-step">STAGE 1</div>
