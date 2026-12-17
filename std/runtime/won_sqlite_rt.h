@@ -27,9 +27,11 @@ typedef int (*won_sqlite_exec_cb_fn)(void *, int, char **, char **);
 
 WON_RT_API char *won_sqlite_dup_cstr(const uint8_t *s, uint64_t len) {
     if (len > (uint64_t)(SIZE_MAX - 1u)) return NULL;
+    if (len > 0 && !s) return NULL;
+    if (len > 0 && memchr(s, '\0', (size_t)len) != NULL) return NULL;
     char *out = (char *)malloc((size_t)len + 1u);
     if (!out) return NULL;
-    if (len > 0 && s) memcpy(out, s, (size_t)len);
+    if (len > 0) memcpy(out, s, (size_t)len);
     out[len] = '\0';
     return out;
 }
@@ -212,7 +214,7 @@ WON_RT_API int32_t won_sqlite_bind_i64(void *stmt, int32_t idx, int64_t val) {
 }
 
 WON_RT_API int32_t won_sqlite_bind_text(void *stmt, int32_t idx, const uint8_t *txt, uint64_t len) {
-    if (!stmt || len > (uint64_t)INT_MAX) return -1;
+    if (!stmt || (len > 0 && !txt) || len > (uint64_t)INT_MAX) return -1;
     const char *p = txt ? (const char *)txt : "";
 #ifdef WON_SQLITE_DIRECT
     return (int32_t)sqlite3_bind_text((sqlite3_stmt *)stmt, idx, p, (int)len, SQLITE_TRANSIENT);

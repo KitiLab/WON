@@ -65,8 +65,99 @@ pub struct ModLoader:
     pub var entry_prefix_lines: i32
     pub var entry_first_line: i32
 
+fn try_root_from_exe_path(rr: &mut vec::ByteBuf, p: *const u8, plen: u64) -> bool:
+    if plen == 0:
+        return false
+    var s1: i64 = -1
+    var s2: i64 = -1
+    var s3: i64 = -1
+    var ai: u64 = 0
+    while ai < plen:
+        if b_at(p, ai) == 47:
+            s3 = s2
+            s2 = s1
+            s1 = ai as i64
+        ai = ai + 1
+    if s1 >= 0:
+        var cand_a0 = vec::bytebuf_new()
+        append_slice(&mut cand_a0, p, 0, (s1 + 1) as u64)
+        append_str(&mut cand_a0, "std/runtime/won_rt.h")
+        let ex_a0 = files::file_exists(cand_a0.ptr as *const u8, cand_a0.len)
+        vec::bytebuf_free(&mut cand_a0)
+        if ex_a0:
+            append_slice(rr, p, 0, (s1 + 1) as u64)
+            return true
+    if s2 >= 0:
+        var cand_a1 = vec::bytebuf_new()
+        append_slice(&mut cand_a1, p, 0, (s2 + 1) as u64)
+        append_str(&mut cand_a1, "std/runtime/won_rt.h")
+        let ex_a1 = files::file_exists(cand_a1.ptr as *const u8, cand_a1.len)
+        vec::bytebuf_free(&mut cand_a1)
+        if ex_a1:
+            append_slice(rr, p, 0, (s2 + 1) as u64)
+            return true
+    if s3 >= 0:
+        var cand_a2 = vec::bytebuf_new()
+        append_slice(&mut cand_a2, p, 0, (s3 + 1) as u64)
+        append_str(&mut cand_a2, "std/runtime/won_rt.h")
+        let ex_a2 = files::file_exists(cand_a2.ptr as *const u8, cand_a2.len)
+        vec::bytebuf_free(&mut cand_a2)
+        if ex_a2:
+            append_slice(rr, p, 0, (s3 + 1) as u64)
+            return true
+    return false
+
 pub fn detect_repo_root() -> vec::ByteBuf:
     var rr = vec::bytebuf_new()
+    // AUD-59: Resolve trusted stdlib roots BEFORE CWD/parent directories to prevent CWD std/ hijacking.
+    // 1. Explicit WON_HOME override
+    let wh_key = "WON_HOME"
+    var wh = env::env_get(wh_key.as_bytes().as_ptr(), wh_key.len() as u64)
+    if wh.found and wh.len > 0:
+        var cand = vec::bytebuf_new()
+        let _ok1 = vec::bytebuf_append(&mut cand, wh.ptr as *const u8, wh.len)
+        append_str(&mut cand, "/std/runtime/won_rt.h")
+        let exists = files::file_exists(cand.ptr as *const u8, cand.len)
+        vec::bytebuf_free(&mut cand)
+        if exists:
+            let _ok2 = vec::bytebuf_append(&mut rr, wh.ptr as *const u8, wh.len)
+            append_str(&mut rr, "/")
+            env::env_free(&mut wh)
+            return rr
+    env::env_free(&mut wh)
+    // 2. Canonical executable path (/proc/self/exe or _NSGetExecutablePath)
+    var ep_len: u64 = 0
+    var ep_ptr: *mut u8 = 0 as *mut u8
+    unsafe:
+        ep_ptr = won_rt::won_rt_exe_path(&mut ep_len)
+    if ep_len > 0:
+        let found_ep = try_root_from_exe_path(&mut rr, ep_ptr as *const u8, ep_len)
+        unsafe:
+            won_rt::won_rt_free(ep_ptr as *mut unit)
+        if found_ep:
+            return rr
+    // 3. argv[0] install path fallback
+    let a0p = env::env_arg_ptr(0)
+    let a0n = env::env_arg_len(0)
+    if a0n > 0:
+        if try_root_from_exe_path(&mut rr, a0p, a0n):
+            return rr
+    // 4. Standard user install prefix ($HOME/.won)
+    let hm_key = "HOME"
+    var hm = env::env_get(hm_key.as_bytes().as_ptr(), hm_key.len() as u64)
+    if hm.found and hm.len > 0:
+        var cand2 = vec::bytebuf_new()
+        let _ok3 = vec::bytebuf_append(&mut cand2, hm.ptr as *const u8, hm.len)
+        append_str(&mut cand2, "/.won/std/runtime/won_rt.h")
+        let exists2 = files::file_exists(cand2.ptr as *const u8, cand2.len)
+        vec::bytebuf_free(&mut cand2)
+        if exists2:
+            let _ok4 = vec::bytebuf_append(&mut rr, hm.ptr as *const u8, hm.len)
+            append_str(&mut rr, "/.won/")
+            env::env_free(&mut hm)
+            return rr
+    env::env_free(&mut hm)
+    // 5. Fallback for in-repo source bootstrapping when no installed toolchain is present
     let p0 = "std/runtime/won_rt.h"
     let p1a = "../std/runtime/won_rt.h"
     let p1 = "../../std/runtime/won_rt.h"
@@ -86,74 +177,6 @@ pub fn detect_repo_root() -> vec::ByteBuf:
     if files::file_exists(p3.as_bytes().as_ptr(), p3.len() as u64):
         append_str(&mut rr, "../../../../")
         return rr
-    let a0p = env::env_arg_ptr(0)
-    let a0n = env::env_arg_len(0)
-    if a0n > 0:
-        var s1: i64 = -1
-        var s2: i64 = -1
-        var s3: i64 = -1
-        var ai: u64 = 0
-        while ai < a0n:
-            if b_at(a0p, ai) == 47:
-                s3 = s2
-                s2 = s1
-                s1 = ai as i64
-            ai = ai + 1
-        if s1 >= 0:
-            var cand_a0 = vec::bytebuf_new()
-            append_slice(&mut cand_a0, a0p, 0, (s1 + 1) as u64)
-            append_str(&mut cand_a0, "std/runtime/won_rt.h")
-            let ex_a0 = files::file_exists(cand_a0.ptr as *const u8, cand_a0.len)
-            vec::bytebuf_free(&mut cand_a0)
-            if ex_a0:
-                append_slice(&mut rr, a0p, 0, (s1 + 1) as u64)
-                return rr
-        if s2 >= 0:
-            var cand_a1 = vec::bytebuf_new()
-            append_slice(&mut cand_a1, a0p, 0, (s2 + 1) as u64)
-            append_str(&mut cand_a1, "std/runtime/won_rt.h")
-            let ex_a1 = files::file_exists(cand_a1.ptr as *const u8, cand_a1.len)
-            vec::bytebuf_free(&mut cand_a1)
-            if ex_a1:
-                append_slice(&mut rr, a0p, 0, (s2 + 1) as u64)
-                return rr
-        if s3 >= 0:
-            var cand_a2 = vec::bytebuf_new()
-            append_slice(&mut cand_a2, a0p, 0, (s3 + 1) as u64)
-            append_str(&mut cand_a2, "std/runtime/won_rt.h")
-            let ex_a2 = files::file_exists(cand_a2.ptr as *const u8, cand_a2.len)
-            vec::bytebuf_free(&mut cand_a2)
-            if ex_a2:
-                append_slice(&mut rr, a0p, 0, (s3 + 1) as u64)
-                return rr
-    let wh_key = "WON_HOME"
-    var wh = env::env_get(wh_key.as_bytes().as_ptr(), wh_key.len() as u64)
-    if wh.found and wh.len > 0:
-        var cand = vec::bytebuf_new()
-        let _ok1 = vec::bytebuf_append(&mut cand, wh.ptr as *const u8, wh.len)
-        append_str(&mut cand, "/std/runtime/won_rt.h")
-        let exists = files::file_exists(cand.ptr as *const u8, cand.len)
-        vec::bytebuf_free(&mut cand)
-        if exists:
-            let _ok2 = vec::bytebuf_append(&mut rr, wh.ptr as *const u8, wh.len)
-            append_str(&mut rr, "/")
-            env::env_free(&mut wh)
-            return rr
-    env::env_free(&mut wh)
-    let hm_key = "HOME"
-    var hm = env::env_get(hm_key.as_bytes().as_ptr(), hm_key.len() as u64)
-    if hm.found and hm.len > 0:
-        var cand2 = vec::bytebuf_new()
-        let _ok3 = vec::bytebuf_append(&mut cand2, hm.ptr as *const u8, hm.len)
-        append_str(&mut cand2, "/.won/std/runtime/won_rt.h")
-        let exists2 = files::file_exists(cand2.ptr as *const u8, cand2.len)
-        vec::bytebuf_free(&mut cand2)
-        if exists2:
-            let _ok4 = vec::bytebuf_append(&mut rr, hm.ptr as *const u8, hm.len)
-            append_str(&mut rr, "/.won/")
-            env::env_free(&mut hm)
-            return rr
-    env::env_free(&mut hm)
     return rr
 
 pub fn detect_repo_root_from_file(fp: *const u8, flen: u64) -> vec::ByteBuf:

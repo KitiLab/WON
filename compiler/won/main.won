@@ -79,6 +79,48 @@ fn json_escape_into(dst: &mut string::String, src: &string::String):
         i = i + 1
     return
 
+fn has_leading_dash(s: &string::String) -> bool:
+    if s.len == 0:
+        return false
+    var b0: u8 = 0
+    unsafe:
+        b0 = won_rt::won_rt_byte_at(s.ptr as *const u8, 0)
+    return b0 == 45
+
+fn is_valid_version_spec(s: &string::String) -> bool:
+    if s.len == 0 or s.len > 64:
+        return false
+    var i: u64 = 0
+    while i < s.len:
+        var b: u8 = 0
+        unsafe:
+            b = won_rt::won_rt_byte_at(s.ptr as *const u8, i)
+        let ok = (b >= 48 and b <= 57) or (b >= 65 and b <= 90) or (b >= 97 and b <= 122) or b == 46 or b == 45 or b == 95 or b == 42 or b == 94 or b == 126 or b == 60 or b == 61 or b == 62 or b == 44 or b == 32 or b == 43
+        if not ok:
+            return false
+        i = i + 1
+    return true
+
+fn is_valid_header_name(s: &string::String) -> bool:
+    if s.len == 0 or s.len > 128:
+        return false
+    var prev_dot = false
+    var i: u64 = 0
+    while i < s.len:
+        var b: u8 = 0
+        unsafe:
+            b = won_rt::won_rt_byte_at(s.ptr as *const u8, i)
+        if i == 0 and (b == 47 or b == 45):
+            return false
+        let ok = (b >= 48 and b <= 57) or (b >= 65 and b <= 90) or (b >= 97 and b <= 122) or b == 46 or b == 45 or b == 95 or b == 47 or b == 43
+        if not ok:
+            return false
+        if b == 46 and prev_dot:
+            return false
+        prev_dot = (b == 46)
+        i = i + 1
+    return true
+
 fn resolve_wonc() -> string::String:
     var ev = env::env_get("WONC_BIN".as_bytes().as_ptr(), 8)
     if ev.found and ev.len > 0:
@@ -87,7 +129,19 @@ fn resolve_wonc() -> string::String:
         return s
     env::env_free(&mut ev)
 
-    let self_path = arg_str(0)
+    // AUD-43: Resolve canonical self executable path via /proc/self/exe or _NSGetExecutablePath
+    var self_path = string::string_new()
+    var ep_len: u64 = 0
+    var ep_ptr: *mut u8 = 0 as *mut u8
+    unsafe:
+        ep_ptr = won_rt::won_rt_exe_path(&mut ep_len)
+    if ep_len > 0:
+        self_path = string::string_from_bytes(ep_ptr as *const u8, ep_len)
+        unsafe:
+            won_rt::won_rt_free(ep_ptr as *mut unit)
+    else:
+        self_path = arg_str(0)
+
     var last_slash: i64 = -1
     var i: u64 = 0
     while i < self_path.len:
@@ -103,8 +157,16 @@ fn resolve_wonc() -> string::String:
         if fs::is_file(sib.as_str()):
             return sib
 
-    if fs::is_file("dist/bin/wonc"):
-        return string::string_from("dist/bin/wonc")
+    var wh = env::env_get("WON_HOME".as_bytes().as_ptr(), 8)
+    if wh.found and wh.len > 0:
+        var wb = string::string_from_bytes(wh.ptr as *const u8, wh.len)
+        string::string_push_str(&mut wb, "/bin/wonc")
+        env::env_free(&mut wh)
+        if fs::is_file(wb.as_str()):
+            return wb
+    else:
+        env::env_free(&mut wh)
+
     return string::string_from("wonc")
 
 fn print_usage():
@@ -203,6 +265,9 @@ fn cmd_new(argc: i32) -> i64:
         println("won new error: missing project name")
         return 1
     let name = arg_str(2)
+    if not is_valid_pkg_name(&name):
+        println(f"won new error: invalid project name '{name.as_str()}' (use lowercase letters, digits, '-' or '_')")
+        return 1
     var tmpl = string::string_from("minimal-cli")
     var i: i32 = 3
     while i < argc:
@@ -1230,56 +1295,140 @@ fn cmd_audit_caps(argc: i32) -> i64:
     var lock_s = string::string_new()
     if lock_ok:
         lock_s = fs::read_to_string(lock_path.as_str())
-    var cap_section = string::string_new()
-    var ci: u64 = 0
-    while ci < toml_s.len:
-        if ci + 14 <= toml_s.len:
-            let probe = string::string_from_bytes(unsafe_ptr_add(toml_s.ptr as *const u8, ci), 14)
-            if string::string_eq_str(&probe, "[dependencies]"):
+
+    // AUD-46: Parse [capabilities] allow = [...] line-by-line (ignoring comments and other sections)
+    var allow_net = false
+    var allow_exec = false
+    var allow_fsw = false
+    var in_caps_sec = false
+    var ti: u64 = 0
+    while ti < toml_s.len:
+        var t_end = ti
+        while t_end < toml_s.len:
+            var tb: u8 = 0
+            unsafe:
+                tb = won_rt::won_rt_byte_at(toml_s.ptr as *const u8, t_end)
+            if tb == 10:
                 break
-        var cb: u8 = 0
-        unsafe:
-            cb = won_rt::won_rt_byte_at(toml_s.ptr as *const u8, ci)
-        let _ = string::string_push_byte(&mut cap_section, cb)
-        ci = ci + 1
-    let allow_net = string::string_contains(&cap_section, "\"net\"")
-    let allow_exec = string::string_contains(&cap_section, "\"exec\"")
-    let allow_fsw = string::string_contains(&cap_section, "\"fs_write\"")
-    let hn1 = string::string_contains(&lock_s, "capabilities = \"net")
-    let hn2 = string::string_contains(&lock_s, ",net")
-    let hn3 = string::string_contains(&lock_s, ", net")
-    let dep_needs_net = hn1 or hn2 or hn3
-    let he1 = string::string_contains(&lock_s, "capabilities = \"exec")
-    let he2 = string::string_contains(&lock_s, ",exec")
-    let he3 = string::string_contains(&lock_s, ", exec")
-    let dep_needs_exec = he1 or he2 or he3
-    let hf1 = string::string_contains(&lock_s, "capabilities = \"fs_write")
-    let hf2 = string::string_contains(&lock_s, ",fs_write")
-    let hf3 = string::string_contains(&lock_s, ", fs_write")
-    let dep_needs_fsw = hf1 or hf2 or hf3
-    var integrity_ok = true
-    if lock_ok and lock_s.len > 20:
-        var li: u64 = 0
-        while li + 20 <= lock_s.len:
-            let mprobe = string::string_from_bytes(unsafe_ptr_add(lock_s.ptr as *const u8, li), 20)
-            if string::string_eq_str(&mprobe, "integrity_sha256 = \""):
-                let hstart = li + 20
-                var hlen: u64 = 0
-                while hstart + hlen < lock_s.len:
-                    var hb: u8 = 0
+            t_end = t_end + 1
+        let raw_line = string::string_from_bytes(unsafe_ptr_add(toml_s.ptr as *const u8, ti), t_end - ti)
+        let tr = string::string_trim(&raw_line)
+        if tr.len > 0:
+            var c0: u8 = 0
+            unsafe:
+                c0 = won_rt::won_rt_byte_at(tr.ptr as *const u8, 0)
+            if c0 == 35:
+                ti = t_end + 1
+                continue
+            if c0 == 91:
+                in_caps_sec = string::string_eq_str(&tr, "[capabilities]")
+            elif in_caps_sec and string::string_starts_with(&tr, "allow"):
+                var qp: u64 = 0
+                while qp < tr.len:
+                    var qb: u8 = 0
                     unsafe:
-                        hb = won_rt::won_rt_byte_at(lock_s.ptr as *const u8, hstart + hlen)
-                    if hb == 34:
+                        qb = won_rt::won_rt_byte_at(tr.ptr as *const u8, qp)
+                    if qb == 35:
                         break
-                    let is_hex = (hb >= 48 and hb <= 57) or (hb >= 97 and hb <= 102)
-                    if not is_hex:
-                        integrity_ok = false
-                    hlen = hlen + 1
-                if hlen != 64:
+                    if qb == 34:
+                        var qe = qp + 1
+                        while qe < tr.len:
+                            var qb2: u8 = 0
+                            unsafe:
+                                qb2 = won_rt::won_rt_byte_at(tr.ptr as *const u8, qe)
+                            if qb2 == 34:
+                                break
+                            qe = qe + 1
+                        let tok = string::string_from_bytes(unsafe_ptr_add(tr.ptr as *const u8, qp + 1), qe - (qp + 1))
+                        if string::string_eq_str(&tok, "net"):
+                            allow_net = true
+                        elif string::string_eq_str(&tok, "exec"):
+                            allow_exec = true
+                        elif string::string_eq_str(&tok, "fs_write"):
+                            allow_fsw = true
+                        qp = qe + 1
+                    else:
+                        qp = qp + 1
+        ti = t_end + 1
+
+    // AUD-46: Parse won.lock [[package]] blocks, verify exact capability tokens & recompute SHA-256 digests
+    var dep_needs_net = false
+    var dep_needs_exec = false
+    var dep_needs_fsw = false
+    var integrity_ok = lock_ok
+    if lock_ok:
+        var in_pkg = false
+        var cur_name = string::string_new()
+        var cur_ver = string::string_new()
+        var cur_caps = string::string_new()
+        var cur_sha = string::string_new()
+        var li: u64 = 0
+        while li <= lock_s.len:
+            var l_end = li
+            var is_eof = li >= lock_s.len
+            if not is_eof:
+                while l_end < lock_s.len:
+                    var lb: u8 = 0
+                    unsafe:
+                        lb = won_rt::won_rt_byte_at(lock_s.ptr as *const u8, l_end)
+                    if lb == 10:
+                        break
+                    l_end = l_end + 1
+            var line_tr = string::string_new()
+            if not is_eof:
+                let rline = string::string_from_bytes(unsafe_ptr_add(lock_s.ptr as *const u8, li), l_end - li)
+                line_tr = string::string_trim(&rline)
+            let is_new_pkg = (not is_eof) and string::string_eq_str(&line_tr, "[[package]]")
+            if (is_new_pkg or is_eof) and in_pkg:
+                if cur_name.len == 0 or cur_ver.len == 0 or cur_sha.len != 64:
                     integrity_ok = false
-                li = hstart + hlen
-            else:
-                li = li + 1
+                else:
+                    var hash_in = string::string_from(cur_name.as_str())
+                    string::string_push_str(&mut hash_in, "@")
+                    string::string_push_str(&mut hash_in, cur_ver.as_str())
+                    string::string_push_str(&mut hash_in, "|")
+                    string::string_push_str(&mut hash_in, cur_caps.as_str())
+                    let expected_sha = sha256::sha256_str(hash_in.as_str())
+                    if not string::string_eq_str(&cur_sha, expected_sha.as_str()):
+                        integrity_ok = false
+                var cp: u64 = 0
+                while cp < cur_caps.len:
+                    var ce = cp
+                    while ce < cur_caps.len:
+                        var cb: u8 = 0
+                        unsafe:
+                            cb = won_rt::won_rt_byte_at(cur_caps.ptr as *const u8, ce)
+                        if cb == 44:
+                            break
+                        ce = ce + 1
+                    let ctok_raw = string::string_from_bytes(unsafe_ptr_add(cur_caps.ptr as *const u8, cp), ce - cp)
+                    let ctok = string::string_trim(&ctok_raw)
+                    if string::string_eq_str(&ctok, "net"):
+                        dep_needs_net = true
+                    elif string::string_eq_str(&ctok, "exec"):
+                        dep_needs_exec = true
+                    elif string::string_eq_str(&ctok, "fs_write"):
+                        dep_needs_fsw = true
+                    cp = ce + 1
+                cur_name = string::string_new()
+                cur_ver = string::string_new()
+                cur_caps = string::string_new()
+                cur_sha = string::string_new()
+                in_pkg = false
+            if is_eof:
+                break
+            if is_new_pkg:
+                in_pkg = true
+            elif in_pkg:
+                if string::string_starts_with(&line_tr, "name = \""):
+                    cur_name = toml_extract_quoted(&line_tr, "name")
+                elif string::string_starts_with(&line_tr, "version = \""):
+                    cur_ver = toml_extract_quoted(&line_tr, "version")
+                elif string::string_starts_with(&line_tr, "capabilities = \""):
+                    cur_caps = toml_extract_quoted(&line_tr, "capabilities")
+                elif string::string_starts_with(&line_tr, "integrity_sha256 = \""):
+                    cur_sha = toml_extract_quoted(&line_tr, "integrity_sha256")
+            li = l_end + 1
     let compliant = integrity_ok and ((not dep_needs_net) or allow_net) and ((not dep_needs_exec) or allow_exec) and ((not dep_needs_fsw) or allow_fsw)
     if has_flag(argc, "--format=json"):
         var out = string::string_new()
@@ -1312,12 +1461,13 @@ fn cmd_audit_deps(argc: i32) -> i64:
             bin_path = a
             break
         i = i + 1
-    if bin_path.len == 0 or not fs::is_file(bin_path.as_str()):
-        println("won audit-deps error: binary path not found")
+    if bin_path.len == 0 or has_leading_dash(&bin_path) or not fs::is_file(bin_path.as_str()):
+        println("won audit-deps error: binary path not found or invalid")
         return 1
 
     var tool = string::string_from("ldd")
     var args = string::string_new()
+    push_arg(&mut args, "--")
     push_arg_s(&mut args, &bin_path)
     var r = exec_cmd("ldd", &args)
     if r.exit_code != 0 and r.out.len == 0:
@@ -1367,6 +1517,9 @@ fn cmd_profile(argc: i32) -> i64:
             target = a
             break
         i = i + 1
+    if has_leading_dash(&target):
+        println("won profile error: invalid target path")
+        return 1
     let tmp_bin = fs::temp_path("won_prof_")
     let wonc = resolve_wonc()
     let t0 = time::monotonic_ns()
@@ -1457,6 +1610,15 @@ fn cmd_rpc() -> i64:
             let file_p = json_extract_str(&req, "file")
             let kind_p = json_extract_str(&req, "kind")
             let name_p = json_extract_str(&req, "name")
+            if file_p.len == 0 or has_leading_dash(&file_p) or has_leading_dash(&kind_p) or has_leading_dash(&name_p):
+                var er = string::string_new()
+                string::string_push_byte(&mut er, 123 as u8)
+                string::string_push_str(&mut er, "\"jsonrpc\":\"2.0\",\"id\":")
+                string::string_push_i64(&mut er, id_num)
+                string::string_push_str(&mut er, ",\"error\":{\"code\":-32602,\"message\":\"invalid params\"}")
+                string::string_push_byte(&mut er, 125 as u8)
+                println(er.as_str())
+                continue
             var qargs = string::string_new()
             push_arg(&mut qargs, "query")
             push_arg_s(&mut qargs, &file_p)
@@ -1514,7 +1676,7 @@ fn lsp_publish_diagnostics(uri: &string::String, fpath: &string::String):
     json_escape_into(&mut n, uri)
     string::string_push_str(&mut n, "\",\"diagnostics\":[")
     let fp_local = string::string_from_bytes(fpath.ptr as *const u8, fpath.len)
-    if fp_local.len > 0 and fs::is_file(fp_local.as_str()):
+    if fp_local.len > 0 and (not has_leading_dash(&fp_local)) and fs::is_file(fp_local.as_str()):
         let wonc = resolve_wonc()
         var args = string::string_new()
         push_arg(&mut args, "check")
@@ -2035,6 +2197,9 @@ fn cmd_bridge(argc: i32) -> i64:
         var ver = string::string_from("*")
         if argc >= 5:
             ver = arg_str(4)
+        if not is_valid_version_spec(&ver) or has_unsafe_toml_char(&ver):
+            println(f"won bridge error: invalid crate version '{ver.as_str()}'")
+            return 1
         var dir = string::string_from("bridge_rust_")
         string::string_push_str(&mut dir, target.as_str())
         var src_dir = string::string_from(dir.as_str())
@@ -2084,6 +2249,9 @@ fn cmd_bridge(argc: i32) -> i64:
         println(f"won bridge py: generated {won_path.as_str()}")
         return 0
     if string::string_eq_str(&kind, "cpp"):
+        if not is_valid_header_name(&target):
+            println(f"won bridge error: invalid C/C++ header name '{target.as_str()}'")
+            return 1
         var won_path = string::string_from("cpp_bridge.won")
         var wf = string::string_from("#import <")
         string::string_push_str(&mut wf, target.as_str())

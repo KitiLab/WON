@@ -266,7 +266,7 @@ pub fn allocate_func(m: &ir::IrModule, fid: i64) -> FuncAlloc:
                 mark_use(m, ir::edge_arg_val(m, ast + ei), v0, vc, pos, bid, b_st, bw, &mut start_pos, &mut end_pos, &mut last_read, &mut use_weight)
                 ei = ei + 1
             mark_edge_dst_writes(m, dst, acnt, v0, vc, pos, bw, &mut start_pos, &mut end_pos, &mut use_weight)
-            if dst <= bid:
+            if dst <= bid or kats_dom::dominates(&dom_info, dst, bid):
                 vec::i64buf_push(&mut back_edges, dst - b0)
                 vec::i64buf_push(&mut back_edges, pos)
                 let dst_pst = ir::blk_param_start(m, dst)
@@ -386,10 +386,10 @@ pub fn allocate_func(m: &ir::IrModule, fid: i64) -> FuncAlloc:
                 ei = ei + 1
             mark_edge_dst_writes(m, tbb, tcnt, v0, vc, pos, bw, &mut start_pos, &mut end_pos, &mut use_weight)
             mark_edge_dst_writes(m, ebb, ecnt, v0, vc, pos, bw, &mut start_pos, &mut end_pos, &mut use_weight)
-            if tbb <= bid:
+            if tbb <= bid or kats_dom::dominates(&dom_info, tbb, bid):
                 vec::i64buf_push(&mut back_edges, tbb - b0)
                 vec::i64buf_push(&mut back_edges, pos)
-            if ebb <= bid:
+            if ebb <= bid or kats_dom::dominates(&dom_info, ebb, bid):
                 vec::i64buf_push(&mut back_edges, ebb - b0)
                 vec::i64buf_push(&mut back_edges, pos)
 
@@ -402,7 +402,7 @@ pub fn allocate_func(m: &ir::IrModule, fid: i64) -> FuncAlloc:
     // must remain live until the back-edge terminator position.
     var be_chg = true
     var be_iter: i64 = 0
-    while be_chg and be_iter < 4:
+    while be_chg and be_iter < bc + 16:
         be_chg = false
         var bei: u64 = 0
         while bei < back_edges.len:
@@ -509,7 +509,7 @@ pub fn allocate_func(m: &ir::IrModule, fid: i64) -> FuncAlloc:
         let ext_clob = has_call_in_interval(&ext_clob_pos, &ext_clob_blks, &dom_info, def_bid, st, en)
         let can_use_arg_regs = (not crosses_any) and (not is_ep_any) and (ext_clob == 0)
 
-        if ir::ty_is_float(vty):
+        if ir::ty_is_fp_or_vec(vty):
             if not crosses_any:
                 var free_x: i64 = -1
                 let hv_x = vec::i64buf_get(&hint_val, idx as u64)
@@ -558,15 +558,24 @@ pub fn allocate_func(m: &ir::IrModule, fid: i64) -> FuncAlloc:
                         let victim = vec::i64buf_get(&xmm_owner, far_x as u64)
                         vec::i64buf_set(&mut val_reg, victim as u64, -1)
                         vec::i64buf_set(&mut val_spill, victim as u64, spill_count)
-                        spill_count = spill_count + 1
+                        if ir::val_ty(m, v0 + victim) == ir::ty_v128():
+                            spill_count = spill_count + 2
+                        else:
+                            spill_count = spill_count + 1
                         vec::i64buf_set(&mut xmm_owner, far_x as u64, idx)
                         vec::i64buf_set(&mut val_reg, idx as u64, 100 + far_x)
                     else:
                         vec::i64buf_set(&mut val_spill, idx as u64, spill_count)
-                        spill_count = spill_count + 1
+                        if vty == ir::ty_v128():
+                            spill_count = spill_count + 2
+                        else:
+                            spill_count = spill_count + 1
             else:
                 vec::i64buf_set(&mut val_spill, idx as u64, spill_count)
-                spill_count = spill_count + 1
+                if vty == ir::ty_v128():
+                    spill_count = spill_count + 2
+                else:
+                    spill_count = spill_count + 1
         else:
             // GPR allocation: try coalescing hint first, then caller-saved, then callee-saved
             var free_r: i64 = -1

@@ -51,6 +51,9 @@ fn slice_has_prefix(src: *const u8, off: u64, n: u64, pfx: &str) -> bool:
         ok = r == 0
     return ok
 
+fn is_cap_ws(b: u8) -> bool:
+    return b == 32 or b == 9 or b == 10 or b == 13
+
 fn tok_to_cap(src: *const u8, off: u64, n: u64) -> u64:
     if slice_eq_lit(src, off, n, "cap::fs_read") or slice_eq_lit(src, off, n, "fs_read"):
         return cap_fs_read()
@@ -87,14 +90,14 @@ pub fn parse_caps_csv(p: *const u8, n: u64) -> u64:
             var b2: u8 = 0
             unsafe:
                 b2 = won_rt::won_rt_byte_at(p, start)
-            if b2 != 32 as u8:
+            if !is_cap_ws(b2):
                 break
             start = start + 1
         while end > start:
             var b3: u8 = 0
             unsafe:
                 b3 = won_rt::won_rt_byte_at(p, end - 1)
-            if b3 != 32 as u8:
+            if !is_cap_ws(b3):
                 break
             end = end - 1
         if end > start:
@@ -102,6 +105,64 @@ pub fn parse_caps_csv(p: *const u8, n: u64) -> u64:
         if pos < n:
             pos = pos + 1
     return mask
+
+pub fn parse_caps_csv_checked(p: *const u8, n: u64, rep: &mut diag::DiagReport) -> u64:
+    var mask: u64 = 0
+    var pos: u64 = 0
+    while pos < n:
+        var start = pos
+        while pos < n:
+            var b: u8 = 0
+            unsafe:
+                b = won_rt::won_rt_byte_at(p, pos)
+            if b == 44 as u8:
+                break
+            pos = pos + 1
+        var end = pos
+        while start < end:
+            var b2: u8 = 0
+            unsafe:
+                b2 = won_rt::won_rt_byte_at(p, start)
+            if !is_cap_ws(b2):
+                break
+            start = start + 1
+        while end > start:
+            var b3: u8 = 0
+            unsafe:
+                b3 = won_rt::won_rt_byte_at(p, end - 1)
+            if !is_cap_ws(b3):
+                break
+            end = end - 1
+        if end > start:
+            let tlen = end - start
+            if !slice_eq_lit(p, start, tlen, "none"):
+                let c = tok_to_cap(p, start, tlen)
+                if c == 0:
+                    let ec = "WON-CAP-002"
+                    let em = "unknown capability name in --allow-caps"
+                    diag::report_add_error(&mut (*rep), ec.as_bytes().as_ptr(), ec.len() as u64, em.as_bytes().as_ptr(), em.len() as u64, 1, 1)
+                mask = mask | c
+        if pos < n:
+            pos = pos + 1
+    return mask
+
+fn classify_cap_symbol(src: *const u8, off: u64, n: u64, is_env_ns: bool, is_fs_ns: bool, is_net_ns: bool, is_proc_ns: bool) -> u64:
+    var c: u64 = 0
+    if slice_has_prefix(src, off, n, "won_rt_") or slice_has_prefix(src, off, n, "won_curl_") or slice_has_prefix(src, off, n, "won_sqlite_") or slice_has_prefix(src, off, n, "won_py_") or slice_has_prefix(src, off, n, "won_arrow_") or slice_has_prefix(src, off, n, "won_dlpack_"):
+        c = c | cap_unsafe_ffi()
+    if slice_eq_lit(src, off, n, "won_rt_file_read") or slice_eq_lit(src, off, n, "won_rt_secure_file_read") or slice_eq_lit(src, off, n, "won_rt_file_exists") or slice_eq_lit(src, off, n, "won_rt_fs_list_dir") or slice_eq_lit(src, off, n, "read_file_bytes") or slice_eq_lit(src, off, n, "read_string") or slice_eq_lit(src, off, n, "file_exists") or slice_eq_lit(src, off, n, "list_dir") or slice_eq_lit(src, off, n, "fopen") or (is_fs_ns and (slice_eq_lit(src, off, n, "read") or slice_eq_lit(src, off, n, "open") or slice_eq_lit(src, off, n, "exists"))):
+        c = c | cap_fs_read()
+    if slice_eq_lit(src, off, n, "won_rt_file_write") or slice_eq_lit(src, off, n, "won_rt_secure_file_write") or slice_eq_lit(src, off, n, "won_rt_mkdir_p") or slice_eq_lit(src, off, n, "won_rt_fs_remove") or slice_eq_lit(src, off, n, "won_rt_fs_rename") or slice_eq_lit(src, off, n, "won_rt_fs_append") or slice_eq_lit(src, off, n, "write_file_bytes") or slice_eq_lit(src, off, n, "write_string") or slice_eq_lit(src, off, n, "mkdir_p") or slice_eq_lit(src, off, n, "remove") or slice_eq_lit(src, off, n, "rename") or slice_eq_lit(src, off, n, "append_string") or (is_fs_ns and (slice_eq_lit(src, off, n, "write") or slice_eq_lit(src, off, n, "create"))):
+        c = c | cap_fs_write()
+    if slice_eq_lit(src, off, n, "won_rt_tcp_connect") or slice_eq_lit(src, off, n, "won_rt_tcp_connect_host") or slice_eq_lit(src, off, n, "won_rt_udp_send_to") or slice_eq_lit(src, off, n, "won_rt_dns_resolve") or slice_has_prefix(src, off, n, "won_curl_") or slice_eq_lit(src, off, n, "tcp_connect") or (is_net_ns and (slice_eq_lit(src, off, n, "connect") or slice_eq_lit(src, off, n, "get") or slice_eq_lit(src, off, n, "post"))):
+        c = c | cap_net_connect()
+    if slice_eq_lit(src, off, n, "won_rt_tcp_listen") or slice_eq_lit(src, off, n, "won_rt_tcp_listen_host") or slice_eq_lit(src, off, n, "won_rt_tcp_accept") or slice_eq_lit(src, off, n, "won_rt_udp_bind") or slice_eq_lit(src, off, n, "tcp_listen") or slice_eq_lit(src, off, n, "tcp_accept") or (is_net_ns and (slice_eq_lit(src, off, n, "listen") or slice_eq_lit(src, off, n, "bind") or slice_eq_lit(src, off, n, "accept"))):
+        c = c | cap_net_listen()
+    if slice_eq_lit(src, off, n, "won_rt_getenv") or slice_eq_lit(src, off, n, "won_rt_getcwd") or slice_eq_lit(src, off, n, "env_get") or slice_eq_lit(src, off, n, "env_cwd") or (is_env_ns and (slice_eq_lit(src, off, n, "get") or slice_eq_lit(src, off, n, "cwd"))):
+        c = c | cap_env_read()
+    if slice_eq_lit(src, off, n, "won_rt_exec") or slice_eq_lit(src, off, n, "won_rt_exec_argv") or slice_eq_lit(src, off, n, "run_exec") or slice_eq_lit(src, off, n, "system") or slice_eq_lit(src, off, n, "popen") or slice_eq_lit(src, off, n, "execve") or (is_proc_ns and (slice_eq_lit(src, off, n, "run") or slice_eq_lit(src, off, n, "exec") or slice_eq_lit(src, off, n, "spawn"))):
+        c = c | cap_exec()
+    return c
 
 pub fn analyze_program(src: *const u8, ar: &ast::AstArena) -> AuditReport:
     var caps: u64 = 0
@@ -117,12 +178,15 @@ pub fn analyze_program(src: *const u8, ar: &ast::AstArena) -> AuditReport:
         elif k == ast::nk_unsafe():
             unsafe_cnt = unsafe_cnt + 1
             caps = caps | cap_unsafe_ffi()
-        elif k == ast::nk_ns_call():
+        elif k == ast::nk_ns_call() or k == ast::nk_path():
             let off = ast::node_off(ar, i)
             let n = ast::node_len(ar, i)
             let ns_id = ast::node_a(ar, i)
             var is_won_rt: bool = false
             var is_env_ns: bool = false
+            var is_fs_ns: bool = false
+            var is_net_ns: bool = false
+            var is_proc_ns: bool = false
             if ns_id >= 0 and ns_id < ar.node_count:
                 let ns_off = ast::node_off(ar, ns_id)
                 let ns_len = ast::node_len(ar, ns_id)
@@ -130,20 +194,16 @@ pub fn analyze_program(src: *const u8, ar: &ast::AstArena) -> AuditReport:
                     is_won_rt = true
                 if slice_eq_lit(src, ns_off, ns_len, "env"):
                     is_env_ns = true
+                if slice_eq_lit(src, ns_off, ns_len, "files") or slice_eq_lit(src, ns_off, ns_len, "fs"):
+                    is_fs_ns = true
+                if slice_eq_lit(src, ns_off, ns_len, "net") or slice_eq_lit(src, ns_off, ns_len, "http") or slice_eq_lit(src, ns_off, ns_len, "tcp") or slice_eq_lit(src, ns_off, ns_len, "TcpStream") or slice_eq_lit(src, ns_off, ns_len, "TcpListener"):
+                    is_net_ns = true
+                if slice_eq_lit(src, ns_off, ns_len, "process") or slice_eq_lit(src, ns_off, ns_len, "proc"):
+                    is_proc_ns = true
             if is_won_rt or slice_has_prefix(src, off, n, "won_rt_"):
                 foreign_cnt = foreign_cnt + 1
-            if slice_eq_lit(src, off, n, "won_rt_file_read") or slice_eq_lit(src, off, n, "won_rt_file_exists") or slice_eq_lit(src, off, n, "won_rt_fs_list_dir") or slice_eq_lit(src, off, n, "read_file_bytes") or slice_eq_lit(src, off, n, "file_exists") or slice_eq_lit(src, off, n, "list_dir"):
-                caps = caps | cap_fs_read()
-            elif slice_eq_lit(src, off, n, "won_rt_file_write") or slice_eq_lit(src, off, n, "won_rt_mkdir_p") or slice_eq_lit(src, off, n, "won_rt_fs_remove") or slice_eq_lit(src, off, n, "won_rt_fs_rename") or slice_eq_lit(src, off, n, "won_rt_fs_append") or slice_eq_lit(src, off, n, "write_file_bytes") or slice_eq_lit(src, off, n, "mkdir_p") or slice_eq_lit(src, off, n, "remove") or slice_eq_lit(src, off, n, "rename") or slice_eq_lit(src, off, n, "append_string"):
-                caps = caps | cap_fs_write()
-            elif slice_eq_lit(src, off, n, "won_rt_tcp_connect") or slice_eq_lit(src, off, n, "won_rt_tcp_connect_host") or slice_eq_lit(src, off, n, "won_rt_udp_send_to") or slice_eq_lit(src, off, n, "won_rt_dns_resolve") or slice_has_prefix(src, off, n, "won_curl_") or slice_eq_lit(src, off, n, "tcp_connect"):
-                caps = caps | cap_net_connect()
-            elif slice_eq_lit(src, off, n, "won_rt_tcp_listen") or slice_eq_lit(src, off, n, "won_rt_tcp_listen_host") or slice_eq_lit(src, off, n, "won_rt_tcp_accept") or slice_eq_lit(src, off, n, "won_rt_udp_bind") or slice_eq_lit(src, off, n, "tcp_listen") or slice_eq_lit(src, off, n, "tcp_accept"):
-                caps = caps | cap_net_listen()
-            elif slice_eq_lit(src, off, n, "won_rt_getenv") or slice_eq_lit(src, off, n, "won_rt_getcwd") or slice_eq_lit(src, off, n, "env_get") or slice_eq_lit(src, off, n, "env_cwd") or (is_env_ns and (slice_eq_lit(src, off, n, "get") or slice_eq_lit(src, off, n, "cwd"))):
-                caps = caps | cap_env_read()
-            elif slice_eq_lit(src, off, n, "won_rt_exec") or slice_eq_lit(src, off, n, "run_exec"):
-                caps = caps | cap_exec()
+                caps = caps | cap_unsafe_ffi()
+            caps = caps | classify_cap_symbol(src, off, n, is_env_ns, is_fs_ns, is_net_ns, is_proc_ns)
         elif k == ast::nk_call():
             let callee = ast::node_a(ar, i)
             if callee >= 0 and callee < ar.node_count:
@@ -151,18 +211,12 @@ pub fn analyze_program(src: *const u8, ar: &ast::AstArena) -> AuditReport:
                 let n = ast::node_len(ar, callee)
                 if slice_has_prefix(src, off, n, "won_rt_"):
                     foreign_cnt = foreign_cnt + 1
-                if slice_eq_lit(src, off, n, "won_rt_file_read") or slice_eq_lit(src, off, n, "won_rt_file_exists"):
-                    caps = caps | cap_fs_read()
-                elif slice_eq_lit(src, off, n, "won_rt_file_write") or slice_eq_lit(src, off, n, "won_rt_mkdir_p"):
-                    caps = caps | cap_fs_write()
-                elif slice_eq_lit(src, off, n, "won_rt_tcp_connect"):
-                    caps = caps | cap_net_connect()
-                elif slice_eq_lit(src, off, n, "won_rt_tcp_listen") or slice_eq_lit(src, off, n, "won_rt_tcp_accept"):
-                    caps = caps | cap_net_listen()
-                elif slice_eq_lit(src, off, n, "won_rt_getenv") or slice_eq_lit(src, off, n, "won_rt_getcwd"):
-                    caps = caps | cap_env_read()
-                elif slice_eq_lit(src, off, n, "won_rt_exec"):
-                    caps = caps | cap_exec()
+                caps = caps | classify_cap_symbol(src, off, n, false, false, false, false)
+        elif k == ast::nk_ident():
+            let off = ast::node_off(ar, i)
+            let n = ast::node_len(ar, i)
+            if slice_has_prefix(src, off, n, "won_rt_") or slice_has_prefix(src, off, n, "won_curl_") or slice_has_prefix(src, off, n, "won_sqlite_") or slice_has_prefix(src, off, n, "won_py_"):
+                caps = caps | classify_cap_symbol(src, off, n, false, false, false, false)
         i = i + 1
     return AuditReport {
         caps_mask: caps,

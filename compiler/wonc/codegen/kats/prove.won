@@ -180,7 +180,7 @@ pub fn prove_func(m: &mut ir::IrModule, fid: i64, sum: &mut ProofSummary) -> boo
                                     vec::i64buf_set(&mut lo, ri, 0)
                                     vec::i64buf_set(&mut hi, ri, ahi)
                     elif op == ir::op_add():
-                        if a >= v0 and a - v0 < vc and b >= v0 and b - v0 < vc:
+                        if ir::inst_ty(&(*m), iid) == ir::ty_i64() and a >= v0 and a - v0 < vc and b >= v0 and b - v0 < vc:
                             let ai = (a - v0) as u64
                             let bi_idx = (b - v0) as u64
                             if vec::i64buf_get(&has_rng, ai) == 1 and vec::i64buf_get(&has_rng, bi_idx) == 1:
@@ -195,7 +195,7 @@ pub fn prove_func(m: &mut ir::IrModule, fid: i64, sum: &mut ProofSummary) -> boo
                                     if alo + blo > 0 or ahi + bhi < 0:
                                         vec::i64buf_set(&mut non_null, ri, 1)
                     elif op == ir::op_sub():
-                        if a >= v0 and a - v0 < vc and b >= v0 and b - v0 < vc:
+                        if ir::inst_ty(&(*m), iid) == ir::ty_i64() and a >= v0 and a - v0 < vc and b >= v0 and b - v0 < vc:
                             let ai = (a - v0) as u64
                             let bi_idx = (b - v0) as u64
                             if vec::i64buf_get(&has_rng, ai) == 1 and vec::i64buf_get(&has_rng, bi_idx) == 1:
@@ -210,7 +210,7 @@ pub fn prove_func(m: &mut ir::IrModule, fid: i64, sum: &mut ProofSummary) -> boo
                                     if alo - bhi > 0 or ahi - blo < 0:
                                         vec::i64buf_set(&mut non_null, ri, 1)
                     elif op == ir::op_mul():
-                        if a >= v0 and a - v0 < vc and b >= v0 and b - v0 < vc:
+                        if ir::inst_ty(&(*m), iid) == ir::ty_i64() and a >= v0 and a - v0 < vc and b >= v0 and b - v0 < vc:
                             let ai = (a - v0) as u64
                             let bi_idx = (b - v0) as u64
                             if vec::i64buf_get(&has_rng, ai) == 1 and vec::i64buf_get(&has_rng, bi_idx) == 1:
@@ -227,13 +227,25 @@ pub fn prove_func(m: &mut ir::IrModule, fid: i64, sum: &mut ProofSummary) -> boo
                     elif op == ir::op_sdiv() or op == ir::op_srem() or op == ir::op_udiv() or op == ir::op_urem():
                         if b >= v0 and b - v0 < vc:
                             let bi_idx = (b - v0) as u64
-                            if vec::i64buf_get(&non_null, bi_idx) == 1:
-                                sum.div_safe_proven = sum.div_safe_proven + 1
-                            elif vec::i64buf_get(&has_rng, bi_idx) == 1:
+                            let is_signed_div = op == ir::op_sdiv() or op == ir::op_srem()
+                            var nz_ok = vec::i64buf_get(&non_null, bi_idx) == 1
+                            var not_neg1 = false
+                            if vec::i64buf_get(&has_rng, bi_idx) == 1:
                                 let blo = vec::i64buf_get(&lo, bi_idx)
                                 let bhi = vec::i64buf_get(&hi, bi_idx)
                                 if blo > 0 or bhi < 0:
-                                    sum.div_safe_proven = sum.div_safe_proven + 1
+                                    nz_ok = true
+                                if blo > -1 or bhi < -1:
+                                    not_neg1 = true
+                            var a_not_min = false
+                            if a >= v0 and a - v0 < vc:
+                                let ai_d = (a - v0) as u64
+                                if vec::i64buf_get(&has_rng, ai_d) == 1:
+                                    let alo = vec::i64buf_get(&lo, ai_d)
+                                    if alo > (-9223372036854775807 - 1):
+                                        a_not_min = true
+                            if nz_ok and ((not is_signed_div) or not_neg1 or a_not_min):
+                                sum.div_safe_proven = sum.div_safe_proven + 1
                     elif op == ir::op_icmp_eq() or op == ir::op_icmp_ne() or op == ir::op_icmp_slt() or op == ir::op_icmp_sle() or op == ir::op_icmp_sgt() or op == ir::op_icmp_sge() or op == ir::op_icmp_ult() or op == ir::op_icmp_ule() or op == ir::op_icmp_ugt() or op == ir::op_icmp_uge():
                         vec::i64buf_set(&mut has_rng, ri, 1)
                         vec::i64buf_set(&mut lo, ri, 0)

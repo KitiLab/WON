@@ -32,6 +32,8 @@ pub fn ty_f32() -> i64:
     return 11
 pub fn ty_f64() -> i64:
     return 12
+pub fn ty_v128() -> i64:
+    return 13
 
 pub fn ty_is_int(t: i64) -> bool:
     return t >= ty_i1() and t <= ty_u64()
@@ -41,6 +43,12 @@ pub fn ty_is_unsigned(t: i64) -> bool:
 
 pub fn ty_is_float(t: i64) -> bool:
     return t == ty_f32() or t == ty_f64()
+
+pub fn ty_is_vec(t: i64) -> bool:
+    return t == ty_v128()
+
+pub fn ty_is_fp_or_vec(t: i64) -> bool:
+    return t == ty_f32() or t == ty_f64() or t == ty_v128()
 
 // IR instruction opcodes
 pub fn op_const_int() -> i64:

@@ -12,6 +12,9 @@ pub struct Parser:
     pub var ts: lexer::TokenStream
     pub var ar: ast::AstArena
     pub var in_paren_closure: i32
+    pub var depth: i32
+    pub var max_depth: i32
+    pub var depth_err: bool
 
 pub fn parser_new(src: *const u8, src_len: u64, ts: lexer::TokenStream) -> Parser:
     return Parser {
@@ -21,7 +24,27 @@ pub fn parser_new(src: *const u8, src_len: u64, ts: lexer::TokenStream) -> Parse
         ts: ts,
         ar: ast::arena_new(),
         in_paren_closure: 0,
+        depth: 0,
+        max_depth: 256,
+        depth_err: false,
     }
+
+fn enter_depth(p: &mut Parser, rep: &mut diag::DiagReport) -> bool:
+    if p.depth >= p.max_depth:
+        if !p.depth_err:
+            p.depth_err = true
+            let line = lexer::ts_line(&(p.ts), p.pos)
+            let col = lexer::ts_col(&(p.ts), p.pos)
+            let code = "WON-SYN-010"
+            let msg = "maximum nesting depth exceeded"
+            diag::report_add_error(&mut (*rep), code.as_bytes().as_ptr(), code.len() as u64, msg.as_bytes().as_ptr(), msg.len() as u64, line, col)
+        return false
+    p.depth = p.depth + 1
+    return true
+
+fn leave_depth(p: &mut Parser):
+    if p.depth > 0:
+        p.depth = p.depth - 1
 
 fn cur_kind(p: &Parser) -> i64:
     if p.pos >= p.ts.count:
@@ -104,8 +127,7 @@ fn parse_gen_params(p: &mut Parser, rep: &mut diag::DiagReport) -> i64:
             advance(&mut (*p))
         else:
             break
-    if cur_kind(&mut (*p)) == lexer::tok_rbracket():
-        advance(&mut (*p))
+    let _rb = expect_tok(&mut (*p), lexer::tok_rbracket(), &mut (*rep))
     let st = p.ar.extra.len as i64
     var i: u64 = 0
     while i < tps.len:
@@ -165,6 +187,13 @@ fn parse_gen_args(p: &mut Parser, rep: &mut diag::DiagReport) -> i64:
     return ast::pack_gen_flags(0, st, cnt)
 
 fn parse_type_node(p: &mut Parser, rep: &mut diag::DiagReport) -> i64:
+    if !enter_depth(&mut (*p), &mut (*rep)):
+        return -1
+    let r = parse_type_node_inner(&mut (*p), &mut (*rep))
+    leave_depth(&mut (*p))
+    return r
+
+fn parse_type_node_inner(p: &mut Parser, rep: &mut diag::DiagReport) -> i64:
     let k = cur_kind(&mut (*p))
     if k == lexer::tok_amp():
         advance(&mut (*p))
@@ -236,6 +265,14 @@ fn parse_type_node(p: &mut Parser, rep: &mut diag::DiagReport) -> i64:
     return -1
 
 fn parse_primary(p: &mut Parser, rep: &mut diag::DiagReport) -> i64:
+    if !enter_depth(&mut (*p), &mut (*rep)):
+        advance(&mut (*p))
+        return -1
+    let r = parse_primary_inner(&mut (*p), &mut (*rep))
+    leave_depth(&mut (*p))
+    return r
+
+fn parse_primary_inner(p: &mut Parser, rep: &mut diag::DiagReport) -> i64:
     let k = cur_kind(&mut (*p))
     let off = lexer::ts_off(&(p.ts), p.pos)
     let length = lexer::ts_len(&(p.ts), p.pos)
@@ -608,14 +645,23 @@ fn parse_postfix(p: &mut Parser, rep: &mut diag::DiagReport) -> i64:
             expr = ast::arena_alloc(&mut (p.ar), ast::nk_try(), toff, tlen, 0, expr, 0, 0, 0)
             continue
         if k == lexer::tok_as():
+            let as_off = lexer::ts_off(&(p.ts), p.pos)
+            let as_len = lexer::ts_len(&(p.ts), p.pos)
             advance(&mut (*p))
             let tn = parse_type_node(&mut (*p), &mut (*rep))
-            expr = ast::arena_alloc(&mut (p.ar), ast::nk_cast(), 0, 0, 0, expr, tn, 0, 0)
+            expr = ast::arena_alloc(&mut (p.ar), ast::nk_cast(), as_off, as_len, 0, expr, tn, 0, 0)
             continue
         break
     return expr
 
 fn parse_unary(p: &mut Parser, rep: &mut diag::DiagReport) -> i64:
+    if !enter_depth(&mut (*p), &mut (*rep)):
+        return -1
+    let r = parse_unary_inner(&mut (*p), &mut (*rep))
+    leave_depth(&mut (*p))
+    return r
+
+fn parse_unary_inner(p: &mut Parser, rep: &mut diag::DiagReport) -> i64:
     let k = cur_kind(&mut (*p))
     if k == lexer::tok_amp():
         let boff = lexer::ts_off(&(p.ts), p.pos)
@@ -659,13 +705,17 @@ fn bin_prec(k: i64) -> i64:
     return 0
 
 fn parse_expr(p: &mut Parser, rep: &mut diag::DiagReport, min_prec: i64) -> i64:
+    if !enter_depth(&mut (*p), &mut (*rep)):
+        return -1
     var left = parse_unary(&mut (*p), &mut (*rep))
-    while true:
+    while !p.depth_err:
         let op = cur_kind(&mut (*p))
         if (op == lexer::tok_dotdot() or op == lexer::tok_dotdoteq()) and min_prec == 0:
+            let roff = lexer::ts_off(&(p.ts), p.pos)
+            let rlen = lexer::ts_len(&(p.ts), p.pos)
             advance(&mut (*p))
             let right = parse_expr(&mut (*p), &mut (*rep), 1)
-            left = ast::arena_alloc(&mut (p.ar), ast::nk_binary(), 0, 0, op, left, right, 0, 0)
+            left = ast::arena_alloc(&mut (p.ar), ast::nk_binary(), roff, rlen, op, left, right, 0, 0)
             if cur_kind(&mut (*p)) == lexer::tok_dotdot() or cur_kind(&mut (*p)) == lexer::tok_dotdoteq():
                 let rline = lexer::ts_line(&(p.ts), p.pos)
                 let rcol = lexer::ts_col(&(p.ts), p.pos)
@@ -678,12 +728,22 @@ fn parse_expr(p: &mut Parser, rep: &mut diag::DiagReport, min_prec: i64) -> i64:
         let prec = bin_prec(op)
         if prec == 0 or prec < min_prec:
             break
+        let boff = lexer::ts_off(&(p.ts), p.pos)
+        let blen = lexer::ts_len(&(p.ts), p.pos)
         advance(&mut (*p))
         let right = parse_expr(&mut (*p), &mut (*rep), prec + 1)
-        left = ast::arena_alloc(&mut (p.ar), ast::nk_binary(), 0, 0, op, left, right, 0, 0)
+        left = ast::arena_alloc(&mut (p.ar), ast::nk_binary(), boff, blen, op, left, right, 0, 0)
+    leave_depth(&mut (*p))
     return left
 
 fn parse_block(p: &mut Parser, rep: &mut diag::DiagReport) -> i64:
+    if !enter_depth(&mut (*p), &mut (*rep)):
+        return -1
+    let r = parse_block_inner(&mut (*p), &mut (*rep))
+    leave_depth(&mut (*p))
+    return r
+
+fn parse_block_inner(p: &mut Parser, rep: &mut diag::DiagReport) -> i64:
     let has_colon = expect_tok(&mut (*p), lexer::tok_colon(), &mut (*rep))
     skip_newlines(&mut (*p))
     var stmts = vec::i64buf_new()
@@ -733,6 +793,10 @@ fn parse_block(p: &mut Parser, rep: &mut diag::DiagReport) -> i64:
     return ast::arena_alloc(&mut (p.ar), ast::nk_block(), 0, 0, 0, est, cnt, 0, 0)
 
 fn parse_if_stmt(p: &mut Parser, rep: &mut diag::DiagReport) -> i64:
+    if !enter_depth(&mut (*p), &mut (*rep)):
+        return -1
+    let ioff = lexer::ts_off(&(p.ts), p.pos)
+    let ilen = lexer::ts_len(&(p.ts), p.pos)
     advance(&mut (*p))
     let cond = parse_expr(&mut (*p), &mut (*rep), 0)
     let then_b = parse_block(&mut (*p), &mut (*rep))
@@ -743,9 +807,18 @@ fn parse_if_stmt(p: &mut Parser, rep: &mut diag::DiagReport) -> i64:
     elif cur_kind(&mut (*p)) == lexer::tok_else():
         advance(&mut (*p))
         else_b = parse_block(&mut (*p), &mut (*rep))
-    return ast::arena_alloc(&mut (p.ar), ast::nk_if(), 0, 0, 0, cond, then_b, else_b, 0)
+    leave_depth(&mut (*p))
+    return ast::arena_alloc(&mut (p.ar), ast::nk_if(), ioff, ilen, 0, cond, then_b, else_b, 0)
 
 fn parse_stmt(p: &mut Parser, rep: &mut diag::DiagReport) -> i64:
+    if !enter_depth(&mut (*p), &mut (*rep)):
+        advance(&mut (*p))
+        return -1
+    let r = parse_stmt_inner(&mut (*p), &mut (*rep))
+    leave_depth(&mut (*p))
+    return r
+
+fn parse_stmt_inner(p: &mut Parser, rep: &mut diag::DiagReport) -> i64:
     let k = cur_kind(&mut (*p))
     if k == lexer::tok_indent():
         let iline = lexer::ts_line(&(p.ts), p.pos)

@@ -40,9 +40,11 @@
 
 WON_RT_API char* won_py_dup_cstr(const uint8_t* s, uint64_t len) {
     if (len > (uint64_t)(SIZE_MAX - 1u)) return NULL;
+    if (len > 0 && !s) return NULL;
+    if (len > 0 && memchr(s, '\0', (size_t)len) != NULL) return NULL;
     char* out = (char*)malloc((size_t)len + 1u);
     if (!out) return NULL;
-    if (len > 0 && s) {
+    if (len > 0) {
         memcpy(out, s, (size_t)len);
     }
     out[len] = '\0';

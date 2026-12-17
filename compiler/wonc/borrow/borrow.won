@@ -126,9 +126,12 @@ fn check_func_borrow(src: *const u8, pc: &cfg::ProgramCFG, fidx: i64, summary: &
         vec::i64buf_push(&mut visited, 0)
         bi0 = bi0 + 1
 
+    var max_iter: i64 = bcnt * 4 + 64
+    if max_iter < 256:
+        max_iter = 256
     var iter: i64 = 0
     var changed = true
-    while changed and iter < 256:
+    while changed and iter < max_iter:
         changed = false
         iter = iter + 1
         var bi: i64 = 0
@@ -199,25 +202,54 @@ fn check_func_borrow(src: *const u8, pc: &cfg::ProgramCFG, fidx: i64, summary: &
             vec::i64buf_free(&mut cur_st)
             bi = bi + 1
 
+    if changed:
+        var ci_fb: i64 = 0
+        while ci_fb < total_cells:
+            vec::i64buf_set(&mut out_st, ci_fb as u64, state_maybe_moved())
+            ci_fb = ci_fb + 1
+
+    var is_exit_blk = vec::i64buf_new()
+    var has_any_exit = false
+    var last_vis_blk: i64 = -1
+    var bi_ex: i64 = 0
+    while bi_ex < bcnt:
+        let bb_ex = bst + bi_ex
+        var has_out_edge = false
+        if cfg::block_label(pc, bb_ex) != cfg::lbl_unreachable() and vec::i64buf_get(&visited, bi_ex as u64) != 0:
+            last_vis_blk = bi_ex
+            var ei_ex: i64 = 0
+            while ei_ex < pc.edge_count:
+                if vec::i64buf_get(&(pc.edges), (ei_ex * 2) as u64) == bb_ex:
+                    has_out_edge = true
+                    break
+                ei_ex = ei_ex + 1
+            if !has_out_edge:
+                vec::i64buf_push(&mut is_exit_blk, 1)
+                has_any_exit = true
+            else:
+                vec::i64buf_push(&mut is_exit_blk, 0)
+        else:
+            vec::i64buf_push(&mut is_exit_blk, 0)
+        bi_ex = bi_ex + 1
+
     var li_sum: i64 = 0
     while li_sum < lcnt:
         var agg = state_uninit()
         var has_any = false
         var bi_s: i64 = 0
         while bi_s < bcnt:
-            let bb_s = bst + bi_s
-            let lbl = cfg::block_label(pc, bb_s)
-            if lbl != cfg::lbl_unreachable() and vec::i64buf_get(&visited, bi_s as u64) != 0:
+            let use_blk = (has_any_exit and vec::i64buf_get(&is_exit_blk, bi_s as u64) != 0) or (!has_any_exit and bi_s == last_vis_blk)
+            if use_blk:
                 let v = vec::i64buf_get(&out_st, (bi_s * lcnt + li_sum) as u64)
-                if v != state_uninit():
-                    if !has_any:
-                        agg = v
-                        has_any = true
-                    else:
-                        agg = state_join(agg, v)
+                if !has_any:
+                    agg = v
+                    has_any = true
+                else:
+                    agg = state_join(agg, v)
             bi_s = bi_s + 1
         vec::i64buf_set(&mut (summary.local_states), (lst + li_sum) as u64, agg)
         li_sum = li_sum + 1
+    vec::i64buf_free(&mut is_exit_blk)
 
     var live_in = vec::i64buf_new()
     var live_out = vec::i64buf_new()
@@ -249,7 +281,7 @@ fn check_func_borrow(src: *const u8, pc: &cfg::ProgramCFG, fidx: i64, summary: &
         bi_u = bi_u + 1
     var lv_iter: i64 = 0
     var lv_changed = true
-    while lv_changed and lv_iter < 256:
+    while lv_changed and lv_iter < max_iter:
         lv_changed = false
         lv_iter = lv_iter + 1
         var bi_b: i64 = bcnt
@@ -277,6 +309,11 @@ fn check_func_borrow(src: *const u8, pc: &cfg::ProgramCFG, fidx: i64, summary: &
                         vec::i64buf_set(&mut live_in, (bi_b * lcnt + li_c) as u64, 1)
                         lv_changed = true
                     li_c = li_c + 1
+    if lv_changed:
+        var lv_fb: i64 = 0
+        while lv_fb < bcnt * lcnt:
+            vec::i64buf_set(&mut live_out, lv_fb as u64, 1)
+            lv_fb = lv_fb + 1
 
     var moved_fields = vec::i64buf_new()
     var loans = vec::i64buf_new()
@@ -487,6 +524,16 @@ fn check_func_borrow(src: *const u8, pc: &cfg::ProgramCFG, fidx: i64, summary: &
                                     emit_borrow_err(&mut (*rep), src, soff, "WON-MEM-004", "cannot read place while mutably borrowed")
                                     break
                             lr = lr + 1
+                        if vtmp > 0 and lidx >= 0 and cfg::place_proj_count(pc, pid) == 0:
+                            let r_ok = vec::i64buf_get(&loc_orig, (lidx * 3) as u64)
+                            if r_ok != origin_none():
+                                let r_os = vec::i64buf_get(&loc_orig, (lidx * 3 + 1) as u64)
+                                let r_ol = vec::i64buf_get(&loc_orig, (lidx * 3 + 2) as u64)
+                                vec::i64buf_push(&mut temps, vtmp)
+                                vec::i64buf_push(&mut temps, r_ok)
+                                vec::i64buf_push(&mut temps, r_os)
+                                vec::i64buf_push(&mut temps, r_ol)
+                                temp_cnt = temp_cnt + 1
 
                 elif sk == cfg::op_uninit_decl():
                     if pid >= 0:
@@ -498,7 +545,7 @@ fn check_func_borrow(src: *const u8, pc: &cfg::ProgramCFG, fidx: i64, summary: &
                     if pid >= 0:
                         let rsym = cfg::place_root_sym(pc, pid)
                         let lidx = find_local_idx(pc, lst, lcnt, rsym)
-                        if sk == cfg::op_assign():
+                        if sk == cfg::op_assign() or sk == cfg::op_reinit():
                             var la: i64 = 0
                             while la < loan_cnt:
                                 if vec::i64buf_get(&loans, (la * 6 + 5) as u64) != 0:
@@ -509,6 +556,13 @@ fn check_func_borrow(src: *const u8, pc: &cfg::ProgramCFG, fidx: i64, summary: &
                                 la = la + 1
                         if lidx >= 0 and (sk != cfg::op_assign() or cfg::place_proj_count(pc, pid) == 0):
                             vec::i64buf_set(&mut cur, lidx as u64, state_init())
+                            var cfi: u64 = 0
+                            while cfi < moved_fields.len:
+                                let mf_p = vec::i64buf_get(&moved_fields, cfi)
+                                if mf_p >= 0 and cfg::place_root_sym(pc, mf_p) == rsym:
+                                    vec::i64buf_set(&mut moved_fields, cfi, -1)
+                                cfi = cfi + 1
+                        var orig_set = false
                         if stmp > 0 and lidx >= 0:
                             var ti: i64 = temp_cnt - 1
                             while ti >= 0:
@@ -519,6 +573,7 @@ fn check_func_borrow(src: *const u8, pc: &cfg::ProgramCFG, fidx: i64, summary: &
                                     vec::i64buf_set(&mut loc_orig, (lidx * 3) as u64, okind)
                                     vec::i64buf_set(&mut loc_orig, (lidx * 3 + 1) as u64, osym)
                                     vec::i64buf_set(&mut loc_orig, (lidx * 3 + 2) as u64, olid)
+                                    orig_set = true
                                     if olid > 0:
                                         var lk: i64 = loan_cnt - 1
                                         while lk >= 0:
@@ -528,6 +583,10 @@ fn check_func_borrow(src: *const u8, pc: &cfg::ProgramCFG, fidx: i64, summary: &
                                             lk = lk - 1
                                     break
                                 ti = ti - 1
+                        if !orig_set and lidx >= 0 and cfg::place_proj_count(pc, pid) == 0:
+                            vec::i64buf_set(&mut loc_orig, (lidx * 3) as u64, origin_none())
+                            vec::i64buf_set(&mut loc_orig, (lidx * 3 + 1) as u64, 0)
+                            vec::i64buf_set(&mut loc_orig, (lidx * 3 + 2) as u64, 0)
 
                 elif sk == cfg::op_temp_assign():
                     let src_val = cfg::stmt_src_temp(pc, sid)

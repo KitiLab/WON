@@ -7,8 +7,8 @@ import compiler::wonc::borrow::borrow
 
 // ============================================================
 
-pub fn type_needs_drop(tctx: &types::TypeContext, ty_id: i64) -> bool:
-    if ty_id == types::ty_invalid():
+fn type_needs_drop_depth(tctx: &types::TypeContext, ty_id: i64, depth: i64) -> bool:
+    if ty_id == types::ty_invalid() or depth > 32:
         return false
     if types::type_is_copy(tctx, ty_id):
         return false
@@ -18,8 +18,19 @@ pub fn type_needs_drop(tctx: &types::TypeContext, ty_id: i64) -> bool:
     if k == types::kind_struct() or k == types::kind_enum():
         return true
     if k == types::kind_array():
-        return type_needs_drop(tctx, types::type_elem(tctx, ty_id))
+        return type_needs_drop_depth(tctx, types::type_elem(tctx, ty_id), depth + 1)
+    if k == types::kind_tuple():
+        let st = types::type_extra_start(tctx, ty_id) as u64
+        let cnt = types::type_extra_count(tctx, ty_id) as u64
+        var i: u64 = 0
+        while i < cnt:
+            if type_needs_drop_depth(tctx, vec::i64buf_get(&(tctx.extra), st + i), depth + 1):
+                return true
+            i = i + 1
     return false
+
+pub fn type_needs_drop(tctx: &types::TypeContext, ty_id: i64) -> bool:
+    return type_needs_drop_depth(tctx, ty_id, 0)
 
 // ============================================================
 

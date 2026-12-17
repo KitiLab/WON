@@ -77,15 +77,72 @@ detect_target() {
     esac
 }
 
+validate_inputs() {
+    case "${REPO}" in
+        ""|*/*/*|*[!A-Za-z0-9._/-]*)
+            echo "install.sh error: invalid WON_REPO '${REPO}'" >&2
+            exit 1
+            ;;
+        */*) ;;
+        *)
+            echo "install.sh error: invalid WON_REPO '${REPO}' (expected owner/repo)" >&2
+            exit 1
+            ;;
+    esac
+    if [ -z "${PREFIX}" ] || printf '%s' "${PREFIX}" | LC_ALL=C grep -q '["'\''$`;|&\\]' || [ "$(printf '%s\n' "${PREFIX}" | wc -l)" -ne 1 ]; then
+        echo "install.sh error: unsafe characters in install prefix" >&2
+        exit 1
+    fi
+    if [ -n "${WON_RELEASE_BASE_URL:-}" ]; then
+        case "${WON_RELEASE_BASE_URL}" in
+            https://*) ;;
+            *)
+                echo "install.sh error: WON_RELEASE_BASE_URL must use https://" >&2
+                exit 1
+                ;;
+        esac
+    fi
+}
+
+shell_single_quote() {
+    printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\''/g")"
+}
+
 download_file() {
     url="$1"
     dest="$2"
+    case "${url}" in
+        https://*) ;;
+        *)
+            echo "install.sh error: refusing non-HTTPS download URL: ${url}" >&2
+            return 1
+            ;;
+    esac
     if command -v curl >/dev/null 2>&1; then
-        curl -fsSL "${url}" -o "${dest}"
+        curl -fsSL --proto '=https' --tlsv1.2 "${url}" -o "${dest}"
     elif command -v wget >/dev/null 2>&1; then
-        wget -qO "${dest}" "${url}"
+        wget -q --https-only --secure-protocol=TLSv1_2 -O "${dest}" "${url}"
     else
         return 1
+    fi
+}
+
+verify_tar_safe() {
+    tar_path="$1"
+    if tar -tzf "${tar_path}" | awk '
+        /^\// { exit 1 }
+        /(^|\/)\.\.(\/|$)/ { exit 1 }
+    '; then
+        :
+    else
+        echo "install.sh error: unsafe path entry detected in archive ${tar_path}" >&2
+        exit 1
+    fi
+    if tar -tvzf "${tar_path}" | awk '/^[lh]/ { exit 1 }'; then
+        :
+    else
+        echo "install.sh error: symlink or hardlink entry refused in archive ${tar_path}" >&2
+        exit 1
     fi
 }
 
@@ -195,6 +252,7 @@ try_install_prebuilt() {
         exit 1
     fi
 
+    verify_tar_safe "${archive_path}"
     tar -xzf "${archive_path}" -C "${TMP_DIR}"
     extracted_dir="${TMP_DIR}/${archive_name%.tar.gz}"
     if [ ! -x "${extracted_dir}/bin/wonc" ] || [ ! -d "${extracted_dir}/std" ]; then
@@ -225,11 +283,15 @@ append_path_to_rc() {
     if [ -f "${rc_file}" ] && grep -q 'WON toolchain' "${rc_file}" 2>/dev/null; then
         return 0
     fi
+    quoted_prefix="$(shell_single_quote "${PREFIX}")"
     {
-        echo ""
-        echo "# WON toolchain"
-        echo "export WON_HOME=\"${PREFIX}\""
-        echo "export PATH=\"\$WON_HOME/bin:\$PATH\""
+        printf '
+# WON toolchain
+'
+        printf 'export WON_HOME=%s
+' "${quoted_prefix}"
+        printf 'export PATH="$WON_HOME/bin:$PATH"
+'
     } >> "${rc_file}" 2>/dev/null || return 1
     return 0
 }
@@ -273,6 +335,8 @@ configure_path_and_symlinks() {
     esac
 }
 
+validate_inputs
+
 TMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/won_install_XXXXXX")"
 trap 'rm -rf "${TMP_DIR}"' EXIT
 
@@ -293,17 +357,16 @@ elif [ -z "${VERSION}" ] && [ -z "${WON_RELEASE_BASE_URL:-}" ] && [ -f "$0" ]; t
     fi
 else
     if ! try_install_prebuilt; then
+        if [ -n "${VERSION}" ] && [ "${VERSION}" != "latest" ]; then
+            echo "install.sh error: prebuilt release for pinned version '${VERSION}' ($(detect_target)) could not be downloaded/verified; refusing silent fallback to unpinned main branch" >&2
+            exit 1
+        fi
         echo "==> No prebuilt binary found for $(detect_target); falling back to cold C11 seed bootstrap..."
         if ! command -v git >/dev/null 2>&1; then
             echo "install.sh error: git is required for source fallback" >&2
             exit 1
         fi
-        if [ -n "${VERSION}" ] && [ "${VERSION}" != "latest" ]; then
-            git clone --depth 1 --branch "${VERSION}" "https://github.com/${REPO}.git" "${TMP_DIR}/src" || \
-            git clone --depth 1 "https://github.com/${REPO}.git" "${TMP_DIR}/src"
-        else
-            git clone --depth 1 "https://github.com/${REPO}.git" "${TMP_DIR}/src"
-        fi
+        git clone --depth 1 "https://github.com/${REPO}.git" "${TMP_DIR}/src"
         install_from_source "${TMP_DIR}/src"
     fi
 fi

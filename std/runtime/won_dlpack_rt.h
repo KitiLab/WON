@@ -190,6 +190,16 @@ WON_RT_API int64_t won_dlpack_v1_shape0(void *mt_ptr) {
     return mt->dl_tensor.shape[0];
 }
 
+WON_RT_API int32_t won_dlpack_v1_dtype_code(void *mt_ptr) {
+    if (!mt_ptr) return -1;
+    return (int32_t)((won_dl_managed_tensor_versioned_t *)mt_ptr)->dl_tensor.dtype.code;
+}
+
+WON_RT_API int32_t won_dlpack_v1_dtype_bits(void *mt_ptr) {
+    if (!mt_ptr) return 0;
+    return (int32_t)((won_dl_managed_tensor_versioned_t *)mt_ptr)->dl_tensor.dtype.bits;
+}
+
 WON_RT_API void *won_dlpack_v1_data_ptr(void *mt_ptr) {
     if (!mt_ptr) return NULL;
     return ((won_dl_managed_tensor_versioned_t *)mt_ptr)->dl_tensor.data;
@@ -218,6 +228,8 @@ WON_RT_API void won_dlpack_v1_release(void *mt_ptr) {
 #define won_dlpack_rt__won_dlpack_data_ptr won_dlpack_data_ptr
 #define won_dlpack_rt__won_dlpack_v1_major won_dlpack_v1_major
 #define won_dlpack_rt__won_dlpack_v1_shape0 won_dlpack_v1_shape0
+#define won_dlpack_rt__won_dlpack_v1_dtype_code won_dlpack_v1_dtype_code
+#define won_dlpack_rt__won_dlpack_v1_dtype_bits won_dlpack_v1_dtype_bits
 #define won_dlpack_rt__won_dlpack_v1_data_ptr won_dlpack_v1_data_ptr
 #define won_dlpack_rt__won_dlpack_release won_dlpack_release
 #define won_dlpack_rt__won_dlpack_v1_release won_dlpack_v1_release

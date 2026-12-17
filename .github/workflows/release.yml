@@ -18,6 +18,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: release-${{ github.event.inputs.tag || github.ref }}
+  cancel-in-progress: false
+
 jobs:
   build:
     name: Build Release Bundle (${{ matrix.target }})
@@ -47,7 +51,9 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.tag || github.ref }}
 
       - name: Resolve release version
         id: ver
@@ -94,7 +100,7 @@ jobs:
           ls -la dist/
 
       - name: Upload bundle artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: won-bundle-${{ matrix.target }}
           path: dist/won-*.tar.gz
@@ -105,14 +111,16 @@ jobs:
       contents: write
     name: Publish GitHub Release
     needs: build
-    if: always() && !cancelled()
+    if: ${{ !cancelled() && needs.build.result == 'success' }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.tag || github.ref }}
 
       - name: Download all built bundles
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           pattern: won-bundle-*
           merge-multiple: true
@@ -166,10 +174,18 @@ jobs:
 
           Includes prebuilt standalone \`wonc\` + zero-Python \`won\` CLI + \`std/\` bundles verified off-repo with \`SHA256SUMS.txt\`."
           if gh release view "${TAG}" >/dev/null 2>&1; then
-            gh release upload "${TAG}" release-assets/* --clobber
+            IS_DRAFT="$(gh release view "${TAG}" --json isDraft -q '.isDraft')"
+            if [ "${IS_DRAFT}" = "true" ]; then
+              gh release upload "${TAG}" release-assets/* --clobber
+              gh release edit "${TAG}" --draft=false --latest --title "WON ${TAG}" --notes "${NOTES}"
+            else
+              echo "ERROR: release ${TAG} is already published; refusing to clobber immutable release assets" >&2
+              exit 1
+            fi
           else
             gh release create "${TAG}" release-assets/* \
               --target "${GITHUB_SHA}" \
+              --latest \
               --title "WON ${TAG}" \
               --notes "${NOTES}"
           fi

@@ -84,6 +84,8 @@ pub fn roundtrip_f64(val: f64, fallback: f64) -> f64:
     return out
 
 pub fn bind_i64buf_zerocopy(name: &str, buf: &mut vec::I64Buf, writable: bool) -> bool:
+    if (buf.raw.ptr as i64) == 0 or buf.len == 0:
+        return false
     var rc: i32 = -1
     var w: i32 = 0
     if writable:

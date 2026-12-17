@@ -2,6 +2,7 @@
 import std::collections::vec
 import std::process::process
 import std::io::files
+import std::crypto::sha256
 
 @derive(Copy)
 pub enum TargetID:
@@ -89,6 +90,26 @@ pub fn target_from_code(code: i32) -> TargetID:
 fn append_arg(buf: &mut vec::ByteBuf, s: *const u8, n: u64):
     vec::bytebuf_append(&mut (*buf), s, n)
     vec::bytebuf_push(&mut (*buf), 0 as u8)
+    return
+
+fn has_leading_dash(p: *const u8, n: u64) -> bool:
+    if n == 0:
+        return false
+    var b0: u8 = 0
+    unsafe:
+        b0 = won_rt::won_rt_byte_at(p, 0)
+    return b0 == 45
+
+fn push_hex_u64(buf: &mut vec::ByteBuf, v: u64):
+    let hex = "0123456789abcdef"
+    var shift: i64 = 60
+    while shift >= 0:
+        let nib = (v >> (shift as u64)) & 15
+        var ch: u8 = 48
+        unsafe:
+            ch = won_rt::won_rt_byte_at(hex.as_bytes().as_ptr(), nib)
+        vec::bytebuf_push(&mut (*buf), ch)
+        shift = shift - 4
     return
 
 pub fn compile_c_native(t: TargetID, c_path: *const u8, c_len: u64, out_path: *const u8, out_len: u64, rt_inc: *const u8, rt_inc_len: u64, link_zlib: bool, link_sqlite3: bool, opt_level: i32) -> i32:
@@ -245,6 +266,9 @@ pub fn compile_c_native(t: TargetID, c_path: *const u8, c_len: u64, out_path: *c
         if o0 == 45:
             vec::bytebuf_free(&mut args)
             return 1
+    if has_leading_dash(rt_inc, rt_inc_len):
+        vec::bytebuf_free(&mut args)
+        return 1
     let eo = process::run_exec(cc.as_bytes().as_ptr(), cc.len() as u64, args.ptr as *const u8, args.len)
     let rc = eo.exit_code
     if rc != 0 and eo.out_len > 0:
@@ -255,6 +279,8 @@ pub fn compile_c_native(t: TargetID, c_path: *const u8, c_len: u64, out_path: *c
     return rc
 
 pub fn compile_llvm_native(t: TargetID, ll_path: *const u8, ll_len: u64, out_path: *const u8, out_len: u64, opt_level: i32) -> i32:
+    if has_leading_dash(ll_path, ll_len) or has_leading_dash(out_path, out_len):
+        return 1
     var args = vec::bytebuf_new()
     if opt_level == 1:
         let f_o3 = "-O3"
@@ -294,6 +320,8 @@ pub fn compile_llvm_native(t: TargetID, ll_path: *const u8, ll_len: u64, out_pat
     return rc
 
 pub fn compile_qbe_native(t: TargetID, ssa_path: *const u8, ssa_len: u64, out_path: *const u8, out_len: u64) -> i32:
+    if has_leading_dash(ssa_path, ssa_len) or has_leading_dash(out_path, out_len):
+        return 1
     var asm_path = vec::bytebuf_new()
     vec::bytebuf_append(&mut asm_path, out_path, out_len)
     let s_ext = ".s"
@@ -332,17 +360,36 @@ pub fn compile_qbe_native(t: TargetID, ssa_path: *const u8, ssa_len: u64, out_pa
     vec::bytebuf_free(&mut asm_path)
     return crc
 
-fn resolve_macos_cached_tool(cache_path: &str, flag1: &str, flag2: &str, fallback: &str) -> vec::ByteBuf:
+fn resolve_macos_cached_tool(cache_name: &str, flag1: &str, flag2: &str, fallback: &str) -> vec::ByteBuf:
     var out = vec::bytebuf_new()
-    let cfd = files::read_file_bytes(cache_path.as_bytes().as_ptr(), cache_path.len() as u64)
-    if cfd.err == 0 and cfd.len > 1:
-        var ex: i32 = 0
+    var cache_path = vec::bytebuf_new()
+    var cd_len: u64 = 0
+    var cd_ptr: *mut u8 = 0 as *mut u8
+    unsafe:
+        cd_ptr = won_rt::won_rt_cache_dir(&mut cd_len)
+    if cd_len > 0:
+        vec::bytebuf_append(&mut cache_path, cd_ptr as *const u8, cd_len)
+        vec::bytebuf_push(&mut cache_path, 47 as u8)
+        vec::bytebuf_append(&mut cache_path, cache_name.as_bytes().as_ptr(), cache_name.len() as u64)
         unsafe:
-            ex = won_rt::won_rt_file_exists(cfd.ptr as *const u8, cfd.len)
-        if ex != 0:
-            vec::bytebuf_append(&mut out, cfd.ptr as *const u8, cfd.len)
-    files::free_file_data(cfd)
+            won_rt::won_rt_free(cd_ptr as *mut unit)
+    if cache_path.len > 0:
+        var rlen: u64 = 0
+        var rptr: *mut u8 = 0 as *mut u8
+        unsafe:
+            rptr = won_rt::won_rt_secure_file_read(cache_path.ptr as *const u8, cache_path.len, &mut rlen)
+        if rlen > 1:
+            var b0: u8 = 0
+            var ex: i32 = 0
+            unsafe:
+                b0 = won_rt::won_rt_byte_at(rptr as *const u8, 0)
+                ex = won_rt::won_rt_file_exists(rptr as *const u8, rlen)
+            if b0 == 47 and ex != 0:
+                vec::bytebuf_append(&mut out, rptr as *const u8, rlen)
+            unsafe:
+                won_rt::won_rt_free(rptr as *mut unit)
     if out.len > 0:
+        vec::bytebuf_free(&mut cache_path)
         return out
     var x_args = vec::bytebuf_new()
     append_arg(&mut x_args, flag1.as_bytes().as_ptr(), flag1.len() as u64)
@@ -362,13 +409,18 @@ fn resolve_macos_cached_tool(cache_path: &str, flag1: &str, flag2: &str, fallbac
             break
     if xeo.exit_code == 0 and sl > 0:
         vec::bytebuf_append(&mut out, xeo.out_ptr as *const u8, sl)
-        let _wc = files::write_file_bytes(cache_path.as_bytes().as_ptr(), cache_path.len() as u64, out.ptr as *const u8, out.len)
+        if cache_path.len > 0:
+            unsafe:
+                let _wc = won_rt::won_rt_secure_file_write(cache_path.ptr as *const u8, cache_path.len, out.ptr as *const u8, out.len)
     else:
         vec::bytebuf_append(&mut out, fallback.as_bytes().as_ptr(), fallback.len() as u64)
+    vec::bytebuf_free(&mut cache_path)
     process::free_exec_output(xeo)
     return out
 
 pub fn compile_native_asm(t: TargetID, asm_path: *const u8, asm_len: u64, out_path: *const u8, out_len: u64, rt_inc: *const u8, rt_inc_len: u64) -> i32:
+    if has_leading_dash(asm_path, asm_len) or has_leading_dash(out_path, out_len) or has_leading_dash(rt_inc, rt_inc_len):
+        return 1
     var obj_path = vec::bytebuf_new()
     vec::bytebuf_append(&mut obj_path, out_path, out_len)
     let o_ext = ".o"
@@ -406,7 +458,7 @@ pub fn compile_native_asm(t: TargetID, asm_path: *const u8, asm_len: u64, out_pa
     var as_bin_buf = vec::bytebuf_new()
     if is_macos:
         vec::bytebuf_free(&mut as_bin_buf)
-        as_bin_buf = resolve_macos_cached_tool("/tmp/won_macos_as_path.txt", "-f", "as", "as")
+        as_bin_buf = resolve_macos_cached_tool("macos_as_path.txt", "-f", "as", "as")
     elif cross_linux_arm64:
         let ab = "aarch64-linux-gnu-as"
         vec::bytebuf_append(&mut as_bin_buf, ab.as_bytes().as_ptr(), ab.len() as u64)
@@ -425,85 +477,149 @@ pub fn compile_native_asm(t: TargetID, asm_path: *const u8, asm_len: u64, out_pa
         vec::bytebuf_free(&mut obj_path)
         return arc
 
-    // Step 1b: Build C runtime object (<rt_inc>/won_rt_native.c) if present (or reuse cached object)
-    var rt_obj = vec::bytebuf_new()
-    if is_macos and is_arm64:
-        let p = "/tmp/won_rt_native_v41_macos_arm64.o"
-        vec::bytebuf_append(&mut rt_obj, p.as_bytes().as_ptr(), p.len() as u64)
-    elif is_macos:
-        let p = "/tmp/won_rt_native_v41_macos_x86_64.o"
-        vec::bytebuf_append(&mut rt_obj, p.as_bytes().as_ptr(), p.len() as u64)
-    elif is_arm64:
-        let p = "/tmp/won_rt_native_v41_linux_arm64.o"
-        vec::bytebuf_append(&mut rt_obj, p.as_bytes().as_ptr(), p.len() as u64)
-    else:
-        let p = "/tmp/won_rt_native_v41_linux_x86_64.o"
-        vec::bytebuf_append(&mut rt_obj, p.as_bytes().as_ptr(), p.len() as u64)
+    // Step 1b: Build C runtime object (<rt_inc>/won_rt_native.c) in 0700 user cache keyed by target + SHA-256
     var rt_src = vec::bytebuf_new()
+    var rt_hdr = vec::bytebuf_new()
     if rt_inc_len > 0:
         vec::bytebuf_append(&mut rt_src, rt_inc, rt_inc_len)
         let slash_rt = "/won_rt_native.c"
         vec::bytebuf_append(&mut rt_src, slash_rt.as_bytes().as_ptr(), 16)
+        vec::bytebuf_append(&mut rt_hdr, rt_inc, rt_inc_len)
+        let slash_h = "/won_rt.h"
+        vec::bytebuf_append(&mut rt_hdr, slash_h.as_bytes().as_ptr(), 9)
     else:
         let def_rt = "std/runtime/won_rt_native.c"
         vec::bytebuf_append(&mut rt_src, def_rt.as_bytes().as_ptr(), 27)
-    var has_rt_obj = false
-    var rto_exists: i32 = 0
+        let def_h = "std/runtime/won_rt.h"
+        vec::bytebuf_append(&mut rt_hdr, def_h.as_bytes().as_ptr(), 20)
+
+    var rt_obj = vec::bytebuf_new()
+    var rt_obj_is_cached = false
+    var rt_exists: i32 = 0
     unsafe:
-        rto_exists = won_rt::won_rt_file_exists(rt_obj.ptr as *const u8, rt_obj.len)
-    if rto_exists != 0:
-        has_rt_obj = true
-    else:
-        var rt_exists: i32 = 0
+        rt_exists = won_rt::won_rt_file_exists(rt_src.ptr as *const u8, rt_src.len)
+    if rt_exists != 0:
+        var cd_len: u64 = 0
+        var cd_ptr: *mut u8 = 0 as *mut u8
         unsafe:
-            rt_exists = won_rt::won_rt_file_exists(rt_src.ptr as *const u8, rt_src.len)
-        if rt_exists != 0:
-            var rc_args = vec::bytebuf_new()
-            if is_macos:
-                let fa = "-arch"
-                append_arg(&mut rc_args, fa.as_bytes().as_ptr(), 5)
-                if is_arm64:
-                    let fx = "arm64"
-                    append_arg(&mut rc_args, fx.as_bytes().as_ptr(), 5)
-                else:
-                    let fx = "x86_64"
-                    append_arg(&mut rc_args, fx.as_bytes().as_ptr(), 6)
-            let fc = "-c"
-            let fo2 = "-O2"
-            let ffs = "-ffunction-sections"
-            let fds = "-fdata-sections"
-            append_arg(&mut rc_args, ffs.as_bytes().as_ptr(), 19)
-            append_arg(&mut rc_args, fds.as_bytes().as_ptr(), 15)
-            var finc = vec::bytebuf_new()
-            let fi_pref = "-I"
-            vec::bytebuf_append(&mut finc, fi_pref.as_bytes().as_ptr(), 2)
-            if rt_inc_len > 0:
-                vec::bytebuf_append(&mut finc, rt_inc, rt_inc_len)
+            cd_ptr = won_rt::won_rt_cache_dir(&mut cd_len)
+        if cd_len > 0:
+            var hash_in = vec::bytebuf_new()
+            let rfd = files::read_file_bytes(rt_src.ptr as *const u8, rt_src.len)
+            if rfd.err == 0 and rfd.len > 0:
+                vec::bytebuf_append(&mut hash_in, rfd.ptr as *const u8, rfd.len)
+            files::free_file_data(rfd)
+            let hfd = files::read_file_bytes(rt_hdr.ptr as *const u8, rt_hdr.len)
+            if hfd.err == 0 and hfd.len > 0:
+                vec::bytebuf_append(&mut hash_in, hfd.ptr as *const u8, hfd.len)
+            files::free_file_data(hfd)
+            var hhex = sha256::sha256_hex(hash_in.ptr as *const u8, hash_in.len)
+            vec::bytebuf_free(&mut hash_in)
+            vec::bytebuf_append(&mut rt_obj, cd_ptr as *const u8, cd_len)
+            if is_macos and is_arm64:
+                let p = "/won_rt_native_macos_arm64_"
+                vec::bytebuf_append(&mut rt_obj, p.as_bytes().as_ptr(), p.len() as u64)
+            elif is_macos:
+                let p = "/won_rt_native_macos_x86_64_"
+                vec::bytebuf_append(&mut rt_obj, p.as_bytes().as_ptr(), p.len() as u64)
+            elif is_arm64:
+                let p = "/won_rt_native_linux_arm64_"
+                vec::bytebuf_append(&mut rt_obj, p.as_bytes().as_ptr(), p.len() as u64)
             else:
-                let def_inc = "std/runtime"
-                vec::bytebuf_append(&mut finc, def_inc.as_bytes().as_ptr(), 11)
-            append_arg(&mut rc_args, fc.as_bytes().as_ptr(), 2)
-            append_arg(&mut rc_args, fo2.as_bytes().as_ptr(), 3)
-            append_arg(&mut rc_args, finc.ptr as *const u8, finc.len)
-            append_arg(&mut rc_args, rt_src.ptr as *const u8, rt_src.len)
-            append_arg(&mut rc_args, f_o.as_bytes().as_ptr(), 2)
-            append_arg(&mut rc_args, rt_obj.ptr as *const u8, rt_obj.len)
-            var cc_rt = "cc"
-            if cross_linux_arm64:
-                cc_rt = "aarch64-linux-gnu-gcc"
-            let reo = process::run_exec(cc_rt.as_bytes().as_ptr(), cc_rt.len() as u64, rc_args.ptr as *const u8, rc_args.len)
-            let rrc = reo.exit_code
-            process::free_exec_output(reo)
-            vec::bytebuf_free(&mut finc)
-            vec::bytebuf_free(&mut rc_args)
-            if rrc == 0:
+                let p = "/won_rt_native_linux_x86_64_"
+                vec::bytebuf_append(&mut rt_obj, p.as_bytes().as_ptr(), p.len() as u64)
+            var htake: u64 = hhex.len
+            if htake > 16:
+                htake = 16
+            if htake > 0:
+                vec::bytebuf_append(&mut rt_obj, hhex.ptr as *const u8, htake)
+            vec::bytebuf_append(&mut rt_obj, o_ext.as_bytes().as_ptr(), 2)
+            vec::bytebuf_free(&mut hhex)
+            rt_obj_is_cached = true
+            unsafe:
+                won_rt::won_rt_free(cd_ptr as *mut unit)
+        else:
+            vec::bytebuf_append(&mut rt_obj, obj_path.ptr as *const u8, obj_path.len)
+            let r_ext = ".rt.o"
+            vec::bytebuf_append(&mut rt_obj, r_ext.as_bytes().as_ptr(), 5)
+    vec::bytebuf_free(&mut rt_hdr)
+
+    var has_rt_obj = false
+    if rt_obj.len > 0 and rt_obj_is_cached:
+        var rto_safe = false
+        unsafe:
+            rto_safe = won_rt::won_rt_is_safe_owned_file(rt_obj.ptr as *const u8, rt_obj.len)
+        if rto_safe:
+            has_rt_obj = true
+    if (not has_rt_obj) and rt_exists != 0 and rt_obj.len > 0:
+        var rt_tmp = vec::bytebuf_new()
+        vec::bytebuf_append(&mut rt_tmp, rt_obj.ptr as *const u8, rt_obj.len)
+        let t_dot = ".tmp."
+        vec::bytebuf_append(&mut rt_tmp, t_dot.as_bytes().as_ptr(), 5)
+        var rnd: u64 = 0
+        unsafe:
+            if not won_rt::won_rt_rand_os_u64(&mut rnd):
+                rnd = won_rt::won_rt_time_monotonic_ns() as u64
+        push_hex_u64(&mut rt_tmp, rnd)
+        vec::bytebuf_append(&mut rt_tmp, o_ext.as_bytes().as_ptr(), 2)
+
+        var rc_args = vec::bytebuf_new()
+        if is_macos:
+            let fa = "-arch"
+            append_arg(&mut rc_args, fa.as_bytes().as_ptr(), 5)
+            if is_arm64:
+                let fx = "arm64"
+                append_arg(&mut rc_args, fx.as_bytes().as_ptr(), 5)
+            else:
+                let fx = "x86_64"
+                append_arg(&mut rc_args, fx.as_bytes().as_ptr(), 6)
+        let fc = "-c"
+        let fo2 = "-O2"
+        let ffs = "-ffunction-sections"
+        let fds = "-fdata-sections"
+        append_arg(&mut rc_args, ffs.as_bytes().as_ptr(), 19)
+        append_arg(&mut rc_args, fds.as_bytes().as_ptr(), 15)
+        var finc = vec::bytebuf_new()
+        let fi_pref = "-I"
+        vec::bytebuf_append(&mut finc, fi_pref.as_bytes().as_ptr(), 2)
+        if rt_inc_len > 0:
+            vec::bytebuf_append(&mut finc, rt_inc, rt_inc_len)
+        else:
+            let def_inc = "std/runtime"
+            vec::bytebuf_append(&mut finc, def_inc.as_bytes().as_ptr(), 11)
+        append_arg(&mut rc_args, fc.as_bytes().as_ptr(), 2)
+        append_arg(&mut rc_args, fo2.as_bytes().as_ptr(), 3)
+        append_arg(&mut rc_args, finc.ptr as *const u8, finc.len)
+        append_arg(&mut rc_args, rt_src.ptr as *const u8, rt_src.len)
+        append_arg(&mut rc_args, f_o.as_bytes().as_ptr(), 2)
+        append_arg(&mut rc_args, rt_tmp.ptr as *const u8, rt_tmp.len)
+        var cc_rt = "cc"
+        if cross_linux_arm64:
+            cc_rt = "aarch64-linux-gnu-gcc"
+        let reo = process::run_exec(cc_rt.as_bytes().as_ptr(), cc_rt.len() as u64, rc_args.ptr as *const u8, rc_args.len)
+        let rrc = reo.exit_code
+        process::free_exec_output(reo)
+        vec::bytebuf_free(&mut finc)
+        vec::bytebuf_free(&mut rc_args)
+        if rrc == 0:
+            var ren_rc: i32 = -1
+            unsafe:
+                ren_rc = won_rt::won_rt_fs_rename(rt_tmp.ptr as *const u8, rt_tmp.len, rt_obj.ptr as *const u8, rt_obj.len)
+            if ren_rc == 0:
                 has_rt_obj = true
+            else:
+                unsafe:
+                    let _rm = won_rt::won_rt_fs_remove(rt_tmp.ptr as *const u8, rt_tmp.len)
+        else:
+            unsafe:
+                let _rm = won_rt::won_rt_fs_remove(rt_tmp.ptr as *const u8, rt_tmp.len)
+        vec::bytebuf_free(&mut rt_tmp)
     vec::bytebuf_free(&mut rt_src)
 
     // Step 2: System linker
     if is_macos:
-        var sdk_buf = resolve_macos_cached_tool("/tmp/won_macos_sdk_path.txt", "--show-sdk-path", "", "")
-        var ld_bin_buf = resolve_macos_cached_tool("/tmp/won_macos_ld_path.txt", "-f", "ld", "ld")
+        var sdk_buf = resolve_macos_cached_tool("macos_sdk_path.txt", "--show-sdk-path", "", "")
+        var ld_bin_buf = resolve_macos_cached_tool("macos_ld_path.txt", "-f", "ld", "ld")
 
         var ld_args = vec::bytebuf_new()
         let fa = "-arch"

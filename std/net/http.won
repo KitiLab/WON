@@ -69,10 +69,39 @@ fn ascii_eq_ci(a: *const u8, b: *const u8, n: u64) -> bool:
         i = i + 1
     return true
 
+fn has_crlf_or_nul(s: &str) -> bool:
+    let ptr = s.as_bytes().as_ptr()
+    let n = s.len() as u64
+    var i: u64 = 0
+    while i < n:
+        let b = memory::read_byte(ptr, i)
+        if b == 0 or b == 10 or b == 13:
+            return true
+        i = i + 1
+    return false
+
+fn has_ctl_or_space(s: &str) -> bool:
+    let ptr = s.as_bytes().as_ptr()
+    let n = s.len() as u64
+    if n == 0:
+        return true
+    var i: u64 = 0
+    while i < n:
+        let b = memory::read_byte(ptr, i)
+        if b <= 32 or b == 127:
+            return true
+        i = i + 1
+    return false
+
 fn parse_content_length(hdr_ptr: *const u8, hdr_len: u64) -> i64:
     let needle = "content-length:"
     let nptr = needle.as_bytes().as_ptr()
     let nlen = needle.len() as u64
+    let te_needle = "transfer-encoding:"
+    let te_ptr = te_needle.as_bytes().as_ptr()
+    let te_len = te_needle.len() as u64
+    var found = false
+    var found_val: i64 = 0
     var i: u64 = 0
     while i < hdr_len:
         var line_end = i
@@ -81,25 +110,46 @@ fn parse_content_length(hdr_ptr: *const u8, hdr_len: u64) -> i64:
         var clean_end = line_end
         if clean_end > i and memory::read_byte(hdr_ptr, clean_end - 1) == 13:
             clean_end = clean_end - 1
+        if clean_end - i >= te_len:
+            var tlp: *const u8 = hdr_ptr
+            unsafe:
+                tlp = won_rt::won_rt_ptr_add(hdr_ptr as *mut unit, i) as *const u8
+            if ascii_eq_ci(tlp, te_ptr, te_len):
+                return -1
         if clean_end - i >= nlen:
             var lp: *const u8 = hdr_ptr
             unsafe:
                 lp = won_rt::won_rt_ptr_add(hdr_ptr as *mut unit, i) as *const u8
             if ascii_eq_ci(lp, nptr, nlen):
+                if found:
+                    return -1
                 var pos = i + nlen
                 while pos < clean_end and (memory::read_byte(hdr_ptr, pos) == 32 or memory::read_byte(hdr_ptr, pos) == 9):
                     pos = pos + 1
+                var tend = clean_end
+                while tend > pos and (memory::read_byte(hdr_ptr, tend - 1) == 32 or memory::read_byte(hdr_ptr, tend - 1) == 9):
+                    tend = tend - 1
+                if tend <= pos:
+                    return -1
+                var di = pos
+                while di < tend:
+                    let db = memory::read_byte(hdr_ptr, di)
+                    if db < 48 or db > 57:
+                        return -1
+                    di = di + 1
                 var vp: *const u8 = hdr_ptr
                 unsafe:
                     vp = won_rt::won_rt_ptr_add(hdr_ptr as *mut unit, pos) as *const u8
                 var v: i64 = 0
                 var ok: bool = false
                 unsafe:
-                    ok = won_rt::won_rt_parse_i64(vp, clean_end - pos, &mut v)
-                if ok and v >= 0:
-                    return v
+                    ok = won_rt::won_rt_parse_i64(vp, tend - pos, &mut v)
+                if (not ok) or v < 0:
+                    return -1
+                found = true
+                found_val = v
         i = line_end + 1
-    return 0
+    return found_val
 
 pub fn http_read_request(fd: i32) -> HttpRequest:
     var raw = string::string_new()
@@ -111,7 +161,9 @@ pub fn http_read_request(fd: i32) -> HttpRequest:
         let n = tcp::tcp_recv(fd, tmp, 4096)
         if n <= 0:
             break
-        let _ = string::string_push_bytes(&mut raw, tmp as *const u8, n as u64)
+        if not string::string_push_bytes(&mut raw, tmp as *const u8, n as u64):
+            memory::free_bytes(tmp)
+            return HttpRequest { method: string::string_new(), path: string::string_new(), body: string::string_new(), content_length: 0, valid: false }
         hdr_end = find_header_end(raw.ptr as *const u8, raw.len)
         if hdr_end >= 0:
             break
@@ -120,12 +172,19 @@ pub fn http_read_request(fd: i32) -> HttpRequest:
         return HttpRequest { method: string::string_new(), path: string::string_new(), body: string::string_new(), content_length: 0, valid: false }
     let body_start = (hdr_end as u64) + 4
     let clen = parse_content_length(raw.ptr as *const u8, hdr_end as u64)
+    if clen < 0 or clen > 1048576:
+        memory::free_bytes(tmp)
+        return HttpRequest { method: string::string_new(), path: string::string_new(), body: string::string_new(), content_length: 0, valid: false }
     while clen > 0 and (raw.len - body_start) < (clen as u64) and raw.len < 1048576:
         let n = tcp::tcp_recv(fd, tmp, 4096)
         if n <= 0:
             break
-        let _ = string::string_push_bytes(&mut raw, tmp as *const u8, n as u64)
+        if not string::string_push_bytes(&mut raw, tmp as *const u8, n as u64):
+            memory::free_bytes(tmp)
+            return HttpRequest { method: string::string_new(), path: string::string_new(), body: string::string_new(), content_length: 0, valid: false }
     memory::free_bytes(tmp)
+    if clen > 0 and (raw.len - body_start) < (clen as u64):
+        return HttpRequest { method: string::string_new(), path: string::string_new(), body: string::string_new(), content_length: 0, valid: false }
 
     var sp1: u64 = 0
     while sp1 < (hdr_end as u64) and memory::read_byte(raw.ptr as *const u8, sp1) != 32:
@@ -152,6 +211,8 @@ pub fn http_read_request(fd: i32) -> HttpRequest:
     return out
 
 pub fn http_write_response(fd: i32, status: i32, content_type: &str, body: &str) -> bool:
+    if status < 100 or status > 999 or has_crlf_or_nul(content_type):
+        return false
     var resp = string::string_from("HTTP/1.1 ")
     let _ = string::string_push_i64(&mut resp, status as i64)
     let _ = string::string_push_str(&mut resp, " ")
@@ -168,6 +229,8 @@ pub fn http_write_json(fd: i32, status: i32, json_body: &str) -> bool:
     return http_write_response(fd, status, "application/json", json_body)
 
 pub fn http_request(method: &str, host: &str, port: i32, path: &str, content_type: &str, body: &str, timeout_ms: i32) -> HttpResponse:
+    if has_ctl_or_space(method) or has_ctl_or_space(host) or has_ctl_or_space(path) or has_crlf_or_nul(content_type):
+        return HttpResponse { status: 0, body: string::string_new(), ok: false }
     let fd = tcp::tcp_connect_host(host, port, timeout_ms)
     if fd < 0:
         return HttpResponse { status: 0, body: string::string_new(), ok: false }

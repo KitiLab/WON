@@ -16,6 +16,7 @@ pub struct SemanticResult:
     pub var tctx: types::TypeContext
     pub var symtab: symbols::SymbolTable
     pub var prog_id: i64
+    pub var c_import_ns: vec::I64Buf
 
 fn offset_line(src: *const u8, off: u64) -> u64:
     var line: u64 = 1
@@ -75,6 +76,139 @@ fn is_gen_intrinsic_name(src: *const u8, off: u64, length: u64) -> bool:
         return true
     return false
 
+fn is_unsafe_intrinsic_name(src: *const u8, off: u64, length: u64) -> bool:
+    if kw_eq(src, off, length, "won_ptr_read") or kw_eq(src, off, length, "won_ptr_write"):
+        return true
+    if kw_eq(src, off, length, "won_alloc_array") or kw_eq(src, off, length, "won_realloc_array"):
+        return true
+    if length >= 7:
+        unsafe:
+            let p = won_rt::won_rt_ptr_add(src as *mut unit, off) as *const u8
+            if utf8::bytes_equal(p, 7, "won_rt_".as_bytes().as_ptr(), 7):
+                return true
+    return false
+
+fn register_c_import_ns(src: *const u8, off: u64, length: u64, res: &mut SemanticResult):
+    var st: u64 = 0
+    var en: u64 = 0
+    var i: u64 = 0
+    while i < length:
+        var b: u8 = 0
+        unsafe:
+            b = won_rt::won_rt_byte_at(src, off + i)
+        if b == 60 or b == 34:
+            st = i + 1
+            var j = st
+            while j < length:
+                var b2: u8 = 0
+                unsafe:
+                    b2 = won_rt::won_rt_byte_at(src, off + j)
+                if b2 == 62 or b2 == 34:
+                    en = j
+                    break
+                j = j + 1
+            break
+        i = i + 1
+    if en <= st:
+        return
+    var base_st = st
+    var k = st
+    while k < en:
+        var bk: u8 = 0
+        unsafe:
+            bk = won_rt::won_rt_byte_at(src, off + k)
+        if bk == 47:
+            base_st = k + 1
+        k = k + 1
+    var base_en = en
+    if base_en >= base_st + 2:
+        var bdot: u8 = 0
+        var bh: u8 = 0
+        unsafe:
+            bdot = won_rt::won_rt_byte_at(src, off + base_en - 2)
+            bh = won_rt::won_rt_byte_at(src, off + base_en - 1)
+        if bdot == 46 and bh == 104:
+            base_en = base_en - 2
+    if base_en > base_st:
+        let kh = symbols::hash_span(src, off + base_st, base_en - base_st)
+        vec::i64buf_push(&mut (res.c_import_ns), kh)
+
+fn is_c_import_ns(res: &SemanticResult, kh: i64) -> bool:
+    var i: u64 = 0
+    while i < res.c_import_ns.len:
+        if vec::i64buf_get(&(res.c_import_ns), i) == kh:
+            return true
+        i = i + 1
+    return false
+
+fn literal_suffix_type(tctx: &types::TypeContext, src: *const u8, off: u64, length: u64) -> i64:
+    var i: u64 = 0
+    if length >= 2:
+        var b0: u8 = 0
+        var b1: u8 = 0
+        unsafe:
+            b0 = won_rt::won_rt_byte_at(src, off)
+            b1 = won_rt::won_rt_byte_at(src, off + 1)
+        if b0 == 48 and (b1 == 120 or b1 == 88):
+            i = 2
+            while i < length:
+                var hb: u8 = 0
+                unsafe:
+                    hb = won_rt::won_rt_byte_at(src, off + i)
+                if (hb >= 48 and hb <= 57) or (hb >= 97 and hb <= 102) or (hb >= 65 and hb <= 70) or hb == 95:
+                    i = i + 1
+                else:
+                    break
+        elif b0 == 48 and (b1 == 98 or b1 == 66 or b1 == 111 or b1 == 79):
+            i = 2
+            while i < length:
+                var ob: u8 = 0
+                unsafe:
+                    ob = won_rt::won_rt_byte_at(src, off + i)
+                if (ob >= 48 and ob <= 57) or ob == 95:
+                    i = i + 1
+                else:
+                    break
+        else:
+            while i < length:
+                var db: u8 = 0
+                unsafe:
+                    db = won_rt::won_rt_byte_at(src, off + i)
+                if (db >= 48 and db <= 57) or db == 95:
+                    i = i + 1
+                else:
+                    break
+    else:
+        return types::ty_invalid()
+    if i >= length:
+        return types::ty_invalid()
+    return types::resolve_builtin_type_name(tctx, src, off + i, length - i)
+
+fn unwrap_place_root(ar: &ast::AstArena, nid: i64) -> i64:
+    var cur = nid
+    var steps: i64 = 0
+    while cur >= 0 and steps < 64:
+        let nk = ast::node_kind(ar, cur)
+        if nk == ast::nk_field_access() or nk == ast::nk_index():
+            cur = ast::node_a(ar, cur)
+        elif nk == ast::nk_unary() and ast::node_flags(ar, cur) == lexer::tok_star():
+            cur = ast::node_a(ar, cur)
+        else:
+            break
+        steps = steps + 1
+    return cur
+
+fn check_outer_mut_in_spawn(src: *const u8, ar: &ast::AstArena, target: i64, spawn_scope_depth: i64, res: &SemanticResult, rep: &mut diag::DiagReport):
+    let root = unwrap_place_root(ar, target)
+    if root >= 0 and ast::node_kind(ar, root) == ast::nk_ident():
+        let loff = ast::node_off(ar, root)
+        let llen = ast::node_len(ar, root)
+        let lkh = symbols::hash_span(src, loff, llen)
+        let lsid = symbols::scope_lookup(&(res.symtab), lkh)
+        if lsid > 0 and symbols::sym_kind(&(res.symtab), lsid) == symbols::sym_var() and symbols::sym_is_mut(&(res.symtab), lsid):
+            if symbols::sym_scope(&(res.symtab), lsid) < spawn_scope_depth:
+                emit_err(&mut (*rep), src, loff, "WON-CON-001", "cannot mutate outer variable across spawn concurrency boundary; use Arc[Mutex[T]]")
+
 fn check_spawn_races(src: *const u8, ar: &ast::AstArena, sid: i64, spawn_scope_depth: i64, res: &mut SemanticResult, rep: &mut diag::DiagReport):
     if sid < 0:
         return
@@ -86,21 +220,105 @@ fn check_spawn_races(src: *const u8, ar: &ast::AstArena, sid: i64, spawn_scope_d
         while i < cnt:
             check_spawn_races(src, ar, vec::i64buf_get(&(ar.extra), st + i), spawn_scope_depth, &mut (*res), &mut (*rep))
             i = i + 1
+    elif nk == ast::nk_unsafe() or nk == ast::nk_scope() or nk == ast::nk_expr_stmt() or nk == ast::nk_return() or nk == ast::nk_try():
+        check_spawn_races(src, ar, ast::node_a(ar, sid), spawn_scope_depth, &mut (*res), &mut (*rep))
     elif nk == ast::nk_if():
+        check_spawn_races(src, ar, ast::node_a(ar, sid), spawn_scope_depth, &mut (*res), &mut (*rep))
         check_spawn_races(src, ar, ast::node_b(ar, sid), spawn_scope_depth, &mut (*res), &mut (*rep))
         check_spawn_races(src, ar, ast::node_c(ar, sid), spawn_scope_depth, &mut (*res), &mut (*rep))
     elif nk == ast::nk_while() or nk == ast::nk_for():
+        check_spawn_races(src, ar, ast::node_a(ar, sid), spawn_scope_depth, &mut (*res), &mut (*rep))
         check_spawn_races(src, ar, ast::node_b(ar, sid), spawn_scope_depth, &mut (*res), &mut (*rep))
+    elif nk == ast::nk_let() or nk == ast::nk_var():
+        check_spawn_races(src, ar, ast::node_b(ar, sid), spawn_scope_depth, &mut (*res), &mut (*rep))
+    elif nk == ast::nk_match():
+        check_spawn_races(src, ar, ast::node_a(ar, sid), spawn_scope_depth, &mut (*res), &mut (*rep))
+        let ast_st = ast::node_b(ar, sid) as u64
+        let acnt = ast::node_c(ar, sid) as u64
+        var ai: u64 = 0
+        while ai < acnt:
+            let arm = vec::i64buf_get(&(ar.extra), ast_st + ai)
+            check_spawn_races(src, ar, ast::node_b(ar, arm), spawn_scope_depth, &mut (*res), &mut (*rep))
+            ai = ai + 1
+    elif nk == ast::nk_call() or nk == ast::nk_ns_call() or nk == ast::nk_method_call():
+        check_spawn_races(src, ar, ast::node_a(ar, sid), spawn_scope_depth, &mut (*res), &mut (*rep))
+        let st = ast::node_b(ar, sid) as u64
+        let cnt = ast::node_c(ar, sid) as u64
+        var ci: u64 = 0
+        while ci < cnt:
+            check_spawn_races(src, ar, vec::i64buf_get(&(ar.extra), st + ci), spawn_scope_depth, &mut (*res), &mut (*rep))
+            ci = ci + 1
+    elif nk == ast::nk_binary() or nk == ast::nk_index():
+        check_spawn_races(src, ar, ast::node_a(ar, sid), spawn_scope_depth, &mut (*res), &mut (*rep))
+        check_spawn_races(src, ar, ast::node_b(ar, sid), spawn_scope_depth, &mut (*res), &mut (*rep))
+    elif nk == ast::nk_unary() or nk == ast::nk_cast() or nk == ast::nk_field_access():
+        check_spawn_races(src, ar, ast::node_a(ar, sid), spawn_scope_depth, &mut (*res), &mut (*rep))
+    elif nk == ast::nk_borrow():
+        let sub = ast::node_a(ar, sid)
+        if ast::node_flags(ar, sid) != 0:
+            check_outer_mut_in_spawn(src, ar, sub, spawn_scope_depth, &(*res), &mut (*rep))
+        check_spawn_races(src, ar, sub, spawn_scope_depth, &mut (*res), &mut (*rep))
     elif nk == ast::nk_assign():
         let lhs = ast::node_a(ar, sid)
-        if lhs >= 0 and ast::node_kind(ar, lhs) == ast::nk_ident():
-            let loff = ast::node_off(ar, lhs)
-            let llen = ast::node_len(ar, lhs)
-            let lkh = symbols::hash_span(src, loff, llen)
-            let lsid = symbols::scope_lookup(&(res.symtab), lkh)
-            if lsid > 0 and symbols::sym_kind(&(res.symtab), lsid) == symbols::sym_var() and symbols::sym_is_mut(&(res.symtab), lsid):
-                if symbols::sym_scope(&(res.symtab), lsid) < spawn_scope_depth:
-                    emit_err(&mut (*rep), src, loff, "WON-CON-001", "cannot mutate outer variable across spawn concurrency boundary; use Arc[Mutex[T]]")
+        check_outer_mut_in_spawn(src, ar, lhs, spawn_scope_depth, &(*res), &mut (*rep))
+        check_spawn_races(src, ar, ast::node_b(ar, sid), spawn_scope_depth, &mut (*res), &mut (*rep))
+
+fn check_place_mutable(src: *const u8, ar: &ast::AstArena, eid: i64, cur_fn_ret: i64, in_unsafe: bool, res: &mut SemanticResult, rep: &mut diag::DiagReport, err_off: u64):
+    if eid < 0:
+        return
+    let nk = ast::node_kind(ar, eid)
+    if nk == ast::nk_ident():
+        let loff = ast::node_off(ar, eid)
+        let llen = ast::node_len(ar, eid)
+        let lkh = symbols::hash_span(src, loff, llen)
+        let lsid = symbols::scope_lookup(&(res.symtab), lkh)
+        if lsid > 0 and symbols::sym_kind(&(res.symtab), lsid) == symbols::sym_var() and !symbols::sym_is_mut(&(res.symtab), lsid):
+            emit_err(&mut (*rep), src, loff, "WON-MUT-001", "cannot mutate or mutably borrow immutable let binding")
+    elif nk == ast::nk_unary() and ast::node_flags(ar, eid) == lexer::tok_star():
+        let ptr_e = ast::node_a(ar, eid)
+        let pty = infer_expr(src, ar, ptr_e, types::ty_invalid(), cur_fn_ret, in_unsafe, &mut (*res), &mut (*rep))
+        if pty != types::ty_invalid():
+            let pk = types::type_kind(&(res.tctx), pty)
+            if pk == types::kind_ref() and !types::type_is_mut(&(res.tctx), pty):
+                emit_err(&mut (*rep), src, ast::node_off(ar, eid), "WON-MUT-002", "cannot mutate through shared reference &T")
+            elif pk == types::kind_raw_ptr() and !types::type_is_mut(&(res.tctx), pty):
+                emit_err(&mut (*rep), src, ast::node_off(ar, eid), "WON-MUT-002", "cannot mutate through immutable raw pointer *const T")
+    elif nk == ast::nk_field_access():
+        let base = ast::node_a(ar, eid)
+        let foff = ast::node_off(ar, eid)
+        let flen = ast::node_len(ar, eid)
+        let base_ty = infer_expr(src, ar, base, types::ty_invalid(), cur_fn_ret, in_unsafe, &mut (*res), &mut (*rep))
+        var field_err = false
+        var eff_ty = base_ty
+        if base_ty != types::ty_invalid() and types::type_kind(&(res.tctx), base_ty) == types::kind_ref():
+            if !types::type_is_mut(&(res.tctx), base_ty):
+                emit_err(&mut (*rep), src, foff, "WON-MUT-002", "cannot mutate field through shared reference &T")
+                field_err = true
+            eff_ty = types::type_elem(&(res.tctx), base_ty)
+        else:
+            if base >= 0 and ast::node_kind(ar, base) == ast::nk_ident():
+                let boff = ast::node_off(ar, base)
+                let blen = ast::node_len(ar, base)
+                let bsid = symbols::scope_lookup(&(res.symtab), symbols::hash_span(src, boff, blen))
+                if bsid > 0 and symbols::sym_kind(&(res.symtab), bsid) == symbols::sym_var() and !symbols::sym_is_mut(&(res.symtab), bsid):
+                    emit_err(&mut (*rep), src, foff, "WON-ADT-004", "cannot mutate field of immutable struct binding")
+                    field_err = true
+            elif base >= 0:
+                check_place_mutable(src, ar, base, cur_fn_ret, in_unsafe, &mut (*res), &mut (*rep), foff)
+        if !field_err and eff_ty != types::ty_invalid() and types::type_kind(&(res.tctx), eff_ty) == types::kind_struct():
+            let ssid = types::type_sym_id(&(res.tctx), eff_ty)
+            let fkh = symbols::hash_span(src, foff, flen)
+            let mid = symbols::sym_find_member(&(res.symtab), ssid, fkh)
+            if mid >= 0 and !symbols::sym_member_is_mut(&(res.symtab), mid):
+                emit_err(&mut (*rep), src, err_off, "WON-ADT-004", "cannot mutate immutable struct field")
+    elif nk == ast::nk_index():
+        let base = ast::node_a(ar, eid)
+        let bty = infer_expr(src, ar, base, types::ty_invalid(), cur_fn_ret, in_unsafe, &mut (*res), &mut (*rep))
+        if bty != types::ty_invalid() and types::type_kind(&(res.tctx), bty) == types::kind_ref():
+            if !types::type_is_mut(&(res.tctx), bty):
+                emit_err(&mut (*rep), src, err_off, "WON-MUT-002", "cannot mutate element through shared reference &T")
+        else:
+            check_place_mutable(src, ar, base, cur_fn_ret, in_unsafe, &mut (*res), &mut (*rep), err_off)
 
 fn resolve_type_node(src: *const u8, ar: &ast::AstArena, tid: i64, res: &mut SemanticResult, rep: &mut diag::DiagReport) -> i64:
     if tid < 0:
@@ -114,6 +332,23 @@ fn resolve_type_node(src: *const u8, ar: &ast::AstArena, tid: i64, res: &mut Sem
         let is_mut = ast::node_flags(ar, tid) != 0
         let inner = resolve_type_node(src, ar, ast::node_a(ar, tid), &mut (*res), &mut (*rep))
         return types::type_raw_ptr(&mut (res.tctx), is_mut, inner)
+    if nk == ast::nk_type_array():
+        let elem = resolve_type_node(src, ar, ast::node_a(ar, tid), &mut (*res), &mut (*rep))
+        let arr_flag = ast::node_flags(ar, tid)
+        if arr_flag < 0:
+            return types::type_slice(&mut (res.tctx), elem)
+        let loff = ast::node_b(ar, tid) as u64
+        let llen = ast::node_c(ar, tid) as u64
+        var alen: i64 = 0
+        var ai: u64 = 0
+        while ai < llen:
+            var ab: u8 = 0
+            unsafe:
+                ab = won_rt::won_rt_byte_at(src, loff + ai)
+            if ab >= 48 and ab <= 57:
+                alen = alen * 10 + ((ab - 48) as i64)
+            ai = ai + 1
+        return types::type_array(&mut (res.tctx), elem, alen)
     if nk == ast::nk_type_named():
         let off = ast::node_off(ar, tid)
         let length = ast::node_len(ar, tid)
@@ -210,11 +445,18 @@ fn infer_expr(src: *const u8, ar: &ast::AstArena, eid: i64, expected_ty: i64, cu
     if nk == ast::nk_array_lit():
         let est = ast::node_a(ar, eid) as u64
         let ecnt = ast::node_b(ar, eid) as u64
+        var elem_ty = types::ty_invalid()
+        if expected_ty != types::ty_invalid() and (types::type_kind(&(res.tctx), expected_ty) == types::kind_array() or types::type_kind(&(res.tctx), expected_ty) == types::kind_slice()):
+            elem_ty = types::type_elem(&(res.tctx), expected_ty)
         var ei: u64 = 0
         while ei < ecnt:
             let el = vec::i64buf_get(&(ar.extra), est + ei)
-            let _ft = infer_expr(src, ar, el, types::ty_invalid(), cur_fn_ret, in_unsafe, &mut (*res), &mut (*rep))
+            let ft = infer_expr(src, ar, el, elem_ty, cur_fn_ret, in_unsafe, &mut (*res), &mut (*rep))
+            if elem_ty == types::ty_invalid():
+                elem_ty = ft
             ei = ei + 1
+        if elem_ty != types::ty_invalid() and ecnt > 0 and ast::node_flags(ar, eid) == 0:
+            return types::type_array(&mut (res.tctx), elem_ty, ecnt as i64)
         return types::ty_invalid()
     if nk == ast::nk_index():
         let base_e = ast::node_a(ar, eid)
@@ -222,21 +464,34 @@ fn infer_expr(src: *const u8, ar: &ast::AstArena, eid: i64, expected_ty: i64, cu
         let bt = infer_expr(src, ar, base_e, types::ty_invalid(), cur_fn_ret, in_unsafe, &mut (*res), &mut (*rep))
         let _it = infer_expr(src, ar, idx_e, types::ty_invalid(), cur_fn_ret, in_unsafe, &mut (*res), &mut (*rep))
         if bt != types::ty_invalid():
-            let bk = types::type_kind(&(res.tctx), bt)
-            if bk == types::kind_struct() or bk == types::kind_enum() or bk == types::kind_bool() or bk == types::kind_unit() or types::type_is_numeric(&(res.tctx), bt):
+            var eff_bt = bt
+            if types::type_kind(&(res.tctx), eff_bt) == types::kind_ref():
+                eff_bt = types::type_elem(&(res.tctx), eff_bt)
+            let bk = types::type_kind(&(res.tctx), eff_bt)
+            if bk == types::kind_array() or bk == types::kind_slice():
+                return types::type_elem(&(res.tctx), eff_bt)
+            if bk == types::kind_struct() or bk == types::kind_enum() or bk == types::kind_bool() or bk == types::kind_unit() or types::type_is_numeric(&(res.tctx), eff_bt):
                 emit_err(&mut (*rep), src, ast::node_off(ar, eid), "WON-TYP-002", "type does not support indexing")
         return types::ty_invalid()
     if nk == ast::nk_unsafe():
         check_stmt(src, ar, ast::node_a(ar, eid), cur_fn_ret, true, false, &mut (*res), &mut (*rep))
         return expected_ty
     if nk == ast::nk_int():
-        if expected_ty != types::ty_invalid() and types::type_is_integer(&(res.tctx), expected_ty):
-            let off = ast::node_off(ar, eid)
-            let length = ast::node_len(ar, eid)
-            if !types::fits_decimal_literal(&(res.tctx), src, off, length, false, expected_ty):
-                emit_err(&mut (*rep), src, off, "WON-TYP-003", "integer literal overflows target type")
-            return expected_ty
-        return res.tctx.ty_i64
+        let off = ast::node_off(ar, eid)
+        let length = ast::node_len(ar, eid)
+        if ast::node_flags(ar, eid) != 0:
+            if expected_ty != types::ty_invalid() and types::type_is_integer(&(res.tctx), expected_ty):
+                return expected_ty
+            return res.tctx.ty_char
+        let suf_ty = literal_suffix_type(&(res.tctx), src, off, length)
+        var target_ty = res.tctx.ty_i64
+        if suf_ty != types::ty_invalid() and types::type_is_integer(&(res.tctx), suf_ty):
+            target_ty = suf_ty
+        elif expected_ty != types::ty_invalid() and types::type_is_integer(&(res.tctx), expected_ty):
+            target_ty = expected_ty
+        if !types::fits_decimal_literal(&(res.tctx), src, off, length, false, target_ty):
+            emit_err(&mut (*rep), src, off, "WON-TYP-003", "integer literal overflows target type")
+        return target_ty
 
     if nk == ast::nk_str() or nk == ast::nk_fstr():
         return res.tctx.ty_str_view
@@ -263,12 +518,18 @@ fn infer_expr(src: *const u8, ar: &ast::AstArena, eid: i64, expected_ty: i64, cu
         let sub = ast::node_a(ar, eid)
         let uoff = ast::node_off(ar, eid)
         if op == lexer::tok_minus():
-            if sub >= 0 and ast::node_kind(ar, sub) == ast::nk_int() and expected_ty != types::ty_invalid() and types::type_is_integer(&(res.tctx), expected_ty):
+            if sub >= 0 and ast::node_kind(ar, sub) == ast::nk_int() and ast::node_flags(ar, sub) == 0:
                 let soff = ast::node_off(ar, sub)
                 let slen = ast::node_len(ar, sub)
-                if !types::fits_decimal_literal(&(res.tctx), src, soff, slen, true, expected_ty):
+                let suf_ty = literal_suffix_type(&(res.tctx), src, soff, slen)
+                var target_ty = res.tctx.ty_i64
+                if suf_ty != types::ty_invalid() and types::type_is_integer(&(res.tctx), suf_ty):
+                    target_ty = suf_ty
+                elif expected_ty != types::ty_invalid() and types::type_is_integer(&(res.tctx), expected_ty):
+                    target_ty = expected_ty
+                if !types::fits_decimal_literal(&(res.tctx), src, soff, slen, true, target_ty):
                     emit_err(&mut (*rep), src, uoff, "WON-TYP-003", "negative integer literal overflows target type")
-                return expected_ty
+                return target_ty
             return infer_expr(src, ar, sub, expected_ty, cur_fn_ret, in_unsafe, &mut (*res), &mut (*rep))
         if op == lexer::tok_bang() or op == lexer::tok_not():
             let _bt = infer_expr(src, ar, sub, res.tctx.ty_bool, cur_fn_ret, in_unsafe, &mut (*res), &mut (*rep))
@@ -290,6 +551,8 @@ fn infer_expr(src: *const u8, ar: &ast::AstArena, eid: i64, expected_ty: i64, cu
         let is_mut = ast::node_flags(ar, eid) != 0
         let sub = ast::node_a(ar, eid)
         let inner_ty = infer_expr(src, ar, sub, types::ty_invalid(), cur_fn_ret, in_unsafe, &mut (*res), &mut (*rep))
+        if is_mut:
+            check_place_mutable(src, ar, sub, cur_fn_ret, in_unsafe, &mut (*res), &mut (*rep), ast::node_off(ar, eid))
         if inner_ty != types::ty_invalid():
             return types::type_ref(&mut (res.tctx), is_mut, inner_ty)
         return types::ty_invalid()
@@ -312,14 +575,35 @@ fn infer_expr(src: *const u8, ar: &ast::AstArena, eid: i64, expected_ty: i64, cu
         return rt
 
     if nk == ast::nk_cast():
-        let inner = infer_expr(src, ar, ast::node_a(ar, eid), types::ty_invalid(), cur_fn_ret, in_unsafe, &mut (*res), &mut (*rep))
         let dst = resolve_type_node(src, ar, ast::node_b(ar, eid), &mut (*res), &mut (*rep))
-        if inner != types::ty_invalid() and dst != types::ty_invalid():
+        var cast_exp = types::ty_invalid()
+        let cast_sub = ast::node_a(ar, eid)
+        if dst != types::ty_invalid() and types::type_is_integer(&(res.tctx), dst) and cast_sub >= 0:
+            let csk = ast::node_kind(ar, cast_sub)
+            if csk == ast::nk_int() or (csk == ast::nk_unary() and ast::node_flags(ar, cast_sub) == lexer::tok_minus()):
+                cast_exp = dst
+        let inner = infer_expr(src, ar, cast_sub, cast_exp, cur_fn_ret, in_unsafe, &mut (*res), &mut (*rep))
+        if inner != types::ty_invalid() and dst != types::ty_invalid() and inner != dst:
             let ik = types::type_kind(&(res.tctx), inner)
             let dk = types::type_kind(&(res.tctx), dst)
-            let src_bad = ik == types::kind_struct() or ik == types::kind_str()
-            let dst_bad = dk == types::kind_struct() or dk == types::kind_str()
-            if (src_bad or dst_bad) and inner != dst:
+            var cast_ok = false
+            if types::type_is_numeric(&(res.tctx), inner) and types::type_is_numeric(&(res.tctx), dst):
+                cast_ok = true
+            elif ik == types::kind_bool() and types::type_is_integer(&(res.tctx), dst):
+                cast_ok = true
+            elif (ik == types::kind_char() and types::type_is_integer(&(res.tctx), dst)) or (types::type_is_integer(&(res.tctx), inner) and dk == types::kind_char()):
+                cast_ok = true
+            elif ik == types::kind_raw_ptr() and dk == types::kind_raw_ptr():
+                cast_ok = true
+            elif (ik == types::kind_raw_ptr() and types::type_is_integer(&(res.tctx), dst)) or (types::type_is_integer(&(res.tctx), inner) and dk == types::kind_raw_ptr()):
+                cast_ok = true
+            elif ik == types::kind_ref() and dk == types::kind_raw_ptr():
+                if types::type_is_mut(&(res.tctx), inner) or !types::type_is_mut(&(res.tctx), dst):
+                    cast_ok = true
+            elif ik == types::kind_ref() and dk == types::kind_ref():
+                if types::type_elem(&(res.tctx), inner) == types::type_elem(&(res.tctx), dst) and (types::type_is_mut(&(res.tctx), inner) or !types::type_is_mut(&(res.tctx), dst)):
+                    cast_ok = true
+            if !cast_ok:
                 emit_err(&mut (*rep), src, ast::node_off(ar, eid), "WON-TYP-001", "invalid cast between incompatible types")
         return dst
 
@@ -345,6 +629,8 @@ fn infer_expr(src: *const u8, ar: &ast::AstArena, eid: i64, expected_ty: i64, cu
                         else:
                             gdecl = d
             else:
+                if !in_unsafe and is_unsafe_intrinsic_name(src, coff, clen):
+                    emit_err(&mut (*rep), src, coff, "WON-SEC-001", "unsafe raw-memory/FFI intrinsic requires explicit unsafe block")
                 if !is_gen_intrinsic_name(src, coff, clen) and !kw_eq(src, coff, clen, "assert") and !kw_eq(src, coff, clen, "panic") and !kw_eq(src, coff, clen, "bytes_equal"):
                     emit_err(&mut (*rep), src, coff, "WON-NAM-001", "undefined function")
         let st = ast::node_b(ar, eid) as u64
@@ -407,10 +693,10 @@ fn infer_expr(src: *const u8, ar: &ast::AstArena, eid: i64, expected_ty: i64, cu
         if ns_node >= 0 and ast::node_kind(ar, ns_node) == ast::nk_ident():
             let off = ast::node_off(ar, ns_node)
             let length = ast::node_len(ar, ns_node)
-            if kw_eq(src, off, length, "won_rt") or kw_eq(src, off, length, "zlib") or kw_eq(src, off, length, "sqlite3"):
+            let nkh = symbols::hash_span(src, off, length)
+            if kw_eq(src, off, length, "won_rt") or kw_eq(src, off, length, "zlib") or kw_eq(src, off, length, "sqlite3") or is_c_import_ns(&(*res), nkh):
                 if !in_unsafe:
                     emit_err(&mut (*rep), src, off, "WON-SEC-001", "FFI call requires explicit unsafe block")
-            let nkh = symbols::hash_span(src, off, length)
             let nsid = symbols::scope_lookup(&(res.symtab), nkh)
             if nsid > 0 and symbols::sym_kind(&(res.symtab), nsid) == symbols::sym_enum():
                 if kw_eq(src, off, length, "Option") or kw_eq(src, off, length, "Result"):
@@ -676,7 +962,12 @@ fn infer_expr(src: *const u8, ar: &ast::AstArena, eid: i64, expected_ty: i64, cu
     if nk == ast::nk_path():
         let pbase = ast::node_a(ar, eid)
         if pbase >= 0 and ast::node_kind(ar, pbase) == ast::nk_ident():
-            let bkh = symbols::hash_span(src, ast::node_off(ar, pbase), ast::node_len(ar, pbase))
+            let boff = ast::node_off(ar, pbase)
+            let blen = ast::node_len(ar, pbase)
+            let bkh = symbols::hash_span(src, boff, blen)
+            if kw_eq(src, boff, blen, "won_rt") or kw_eq(src, boff, blen, "zlib") or kw_eq(src, boff, blen, "sqlite3") or is_c_import_ns(&(*res), bkh):
+                if !in_unsafe:
+                    emit_err(&mut (*rep), src, boff, "WON-SEC-001", "FFI symbol access requires explicit unsafe block")
             let bsid = symbols::scope_lookup(&(res.symtab), bkh)
             if bsid > 0 and symbols::sym_kind(&(res.symtab), bsid) == symbols::sym_enum():
                 let ed = symbols::sym_decl(&(res.symtab), bsid)
@@ -794,47 +1085,7 @@ fn check_stmt(src: *const u8, ar: &ast::AstArena, sid: i64, cur_fn_ret: i64, in_
         let rty = infer_expr(src, ar, rhs, lty, cur_fn_ret, in_unsafe, &mut (*res), &mut (*rep))
         if lty != types::ty_invalid() and rty != types::ty_invalid() and !types::can_assign(&(res.tctx), rty, lty):
             emit_err(&mut (*rep), src, ast::node_off(ar, rhs), "WON-TYP-001", "type mismatch in assignment")
-        if lhs >= 0 and ast::node_kind(ar, lhs) == ast::nk_ident():
-            let loff = ast::node_off(ar, lhs)
-            let llen = ast::node_len(ar, lhs)
-            let lkh = symbols::hash_span(src, loff, llen)
-            let lsid = symbols::scope_lookup(&(res.symtab), lkh)
-            if lsid > 0 and symbols::sym_kind(&(res.symtab), lsid) == symbols::sym_var() and !symbols::sym_is_mut(&(res.symtab), lsid):
-                emit_err(&mut (*rep), src, loff, "WON-MUT-001", "cannot assign to immutable let binding")
-        elif lhs >= 0 and ast::node_kind(ar, lhs) == ast::nk_field_access():
-            let base = ast::node_a(ar, lhs)
-            let foff = ast::node_off(ar, lhs)
-            let flen = ast::node_len(ar, lhs)
-            var base_ty = types::ty_invalid()
-            var field_err = false
-            if base >= 0 and ast::node_kind(ar, base) == ast::nk_ident():
-                let boff = ast::node_off(ar, base)
-                let blen = ast::node_len(ar, base)
-                let bkh = symbols::hash_span(src, boff, blen)
-                let bsid = symbols::scope_lookup(&(res.symtab), bkh)
-                if bsid > 0:
-                    base_ty = symbols::sym_type(&(res.symtab), bsid)
-                    if symbols::sym_kind(&(res.symtab), bsid) == symbols::sym_var() and !symbols::sym_is_mut(&(res.symtab), bsid):
-                        emit_err(&mut (*rep), src, foff, "WON-ADT-004", "cannot mutate field of immutable struct binding")
-                        field_err = true
-            if !field_err and base_ty != types::ty_invalid():
-                var eff_ty = base_ty
-                if types::type_kind(&(res.tctx), eff_ty) == types::kind_ref():
-                    if !types::type_is_mut(&(res.tctx), eff_ty):
-                        emit_err(&mut (*rep), src, foff, "WON-MUT-002", "cannot mutate field through shared reference &T")
-                        field_err = true
-                    eff_ty = types::type_elem(&(res.tctx), eff_ty)
-                if !field_err and types::type_kind(&(res.tctx), eff_ty) == types::kind_struct():
-                    let ssid = types::type_sym_id(&(res.tctx), eff_ty)
-                    let fkh = symbols::hash_span(src, foff, flen)
-                    let mid = symbols::sym_find_member(&(res.symtab), ssid, fkh)
-                    if mid >= 0 and !symbols::sym_member_is_mut(&(res.symtab), mid):
-                        emit_err(&mut (*rep), src, ast::node_off(ar, sid), "WON-ADT-004", "cannot mutate immutable struct field")
-        elif lhs >= 0 and ast::node_kind(ar, lhs) == ast::nk_unary() and ast::node_flags(ar, lhs) == lexer::tok_star():
-            let ptr_e = ast::node_a(ar, lhs)
-            let pty = infer_expr(src, ar, ptr_e, types::ty_invalid(), cur_fn_ret, in_unsafe, &mut (*res), &mut (*rep))
-            if pty != types::ty_invalid() and types::type_kind(&(res.tctx), pty) == types::kind_ref() and !types::type_is_mut(&(res.tctx), pty):
-                emit_err(&mut (*rep), src, ast::node_off(ar, lhs), "WON-MUT-002", "cannot mutate through shared reference &T")
+        check_place_mutable(src, ar, lhs, cur_fn_ret, in_unsafe, &mut (*res), &mut (*rep), ast::node_off(ar, sid))
     elif nk == ast::nk_return():
         let re = ast::node_a(ar, sid)
         let rt = infer_expr(src, ar, re, cur_fn_ret, cur_fn_ret, in_unsafe, &mut (*res), &mut (*rep))
@@ -853,6 +1104,7 @@ pub fn check_program(src: *const u8, ar: &ast::AstArena, prog_id: i64, rep: &mut
         tctx: types::context_new(),
         symtab: symbols::symtab_new(),
         prog_id: prog_id,
+        c_import_ns: vec::i64buf_new(),
     }
     symbols::symtab_register_builtins(&mut (res.symtab), &mut (res.tctx))
     if prog_id < 0:
@@ -866,7 +1118,9 @@ pub fn check_program(src: *const u8, ar: &ast::AstArena, prog_id: i64, rep: &mut
     while i < cnt:
         let decl_id = vec::i64buf_get(&(ar.extra), st + i)
         let dk = ast::node_kind(ar, decl_id)
-        if dk == ast::nk_fn_decl() or dk == ast::nk_struct_decl() or dk == ast::nk_enum_decl():
+        if dk == ast::nk_c_import():
+            register_c_import_ns(src, ast::node_off(ar, decl_id), ast::node_len(ar, decl_id), &mut res)
+        elif dk == ast::nk_fn_decl() or dk == ast::nk_struct_decl() or dk == ast::nk_enum_decl():
             let off = ast::node_off(ar, decl_id)
             let length = ast::node_len(ar, decl_id)
             let kh = symbols::hash_span(src, off, length)
@@ -888,17 +1142,24 @@ pub fn check_program(src: *const u8, ar: &ast::AstArena, prog_id: i64, rep: &mut
                 if dk == ast::nk_struct_decl():
                     let sty = types::type_struct(&mut (res.tctx), sid)
                     symbols::sym_set_type(&mut (res.symtab), sid, sty)
+                    if kw_eq(src, off, length, "String"):
+                        types::set_string_struct_sym(&mut (res.tctx), sid)
                 elif dk == ast::nk_enum_decl():
                     let ety = types::type_enum(&mut (res.tctx), sid)
                     symbols::sym_set_type(&mut (res.symtab), sid, ety)
                     let vst = ast::node_a(ar, decl_id) as u64
                     let vcnt = ast::node_b(ar, decl_id) as u64
+                    var all_unit_variants = true
                     var vi: u64 = 0
                     while vi < vcnt:
                         let vn = vec::i64buf_get(&(ar.extra), vst + vi)
+                        if ast::node_b(ar, vn) > 0 or ast::node_flags(ar, vn) != 0:
+                            all_unit_variants = false
                         let vkh = symbols::hash_span(src, ast::node_off(ar, vn), ast::node_len(ar, vn))
                         let _mi = symbols::sym_add_member(&mut (res.symtab), sid, vkh, ety, 0)
                         vi = vi + 1
+                    if all_unit_variants:
+                        types::mark_derived_copy(&mut (res.tctx), sid)
             if dk == ast::nk_fn_decl():
                 res.fn_count = res.fn_count + 1
             elif dk == ast::nk_struct_decl():
@@ -965,7 +1226,10 @@ pub fn check_program(src: *const u8, ar: &ast::AstArena, prog_id: i64, rep: &mut
             let roff = ast::node_off(ar, rdecl)
             let rlen = ast::node_len(ar, rdecl)
             let rsid = symbols::scope_lookup(&(res.symtab), symbols::hash_span(src, roff, rlen))
-            if rsid > 0 and struct_has_value_cycle(&res, rsid, rsid, 0):
+            var cyc_vis = vec::i64buf_new()
+            let has_cyc = rsid > 0 and struct_has_value_cycle(&res, rsid, rsid, &mut cyc_vis, 0)
+            vec::i64buf_free(&mut cyc_vis)
+            if has_cyc:
                 emit_err(&mut (*rep), src, roff, "WON-TYP-005", "recursive struct has infinite size; use a reference or pointer")
         rci = rci + 1
 
@@ -1071,6 +1335,7 @@ fn check_traits_and_coherence(src: *const u8, ar: &ast::AstArena, prog_id: i64, 
     return
 
 pub fn semantic_free(res: &mut SemanticResult):
+    vec::i64buf_free(&mut (res.c_import_ns))
     types::context_free(&mut (res.tctx))
     symbols::symtab_free(&mut (res.symtab))
 
@@ -1121,9 +1386,39 @@ fn type_implements_trait(src: *const u8, ar: &ast::AstArena, prog_id: i64, tr_of
         i = i + 1
     return false
 
-fn struct_has_value_cycle(res: &SemanticResult, target_sid: i64, cur_sid: i64, depth: i64) -> bool:
-    if depth > 32:
+fn type_contains_struct_cycle(res: &SemanticResult, target_sid: i64, fty: i64, visited: &mut vec::I64Buf, depth: i64) -> bool:
+    if fty == types::ty_invalid():
         return false
+    if depth > 128:
+        return true
+    let fk = types::type_kind(&(res.tctx), fty)
+    if fk == types::kind_struct():
+        let fsid = types::type_sym_id(&(res.tctx), fty)
+        if fsid == target_sid:
+            return true
+        if fsid > 0:
+            var vi: u64 = 0
+            while vi < visited.len:
+                if vec::i64buf_get(&(*visited), vi) == fsid:
+                    return false
+                vi = vi + 1
+            vec::i64buf_push(&mut (*visited), fsid)
+            return struct_has_value_cycle(res, target_sid, fsid, &mut (*visited), depth + 1)
+    elif fk == types::kind_array():
+        return type_contains_struct_cycle(res, target_sid, types::type_elem(&(res.tctx), fty), &mut (*visited), depth + 1)
+    elif fk == types::kind_tuple():
+        let st = types::type_extra_start(&(res.tctx), fty) as u64
+        let cnt = types::type_extra_count(&(res.tctx), fty) as u64
+        var ti: u64 = 0
+        while ti < cnt:
+            if type_contains_struct_cycle(res, target_sid, vec::i64buf_get(&(res.tctx.extra), st + ti), &mut (*visited), depth + 1):
+                return true
+            ti = ti + 1
+    return false
+
+fn struct_has_value_cycle(res: &SemanticResult, target_sid: i64, cur_sid: i64, visited: &mut vec::I64Buf, depth: i64) -> bool:
+    if depth > 128:
+        return true
     let mcnt = symbols::sym_member_count(&(res.symtab), cur_sid)
     var i: i64 = 0
     while i < mcnt:
@@ -1131,11 +1426,7 @@ fn struct_has_value_cycle(res: &SemanticResult, target_sid: i64, cur_sid: i64, d
         let midx = symbols::sym_find_member(&(res.symtab), cur_sid, fh)
         if midx >= 0:
             let fty = symbols::sym_member_type(&(res.symtab), midx)
-            if fty != types::ty_invalid() and types::type_kind(&(res.tctx), fty) == types::kind_struct():
-                let fsid = types::type_sym_id(&(res.tctx), fty)
-                if fsid == target_sid:
-                    return true
-                if fsid > 0 and struct_has_value_cycle(res, target_sid, fsid, depth + 1):
-                    return true
+            if type_contains_struct_cycle(res, target_sid, fty, &mut (*visited), depth):
+                return true
         i = i + 1
     return false

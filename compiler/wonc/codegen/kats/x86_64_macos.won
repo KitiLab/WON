@@ -176,10 +176,55 @@ fn emit_store_xmm(out: &mut vec::ByteBuf, fa: &regalloc::FuncAlloc, v0: i64, spi
         emit_rbp_mem(&mut (*out), val_spill_off(fa, v0, spill_base, vid))
         emit_s(&mut (*out), "\n")
 
-fn emit_move_val(out: &mut vec::ByteBuf, fa: &regalloc::FuncAlloc, v0: i64, spill_base: i64, src_v: i64, dst_v: i64):
+fn emit_load_v128(out: &mut vec::ByteBuf, fa: &regalloc::FuncAlloc, v0: i64, spill_base: i64, vid: i64, dst_xmm: &str):
+    let r = val_reg(fa, v0, vid)
+    if r >= 100:
+        emit_s(&mut (*out), "    movdqa ")
+        emit_s(&mut (*out), regalloc::xmm_alloc_name(r))
+        emit_s(&mut (*out), ", ")
+        emit_s(&mut (*out), dst_xmm)
+        emit_s(&mut (*out), "\n")
+    else:
+        emit_s(&mut (*out), "    movdqu ")
+        emit_rbp_mem(&mut (*out), val_spill_off(fa, v0, spill_base, vid) + 8)
+        emit_s(&mut (*out), ", ")
+        emit_s(&mut (*out), dst_xmm)
+        emit_s(&mut (*out), "\n")
+
+fn emit_store_v128(out: &mut vec::ByteBuf, fa: &regalloc::FuncAlloc, v0: i64, spill_base: i64, vid: i64, src_xmm: &str):
+    let r = val_reg(fa, v0, vid)
+    if r >= 100:
+        emit_s(&mut (*out), "    movdqa ")
+        emit_s(&mut (*out), src_xmm)
+        emit_s(&mut (*out), ", ")
+        emit_s(&mut (*out), regalloc::xmm_alloc_name(r))
+        emit_s(&mut (*out), "\n")
+    else:
+        emit_s(&mut (*out), "    movdqu ")
+        emit_s(&mut (*out), src_xmm)
+        emit_s(&mut (*out), ", ")
+        emit_rbp_mem(&mut (*out), val_spill_off(fa, v0, spill_base, vid) + 8)
+        emit_s(&mut (*out), "\n")
+
+fn emit_move_val(out: &mut vec::ByteBuf, m: &ir::IrModule, fa: &regalloc::FuncAlloc, v0: i64, spill_base: i64, src_v: i64, dst_v: i64):
     let rs = val_reg(fa, v0, src_v)
     let rd = val_reg(fa, v0, dst_v)
     if rs >= 0 and rs == rd:
+        return
+    if ir::val_ty(m, src_v) == ir::ty_v128() or ir::val_ty(m, dst_v) == ir::ty_v128():
+        if rs >= 100 and rd >= 100:
+            emit_s(&mut (*out), "    movdqa ")
+            emit_s(&mut (*out), regalloc::xmm_alloc_name(rs))
+            emit_s(&mut (*out), ", ")
+            emit_s(&mut (*out), regalloc::xmm_alloc_name(rd))
+            emit_s(&mut (*out), "\n")
+        elif rd >= 100:
+            emit_load_v128(&mut (*out), fa, v0, spill_base, src_v, regalloc::xmm_alloc_name(rd))
+        elif rs >= 100:
+            emit_store_v128(&mut (*out), fa, v0, spill_base, dst_v, regalloc::xmm_alloc_name(rs))
+        else:
+            emit_load_v128(&mut (*out), fa, v0, spill_base, src_v, "%xmm0")
+            emit_store_v128(&mut (*out), fa, v0, spill_base, dst_v, "%xmm0")
         return
     if rs >= 100 and rd >= 100:
         emit_s(&mut (*out), "    movdqa ")
@@ -261,7 +306,7 @@ fn emit_edge_copies(out: &mut vec::ByteBuf, m: &ir::IrModule, fa: &regalloc::Fun
     if arg_cnt == 1:
         let src_v = ir::edge_arg_val(m, arg_st)
         let dst_v = ir::bparam_val(m, pst)
-        emit_move_val(&mut (*out), fa, v0, spill_base, src_v, dst_v)
+        emit_move_val(&mut (*out), m, fa, v0, spill_base, src_v, dst_v)
         return
 
     // Check if any earlier destination register or spill slot aliases a later source
@@ -271,12 +316,15 @@ fn emit_edge_copies(out: &mut vec::ByteBuf, m: &ir::IrModule, fa: &regalloc::Fun
         let dst_v = ir::bparam_val(m, pst + i)
         let rd = val_reg(fa, v0, dst_v)
         let sd = vec::i64buf_get(&(fa.val_spill), (dst_v - v0) as u64)
+        let d_v128 = ir::val_ty(m, dst_v) == ir::ty_v128()
         var j = i + 1
         while j < arg_cnt:
             let src_v = ir::edge_arg_val(m, arg_st + j)
             let rs = val_reg(fa, v0, src_v)
             let ss = vec::i64buf_get(&(fa.val_spill), (src_v - v0) as u64)
-            if (rd >= 0 and rd == rs) or (rd < 0 and rs < 0 and sd == ss):
+            let s_v128 = ir::val_ty(m, src_v) == ir::ty_v128()
+            let spill_ov = rd < 0 and rs < 0 and (sd == ss or (d_v128 and sd + 1 == ss) or (s_v128 and ss + 1 == sd))
+            if (rd >= 0 and rd == rs) or spill_ov:
                 has_conflict = true
                 break
             j = j + 1
@@ -289,21 +337,30 @@ fn emit_edge_copies(out: &mut vec::ByteBuf, m: &ir::IrModule, fa: &regalloc::Fun
         while i < arg_cnt:
             let src_v = ir::edge_arg_val(m, arg_st + i)
             let dst_v = ir::bparam_val(m, pst + i)
-            emit_move_val(&mut (*out), fa, v0, spill_base, src_v, dst_v)
+            emit_move_val(&mut (*out), m, fa, v0, spill_base, src_v, dst_v)
             i = i + 1
     else:
-        // Cycle-safe parallel copy via stack push/pop
+        // Cycle-safe parallel copy via stack push/pop (16-byte aware for v128)
         i = 0
         while i < arg_cnt:
             let src_v = ir::edge_arg_val(m, arg_st + i)
-            emit_load_gpr(&mut (*out), fa, v0, spill_base, src_v, "%rax")
-            emit_s(&mut (*out), "    pushq %rax\n")
+            if ir::val_ty(m, src_v) == ir::ty_v128():
+                emit_load_v128(&mut (*out), fa, v0, spill_base, src_v, "%xmm0")
+                emit_s(&mut (*out), "    subq $16, %rsp\n    movdqu %xmm0, (%rsp)\n")
+            else:
+                emit_load_gpr(&mut (*out), fa, v0, spill_base, src_v, "%rax")
+                emit_s(&mut (*out), "    pushq %rax\n")
             i = i + 1
         var k = arg_cnt - 1
         while k >= 0:
             let dst_v = ir::bparam_val(m, pst + k)
-            emit_s(&mut (*out), "    popq %rax\n")
-            emit_store_gpr(&mut (*out), fa, v0, spill_base, dst_v, "%rax")
+            let src_k = ir::edge_arg_val(m, arg_st + k)
+            if ir::val_ty(m, src_k) == ir::ty_v128() or ir::val_ty(m, dst_v) == ir::ty_v128():
+                emit_s(&mut (*out), "    movdqu (%rsp), %xmm0\n    addq $16, %rsp\n")
+                emit_store_v128(&mut (*out), fa, v0, spill_base, dst_v, "%xmm0")
+            else:
+                emit_s(&mut (*out), "    popq %rax\n")
+                emit_store_gpr(&mut (*out), fa, v0, spill_base, dst_v, "%rax")
             k = k - 1
 
 fn emit_call_to_entry_copies(out: &mut vec::ByteBuf, m: &ir::IrModule, fa: &regalloc::FuncAlloc, v0: i64, spill_base: i64, dst_bb: i64, call_arg_st: i64, arg_cnt: i64):
@@ -313,7 +370,7 @@ fn emit_call_to_entry_copies(out: &mut vec::ByteBuf, m: &ir::IrModule, fa: &rega
     if arg_cnt == 1:
         let src_v = ir::call_arg_val(m, call_arg_st)
         let dst_v = ir::bparam_val(m, pst)
-        emit_move_val(&mut (*out), fa, v0, spill_base, src_v, dst_v)
+        emit_move_val(&mut (*out), m, fa, v0, spill_base, src_v, dst_v)
         return
     var has_conflict = false
     var i: i64 = 0
@@ -321,12 +378,15 @@ fn emit_call_to_entry_copies(out: &mut vec::ByteBuf, m: &ir::IrModule, fa: &rega
         let dst_v = ir::bparam_val(m, pst + i)
         let rd = val_reg(fa, v0, dst_v)
         let sd = vec::i64buf_get(&(fa.val_spill), (dst_v - v0) as u64)
+        let d_v128 = ir::val_ty(m, dst_v) == ir::ty_v128()
         var j = i + 1
         while j < arg_cnt:
             let src_v = ir::call_arg_val(m, call_arg_st + j)
             let rs = val_reg(fa, v0, src_v)
             let ss = vec::i64buf_get(&(fa.val_spill), (src_v - v0) as u64)
-            if (rd >= 0 and rd == rs) or (rd < 0 and rs < 0 and sd == ss):
+            let s_v128 = ir::val_ty(m, src_v) == ir::ty_v128()
+            let spill_ov = rd < 0 and rs < 0 and (sd == ss or (d_v128 and sd + 1 == ss) or (s_v128 and ss + 1 == sd))
+            if (rd >= 0 and rd == rs) or spill_ov:
                 has_conflict = true
                 break
             j = j + 1
@@ -338,20 +398,29 @@ fn emit_call_to_entry_copies(out: &mut vec::ByteBuf, m: &ir::IrModule, fa: &rega
         while i < arg_cnt:
             let src_v = ir::call_arg_val(m, call_arg_st + i)
             let dst_v = ir::bparam_val(m, pst + i)
-            emit_move_val(&mut (*out), fa, v0, spill_base, src_v, dst_v)
+            emit_move_val(&mut (*out), m, fa, v0, spill_base, src_v, dst_v)
             i = i + 1
     else:
         i = 0
         while i < arg_cnt:
             let src_v = ir::call_arg_val(m, call_arg_st + i)
-            emit_load_gpr(&mut (*out), fa, v0, spill_base, src_v, "%rax")
-            emit_s(&mut (*out), "    pushq %rax\n")
+            if ir::val_ty(m, src_v) == ir::ty_v128():
+                emit_load_v128(&mut (*out), fa, v0, spill_base, src_v, "%xmm0")
+                emit_s(&mut (*out), "    subq $16, %rsp\n    movdqu %xmm0, (%rsp)\n")
+            else:
+                emit_load_gpr(&mut (*out), fa, v0, spill_base, src_v, "%rax")
+                emit_s(&mut (*out), "    pushq %rax\n")
             i = i + 1
         var k = arg_cnt - 1
         while k >= 0:
             let dst_v = ir::bparam_val(m, pst + k)
-            emit_s(&mut (*out), "    popq %rax\n")
-            emit_store_gpr(&mut (*out), fa, v0, spill_base, dst_v, "%rax")
+            let src_k = ir::call_arg_val(m, call_arg_st + k)
+            if ir::val_ty(m, src_k) == ir::ty_v128() or ir::val_ty(m, dst_v) == ir::ty_v128():
+                emit_s(&mut (*out), "    movdqu (%rsp), %xmm0\n    addq $16, %rsp\n")
+                emit_store_v128(&mut (*out), fa, v0, spill_base, dst_v, "%xmm0")
+            else:
+                emit_s(&mut (*out), "    popq %rax\n")
+                emit_store_gpr(&mut (*out), fa, v0, spill_base, dst_v, "%rax")
             k = k - 1
 
 fn emit_save_callee_saved(out: &mut vec::ByteBuf, mask: i64):
@@ -1257,10 +1326,16 @@ pub fn emit_x86_64(tgt: driver::TargetID, src: *const u8, m: &ir::IrModule) -> v
                     p_xmm = p_xmm + 1
                 else:
                     let caller_off = 16 + p_stk * 8
-                    emit_s(&mut out, "    movq ")
-                    emit_i64(&mut out, caller_off)
-                    emit_s(&mut out, "(%rbp), %rax\n")
-                    emit_store_gpr(&mut out, &fa, v0, spill_base, pv, "%rax")
+                    if pty == ir::ty_f32():
+                        emit_s(&mut out, "    movss ")
+                        emit_i64(&mut out, caller_off)
+                        emit_s(&mut out, "(%rbp), %xmm0\n    cvtss2sd %xmm0, %xmm0\n")
+                        emit_store_xmm(&mut out, &fa, v0, spill_base, pv, "%xmm0")
+                    else:
+                        emit_s(&mut out, "    movq ")
+                        emit_i64(&mut out, caller_off)
+                        emit_s(&mut out, "(%rbp), %rax\n")
+                        emit_store_gpr(&mut out, &fa, v0, spill_base, pv, "%rax")
                     p_stk = p_stk + 1
             else:
                 if p_gpr < 6:
@@ -1432,7 +1507,8 @@ pub fn emit_x86_64(tgt: driver::TargetID, src: *const u8, m: &ir::IrModule) -> v
                             last_i = last_i - 1
                         if last_i >= 0:
                             let liid = ist + last_i
-                            if (is_icmp_op(ir::inst_op(m, liid)) or is_fcmp_op(ir::inst_op(m, liid))) and ir::inst_res(m, liid) == f_cv:
+                            let lop_f = ir::inst_op(m, liid)
+                            if (is_icmp_op(lop_f) or lop_f == ir::op_fcmp_gt() or lop_f == ir::op_fcmp_ge()) and ir::inst_res(m, liid) == f_cv:
                                 fused_icmp_iid = liid
             var ii: i64 = 0
             while ii < icnt:
@@ -1837,7 +1913,7 @@ pub fn emit_x86_64(tgt: driver::TargetID, src: *const u8, m: &ir::IrModule) -> v
                         emit_s(&mut out, "    movzbq %al, %rax\n")
                         emit_store_gpr(&mut out, &fa, v0, spill_base, res, "%rax")
                 elif op == ir::op_copy():
-                    emit_move_val(&mut out, &fa, v0, spill_base, a, res)
+                    emit_move_val(&mut out, m, &fa, v0, spill_base, a, res)
                 elif op == ir::op_zext() or op == ir::op_sext() or op == ir::op_trunc():
                     let dty = ir::inst_ty(m, iid)
                     let sty = ir::val_ty(m, a)
@@ -1891,25 +1967,25 @@ pub fn emit_x86_64(tgt: driver::TargetID, src: *const u8, m: &ir::IrModule) -> v
                             emit_s(&mut out, ", ")
                             emit_s(&mut out, regalloc::gpr_name(rd_z))
                             emit_s(&mut out, "\n")
-                    elif op == ir::op_zext() and ra_z >= 0 and ra_z < 100 and rd_z >= 0 and rd_z < 100 and (sty == ir::ty_u8() or sty == ir::ty_u16() or sty == ir::ty_u32() or sty == ir::ty_i1()):
-                        if sty == ir::ty_u8():
+                    elif op == ir::op_zext() and ra_z >= 0 and ra_z < 100 and rd_z >= 0 and rd_z < 100 and (sty == ir::ty_u8() or sty == ir::ty_i8() or sty == ir::ty_u16() or sty == ir::ty_i16() or sty == ir::ty_u32() or sty == ir::ty_i32() or sty == ir::ty_i1()):
+                        if sty == ir::ty_u8() or sty == ir::ty_i8():
                             var pz_i = ii - 1
                             while pz_i >= 0 and ir::inst_op(m, ist + pz_i) == 0:
                                 pz_i = pz_i - 1
-                            let prev_zext_ok = pz_i >= 0 and ir::inst_op(m, ist + pz_i) == ir::op_mem_load() and ir::inst_res(m, ist + pz_i) == a and ir::inst_ty(m, ist + pz_i) == ir::ty_u8() and ra_z == rd_z
+                            let prev_zext_ok = sty == ir::ty_u8() and pz_i >= 0 and ir::inst_op(m, ist + pz_i) == ir::op_mem_load() and ir::inst_res(m, ist + pz_i) == a and ir::inst_ty(m, ist + pz_i) == ir::ty_u8() and ra_z == rd_z
                             if not prev_zext_ok:
                                 emit_s(&mut out, "    movzbq ")
                                 emit_s(&mut out, gpr_name8(ra_z))
                                 emit_s(&mut out, ", ")
                                 emit_s(&mut out, regalloc::gpr_name(rd_z))
                                 emit_s(&mut out, "\n")
-                        elif sty == ir::ty_u16():
+                        elif sty == ir::ty_u16() or sty == ir::ty_i16():
                             emit_s(&mut out, "    movzwq ")
                             emit_s(&mut out, gpr_name16(ra_z))
                             emit_s(&mut out, ", ")
                             emit_s(&mut out, regalloc::gpr_name(rd_z))
                             emit_s(&mut out, "\n")
-                        elif sty == ir::ty_u32():
+                        elif sty == ir::ty_u32() or sty == ir::ty_i32():
                             emit_s(&mut out, "    movl ")
                             emit_s(&mut out, gpr_name32(ra_z))
                             emit_s(&mut out, ", ")
@@ -1964,11 +2040,11 @@ pub fn emit_x86_64(tgt: driver::TargetID, src: *const u8, m: &ir::IrModule) -> v
                         elif op == ir::op_zext():
                             if sty == ir::ty_i1():
                                 emit_s(&mut out, "    andq $1, %rax\n")
-                            elif sty == ir::ty_u8():
+                            elif sty == ir::ty_u8() or sty == ir::ty_i8():
                                 emit_s(&mut out, "    movzbq %al, %rax\n")
-                            elif sty == ir::ty_u16():
+                            elif sty == ir::ty_u16() or sty == ir::ty_i16():
                                 emit_s(&mut out, "    movzwq %ax, %rax\n")
-                            elif sty == ir::ty_u32():
+                            elif sty == ir::ty_u32() or sty == ir::ty_i32():
                                 emit_s(&mut out, "    movl %eax, %eax\n")
                         elif op == ir::op_sext():
                             if sty == ir::ty_i8():
@@ -2014,7 +2090,7 @@ pub fn emit_x86_64(tgt: driver::TargetID, src: *const u8, m: &ir::IrModule) -> v
                         emit_s(&mut out, "\n")
                     else:
                         emit_s(&mut out, "    pxor %xmm0, %xmm0\n")
-                        emit_store_xmm(&mut out, &fa, v0, spill_base, res, "%xmm0")
+                        emit_store_v128(&mut out, &fa, v0, spill_base, res, "%xmm0")
                 elif op == ir::op_v128_load():
                     let ar_v = val_reg(&fa, v0, a)
                     var base_r = "%rax"
@@ -2039,31 +2115,45 @@ pub fn emit_x86_64(tgt: driver::TargetID, src: *const u8, m: &ir::IrModule) -> v
                         emit_s(&mut out, "(")
                         emit_s(&mut out, base_r)
                         emit_s(&mut out, "), %xmm0\n")
-                        emit_store_xmm(&mut out, &fa, v0, spill_base, res, "%xmm0")
+                        emit_store_v128(&mut out, &fa, v0, spill_base, res, "%xmm0")
                 elif op == ir::op_v128_paddq():
                     let xr = val_reg(&fa, v0, res)
                     var dst_x = "%xmm0"
                     if xr >= 100:
                         dst_x = regalloc::xmm_alloc_name(xr)
                     let ar_x = val_reg(&fa, v0, a)
-                    if not (xr >= 100 and ar_x == xr):
-                        emit_load_xmm(&mut out, &fa, v0, spill_base, a, dst_x)
                     let br = val_reg(&fa, v0, b)
-                    if br >= 100:
-                        emit_s(&mut out, "    paddq ")
-                        emit_s(&mut out, regalloc::xmm_alloc_name(br))
-                        emit_s(&mut out, ", ")
-                        emit_s(&mut out, dst_x)
-                        emit_s(&mut out, "\n")
+                    if xr >= 100 and br == xr and ar_x != xr:
+                        // Commutative: dst already holds b, so add a into dst directly
+                        if ar_x >= 100:
+                            emit_s(&mut out, "    paddq ")
+                            emit_s(&mut out, regalloc::xmm_alloc_name(ar_x))
+                            emit_s(&mut out, ", ")
+                            emit_s(&mut out, dst_x)
+                            emit_s(&mut out, "\n")
+                        else:
+                            emit_load_v128(&mut out, &fa, v0, spill_base, a, "%xmm1")
+                            emit_s(&mut out, "    paddq %xmm1, ")
+                            emit_s(&mut out, dst_x)
+                            emit_s(&mut out, "\n")
                     else:
-                        emit_load_xmm(&mut out, &fa, v0, spill_base, b, "%xmm1")
-                        emit_s(&mut out, "    paddq %xmm1, ")
-                        emit_s(&mut out, dst_x)
-                        emit_s(&mut out, "\n")
+                        if not (xr >= 100 and ar_x == xr):
+                            emit_load_v128(&mut out, &fa, v0, spill_base, a, dst_x)
+                        if br >= 100:
+                            emit_s(&mut out, "    paddq ")
+                            emit_s(&mut out, regalloc::xmm_alloc_name(br))
+                            emit_s(&mut out, ", ")
+                            emit_s(&mut out, dst_x)
+                            emit_s(&mut out, "\n")
+                        else:
+                            emit_load_v128(&mut out, &fa, v0, spill_base, b, "%xmm1")
+                            emit_s(&mut out, "    paddq %xmm1, ")
+                            emit_s(&mut out, dst_x)
+                            emit_s(&mut out, "\n")
                     if xr < 100:
-                        emit_store_xmm(&mut out, &fa, v0, spill_base, res, "%xmm0")
+                        emit_store_v128(&mut out, &fa, v0, spill_base, res, "%xmm0")
                 elif op == ir::op_v128_hadd_i64x2():
-                    emit_load_xmm(&mut out, &fa, v0, spill_base, a, "%xmm0")
+                    emit_load_v128(&mut out, &fa, v0, spill_base, a, "%xmm0")
                     emit_s(&mut out, "    movq %xmm0, %rax\n")
                     emit_s(&mut out, "    pshufd $0xee, %xmm0, %xmm0\n")
                     emit_s(&mut out, "    movq %xmm0, %rcx\n")
@@ -2111,10 +2201,12 @@ pub fn emit_x86_64(tgt: driver::TargetID, src: *const u8, m: &ir::IrModule) -> v
                         emit_s(&mut out, regalloc::gpr_name(ra_v))
                         emit_s(&mut out, ", ")
                         emit_s(&mut out, regalloc::gpr_name(rd_v))
+                        emit_s(&mut out, "\n    movq $64, %rcx\n    cmoveq %rcx, ")
+                        emit_s(&mut out, regalloc::gpr_name(rd_v))
                         emit_s(&mut out, "\n")
                     else:
                         emit_load_gpr(&mut out, &fa, v0, spill_base, a, "%rax")
-                        emit_s(&mut out, "    bsfq %rax, %rax\n")
+                        emit_s(&mut out, "    bsfq %rax, %rax\n    movq $64, %rcx\n    cmoveq %rcx, %rax\n")
                         emit_store_gpr(&mut out, &fa, v0, spill_base, res, "%rax")
                 elif op == ir::op_fadd():
                     emit_fp_binop_fconst(&mut out, &fa, v0, spill_base, "addsd", a, b, res, &fconst_idx)
@@ -2131,13 +2223,13 @@ pub fn emit_x86_64(tgt: driver::TargetID, src: *const u8, m: &ir::IrModule) -> v
                 elif is_fcmp_op(op):
                     emit_fcmp_operands(&mut out, &fa, v0, spill_base, a, b, &fconst_idx)
                     if op == ir::op_fcmp_eq():
-                        emit_s(&mut out, "    sete %al\n")
+                        emit_s(&mut out, "    sete %al\n    setnp %cl\n    andb %cl, %al\n")
                     elif op == ir::op_fcmp_ne():
-                        emit_s(&mut out, "    setne %al\n")
+                        emit_s(&mut out, "    setne %al\n    setp %cl\n    orb %cl, %al\n")
                     elif op == ir::op_fcmp_lt():
-                        emit_s(&mut out, "    setb %al\n")
+                        emit_s(&mut out, "    setb %al\n    setnp %cl\n    andb %cl, %al\n")
                     elif op == ir::op_fcmp_le():
-                        emit_s(&mut out, "    setbe %al\n")
+                        emit_s(&mut out, "    setbe %al\n    setnp %cl\n    andb %cl, %al\n")
                     elif op == ir::op_fcmp_gt():
                         emit_s(&mut out, "    seta %al\n")
                     else:
@@ -2444,8 +2536,17 @@ pub fn emit_x86_64(tgt: driver::TargetID, src: *const u8, m: &ir::IrModule) -> v
                                 pk = pk + 1
                             let is_ovf = (is_f and prev_same >= 8) or ((not is_f) and prev_same >= 6)
                             if is_ovf:
-                                emit_load_gpr(&mut out, &fa, v0, spill_base, sv, "%rax")
-                                emit_s(&mut out, "    pushq %rax\n")
+                                var ovf_is_f32 = ir::val_ty(m, sv) == ir::ty_f32()
+                                if op == ir::op_call():
+                                    let c_ps_ovf = ir::fn_param_start(m, a)
+                                    if ir::fparam_ty(m, c_ps_ovf + si) == ir::ty_f32():
+                                        ovf_is_f32 = true
+                                if ovf_is_f32:
+                                    emit_load_xmm(&mut out, &fa, v0, spill_base, sv, "%xmm0")
+                                    emit_s(&mut out, "    cvtsd2ss %xmm0, %xmm0\n    movd %xmm0, %eax\n    pushq %rax\n")
+                                else:
+                                    emit_load_gpr(&mut out, &fa, v0, spill_base, sv, "%rax")
+                                    emit_s(&mut out, "    pushq %rax\n")
                             si = si - 1
                     var gi: i64 = 0
                     var xi: i64 = 0

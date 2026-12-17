@@ -103,6 +103,7 @@ pub struct TypeContext:
     pub var ty_str: i64
     pub var ty_string: i64
     pub var ty_str_view: i64
+    pub var string_struct_sym_id: i64
 
 fn hash_mix(h: i64, v: i64) -> i64:
     let a = h % 1000000007
@@ -176,6 +177,7 @@ pub fn context_new() -> TypeContext:
         ty_str: 0,
         ty_string: 0,
         ty_str_view: 0,
+        string_struct_sym_id: 0,
     }
     let _inv = intern_prim(&mut ctx, kind_invalid())
     ctx.ty_never = intern_prim(&mut ctx, kind_never())
@@ -293,10 +295,36 @@ pub fn type_param(ctx: &mut TypeContext, sym_id: i64) -> i64:
     key = hash_mix(key, sym_id)
     return intern_entry(&mut (*ctx), key, kind_type_param(), 0, 0, 0, sym_id, 0, 0, 0)
 
+fn find_interned_fn_exact(ctx: &TypeContext, params: &vec::I64Buf, ret_ty: i64) -> i64:
+    let n = params.len as i64
+    var i: i64 = 0
+    while i < ctx.count:
+        let base = (i * 8) as u64
+        if vec::i64buf_get(&(ctx.entries), base) == kind_fn() and vec::i64buf_get(&(ctx.entries), base + 6) == n and vec::i64buf_get(&(ctx.entries), base + 7) == ret_ty:
+            let est = vec::i64buf_get(&(ctx.entries), base + 5) as u64
+            var matched = true
+            var j: u64 = 0
+            while j < params.len:
+                if vec::i64buf_get(&(ctx.extra), est + j) != vec::i64buf_get(params, j):
+                    matched = false
+                    break
+                j = j + 1
+            if matched:
+                return i
+        i = i + 1
+    return -1
+
+pub fn set_string_struct_sym(ctx: &mut TypeContext, sym_id: i64):
+    if sym_id > 0:
+        ctx.string_struct_sym_id = sym_id
+
 pub fn type_fn_from_buf(ctx: &mut TypeContext, params: &vec::I64Buf, ret_ty: i64) -> i64:
     var r = ret_ty
     if r == ty_invalid():
         r = ctx.ty_unit
+    let existing = find_interned_fn_exact(&(*ctx), params, r)
+    if existing >= 0:
+        return existing
     var key = hash_mix(2166136261, kind_fn())
     let n = params.len
     var i: u64 = 0
@@ -304,9 +332,6 @@ pub fn type_fn_from_buf(ctx: &mut TypeContext, params: &vec::I64Buf, ret_ty: i64
         key = hash_mix(key, vec::i64buf_get(params, i))
         i = i + 1
     key = hash_mix(key, r)
-    let existing = find_interned(&(*ctx), key)
-    if existing >= 0:
-        return existing
     let st = ctx.extra.len as i64
     var j: u64 = 0
     while j < n:
@@ -389,7 +414,7 @@ fn type_is_copy_depth(ctx: &TypeContext, id: i64, depth: i64) -> bool:
     if k == kind_enum():
         if type_extra_count(ctx, id) > 0:
             return false
-        return true
+        return is_derived_copy(ctx, type_sym_id(ctx, id))
     if k == kind_struct():
         if type_extra_count(ctx, id) > 0:
             return false
@@ -428,8 +453,12 @@ pub fn can_assign(ctx: &TypeContext, src_ty: i64, dst_ty: i64) -> bool:
     if fk == kind_never():
         return true
     let tk = type_kind(ctx, dst_ty)
-    if (fk == kind_struct() and tk == kind_string()) or (fk == kind_string() and tk == kind_struct()):
-        return true
+    if fk == kind_struct() and tk == kind_string():
+        if ctx.string_struct_sym_id > 0 and type_sym_id(ctx, src_ty) == ctx.string_struct_sym_id:
+            return true
+    if fk == kind_string() and tk == kind_struct():
+        if ctx.string_struct_sym_id > 0 and type_sym_id(ctx, dst_ty) == ctx.string_struct_sym_id:
+            return true
     if fk == kind_ref() and tk == kind_ref():
         let fmut = type_is_mut(ctx, src_ty)
         let tmut = type_is_mut(ctx, dst_ty)
@@ -556,7 +585,7 @@ fn dec_le_str(src: *const u8, off: u64, length: u64, limit: &str) -> bool:
             i = i + 1
             continue
         if b < 48 or b > 57:
-            return true
+            break
         if !started and b == 48:
             i = i + 1
             continue
@@ -581,6 +610,8 @@ fn dec_le_str(src: *const u8, off: u64, length: u64, limit: &str) -> bool:
         if b == 95:
             j = j + 1
             continue
+        if b < 48 or b > 57:
+            break
         if !started and b == 48:
             j = j + 1
             continue
@@ -596,6 +627,101 @@ fn dec_le_str(src: *const u8, off: u64, length: u64, limit: &str) -> bool:
         j = j + 1
     return true
 
+fn fits_radix_literal(ctx: &TypeContext, src: *const u8, off: u64, length: u64, is_neg: bool, target: i64, base: u64) -> bool:
+    let k = type_kind(ctx, target)
+    var val: u64 = 0
+    var overflow_u64 = false
+    var bits_used: u64 = 0
+    var started = false
+    var first_nonzero: u64 = 0
+    var rem_digits: u64 = 0
+    var i: u64 = 2
+    while i < length:
+        var b: u8 = 0
+        unsafe:
+            b = won_rt::won_rt_byte_at(src, off + i)
+        if b == 95:
+            i = i + 1
+            continue
+        var d: u64 = 99
+        if b >= 48 and b <= 57:
+            d = (b - 48) as u64
+        elif base == 16 and b >= 97 and b <= 102:
+            d = (b - 87) as u64
+        elif base == 16 and b >= 65 and b <= 70:
+            d = (b - 55) as u64
+        if d >= base:
+            break
+        if !started:
+            if d == 0:
+                i = i + 1
+                continue
+            started = true
+            first_nonzero = d
+        else:
+            rem_digits = rem_digits + 1
+        if !overflow_u64:
+            let max_u64: u64 = (0 as u64) - 1
+            if val > (max_u64 - d) / base:
+                overflow_u64 = true
+            else:
+                val = val * base + d
+        i = i + 1
+    if !started:
+        return true
+    if overflow_u64:
+        var bpd: u64 = 1
+        if base == 8:
+            bpd = 3
+        elif base == 16:
+            bpd = 4
+        var top_bits: u64 = 0
+        var tmp = first_nonzero
+        while tmp > 0:
+            top_bits = top_bits + 1
+            tmp = tmp / 2
+        bits_used = top_bits + rem_digits * bpd
+        if k == kind_u128():
+            if is_neg:
+                return false
+            return bits_used <= 128
+        if k == kind_i128():
+            if is_neg:
+                return bits_used <= 127
+            return bits_used <= 127
+        return false
+    if is_neg:
+        if type_is_unsigned(ctx, target):
+            return val == 0
+        if k == kind_i8():
+            return val <= 128
+        if k == kind_i16():
+            return val <= 32768
+        if k == kind_i32():
+            return val <= 2147483648
+        if k == kind_i64() or k == kind_isize():
+            return val <= (9223372036854775807 as u64) + 1
+        if k == kind_i128():
+            return true
+        return false
+    if k == kind_i8():
+        return val <= 127
+    if k == kind_i16():
+        return val <= 32767
+    if k == kind_i32():
+        return val <= 2147483647
+    if k == kind_i64() or k == kind_isize():
+        return val <= 9223372036854775807
+    if k == kind_u8():
+        return val <= 255
+    if k == kind_u16():
+        return val <= 65535
+    if k == kind_u32():
+        return val <= 4294967295
+    if k == kind_u64() or k == kind_usize() or k == kind_i128() or k == kind_u128():
+        return true
+    return false
+
 pub fn fits_decimal_literal(ctx: &TypeContext, src: *const u8, off: u64, length: u64, is_neg: bool, target: i64) -> bool:
     let k = type_kind(ctx, target)
     if length >= 2:
@@ -604,8 +730,12 @@ pub fn fits_decimal_literal(ctx: &TypeContext, src: *const u8, off: u64, length:
         unsafe:
             b0 = won_rt::won_rt_byte_at(src, off)
             b1 = won_rt::won_rt_byte_at(src, off + 1)
-        if b0 == 48 and (b1 == 120 or b1 == 88 or b1 == 98 or b1 == 66 or b1 == 111 or b1 == 79):
-            return true
+        if b0 == 48 and (b1 == 120 or b1 == 88):
+            return fits_radix_literal(ctx, src, off, length, is_neg, target, 16)
+        if b0 == 48 and (b1 == 98 or b1 == 66):
+            return fits_radix_literal(ctx, src, off, length, is_neg, target, 2)
+        if b0 == 48 and (b1 == 111 or b1 == 79):
+            return fits_radix_literal(ctx, src, off, length, is_neg, target, 8)
     if is_neg:
         if type_is_unsigned(ctx, target):
             return dec_le_str(src, off, length, "0")

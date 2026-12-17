@@ -850,7 +850,9 @@ fn lower_expr(src: *const u8, ar: &ast::AstArena, eid: i64, tctx: &mut types::Ty
             var op = op_move()
             if ety == types::ty_invalid() or types::type_is_copy(&(*tctx), ety):
                 op = op_copy()
-            emit_stmt(&mut (*pc), fb.cur_bb, op, pid, ety, fb_cur_scope(&(*fb)), eoff, 0, 0, invalid_place(), 0, 0)
+            let tmp = fb_alloc_temp(&mut (*fb))
+            emit_stmt(&mut (*pc), fb.cur_bb, op, pid, ety, fb_cur_scope(&(*fb)), eoff, 0, 0, invalid_place(), tmp, 0)
+            return tmp
         elif nk == ast::nk_field_access():
             let _bt = lower_expr(src, ar, ast::node_a(ar, eid), &mut (*tctx), symtab, &mut (*fb), &mut (*pc))
         return invalid_value()
@@ -1074,10 +1076,16 @@ fn infer_init_type(src: *const u8, ar: &ast::AstArena, eid: i64, tctx: &mut type
             let csid = symbols::scope_lookup(symtab, symbols::hash_span(src, ast::node_off(ar, callee), ast::node_len(ar, callee)))
             if csid > 0:
                 return symbols::sym_ret_type(symtab, csid)
-    if nk == ast::nk_ns_call():
-        let nsid = symbols::scope_lookup(symtab, symbols::hash_span(src, ast::node_off(ar, eid), ast::node_len(ar, eid)))
-        if nsid > 0:
-            return symbols::sym_ret_type(symtab, nsid)
+    if nk == ast::nk_ns_call() or nk == ast::nk_path():
+        let ns_node = ast::node_a(ar, eid)
+        if ns_node >= 0 and ast::node_kind(ar, ns_node) == ast::nk_ident():
+            let esid = symbols::scope_lookup(symtab, symbols::hash_span(src, ast::node_off(ar, ns_node), ast::node_len(ar, ns_node)))
+            if esid > 0 and symbols::sym_kind(symtab, esid) == symbols::sym_enum():
+                return symbols::sym_type(symtab, esid)
+        if nk == ast::nk_ns_call():
+            let nsid = symbols::scope_lookup(symtab, symbols::hash_span(src, ast::node_off(ar, eid), ast::node_len(ar, eid)))
+            if nsid > 0:
+                return symbols::sym_ret_type(symtab, nsid)
     return types::ty_invalid()
 
 fn lower_stmt(src: *const u8, ar: &ast::AstArena, sid: i64, tctx: &mut types::TypeContext, symtab: &symbols::SymbolTable, fb: &mut FnBuilder, pc: &mut ProgramCFG):

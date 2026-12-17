@@ -55,13 +55,19 @@ pub fn shape0(h: &DlTensorHandle) -> i64:
 pub fn dtype_code(h: &DlTensorHandle) -> i32:
     var c: i32 = -1
     unsafe:
-        c = won_dlpack_rt::won_dlpack_dtype_code(h.ptr)
+        if h.is_v1:
+            c = won_dlpack_rt::won_dlpack_v1_dtype_code(h.ptr)
+        else:
+            c = won_dlpack_rt::won_dlpack_dtype_code(h.ptr)
     return c
 
 pub fn dtype_bits(h: &DlTensorHandle) -> i32:
     var b: i32 = 0
     unsafe:
-        b = won_dlpack_rt::won_dlpack_dtype_bits(h.ptr)
+        if h.is_v1:
+            b = won_dlpack_rt::won_dlpack_v1_dtype_bits(h.ptr)
+        else:
+            b = won_dlpack_rt::won_dlpack_dtype_bits(h.ptr)
     return b
 
 pub fn data_ptr(h: &DlTensorHandle) -> *mut unit:
@@ -74,10 +80,15 @@ pub fn data_ptr(h: &DlTensorHandle) -> *mut unit:
     return d
 
 pub fn release(h: &mut DlTensorHandle):
-    unsafe:
-        if h.is_v1:
-            won_dlpack_rt::won_dlpack_v1_release(h.ptr)
-        else:
-            won_dlpack_rt::won_dlpack_release(h.ptr)
-    h.ptr = 0 as *mut unit
+    if (h.ptr as i64) != 0:
+        unsafe:
+            if h.is_v1:
+                won_dlpack_rt::won_dlpack_v1_release(h.ptr)
+            else:
+                won_dlpack_rt::won_dlpack_release(h.ptr)
+        h.ptr = 0 as *mut unit
     return
+
+impl Drop for DlTensorHandle:
+    fn drop(self: &mut DlTensorHandle):
+        release(self)

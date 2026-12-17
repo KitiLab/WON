@@ -238,9 +238,9 @@ fn kats_jump_thread(m: &mut ir::IrModule, fid: i64) -> bool:
                         changed = true
         bi = bi + 1
 
-    // 2. Thread term_br P -> B where B is an empty 0-param jmp trampoline
-    bi = bcnt
-    while bi < bcnt:
+    // 2. Thread term_br P -> B where B is an empty 0-param jmp trampoline (disabled; kept clean)
+    bi = 0
+    while false and bi < bcnt:
         let p_bid = bst + bi
         if ir::blk_term_kind(&(*m), p_bid) == ir::term_br():
             let bxi = ir::blk_term_d(&(*m), p_bid)
@@ -347,7 +347,7 @@ fn kats_gvn_bce(m: &mut ir::IrModule, fid: i64, d: &kats_dom::KatsDomInfo) -> bo
                     b = rb
                     ir::set_inst_b(&mut (*m), iid, b)
 
-            if op == ir::op_call() or op == ir::op_call_extern() or op == ir::op_mem_store() or op == ir::op_memcpy():
+            if op == ir::op_call() or op == ir::op_call_extern() or op == ir::op_mem_store() or op == ir::op_slot_store() or op == ir::op_memcpy():
                 mem_ptr.len = 0
                 mem_ty.len = 0
                 mem_res.len = 0
@@ -505,7 +505,9 @@ fn kats_licm_and_dead_loop(m: &mut ir::IrModule, fid: i64, d: &kats_dom::KatsDom
                         let icnt = ir::blk_inst_count(&(*m), lb)
                         var ii: i64 = 0
                         while ii < icnt:
-                            if op_has_side_effect(ir::inst_op(&(*m), ist + ii)):
+                            let lop = ir::inst_op(&(*m), ist + ii)
+                            let may_trap = lop == ir::op_sdiv() or lop == ir::op_srem() or lop == ir::op_udiv() or lop == ir::op_urem() or lop == ir::op_mem_load() or lop == ir::op_v128_load()
+                            if op_has_side_effect(lop) or may_trap:
                                 has_side_fx = true
                                 break
                             ii = ii + 1
@@ -598,9 +600,67 @@ fn kats_licm_and_dead_loop(m: &mut ir::IrModule, fid: i64, d: &kats_dom::KatsDom
                                         let drel = ir::val_def_bb(&(*m), cv) - bst
                                         if drel >= 0 and drel < bcnt and vec::i64buf_get_unchecked(&(d.loop_header), drel as u64) == hdr_bid:
                                             used_outside = true
+                                    let obxi = ir::blk_term_d(&(*m), obid)
+                                    let ot_st = ir::br_then_arg_start(&(*m), obxi)
+                                    let ot_cn = ir::br_then_arg_count(&(*m), obxi)
+                                    var oti: i64 = 0
+                                    while oti < ot_cn and not used_outside:
+                                        let tev = ir::edge_arg_val(&(*m), ot_st + oti)
+                                        if tev >= vst and tev < vst + vcnt:
+                                            let drel = ir::val_def_bb(&(*m), tev) - bst
+                                            if drel >= 0 and drel < bcnt and vec::i64buf_get_unchecked(&(d.loop_header), drel as u64) == hdr_bid:
+                                                used_outside = true
+                                        oti = oti + 1
+                                    let oe_st = ir::br_else_arg_start(&(*m), obxi)
+                                    let oe_cn = ir::br_else_arg_count(&(*m), obxi)
+                                    var oei: i64 = 0
+                                    while oei < oe_cn and not used_outside:
+                                        let eev = ir::edge_arg_val(&(*m), oe_st + oei)
+                                        if eev >= vst and eev < vst + vcnt:
+                                            let drel = ir::val_def_bb(&(*m), eev) - bst
+                                            if drel >= 0 and drel < bcnt and vec::i64buf_get_unchecked(&(d.loop_header), drel as u64) == hdr_bid:
+                                                used_outside = true
+                                        oei = oei + 1
                         ob = ob + 1
 
-                    if not used_outside:
+                    // AUD-03: Require a provably finite monotonic induction variable (e.g. while i < len: i += 1)
+                    var finite_iv = false
+                    if not used_outside and ir::blk_term_kind(&(*m), hdr_bid) == ir::term_br() and ir::blk_param_count(&(*m), hdr_bid) == 1:
+                        let iv_phi = ir::bparam_val(&(*m), ir::blk_param_start(&(*m), hdr_bid))
+                        let h_cmp = ir::blk_term_a(&(*m), hdr_bid)
+                        let h_tb = ir::blk_term_b(&(*m), hdr_bid)
+                        let h_eb = ir::blk_term_c(&(*m), hdr_bid)
+                        var h_body: i64 = -1
+                        if h_tb == exit_bb:
+                            h_body = h_eb
+                        elif h_eb == exit_bb:
+                            h_body = h_tb
+                        if h_body >= bst and ir::blk_term_kind(&(*m), h_body) == ir::term_jmp() and ir::blk_term_a(&(*m), h_body) == hdr_bid and ir::blk_term_c(&(*m), h_body) == 1:
+                            let iv_next = ir::edge_arg_val(&(*m), ir::blk_term_b(&(*m), h_body))
+                            let cmp_iid = find_def_inst_in_fn(&(*m), fid, h_cmp)
+                            let inc_iid = find_def_inst_in_fn(&(*m), fid, iv_next)
+                            if cmp_iid >= 0 and inc_iid >= 0:
+                                let cop = ir::inst_op(&(*m), cmp_iid)
+                                let ca = ir::inst_a(&(*m), cmp_iid)
+                                let cb = ir::inst_b(&(*m), cmp_iid)
+                                let c_is_lt = (cop == ir::op_icmp_slt() or cop == ir::op_icmp_ult()) and h_tb == h_body
+                                let c_is_ge = (cop == ir::op_icmp_sge() or cop == ir::op_icmp_uge()) and h_eb == h_body
+                                var bound_inv = false
+                                if ca == iv_phi and cb >= vst and cb < vst + vcnt:
+                                    let bdrel = ir::val_def_bb(&(*m), cb) - bst
+                                    if bdrel < 0 or bdrel >= bcnt or vec::i64buf_get_unchecked(&(d.loop_header), bdrel as u64) != hdr_bid:
+                                        bound_inv = true
+                                var step_pos1 = false
+                                if ir::inst_op(&(*m), inc_iid) == ir::op_add():
+                                    var c1v: i64 = 0
+                                    if ir::inst_a(&(*m), inc_iid) == iv_phi and val_is_const_int(&(*m), fid, ir::inst_b(&(*m), inc_iid), &mut c1v) and c1v == 1:
+                                        step_pos1 = true
+                                    elif ir::inst_b(&(*m), inc_iid) == iv_phi and val_is_const_int(&(*m), fid, ir::inst_a(&(*m), inc_iid), &mut c1v) and c1v == 1:
+                                        step_pos1 = true
+                                if (c_is_lt or c_is_ge) and bound_inv and step_pos1:
+                                    finite_iv = true
+
+                    if not used_outside and finite_iv:
                         ir::rewrite_term_jmp(&mut (*m), pre_bid, exit_bb, 0, 0)
                         changed = true
         bi = bi + 1
@@ -619,7 +679,7 @@ fn kats_rec_specialize(m: &mut ir::IrModule, fid: i64) -> bool:
     let bst = ir::fn_blk_start(&(*m), fid)
     var entry = bst
     let epc = ir::blk_param_count(&(*m), entry)
-    if epc < 1 or epc > 2:
+    if epc != 1:
         return false
     let p0 = ir::bparam_val(&(*m), ir::blk_param_start(&(*m), entry))
     if ir::blk_term_kind(&(*m), entry) != ir::term_br():
@@ -673,6 +733,39 @@ fn kats_rec_specialize(m: &mut ir::IrModule, fid: i64) -> bool:
                 break
             bi2 = bi2 + 1
     if not valid_base:
+        return false
+    // AUD-02: Reject any side effects in entry or base_bb (otherwise inlining base case drops side effects)
+    var fx_i: i64 = 0
+    while fx_i < e_icnt:
+        if op_has_side_effect(ir::inst_op(&(*m), e_ist + fx_i)):
+            return false
+        fx_i = fx_i + 1
+    let bb_ist = ir::blk_inst_start(&(*m), base_bb)
+    let bb_icnt = ir::blk_inst_count(&(*m), base_bb)
+    fx_i = 0
+    while fx_i < bb_icnt:
+        if op_has_side_effect(ir::inst_op(&(*m), bb_ist + fx_i)):
+            return false
+        fx_i = fx_i + 1
+    // Also reject any non-self side effects or extra branches in other blocks before specializing
+    var chk_b: i64 = 0
+    var non_entry_brs: i64 = 0
+    while chk_b < bcnt:
+        let cbid = bst + chk_b
+        if cbid != entry and cbid != base_bb:
+            if ir::blk_term_kind(&(*m), cbid) == ir::term_br():
+                non_entry_brs = non_entry_brs + 1
+            let cist = ir::blk_inst_start(&(*m), cbid)
+            let cicnt = ir::blk_inst_count(&(*m), cbid)
+            var cii: i64 = 0
+            while cii < cicnt:
+                let cop_r = ir::inst_op(&(*m), cist + cii)
+                if op_has_side_effect(cop_r):
+                    if not (cop_r == ir::op_call() and ir::inst_a(&(*m), cist + cii) == fid):
+                        return false
+                cii = cii + 1
+        chk_b = chk_b + 1
+    if non_entry_brs > 0:
         return false
 
     // Find first self-call in the function (only specialize once per call site)
@@ -2124,6 +2217,7 @@ fn kats_simd_vectorize_sum(m: &mut ir::IrModule, fid: i64, d: &kats_dom::KatsDom
                             var idx_slot: i64 = -1
                             var len_v: i64 = -1
                             var cmp_ok = false
+                            let is_signed_cmp = (cop == ir::op_icmp_sge() or cop == ir::op_icmp_slt())
                             // Match: if idx >= len -> exit else body  OR  if idx < len -> body else exit
                             if (cop == ir::op_icmp_uge() or cop == ir::op_icmp_sge()) and eb == body_bid and tb != body_bid:
                                 if ca == p0:
@@ -2259,20 +2353,27 @@ fn kats_simd_vectorize_sum(m: &mut ir::IrModule, fid: i64, d: &kats_dom::KatsDom
                                                                     //   limit = sub(len_v, c4)
                                                                     //   z0 = v128_zero(), z1 = v128_zero()
                                                                     //   br(ok, vec_hdr(z0, z1, idx_init), r_hdr(sum_init, idx_init))
+                                                                    var g_cmp_op = ir::op_icmp_uge()
+                                                                    var h_cmp_op = ir::op_icmp_ult()
+                                                                    if is_signed_cmp:
+                                                                        g_cmp_op = ir::op_icmp_sge()
+                                                                        h_cmp_op = ir::op_icmp_slt()
                                                                     let c4_v = ir::add_val(&mut (*m), fid, idx_ty, vec_guard)
                                                                     let _g1 = ir::append_existing_inst_to_block(&mut (*m), vec_guard, ir::op_const_int(), c4_v, idx_ty, 4, 0, 0, 0)
+                                                                    let c3_g = ir::add_val(&mut (*m), fid, idx_ty, vec_guard)
+                                                                    let _g1b = ir::append_existing_inst_to_block(&mut (*m), vec_guard, ir::op_const_int(), c3_g, idx_ty, 3, 0, 0, 0)
                                                                     let ok_len = ir::add_val(&mut (*m), fid, ir::ty_i1(), vec_guard)
-                                                                    let _g2 = ir::append_existing_inst_to_block(&mut (*m), vec_guard, ir::op_icmp_uge(), ok_len, ir::ty_i1(), r_len_v, c4_v, 0, 0)
+                                                                    let _g2 = ir::append_existing_inst_to_block(&mut (*m), vec_guard, g_cmp_op, ok_len, ir::ty_i1(), r_len_v, c4_v, 0, 0)
                                                                     let lim_v = ir::add_val(&mut (*m), fid, idx_ty, vec_guard)
-                                                                    let _g3 = ir::append_existing_inst_to_block(&mut (*m), vec_guard, ir::op_sub(), lim_v, idx_ty, r_len_v, c4_v, 0, 0)
-                                                                    let z0_v = ir::add_val(&mut (*m), fid, ir::ty_f64(), vec_guard)
-                                                                    let _g4 = ir::append_existing_inst_to_block(&mut (*m), vec_guard, ir::op_v128_zero(), z0_v, ir::ty_f64(), 0, 0, 0, 0)
-                                                                    let z1_v = ir::add_val(&mut (*m), fid, ir::ty_f64(), vec_guard)
-                                                                    let _g5 = ir::append_existing_inst_to_block(&mut (*m), vec_guard, ir::op_v128_zero(), z1_v, ir::ty_f64(), 0, 0, 0, 0)
+                                                                    let _g3 = ir::append_existing_inst_to_block(&mut (*m), vec_guard, ir::op_sub(), lim_v, idx_ty, r_len_v, c3_g, 0, 0)
+                                                                    let z0_v = ir::add_val(&mut (*m), fid, ir::ty_v128(), vec_guard)
+                                                                    let _g4 = ir::append_existing_inst_to_block(&mut (*m), vec_guard, ir::op_v128_zero(), z0_v, ir::ty_v128(), 0, 0, 0, 0)
+                                                                    let z1_v = ir::add_val(&mut (*m), fid, ir::ty_v128(), vec_guard)
+                                                                    let _g5 = ir::append_existing_inst_to_block(&mut (*m), vec_guard, ir::op_v128_zero(), z1_v, ir::ty_v128(), 0, 0, 0, 0)
 
-                                                                    // vec_hdr params: (v0: f64, v1: f64, vi: idx_ty)
-                                                                    let vh_v0 = ir::add_block_param(&mut (*m), fid, vec_hdr, ir::ty_f64())
-                                                                    let vh_v1 = ir::add_block_param(&mut (*m), fid, vec_hdr, ir::ty_f64())
+                                                                    // vec_hdr params: (v0: v128, v1: v128, vi: idx_ty)
+                                                                    let vh_v0 = ir::add_block_param(&mut (*m), fid, vec_hdr, ir::ty_v128())
+                                                                    let vh_v1 = ir::add_block_param(&mut (*m), fid, vec_hdr, ir::ty_v128())
                                                                     let vh_vi = ir::add_block_param(&mut (*m), fid, vec_hdr, idx_ty)
 
                                                                     let g_ts = m.edge_arg_count
@@ -2290,36 +2391,27 @@ fn kats_simd_vectorize_sum(m: &mut ir::IrModule, fid: i64, d: &kats_dom::KatsDom
                                                                     ir::set_term_br(&mut (*m), vec_guard, ok_len, vec_hdr, g_ts, 3, r_hdr, g_es, 2)
 
                                                                     // Build vec_hdr:
-                                                                    //   ok_v = icmp_ule(vh_vi, lim_v)
+                                                                    //   ok_v = icmp_ult/slt(vh_vi, len_v - 3) (wraparound-safe!)
                                                                     //   br(ok_v, vec_body(), vec_join())
                                                                     let ok_v = ir::add_val(&mut (*m), fid, ir::ty_i1(), vec_hdr)
-                                                                    let _h1 = ir::append_existing_inst_to_block(&mut (*m), vec_hdr, ir::op_icmp_ule(), ok_v, ir::ty_i1(), vh_vi, lim_v, 0, 0)
+                                                                    let _h1 = ir::append_existing_inst_to_block(&mut (*m), vec_hdr, h_cmp_op, ok_v, ir::ty_i1(), vh_vi, lim_v, 0, 0)
                                                                     ir::set_term_br(&mut (*m), vec_hdr, ok_v, vec_body, 0, 0, vec_join, 0, 0)
 
                                                                     // Build vec_body:
-                                                                    //   c3 = const 3 (idx_ty)
-                                                                    //   off = shl(vh_vi, c3)
-                                                                    //   p0 = ptr_add(base_v, off)
-                                                                    //   ld0 = v128_load(p0, 0)
-                                                                    //   v0_n = v128_paddq(vh_v0, ld0)
-                                                                    //   ld1 = v128_load(p0, 16)
-                                                                    //   v1_n = v128_paddq(vh_v1, ld1)
-                                                                    //   vi_n = add(vh_vi, c4_v)
-                                                                    //   jmp vec_hdr(v0_n, v1_n, vi_n)
                                                                     let c3_v = ir::add_val(&mut (*m), fid, idx_ty, vec_body)
                                                                     let _b0 = ir::append_existing_inst_to_block(&mut (*m), vec_body, ir::op_const_int(), c3_v, idx_ty, 3, 0, 0, 0)
                                                                     let voff = ir::add_val(&mut (*m), fid, idx_ty, vec_body)
                                                                     let _b1 = ir::append_existing_inst_to_block(&mut (*m), vec_body, ir::op_shl(), voff, idx_ty, vh_vi, c3_v, 0, 0)
                                                                     let vp0 = ir::add_val(&mut (*m), fid, ir::ty_ptr(), vec_body)
                                                                     let _b2 = ir::append_existing_inst_to_block(&mut (*m), vec_body, ir::op_ptr_add(), vp0, ir::ty_ptr(), r_base_v, voff, 0, 0)
-                                                                    let ld0 = ir::add_val(&mut (*m), fid, ir::ty_f64(), vec_body)
-                                                                    let _b3 = ir::append_existing_inst_to_block(&mut (*m), vec_body, ir::op_v128_load(), ld0, ir::ty_f64(), vp0, 0, 0, 0)
-                                                                    let v0_n = ir::add_val(&mut (*m), fid, ir::ty_f64(), vec_body)
-                                                                    let _b4 = ir::append_existing_inst_to_block(&mut (*m), vec_body, ir::op_v128_paddq(), v0_n, ir::ty_f64(), vh_v0, ld0, 0, 0)
-                                                                    let ld1 = ir::add_val(&mut (*m), fid, ir::ty_f64(), vec_body)
-                                                                    let _b5 = ir::append_existing_inst_to_block(&mut (*m), vec_body, ir::op_v128_load(), ld1, ir::ty_f64(), vp0, 16, 0, 0)
-                                                                    let v1_n = ir::add_val(&mut (*m), fid, ir::ty_f64(), vec_body)
-                                                                    let _b6 = ir::append_existing_inst_to_block(&mut (*m), vec_body, ir::op_v128_paddq(), v1_n, ir::ty_f64(), vh_v1, ld1, 0, 0)
+                                                                    let ld0 = ir::add_val(&mut (*m), fid, ir::ty_v128(), vec_body)
+                                                                    let _b3 = ir::append_existing_inst_to_block(&mut (*m), vec_body, ir::op_v128_load(), ld0, ir::ty_v128(), vp0, 0, 0, 0)
+                                                                    let v0_n = ir::add_val(&mut (*m), fid, ir::ty_v128(), vec_body)
+                                                                    let _b4 = ir::append_existing_inst_to_block(&mut (*m), vec_body, ir::op_v128_paddq(), v0_n, ir::ty_v128(), vh_v0, ld0, 0, 0)
+                                                                    let ld1 = ir::add_val(&mut (*m), fid, ir::ty_v128(), vec_body)
+                                                                    let _b5 = ir::append_existing_inst_to_block(&mut (*m), vec_body, ir::op_v128_load(), ld1, ir::ty_v128(), vp0, 16, 0, 0)
+                                                                    let v1_n = ir::add_val(&mut (*m), fid, ir::ty_v128(), vec_body)
+                                                                    let _b6 = ir::append_existing_inst_to_block(&mut (*m), vec_body, ir::op_v128_paddq(), v1_n, ir::ty_v128(), vh_v1, ld1, 0, 0)
                                                                     let vi_n = ir::add_val(&mut (*m), fid, idx_ty, vec_body)
                                                                     let _b7 = ir::append_existing_inst_to_block(&mut (*m), vec_body, ir::op_add(), vi_n, idx_ty, vh_vi, c4_v, 0, 0)
 
@@ -2330,12 +2422,8 @@ fn kats_simd_vectorize_sum(m: &mut ir::IrModule, fid: i64, d: &kats_dom::KatsDom
                                                                     ir::set_term_jmp(&mut (*m), vec_body, vec_hdr, vb_as, 3)
 
                                                                     // Build vec_join:
-                                                                    //   vtot = v128_paddq(vh_v0, vh_v1)
-                                                                    //   h = v128_hadd_i64x2(vtot)
-                                                                    //   sum_v = add(sum_init, h)
-                                                                    //   jmp r_hdr(sum_v, vh_vi)
-                                                                    let vtot = ir::add_val(&mut (*m), fid, ir::ty_f64(), vec_join)
-                                                                    let _j1 = ir::append_existing_inst_to_block(&mut (*m), vec_join, ir::op_v128_paddq(), vtot, ir::ty_f64(), vh_v0, vh_v1, 0, 0)
+                                                                    let vtot = ir::add_val(&mut (*m), fid, ir::ty_v128(), vec_join)
+                                                                    let _j1 = ir::append_existing_inst_to_block(&mut (*m), vec_join, ir::op_v128_paddq(), vtot, ir::ty_v128(), vh_v0, vh_v1, 0, 0)
                                                                     let h_v = ir::add_val(&mut (*m), fid, ir::ty_i64(), vec_join)
                                                                     let _j2 = ir::append_existing_inst_to_block(&mut (*m), vec_join, ir::op_v128_hadd_i64x2(), h_v, ir::ty_i64(), vtot, 0, 0, 0)
                                                                     let sum_v = ir::add_val(&mut (*m), fid, ir::ty_i64(), vec_join)

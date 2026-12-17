@@ -53,17 +53,23 @@ pub fn arena_remaining(a: &BumpArena) -> u64:
     return a.cap - a.offset
 
 pub fn arena_push_i64(a: &mut BumpArena, val: i64) -> i64:
+    var is_null: bool = false
+    unsafe:
+        is_null = won_rt::won_rt_ptr_is_null(a.base as *const unit)
+    if is_null or a.offset > a.cap or (a.cap - a.offset) < 8:
+        return -1
     let idx = (a.offset / 8) as i64
     let next = a.offset + 8
-    if next > a.cap:
-        return -1
     unsafe:
         won_rt::won_rt_store_i64(a.base, idx as u64, val)
     a.offset = next
     return idx
 
 pub fn arena_get_i64(a: &BumpArena, idx: i64) -> i64:
-    if idx < 0 or ((idx as u64) * 8 + 8) > a.offset:
+    var is_null: bool = false
+    unsafe:
+        is_null = won_rt::won_rt_ptr_is_null(a.base as *const unit)
+    if is_null or idx < 0 or a.offset < 8 or (idx as u64) >= (a.offset / 8):
         return 0
     var v: i64 = 0
     unsafe:
@@ -71,7 +77,10 @@ pub fn arena_get_i64(a: &BumpArena, idx: i64) -> i64:
     return v
 
 pub fn arena_set_i64(a: &mut BumpArena, idx: i64, val: i64) -> bool:
-    if idx < 0 or ((idx as u64) * 8 + 8) > a.offset:
+    var is_null: bool = false
+    unsafe:
+        is_null = won_rt::won_rt_ptr_is_null(a.base as *const unit)
+    if is_null or idx < 0 or a.offset < 8 or (idx as u64) >= (a.offset / 8):
         return false
     unsafe:
         won_rt::won_rt_store_i64(a.base, idx as u64, val)
@@ -102,7 +111,7 @@ pub fn pool_new(init_cap: u64) -> SlotPool:
     var d = vec::i64buf_new()
     var al = vec::bytebuf_new()
     var fl = vec::i64buf_new()
-    if init_cap > 0:
+    if init_cap > 0 and init_cap <= 2305843009213693951:
         let _r1 = vec::bytebuf_reserve(&mut (d.raw), init_cap * 8)
         let _r2 = vec::bytebuf_reserve(&mut al, init_cap)
     return SlotPool { data: d, alive: al, free_list: fl, live_count: 0 }
@@ -112,14 +121,22 @@ pub fn pool_alloc(p: &mut SlotPool, val: i64) -> i64:
         let top = p.free_list.len - 1
         let idx = vec::i64buf_get(&(p.free_list), top)
         p.free_list.len = top
-        vec::i64buf_set(&mut (p.data), idx as u64, val)
-        unsafe:
-            won_rt::won_rt_set_byte(p.alive.ptr, idx as u64, 1)
-        p.live_count = p.live_count + 1
-        return idx
+        if p.free_list.raw.len >= 8:
+            p.free_list.raw.len = p.free_list.raw.len - 8
+        if idx >= 0 and (idx as u64) < p.alive.len and (idx as u64) < p.data.len:
+            vec::i64buf_set(&mut (p.data), idx as u64, val)
+            unsafe:
+                won_rt::won_rt_set_byte(p.alive.ptr, idx as u64, 1)
+            p.live_count = p.live_count + 1
+            return idx
     let idx = p.data.len as i64
-    let _p1 = vec::i64buf_push(&mut (p.data), val)
-    let _p2 = vec::bytebuf_push(&mut (p.alive), 1)
+    if not vec::i64buf_push(&mut (p.data), val):
+        return -1
+    if not vec::bytebuf_push(&mut (p.alive), 1):
+        p.data.len = p.data.len - 1
+        if p.data.raw.len >= 8:
+            p.data.raw.len = p.data.raw.len - 8
+        return -1
     p.live_count = p.live_count + 1
     return idx
 

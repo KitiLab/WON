@@ -43,6 +43,7 @@
 #endif
 #ifdef __APPLE__
 #include <crt_externs.h>
+#include <mach-o/dyld.h>
 #endif
 
 extern char **environ;
@@ -125,11 +126,17 @@ WON_RT_API char *won_rt_cstr_dup(const uint8_t *s, uint64_t len) {
     if (len > (uint64_t)(SIZE_MAX - 1u)) {
         return NULL;
     }
+    if (len > 0 && s == NULL) {
+        return NULL;
+    }
+    if (len > 0 && memchr(s, '\0', (size_t)len) != NULL) {
+        return NULL;
+    }
     char *buf = (char *)malloc((size_t)len + 1u);
     if (!buf) {
         return NULL;
     }
-    if (len > 0 && s != NULL) {
+    if (len > 0) {
         memcpy(buf, s, (size_t)len);
     }
     buf[len] = '\0';
@@ -800,14 +807,26 @@ WON_RT_API int32_t won_rt_tcp_listen(int32_t port, int32_t *out_port) {
     return fd;
 }
 
+WON_RT_API void won_rt_disable_sigpipe(int fd) {
+#ifdef SO_NOSIGPIPE
+    int one = 1;
+    (void)setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof(one));
+#else
+    (void)fd;
+#endif
+}
+
 WON_RT_API int32_t won_rt_tcp_accept(int32_t listen_fd) {
     if (listen_fd < 0) return -1;
-    return accept(listen_fd, NULL, NULL);
+    int fd = accept(listen_fd, NULL, NULL);
+    if (fd >= 0) won_rt_disable_sigpipe(fd);
+    return fd;
 }
 
 WON_RT_API int32_t won_rt_tcp_connect(int32_t port) {
     int fd = socket(AF_INET, SOCK_STREAM, 0);
     if (fd < 0) return -1;
+    won_rt_disable_sigpipe(fd);
     struct sockaddr_in addr;
     memset(&addr, 0, sizeof(addr));
     addr.sin_family = AF_INET;
@@ -821,8 +840,13 @@ WON_RT_API int32_t won_rt_tcp_connect(int32_t port) {
 }
 
 WON_RT_API int64_t won_rt_tcp_send(int32_t fd, const uint8_t *buf, uint64_t len) {
-    if (fd < 0 || !buf) return -1;
-    return (int64_t)send(fd, buf, (size_t)len, 0);
+    if (fd < 0 || (!buf && len > 0)) return -1;
+#ifdef MSG_NOSIGNAL
+    int flags = MSG_NOSIGNAL;
+#else
+    int flags = 0;
+#endif
+    return (int64_t)send(fd, buf, (size_t)len, flags);
 }
 
 WON_RT_API int64_t won_rt_tcp_recv(int32_t fd, uint8_t *buf, uint64_t cap) {
@@ -996,7 +1020,10 @@ WON_RT_API uint64_t won_rt_hash_bytes(const uint8_t *p, uint64_t len) {
 WON_RT_API void *won_rt_raw_mutex_new(void) {
     pthread_mutex_t *m = (pthread_mutex_t *)calloc(1, sizeof(pthread_mutex_t));
     if (!m) return NULL;
-    pthread_mutex_init(m, NULL);
+    if (pthread_mutex_init(m, NULL) != 0) {
+        free(m);
+        return NULL;
+    }
     return (void *)m;
 }
 
@@ -1017,7 +1044,10 @@ WON_RT_API void won_rt_raw_mutex_free(void *raw) {
 WON_RT_API void *won_rt_raw_cond_new(void) {
     pthread_cond_t *c = (pthread_cond_t *)calloc(1, sizeof(pthread_cond_t));
     if (!c) return NULL;
-    pthread_cond_init(c, NULL);
+    if (pthread_cond_init(c, NULL) != 0) {
+        free(c);
+        return NULL;
+    }
     return (void *)c;
 }
 
@@ -1396,6 +1426,7 @@ WON_RT_API int32_t won_rt_tcp_connect_host(const uint8_t *host, uint64_t hlen, i
     for (struct addrinfo *p = res; p != NULL; p = p->ai_next) {
         fd = socket(p->ai_family, p->ai_socktype, p->ai_protocol);
         if (fd < 0) continue;
+        won_rt_disable_sigpipe(fd);
         if (timeout_ms > 0) won_rt_tcp_set_timeout(fd, timeout_ms, timeout_ms);
         if (connect(fd, p->ai_addr, p->ai_addrlen) == 0) break;
         close(fd);
@@ -2208,19 +2239,34 @@ typedef struct {
 
 WON_RT_API void *won_rt_fstr_new(void) {
     _won_native_fstr_t *b = (_won_native_fstr_t *)calloc(1, sizeof(_won_native_fstr_t));
+    if (!b) return NULL;
     b->cap = 64;
-    b->ptr = (uint8_t *)calloc(1, b->cap);
+    b->ptr = (uint8_t *)calloc(1, (size_t)b->cap);
+    if (!b->ptr) {
+        free(b);
+        return NULL;
+    }
     b->len = 0;
     return b;
 }
 
 WON_RT_API void won_rt_fstr_push_str(void *vp, const uint8_t *p, uint64_t n) {
     _won_native_fstr_t *b = (_won_native_fstr_t *)vp;
-    if (!b || !p || n == 0) return;
-    if (b->len + n + 1 > b->cap) {
-        uint64_t nc = b->cap * 2;
-        while (nc < b->len + n + 1) nc *= 2;
-        b->ptr = (uint8_t *)realloc(b->ptr, (size_t)nc);
+    if (!b || !b->ptr || !p || n == 0) return;
+    if (n > (uint64_t)(SIZE_MAX - 1u) || b->len > (uint64_t)(SIZE_MAX - 1u) - n) return;
+    uint64_t need = b->len + n + 1u;
+    if (need > b->cap) {
+        uint64_t nc = b->cap > 0 ? b->cap : 64u;
+        while (nc < need) {
+            if (nc > (uint64_t)SIZE_MAX / 2u) {
+                nc = need;
+                break;
+            }
+            nc *= 2u;
+        }
+        uint8_t *nb = (uint8_t *)realloc(b->ptr, (size_t)nc);
+        if (!nb) return;
+        b->ptr = nb;
         b->cap = nc;
     }
     memcpy(b->ptr + b->len, p, (size_t)n);
@@ -2259,6 +2305,180 @@ WON_RT_API const uint8_t *won_rt_fstr_ptr(void *vp) {
 WON_RT_API uint64_t won_rt_fstr_len(void *vp) {
     _won_native_fstr_t *b = (_won_native_fstr_t *)vp;
     return b ? b->len : 0;
+}
+
+
+/* === Wave 1 Security Helpers (AUD-19, AUD-20, AUD-43, AUD-59) === */
+WON_RT_API uint8_t *won_rt_exe_path(uint64_t *out_len) {
+    if (out_len) *out_len = 0;
+    char raw[4096];
+    raw[0] = '\0';
+#if defined(__APPLE__)
+    uint32_t sz = (uint32_t)sizeof(raw);
+    if (_NSGetExecutablePath(raw, &sz) != 0) return NULL;
+#elif defined(__linux__)
+    ssize_t n = readlink("/proc/self/exe", raw, sizeof(raw) - 1);
+    if (n <= 0 || (size_t)n >= sizeof(raw)) return NULL;
+    raw[n] = '\0';
+#else
+    return NULL;
+#endif
+#if defined(__APPLE__)
+    char resolved[PATH_MAX];
+    const char *best = realpath(raw, resolved);
+    if (!best) best = raw;
+#else
+    const char *best = raw;
+#endif
+    size_t len = strlen(best);
+    if (len == 0) return NULL;
+    uint8_t *buf = (uint8_t *)malloc(len + 1);
+    if (!buf) return NULL;
+    memcpy(buf, best, len + 1);
+    if (out_len) *out_len = (uint64_t)len;
+    return buf;
+}
+
+WON_RT_API bool won_rt_is_safe_owned_file(const uint8_t *path, uint64_t plen) {
+    if (!path || plen == 0 || plen >= PATH_MAX) return false;
+    char pbuf[PATH_MAX];
+    memcpy(pbuf, path, (size_t)plen);
+    pbuf[plen] = '\0';
+    struct stat st;
+    if (lstat(pbuf, &st) != 0) return false;
+    if (!S_ISREG(st.st_mode)) return false;
+    if (st.st_uid != geteuid()) return false;
+    if ((st.st_mode & 0022) != 0) return false;
+    return true;
+}
+
+WON_RT_API uint8_t *won_rt_cache_dir(uint64_t *out_len) {
+    if (out_len) *out_len = 0;
+    char dir[PATH_MAX];
+    const char *xdg = getenv("XDG_CACHE_HOME");
+    const char *home = getenv("HOME");
+    int wn = 0;
+    if (xdg && xdg[0] == '/') {
+        wn = snprintf(dir, sizeof(dir), "%s/won", xdg);
+        (void)mkdir(xdg, 0700);
+    } else if (home && home[0] == '/') {
+        char parent[PATH_MAX];
+        int pn = snprintf(parent, sizeof(parent), "%s/.cache", home);
+        if (pn > 0 && (size_t)pn < sizeof(parent)) {
+            (void)mkdir(parent, 0700);
+        }
+        wn = snprintf(dir, sizeof(dir), "%s/.cache/won", home);
+    } else {
+        wn = snprintf(dir, sizeof(dir), "/tmp/won-cache-%lu", (unsigned long)geteuid());
+    }
+    if (wn <= 0 || (size_t)wn >= sizeof(dir)) return NULL;
+    if (mkdir(dir, 0700) != 0 && errno != EEXIST) return NULL;
+    struct stat st;
+    if (lstat(dir, &st) != 0) return NULL;
+    if (!S_ISDIR(st.st_mode) || st.st_uid != geteuid()) return NULL;
+    if ((st.st_mode & 0022) != 0) {
+        if (chmod(dir, 0700) != 0) return NULL;
+        if (lstat(dir, &st) != 0 || !S_ISDIR(st.st_mode) || st.st_uid != geteuid() || (st.st_mode & 0022) != 0) {
+            return NULL;
+        }
+    }
+    size_t len = strlen(dir);
+    uint8_t *buf = (uint8_t *)malloc(len + 1);
+    if (!buf) return NULL;
+    memcpy(buf, dir, len + 1);
+    if (out_len) *out_len = (uint64_t)len;
+    return buf;
+}
+
+WON_RT_API uint8_t *won_rt_secure_file_read(const uint8_t *path, uint64_t plen, uint64_t *out_len) {
+    if (out_len) *out_len = 0;
+    if (!path || plen == 0 || plen >= PATH_MAX) return NULL;
+    char pbuf[PATH_MAX];
+    memcpy(pbuf, path, (size_t)plen);
+    pbuf[plen] = '\0';
+    int flags = O_RDONLY;
+#ifdef O_NOFOLLOW
+    flags |= O_NOFOLLOW;
+#endif
+    int fd = open(pbuf, flags);
+    if (fd < 0) return NULL;
+    struct stat st;
+    if (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode) || st.st_uid != geteuid() || (st.st_mode & 0022) != 0) {
+        close(fd);
+        return NULL;
+    }
+    if (st.st_size < 0 || st.st_size > 64 * 1024 * 1024) {
+        close(fd);
+        return NULL;
+    }
+    size_t sz = (size_t)st.st_size;
+    uint8_t *buf = (uint8_t *)malloc(sz + 1);
+    if (!buf) {
+        close(fd);
+        return NULL;
+    }
+    size_t got = 0;
+    while (got < sz) {
+        ssize_t r = read(fd, buf + got, sz - got);
+        if (r < 0) {
+            if (errno == EINTR) continue;
+            free(buf);
+            close(fd);
+            return NULL;
+        }
+        if (r == 0) break;
+        got += (size_t)r;
+    }
+    close(fd);
+    buf[got] = '\0';
+    if (out_len) *out_len = (uint64_t)got;
+    return buf;
+}
+
+WON_RT_API int32_t won_rt_secure_file_write(const uint8_t *path, uint64_t plen, const uint8_t *data, uint64_t dlen) {
+    if (!path || plen == 0 || plen + 64 >= PATH_MAX) return -1;
+    if (!data && dlen > 0) return -1;
+    char pbuf[PATH_MAX];
+    memcpy(pbuf, path, (size_t)plen);
+    pbuf[plen] = '\0';
+    char tmp[PATH_MAX];
+    int fd = -1;
+    for (int attempt = 0; attempt < 16; attempt++) {
+        uint64_t rnd = 0;
+        if (!won_rt_rand_os_u64(&rnd)) {
+            rnd = (uint64_t)won_rt_time_monotonic_ns() ^ ((uint64_t)attempt << 32) ^ ((uint64_t)getpid() << 16);
+        }
+        int wn = snprintf(tmp, sizeof(tmp), "%s.tmp.%lu.%016llx", pbuf, (unsigned long)getpid(), (unsigned long long)rnd);
+        if (wn <= 0 || (size_t)wn >= sizeof(tmp)) return -1;
+        int flags = O_WRONLY | O_CREAT | O_EXCL;
+#ifdef O_NOFOLLOW
+        flags |= O_NOFOLLOW;
+#endif
+        fd = open(tmp, flags, 0600);
+        if (fd >= 0) break;
+        if (errno != EEXIST) return -1;
+    }
+    if (fd < 0) return -1;
+    size_t written = 0;
+    while (written < (size_t)dlen) {
+        ssize_t w = write(fd, data + written, (size_t)dlen - written);
+        if (w < 0) {
+            if (errno == EINTR) continue;
+            close(fd);
+            unlink(tmp);
+            return -1;
+        }
+        written += (size_t)w;
+    }
+    if (close(fd) != 0) {
+        unlink(tmp);
+        return -1;
+    }
+    if (rename(tmp, pbuf) != 0) {
+        unlink(tmp);
+        return -1;
+    }
+    return 0;
 }
 
 #endif

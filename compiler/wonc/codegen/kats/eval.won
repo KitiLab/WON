@@ -245,13 +245,13 @@ fn eval_frame(m: &ir::IrModule, fid: i64, args: &vec::I64Buf, arg_off: u64, arg_
                 elif op == ir::op_mul():
                     out_v = ((va as u64) * (vb as u64)) as i64
                 elif op == ir::op_sdiv():
-                    if vb == 0:
+                    if vb == 0 or (va == (-9223372036854775807 - 1) and vb == -1):
                         res_err = 4
                         aborted = true
                         break
                     out_v = va / vb
                 elif op == ir::op_srem():
-                    if vb == 0:
+                    if vb == 0 or (va == (-9223372036854775807 - 1) and vb == -1):
                         res_err = 4
                         aborted = true
                         break

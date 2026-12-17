@@ -171,18 +171,32 @@ pub fn ts_push(ts: &mut TokenStream, kind: i64, off: u64, length: u64, line: i32
     ts.count = ts.count + 1
 
 pub fn ts_kind(ts: &TokenStream, idx: u64) -> i64:
+    if idx >= ts.count:
+        return tok_eof()
     return vec::i64buf_get(&(ts.data), idx * 5)
 
 pub fn ts_off(ts: &TokenStream, idx: u64) -> u64:
+    if idx >= ts.count:
+        return 0
     return vec::i64buf_get(&(ts.data), idx * 5 + 1) as u64
 
 pub fn ts_len(ts: &TokenStream, idx: u64) -> u64:
+    if idx >= ts.count:
+        return 0
     return vec::i64buf_get(&(ts.data), idx * 5 + 2) as u64
 
 pub fn ts_line(ts: &TokenStream, idx: u64) -> i32:
+    if idx >= ts.count:
+        if ts.count > 0:
+            return vec::i64buf_get(&(ts.data), (ts.count - 1) * 5 + 3) as i32
+        return 1
     return vec::i64buf_get(&(ts.data), idx * 5 + 3) as i32
 
 pub fn ts_col(ts: &TokenStream, idx: u64) -> i32:
+    if idx >= ts.count:
+        if ts.count > 0:
+            return vec::i64buf_get(&(ts.data), (ts.count - 1) * 5 + 4) as i32
+        return 1
     return vec::i64buf_get(&(ts.data), idx * 5 + 4) as i32
 
 pub fn ts_free(ts: &mut TokenStream):
@@ -414,6 +428,7 @@ pub fn tokenize(src: *const u8, src_len: u64, rep: &mut diag::DiagReport) -> Tok
                 pos = pos + 1
             continue
         if b == 34:
+            let str_line = line
             pos = pos + 1
             col = col + 1
             let start = pos
@@ -423,8 +438,16 @@ pub fn tokenize(src: *const u8, src_len: u64, rep: &mut diag::DiagReport) -> Tok
             while pos < src_len and byte_at(src, pos) != 34:
                 let sb = byte_at(src, pos)
                 if sb == 92 and pos + 1 < src_len:
+                    if byte_at(src, pos + 1) == 10:
+                        line = line + 1
+                        col = 1
+                    else:
+                        col = col + 2
                     pos = pos + 2
-                    col = col + 2
+                elif sb == 10:
+                    pos = pos + 1
+                    line = line + 1
+                    col = 1
                 elif sb == 123:
                     if !(interp_open) and pos + 1 < src_len and byte_at(src, pos + 1) == 123:
                         pos = pos + 2
@@ -454,11 +477,15 @@ pub fn tokenize(src: *const u8, src_len: u64, rep: &mut diag::DiagReport) -> Tok
             if pos < src_len and byte_at(src, pos) == 34:
                 pos = pos + 1
                 col = col + 1
+            else:
+                let ucode = "WON-LEX-001"
+                let umsg = "unterminated string literal"
+                diag::report_add_error(&mut (*rep), ucode.as_bytes().as_ptr(), ucode.len() as u64, umsg.as_bytes().as_ptr(), umsg.len() as u64, str_line, tok_col)
             if interp_open:
                 let icode = "WON-SYN-007"
                 let imsg = "unclosed string interpolation delimiter"
                 diag::report_add_error(&mut (*rep), icode.as_bytes().as_ptr(), icode.len() as u64, imsg.as_bytes().as_ptr(), imsg.len() as u64, interp_line, interp_col)
-            ts_push(&mut ts, tok_str(), start, slen, line, tok_col)
+            ts_push(&mut ts, tok_str(), start, slen, str_line, tok_col)
             continue
         if b == 39:
             pos = pos + 1
@@ -475,9 +502,14 @@ pub fn tokenize(src: *const u8, src_len: u64, rep: &mut diag::DiagReport) -> Tok
             if pos < src_len and byte_at(src, pos) == 39:
                 pos = pos + 1
                 col = col + 1
+            else:
+                let ccode = "WON-LEX-001"
+                let cmsg = "unterminated character literal"
+                diag::report_add_error(&mut (*rep), ccode.as_bytes().as_ptr(), ccode.len() as u64, cmsg.as_bytes().as_ptr(), cmsg.len() as u64, line, tok_col)
             ts_push(&mut ts, tok_char(), cstart, clen, line, tok_col)
             continue
         if b == 102 and pos + 1 < src_len and byte_at(src, pos + 1) == 34:
+            let fstr_line = line
             pos = pos + 2
             col = col + 2
             let fstart = pos
@@ -522,11 +554,15 @@ pub fn tokenize(src: *const u8, src_len: u64, rep: &mut diag::DiagReport) -> Tok
             if pos < src_len and byte_at(src, pos) == 34:
                 pos = pos + 1
                 col = col + 1
+            else:
+                let fucode = "WON-LEX-001"
+                let fumsg = "unterminated f-string literal"
+                diag::report_add_error(&mut (*rep), fucode.as_bytes().as_ptr(), fucode.len() as u64, fumsg.as_bytes().as_ptr(), fumsg.len() as u64, fstr_line, tok_col)
             if finterp_open:
                 let fcode = "WON-SYN-007"
                 let fmsg = "unclosed string interpolation delimiter"
                 diag::report_add_error(&mut (*rep), fcode.as_bytes().as_ptr(), fcode.len() as u64, fmsg.as_bytes().as_ptr(), fmsg.len() as u64, finterp_line, finterp_col)
-            ts_push(&mut ts, tok_fstr(), fstart, flen, line, tok_col)
+            ts_push(&mut ts, tok_fstr(), fstart, flen, fstr_line, tok_col)
             continue
         if is_alpha(b):
             let start = pos
@@ -543,21 +579,60 @@ pub fn tokenize(src: *const u8, src_len: u64, rep: &mut diag::DiagReport) -> Tok
                 if b1 == 120 or b1 == 88:
                     pos = pos + 2
                     col = col + 2
+                    var hdigits: u64 = 0
                     while pos < src_len:
                         let hb = byte_at(src, pos)
-                        if is_digit(hb) or (hb >= 97 and hb <= 102) or (hb >= 65 and hb <= 70) or hb == 95:
+                        if is_digit(hb) or (hb >= 97 and hb <= 102) or (hb >= 65 and hb <= 70):
+                            hdigits = hdigits + 1
+                            pos = pos + 1
+                            col = col + 1
+                        elif hb == 95:
                             pos = pos + 1
                             col = col + 1
                         else:
                             break
+                    if hdigits == 0:
+                        let hcode = "WON-LEX-002"
+                        let hmsg = "invalid hexadecimal integer literal"
+                        diag::report_add_error(&mut (*rep), hcode.as_bytes().as_ptr(), hcode.len() as u64, hmsg.as_bytes().as_ptr(), hmsg.len() as u64, line, tok_col)
                     ts_push(&mut ts, tok_int(), start, pos - start, line, tok_col)
                     continue
-                if b1 == 98 or b1 == 66 or b1 == 111 or b1 == 79:
+                if b1 == 98 or b1 == 66:
                     pos = pos + 2
                     col = col + 2
+                    var bdigits: u64 = 0
+                    var bbad: bool = false
                     while pos < src_len and (is_digit(byte_at(src, pos)) or byte_at(src, pos) == 95):
+                        let bb = byte_at(src, pos)
+                        if bb == 48 or bb == 49:
+                            bdigits = bdigits + 1
+                        elif bb != 95:
+                            bbad = true
                         pos = pos + 1
                         col = col + 1
+                    if bdigits == 0 or bbad:
+                        let bcode = "WON-LEX-002"
+                        let bmsg = "invalid binary integer literal"
+                        diag::report_add_error(&mut (*rep), bcode.as_bytes().as_ptr(), bcode.len() as u64, bmsg.as_bytes().as_ptr(), bmsg.len() as u64, line, tok_col)
+                    ts_push(&mut ts, tok_int(), start, pos - start, line, tok_col)
+                    continue
+                if b1 == 111 or b1 == 79:
+                    pos = pos + 2
+                    col = col + 2
+                    var odigits: u64 = 0
+                    var obad: bool = false
+                    while pos < src_len and (is_digit(byte_at(src, pos)) or byte_at(src, pos) == 95):
+                        let ob = byte_at(src, pos)
+                        if ob >= 48 and ob <= 55:
+                            odigits = odigits + 1
+                        elif ob != 95:
+                            obad = true
+                        pos = pos + 1
+                        col = col + 1
+                    if odigits == 0 or obad:
+                        let ocode = "WON-LEX-002"
+                        let omsg = "invalid octal integer literal"
+                        diag::report_add_error(&mut (*rep), ocode.as_bytes().as_ptr(), ocode.len() as u64, omsg.as_bytes().as_ptr(), omsg.len() as u64, line, tok_col)
                     ts_push(&mut ts, tok_int(), start, pos - start, line, tok_col)
                     continue
             while pos < src_len and (is_digit(byte_at(src, pos)) or byte_at(src, pos) == 95):

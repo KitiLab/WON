@@ -649,6 +649,8 @@ fn main() -> i32:
     var opt_level: i32 = 0
     var has_allow_caps: bool = false
     var allowed_caps_mask: u64 = cap::cap_all()
+    var allow_caps_ptr: *const u8 = 0 as *const u8
+    var allow_caps_len: u64 = 0
     var target_idx: i32 = -1
     var out_idx: i32 = -1
     var src_idx: i32 = -1
@@ -695,7 +697,8 @@ fn main() -> i32:
                     cp_ptr = won_rt::won_rt_argv_ptr(i)
                     cp_len = won_rt::won_rt_argv_len(i)
                 has_allow_caps = true
-                allowed_caps_mask = cap::parse_caps_csv(cp_ptr, cp_len)
+                allow_caps_ptr = cp_ptr
+                allow_caps_len = cp_len
         elif arg_starts_with(i, "--allow-caps="):
             var cp_ptr2: *const u8
             var cp_len2: u64 = 0
@@ -705,7 +708,8 @@ fn main() -> i32:
                 cp_ptr2 = won_rt::won_rt_ptr_add(raw_p as *mut unit, 13) as *const u8
                 cp_len2 = raw_n - 13
             has_allow_caps = true
-            allowed_caps_mask = cap::parse_caps_csv(cp_ptr2, cp_len2)
+            allow_caps_ptr = cp_ptr2
+            allow_caps_len = cp_len2
         elif arg_eq(i, "-o"):
             if i + 1 < argc:
                 out_idx = i + 1
@@ -759,6 +763,8 @@ fn main() -> i32:
         src_len = won_rt::won_rt_argv_len(src_idx)
 
     var rep = diag::report_new()
+    if has_allow_caps:
+        allowed_caps_mask = cap::parse_caps_csv_checked(allow_caps_ptr, allow_caps_len, &mut rep)
     var loaded_prog = loader::load_program_ex(src_ptr, src_len, &mut rep)
     var merged_src: vec::ByteBuf = loaded_prog.source
     let entry_line_off = loaded_prog.entry_line_offset

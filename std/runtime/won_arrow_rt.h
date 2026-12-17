@@ -65,18 +65,18 @@ static void won_arrow_batch_decref(WonArrowBatch *b) {
 }
 
 static void won_arrow_schema_release(struct ArrowSchema *s) {
-    if (!s || !s->release) return;
-    WonArrowBatch *b = (WonArrowBatch *)s->private_data;
-    s->release = NULL;
-    s->private_data = NULL;
+    if (!s) return;
+    void (*prev)(struct ArrowSchema *) = __atomic_exchange_n(&s->release, NULL, __ATOMIC_ACQ_REL);
+    if (!prev) return;
+    WonArrowBatch *b = (WonArrowBatch *)__atomic_exchange_n(&s->private_data, NULL, __ATOMIC_ACQ_REL);
     won_arrow_batch_decref(b);
 }
 
 static void won_arrow_array_release(struct ArrowArray *a) {
-    if (!a || !a->release) return;
-    WonArrowBatch *b = (WonArrowBatch *)a->private_data;
-    a->release = NULL;
-    a->private_data = NULL;
+    if (!a) return;
+    void (*prev)(struct ArrowArray *) = __atomic_exchange_n(&a->release, NULL, __ATOMIC_ACQ_REL);
+    if (!prev) return;
+    WonArrowBatch *b = (WonArrowBatch *)__atomic_exchange_n(&a->private_data, NULL, __ATOMIC_ACQ_REL);
     won_arrow_batch_decref(b);
 }
 
@@ -183,10 +183,13 @@ WON_RT_API int64_t won_arrow_import_i64_sum(const void *handle) {
     if (!handle) return 0;
     const WonArrowBatch *b = (const WonArrowBatch *)handle;
     if (b->array.n_buffers < 2 || !b->array.buffers || !b->array.buffers[1]) return 0;
+    if (b->array.length <= 0 || b->array.offset < 0) return 0;
+    if (b->array.offset > INT64_MAX - b->array.length) return 0;
     const int64_t *vals = (const int64_t *)b->array.buffers[1];
     uint64_t total = 0;
+    int64_t off = b->array.offset;
     for (int64_t i = 0; i < b->array.length; i++) {
-        total += (uint64_t)vals[i];
+        total += (uint64_t)vals[off + i];
     }
     return (int64_t)total;
 }
@@ -194,10 +197,12 @@ WON_RT_API int64_t won_arrow_import_i64_sum(const void *handle) {
 WON_RT_API void won_arrow_release_batch(void *handle) {
     if (!handle) return;
     WonArrowBatch *b = (WonArrowBatch *)handle;
-    void (*arr_rel)(struct ArrowArray *) = b->array.release;
-    void (*sch_rel)(struct ArrowSchema *) = b->schema.release;
+    atomic_fetch_add(&b->refcount, 1);
+    void (*arr_rel)(struct ArrowArray *) = __atomic_load_n(&b->array.release, __ATOMIC_ACQUIRE);
     if (arr_rel) arr_rel(&b->array);
+    void (*sch_rel)(struct ArrowSchema *) = __atomic_load_n(&b->schema.release, __ATOMIC_ACQUIRE);
     if (sch_rel) sch_rel(&b->schema);
+    won_arrow_batch_decref(b);
 }
 
 #define won_arrow_rt__won_arrow_export_i64 won_arrow_export_i64

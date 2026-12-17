@@ -180,21 +180,31 @@ impl[T] Vec[T]:
     pub fn is_empty(&self) -> bool:
         return self.len == 0
 
-    fn grow(&mut self):
+    fn grow(&mut self) -> bool:
+        if self.cap > 4611686018427387903:
+            return false
         var new_cap: u64 = self.cap * 2
         if new_cap == 0:
             new_cap = 8
+        var np: *mut unit = 0 as *mut unit
+        var is_null: bool = false
         unsafe:
             if self.cap == 0:
-                self.ptr = won_alloc_array[T](new_cap)
+                np = won_alloc_array[T](new_cap)
             else:
-                self.ptr = won_realloc_array[T](self.ptr, new_cap)
+                np = won_realloc_array[T](self.ptr, new_cap)
+            is_null = won_rt::won_rt_ptr_is_null(np as *const unit)
+        if is_null:
+            return false
+        self.ptr = np
         self.cap = new_cap
+        return true
 
     pub fn push(&mut self, val: T):
         let idx = self.len
         if idx >= self.cap:
-            self.grow()
+            if not self.grow():
+                return
         unsafe:
             won_ptr_write[T](self.ptr, idx, val)
         self.len = idx + 1
@@ -204,6 +214,12 @@ impl[T] Vec[T]:
             return None
         unsafe:
             return Some(won_ptr_read[T](self.ptr, idx))
+
+    pub fn get_ref(&self, idx: u64) -> Option[&T]:
+        if idx >= self.len:
+            return None
+        unsafe:
+            return Some(won_ptr_addr[T](self.ptr, idx))
 
     pub fn set(&mut self, idx: u64, val: T):
         if idx >= self.len:

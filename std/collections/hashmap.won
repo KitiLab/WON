@@ -201,14 +201,31 @@ impl[K, V] HashMap[K, V]:
     pub fn is_empty(&self) -> bool:
         return self.len == 0
 
-    fn rehash(&mut self, new_cap: u64):
+    fn rehash(&mut self, new_cap: u64) -> bool:
+        if new_cap < 16 or new_cap > 4611686018427387903:
+            return false
         var n_keys: *mut unit = 0 as *mut unit
         var n_vals: *mut unit = 0 as *mut unit
         var n_states: *mut u8 = 0 as *mut u8
+        var k_null: bool = false
+        var v_null: bool = false
+        var s_null: bool = false
         unsafe:
             n_keys = won_alloc_array[K](new_cap)
             n_vals = won_alloc_array[V](new_cap)
             n_states = won_alloc_array[u8](new_cap) as *mut u8
+            k_null = won_rt::won_rt_ptr_is_null(n_keys as *const unit)
+            v_null = won_rt::won_rt_ptr_is_null(n_vals as *const unit)
+            s_null = won_rt::won_rt_ptr_is_null(n_states as *const unit)
+        if k_null or v_null or s_null:
+            unsafe:
+                if not k_null:
+                    won_rt::won_rt_free(n_keys)
+                if not v_null:
+                    won_rt::won_rt_free(n_vals)
+                if not s_null:
+                    won_rt::won_rt_free(n_states as *mut unit)
+            return false
         let gmask = new_cap - 16
         var i: u64 = 0
         while i < self.cap:
@@ -220,7 +237,8 @@ impl[K, V] HashMap[K, V]:
                     let k = won_ptr_read[K](self.keys, i)
                     let h = won_hash_val[K](k)
                     var g = h & gmask
-                    while true:
+                    var probes: u64 = 0
+                    while probes < new_cap:
                         let m_empty = won_rt::won_rt_simd_match_byte16(n_states as *const u8, g, 0 as u8)
                         if m_empty != 0:
                             let idx = g + won_rt::won_rt_ctz64(m_empty)
@@ -229,6 +247,7 @@ impl[K, V] HashMap[K, V]:
                             won_rt::won_rt_set_byte(n_states, idx, st)
                             break
                         g = (g + 16) & gmask
+                        probes = probes + 16
             i = i + 1
         if self.cap > 0:
             unsafe:
@@ -240,17 +259,22 @@ impl[K, V] HashMap[K, V]:
         self.states = n_states
         self.cap = new_cap
         self.tombstones = 0
+        return true
 
     pub fn insert(&mut self, key: K, val: V):
         var cap = self.cap
         if cap == 0:
-            self.rehash(16)
+            if not self.rehash(16):
+                return
             cap = 16
         elif self.len + self.tombstones + 1 >= cap - (cap >> 3):
-            var ncap = cap * 2
-            if self.len * 4 < cap:
-                ncap = cap
-            self.rehash(ncap)
+            var ncap = cap
+            if self.len * 4 >= cap:
+                if cap > 4611686018427387903:
+                    return
+                ncap = cap * 2
+            if not self.rehash(ncap):
+                return
             cap = ncap
         let gmask = cap - 16
         let states: *mut u8 = self.states
@@ -262,7 +286,8 @@ impl[K, V] HashMap[K, V]:
         let tag: u8 = ((h >> 57) | (128 as u64)) as u8
         var g: u64 = h & gmask
         var first_tomb: u64 = cap
-        while true:
+        var probes: u64 = 0
+        while probes < cap:
             var m_tag: u64 = 0
             unsafe:
                 m_tag = won_rt::won_rt_simd_match_byte16(states as *const u8, g, tag)
@@ -305,6 +330,7 @@ impl[K, V] HashMap[K, V]:
                     unsafe:
                         first_tomb = g + won_rt::won_rt_ctz64(m_tomb)
             g = (g + 16) & gmask
+            probes = probes + 16
 
     pub fn get(&self, key: K) -> Option[V]:
         let cap = self.cap
@@ -319,7 +345,8 @@ impl[K, V] HashMap[K, V]:
             h = won_hash_val[K](key)
         let tag: u8 = ((h >> 57) | (128 as u64)) as u8
         var g: u64 = h & gmask
-        while true:
+        var probes: u64 = 0
+        while probes < cap:
             var m_tag: u64 = 0
             unsafe:
                 m_tag = won_rt::won_rt_simd_match_byte16(states as *const u8, g, tag)
@@ -341,11 +368,84 @@ impl[K, V] HashMap[K, V]:
             if m_empty != 0:
                 return None
             g = (g + 16) & gmask
+            probes = probes + 16
+        return None
+
+    pub fn get_ref(&self, key: K) -> Option[&V]:
+        let cap = self.cap
+        if cap == 0 or self.len == 0:
+            return None
+        let gmask = cap - 16
+        let states: *mut u8 = self.states
+        let keys: *mut unit = self.keys
+        let vals: *mut unit = self.vals
+        var h: u64 = 0
+        unsafe:
+            h = won_hash_val[K](key)
+        let tag: u8 = ((h >> 57) | (128 as u64)) as u8
+        var g: u64 = h & gmask
+        var probes: u64 = 0
+        while probes < cap:
+            var m_tag: u64 = 0
+            unsafe:
+                m_tag = won_rt::won_rt_simd_match_byte16(states as *const u8, g, tag)
+            while m_tag != 0:
+                var bit: u64 = 0
+                unsafe:
+                    bit = won_rt::won_rt_ctz64(m_tag)
+                let idx = g + bit
+                var eq = false
+                unsafe:
+                    eq = won_eq_val[K](won_ptr_read[K](keys, idx), key)
+                if eq:
+                    unsafe:
+                        return Some(won_ptr_addr[V](vals, idx))
+                m_tag = m_tag & (m_tag - 1)
+            var m_empty: u64 = 0
+            unsafe:
+                m_empty = won_rt::won_rt_simd_match_byte16(states as *const u8, g, 0 as u8)
+            if m_empty != 0:
+                return None
+            g = (g + 16) & gmask
+            probes = probes + 16
         return None
 
     pub fn contains(&self, key: K) -> bool:
-        let r = self.get(key)
-        return r.is_some()
+        let cap = self.cap
+        if cap == 0 or self.len == 0:
+            return false
+        let gmask = cap - 16
+        let states: *mut u8 = self.states
+        let keys: *mut unit = self.keys
+        var h: u64 = 0
+        unsafe:
+            h = won_hash_val[K](key)
+        let tag: u8 = ((h >> 57) | (128 as u64)) as u8
+        var g: u64 = h & gmask
+        var probes: u64 = 0
+        while probes < cap:
+            var m_tag: u64 = 0
+            unsafe:
+                m_tag = won_rt::won_rt_simd_match_byte16(states as *const u8, g, tag)
+            while m_tag != 0:
+                var bit: u64 = 0
+                unsafe:
+                    bit = won_rt::won_rt_ctz64(m_tag)
+                let idx = g + bit
+                var eq = false
+                unsafe:
+                    eq = won_eq_val[K](won_ptr_read[K](keys, idx), key)
+                if eq:
+                    return true
+                m_tag = m_tag & (m_tag - 1)
+            var m_empty: u64 = 0
+            unsafe:
+                m_empty = won_rt::won_rt_simd_match_byte16(states as *const u8, g, 0 as u8)
+            if m_empty != 0:
+                return false
+            g = (g + 16) & gmask
+            probes = probes + 16
+        return false
 
     pub fn remove(&mut self, key: K) -> Option[V]:
         let cap = self.cap
@@ -360,7 +460,8 @@ impl[K, V] HashMap[K, V]:
             h = won_hash_val[K](key)
         let tag: u8 = ((h >> 57) | (128 as u64)) as u8
         var g: u64 = h & gmask
-        while true:
+        var probes: u64 = 0
+        while probes < cap:
             var m_tag: u64 = 0
             unsafe:
                 m_tag = won_rt::won_rt_simd_match_byte16(states as *const u8, g, tag)
@@ -387,6 +488,7 @@ impl[K, V] HashMap[K, V]:
             if m_empty != 0:
                 return None
             g = (g + 16) & gmask
+            probes = probes + 16
         return None
 
     pub fn clear(&mut self):

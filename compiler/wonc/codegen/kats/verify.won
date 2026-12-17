@@ -124,6 +124,17 @@ pub fn verify_module(m: &ir::IrModule) -> VerifyResult:
             let bid = b0 + bi
             let ist = ir::blk_inst_start(m, bid)
             let icnt = ir::blk_inst_count(m, bid)
+            let v0_f = ir::fn_val_start(m, fid)
+            let vc_f = ir::fn_val_count(m, fid)
+            var seen_in_blk = vec::i64buf_with_len(vc_f as u64)
+            let bp_st = ir::blk_param_start(m, bid)
+            let bp_cn = ir::blk_param_count(m, bid)
+            var bpi: i64 = 0
+            while bpi < bp_cn:
+                let bpv = ir::bparam_val(m, bp_st + bpi)
+                if bpv >= v0_f and bpv - v0_f < vc_f:
+                    vec::i64buf_set(&mut seen_in_blk, (bpv - v0_f) as u64, 1)
+                bpi = bpi + 1
             var ii: i64 = 0
             while ii < icnt:
                 let iid = ist + ii
@@ -133,6 +144,15 @@ pub fn verify_module(m: &ir::IrModule) -> VerifyResult:
                 let a = ir::inst_a(m, iid)
                 let b = ir::inst_b(m, iid)
 
+                if op != 0:
+                    let uses_a = (op >= ir::op_add() and op <= ir::op_log_not()) or op == ir::op_copy() or op == ir::op_zext() or op == ir::op_trunc() or op == ir::op_ptr_add() or op == ir::op_mem_load() or op == ir::op_mem_store() or op == ir::op_memcpy() or (op >= ir::op_udiv() and op <= ir::op_f64_to_int()) or op == ir::op_v128_load() or op == ir::op_v128_paddq() or op == ir::op_v128_hadd_i64x2() or op == ir::op_v128_match_byte() or op == ir::op_ctz64()
+                    let uses_b = op == ir::op_slot_store() or (op >= ir::op_add() and op <= ir::op_srem()) or (op >= ir::op_bit_and() and op <= ir::op_icmp_sge()) or op == ir::op_ptr_add() or op == ir::op_mem_store() or op == ir::op_memcpy() or (op >= ir::op_udiv() and op <= ir::op_icmp_uge()) or (op >= ir::op_fadd() and op <= ir::op_fdiv()) or (op >= ir::op_fcmp_eq() and op <= ir::op_fcmp_ge()) or op == ir::op_v128_paddq() or op == ir::op_v128_match_byte()
+                    if uses_a and a >= v0_f and a - v0_f < vc_f and ir::val_def_bb(m, a) == bid and vec::i64buf_get(&seen_in_blk, (a - v0_f) as u64) == 0:
+                        vec::i64buf_free(&mut seen_in_blk)
+                        return fail(fid, bid, 15)
+                    if uses_b and b >= v0_f and b - v0_f < vc_f and ir::val_def_bb(m, b) == bid and vec::i64buf_get(&seen_in_blk, (b - v0_f) as u64) == 0:
+                        vec::i64buf_free(&mut seen_in_blk)
+                        return fail(fid, bid, 15)
                 if op == 0:
                     let _nop = 0
                 elif op == ir::op_slot_load():
@@ -171,9 +191,22 @@ pub fn verify_module(m: &ir::IrModule) -> VerifyResult:
                         return fail(fid, bid, 10)
                     if ty != ir::ty_i1():
                         return fail(fid, bid, 11)
-                elif op == ir::op_zext() or op == ir::op_sext() or op == ir::op_trunc() or op == ir::op_int_to_f64() or op == ir::op_f64_to_int():
+                elif op == ir::op_zext() or op == ir::op_sext() or op == ir::op_trunc():
                     if not val_valid_in_fn(m, fid, a):
                         return fail(fid, bid, 10)
+                    let aty = ir::val_ty(m, a)
+                    if (not ir::ty_is_int(aty) and aty != ir::ty_ptr()) or (not ir::ty_is_int(ty) and ty != ir::ty_ptr()):
+                        return fail(fid, bid, 11)
+                elif op == ir::op_int_to_f64():
+                    if not val_valid_in_fn(m, fid, a):
+                        return fail(fid, bid, 10)
+                    if not ir::ty_is_int(ir::val_ty(m, a)) or not ir::ty_is_float(ty):
+                        return fail(fid, bid, 11)
+                elif op == ir::op_f64_to_int():
+                    if not val_valid_in_fn(m, fid, a):
+                        return fail(fid, bid, 10)
+                    if not ir::ty_is_float(ir::val_ty(m, a)) or not ir::ty_is_int(ty):
+                        return fail(fid, bid, 11)
                 elif op == ir::op_slot_addr():
                     if a < s0 or a >= s0 + sc:
                         return fail(fid, bid, 12)
@@ -203,22 +236,22 @@ pub fn verify_module(m: &ir::IrModule) -> VerifyResult:
                     if nbytes <= 0 or (nbytes % 8) != 0:
                         return fail(fid, bid, 17)
                 elif op == ir::op_v128_zero():
-                    if ty != ir::ty_f64():
+                    if ty != ir::ty_v128():
                         return fail(fid, bid, 16)
                 elif op == ir::op_v128_load():
                     if not val_valid_in_fn(m, fid, a):
                         return fail(fid, bid, 10)
-                    if ir::val_ty(m, a) != ir::ty_ptr() or ty != ir::ty_f64():
+                    if ir::val_ty(m, a) != ir::ty_ptr() or ty != ir::ty_v128():
                         return fail(fid, bid, 16)
                 elif op == ir::op_v128_paddq():
                     if not val_valid_in_fn(m, fid, a) or not val_valid_in_fn(m, fid, b):
                         return fail(fid, bid, 10)
-                    if ty != ir::ty_f64():
+                    if ir::val_ty(m, a) != ir::ty_v128() or ir::val_ty(m, b) != ir::ty_v128() or ty != ir::ty_v128():
                         return fail(fid, bid, 16)
                 elif op == ir::op_v128_hadd_i64x2():
                     if not val_valid_in_fn(m, fid, a):
                         return fail(fid, bid, 10)
-                    if ty != ir::ty_i64():
+                    if ir::val_ty(m, a) != ir::ty_v128() or ty != ir::ty_i64():
                         return fail(fid, bid, 16)
                 elif op == ir::op_v128_match_byte():
                     if not val_valid_in_fn(m, fid, a) or not val_valid_in_fn(m, fid, b):
@@ -270,7 +303,10 @@ pub fn verify_module(m: &ir::IrModule) -> VerifyResult:
                     let crt = ir::fn_ret_ty(m, callee)
                     if ty != crt and (not (ir::ty_is_float(ty) and ir::ty_is_float(crt))):
                         return fail(fid, bid, 14)
+                if op != 0 and res >= v0_f and res - v0_f < vc_f:
+                    vec::i64buf_set(&mut seen_in_blk, (res - v0_f) as u64, 1)
                 ii = ii + 1
+            vec::i64buf_free(&mut seen_in_blk)
 
             // Verify terminator
             let tk = ir::blk_term_kind(m, bid)

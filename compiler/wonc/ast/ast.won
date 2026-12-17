@@ -155,27 +155,43 @@ pub fn arena_alloc(ar: &mut AstArena, kind: i64, off: u64, length: u64, flags: i
     return id
 
 pub fn node_kind(ar: &AstArena, id: i64) -> i64:
+    if id < 0 or id >= ar.node_count:
+        return 0
     return vec::i64buf_get(&(ar.nodes), (id * 8) as u64)
 
 pub fn node_off(ar: &AstArena, id: i64) -> u64:
+    if id < 0 or id >= ar.node_count:
+        return 0
     return vec::i64buf_get(&(ar.nodes), (id * 8 + 1) as u64) as u64
 
 pub fn node_len(ar: &AstArena, id: i64) -> u64:
+    if id < 0 or id >= ar.node_count:
+        return 0
     return vec::i64buf_get(&(ar.nodes), (id * 8 + 2) as u64) as u64
 
 pub fn node_flags(ar: &AstArena, id: i64) -> i64:
+    if id < 0 or id >= ar.node_count:
+        return 0
     return vec::i64buf_get(&(ar.nodes), (id * 8 + 3) as u64)
 
 pub fn node_a(ar: &AstArena, id: i64) -> i64:
+    if id < 0 or id >= ar.node_count:
+        return 0
     return vec::i64buf_get(&(ar.nodes), (id * 8 + 4) as u64)
 
 pub fn node_b(ar: &AstArena, id: i64) -> i64:
+    if id < 0 or id >= ar.node_count:
+        return 0
     return vec::i64buf_get(&(ar.nodes), (id * 8 + 5) as u64)
 
 pub fn node_c(ar: &AstArena, id: i64) -> i64:
+    if id < 0 or id >= ar.node_count:
+        return 0
     return vec::i64buf_get(&(ar.nodes), (id * 8 + 6) as u64)
 
 pub fn node_d(ar: &AstArena, id: i64) -> i64:
+    if id < 0 or id >= ar.node_count:
+        return 0
     return vec::i64buf_get(&(ar.nodes), (id * 8 + 7) as u64)
 
 pub fn arena_free(ar: &mut AstArena):
