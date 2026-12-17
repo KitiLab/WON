@@ -156,7 +156,7 @@ fn print_version(json_mode: bool):
     let tname = driver::target_name(tgt)
     let fmt = driver::target_obj_format(tgt)
     if !json_mode:
-        println("wonc version 1.0.0-selfhosted (WON Stage 1/2)")
+        println("wonc version 4.0.3-aether (WON Stage 1/2)")
         println(tname)
         println(fmt)
         return
@@ -168,7 +168,7 @@ fn print_version(json_mode: bool):
     jb_str(&mut out, ",")
     jb_qstr(&mut out, "compiler_version")
     jb_str(&mut out, ":")
-    jb_qstr(&mut out, "1.0.0-selfhosted")
+    jb_qstr(&mut out, "4.0.3-aether")
     jb_str(&mut out, ",")
     jb_qstr(&mut out, "command")
     jb_str(&mut out, ":")
@@ -411,7 +411,7 @@ fn emit_json_result(cmd: &str, status: &str, tname: &str, src: *const u8, ar: &a
     jb_str(&mut out, ",")
     jb_qstr(&mut out, "compiler_version")
     jb_str(&mut out, ":")
-    jb_qstr(&mut out, "1.0.0-selfhosted")
+    jb_qstr(&mut out, "4.0.3-aether")
     jb_str(&mut out, ",")
     jb_qstr(&mut out, "command")
     jb_str(&mut out, ":")
@@ -663,8 +663,11 @@ fn main() -> i32:
             emit_c = true
         elif arg_eq(i, "--backend=c11"):
             backend_mode = 0
-        elif arg_eq(i, "--backend=kats"):
+        elif arg_eq(i, "--backend=kats") or arg_eq(i, "--backend=native"):
             backend_mode = 1
+        elif arg_starts_with(i, "--backend="):
+            println("wonc error: unknown backend (expected --backend=c11 or --backend=kats)")
+            return 1
         elif arg_eq(i, "--emit-asm"):
             emit_asm_only = true
         elif arg_eq(i, "--emit-proofs"):
@@ -718,6 +721,8 @@ fn main() -> i32:
             if i + 1 < argc:
                 target_idx = i + 1
                 i = i + 1
+        elif arg_starts_with(i, "--target="):
+            target_idx = i
         elif arg_eq(i, "--no-cache"):
             i = i
         elif arg_starts_with(i, "--kind="):
@@ -745,6 +750,9 @@ fn main() -> i32:
         unsafe:
             req_ptr = won_rt::won_rt_argv_ptr(target_idx)
             req_len = won_rt::won_rt_argv_len(target_idx)
+            if arg_starts_with(target_idx, "--target=") and req_len > 9:
+                req_ptr = won_rt::won_rt_ptr_add(req_ptr as *mut unit, 9) as *const u8
+                req_len = req_len - 9
         let tcode = driver::parse_target_code(req_ptr, req_len)
         if tcode == 0:
             println("wonc error: unsupported cross-target build requested")
@@ -878,13 +886,21 @@ fn main() -> i32:
                 let d_cl = diag::report_entry_code_len(&rep, di_idx)
                 let d_mo = diag::report_entry_msg_off(&rep, di_idx)
                 let d_ml = diag::report_entry_msg_len(&rep, di_idx)
+                var d_ln = diag::report_entry_line(&rep, di_idx)
+                if entry_line_off > 0 and d_ln > entry_line_off:
+                    d_ln = d_ln - entry_line_off
+                let d_cl_num = diag::report_entry_col(&rep, di_idx)
                 var eb2 = vec::bytebuf_new()
                 jb_str(&mut eb2, "[ERROR] ")
                 if d_cl > 0:
                     unsafe:
                         let p_c = won_rt::won_rt_ptr_add(rep.pool.ptr as *mut unit, d_co) as *const u8
                         vec::bytebuf_append(&mut eb2, p_c, d_cl)
-                jb_str(&mut eb2, ": ")
+                jb_str(&mut eb2, " (line ")
+                jb_u64(&mut eb2, d_ln as u64)
+                jb_str(&mut eb2, ", col ")
+                jb_u64(&mut eb2, d_cl_num as u64)
+                jb_str(&mut eb2, "): ")
                 if d_ml > 0:
                     unsafe:
                         let p_m = won_rt::won_rt_ptr_add(rep.pool.ptr as *mut unit, d_mo) as *const u8
@@ -918,7 +934,7 @@ fn main() -> i32:
         return 0
 
     if is_query:
-        var ckey = cache::build_cache_key("1.0.0-selfhosted", tname, "query", merged_src.ptr as *const u8, merged_src.len)
+        var ckey = cache::build_cache_key("4.0.3-aether", tname, "query", merged_src.ptr as *const u8, merged_src.len)
         var qb = vec::bytebuf_new()
         vec::bytebuf_push(&mut qb, 123 as u8)
         jb_qstr(&mut qb, "schema_version")
@@ -1245,7 +1261,7 @@ fn main() -> i32:
         vec::bytebuf_free(&mut tb)
 
     if is_graph:
-        var lr = lower::lower_program(merged_src.ptr as *const u8, &(p.ar), prog_id)
+        var lr = lower::lower_program_opts(merged_src.ptr as *const u8, &(p.ar), prog_id, false)
         if not lr.ok:
             println("[ERROR] WON-GRAPH-001: lowering failed")
             ir::module_free(&mut (lr.module))
@@ -1257,7 +1273,7 @@ fn main() -> i32:
             diag::report_free(&mut rep)
             vec::bytebuf_free(&mut merged_src)
             return 1
-        let psum = kats_opt::optimize_module_kats_with_proofs(&mut (lr.module))
+        let psum = kats_opt::analyze_module_proofs_for_graph(&mut (lr.module))
         var gjson = graph::emit_semantic_graph_json(merged_src.ptr as *const u8, merged_src.len, &(lr.module), &psum)
         write_stdout_buf(&gjson)
         vec::bytebuf_free(&mut gjson)

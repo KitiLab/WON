@@ -2339,6 +2339,18 @@ WON_RT_API uint8_t *won_rt_exe_path(uint64_t *out_len) {
     return buf;
 }
 
+WON_RT_API int32_t won_rt_fs_chmod_0600(const uint8_t *path, uint64_t plen) {
+    if (!path || plen == 0 || plen >= PATH_MAX) return -1;
+    char pbuf[PATH_MAX];
+    memcpy(pbuf, path, (size_t)plen);
+    pbuf[plen] = '\0';
+#if defined(_WIN32)
+    return 0;
+#else
+    return chmod(pbuf, 0600) == 0 ? 0 : -1;
+#endif
+}
+
 WON_RT_API bool won_rt_is_safe_owned_file(const uint8_t *path, uint64_t plen) {
     if (!path || plen == 0 || plen >= PATH_MAX) return false;
     char pbuf[PATH_MAX];

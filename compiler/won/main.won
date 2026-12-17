@@ -170,7 +170,7 @@ fn resolve_wonc() -> string::String:
     return string::string_from("wonc")
 
 fn print_usage():
-    println("won 4.0.2-aether — Unified WON Toolchain (AETHER Core, zero Python/Go runtime)")
+    println("won 4.0.3-aether — Unified WON Toolchain (AETHER Core, zero Python/Go runtime)")
     println("Usage: won <command> [options]")
     println("Commands:")
     println("  version | doctor | new | check | build | run | eval | graph | test | fmt")
@@ -188,9 +188,9 @@ fn has_flag(argc: i32, flag: &str) -> bool:
 
 fn cmd_version(argc: i32) -> i64:
     if has_flag(argc, "--format=json"):
-        println("{\"schema_version\":\"won.cli/v1\",\"command\":\"version\",\"status\":\"ok\",\"won_version\":\"4.0.2-aether\",\"compiler_version\":\"4.0.2-aether\",\"runtime\":\"native-won\",\"python_dependency\":false,\"go_dependency\":false}")
+        println("{\"schema_version\":\"won.cli/v1\",\"command\":\"version\",\"status\":\"ok\",\"won_version\":\"4.0.3-aether\",\"compiler_version\":\"4.0.3-aether\",\"runtime\":\"native-won\",\"python_dependency\":false,\"go_dependency\":false}")
     else:
-        println("won 4.0.2-aether (compiler 4.0.2-aether, zero Python/Go runtime)")
+        println("won 4.0.3-aether (compiler 4.0.3-aether, zero Python/Go runtime)")
     return 0
 
 fn cmd_doctor(argc: i32) -> i64:
@@ -247,12 +247,14 @@ fn cmd_doctor(argc: i32) -> i64:
         println(out.as_str())
     else:
         println(f"won doctor: wonc={wonc.as_str()} (ok={r_wonc.exit_code == 0}), cc_ok={r_cc.exit_code == 0}, runtime_h={rt_ok}")
+        if r_cc.exit_code != 0:
+            println("hint: C11 compiler (cc) not found in PATH; install gcc or clang (e.g. `sudo apt install gcc` or `xcode-select --install`)")
     if ok_all:
         return 0
     return 1
 
 fn default_agents_md() -> string::String:
-    var s = string::string_from("# WON Project AI Agent Rules (v2.6)\n\n")
+    var s = string::string_from("# WON Project AI Agent Rules (v4.0)\n\n")
     string::string_push_str(&mut s, "- Use `won check --format=json <file>` before editing or declaring success.\n")
     string::string_push_str(&mut s, "- Use `won query <file> --kind=symbol-def|type-at|references|call-graph|ownership-state|ffi-contracts|capabilities` for exact compiler facts.\n")
     string::string_push_str(&mut s, "- Wrap all foreign C calls in explicit `unsafe:` blocks (`WON-SEC-001`).\n")
@@ -324,6 +326,9 @@ fn cmd_new(argc: i32) -> i64:
         if string::string_starts_with(&a, "--template="):
             tmpl = string::string_from_bytes(unsafe_ptr_add(a.ptr as *const u8, 11), a.len - 11)
         i = i + 1
+    if not (string::string_eq_str(&tmpl, "minimal-cli") or string::string_eq_str(&tmpl, "testable") or string::string_eq_str(&tmpl, "lib") or string::string_eq_str(&tmpl, "c-ffi")):
+        println(f"won new error: unknown template '{tmpl.as_str()}' (expected minimal-cli, testable, lib, or c-ffi)")
+        return 1
 
     var src_dir = string::string_from(name.as_str())
     string::string_push_str(&mut src_dir, "/src")
@@ -348,7 +353,7 @@ fn cmd_new(argc: i32) -> i64:
     elif string::string_eq_str(&tmpl, "lib"):
         string::string_push_str(&mut code, "pub fn double_val(x: i64) -> i64:\n    return x * 2\n\nfn main() -> i64:\n    println(double_val(21))\n    return 0\n")
     else:
-        string::string_push_str(&mut code, "fn main() -> i64:\n    println(\"Hello from WON v2.6!\")\n    return 0\n")
+        string::string_push_str(&mut code, "fn main() -> i64:\n    println(\"Hello from WON v4.0.3!\")\n    return 0\n")
     let _ = fs::write_string(main_path.as_str(), code.as_str())
 
     var rules_path = string::string_from(name.as_str())
@@ -558,8 +563,11 @@ fn cmd_fmt(argc: i32) -> i64:
             break
         i = i + 1
     if file_path.len == 0:
-        println("won fmt error: missing file path")
-        return 1
+        if fs::is_file("src/main.won"):
+            file_path = string::string_from("src/main.won")
+        else:
+            println("won fmt error: missing file path")
+            return 1
     let src = fs::read_to_string(file_path.as_str())
     let formatted = format_won_source(&src)
     let same = string::string_eq_str(&src, formatted.as_str())
@@ -980,7 +988,7 @@ fn cmd_context(argc: i32) -> i64:
     let ri = exec_cmd(wonc.as_str(), &iargs)
     var out = string::string_new()
     string::string_push_byte(&mut out, 123 as u8)
-    string::string_push_str(&mut out, "\"schema_version\":\"won.cli/v1\",\"command\":\"context\",\"status\":\"ok\",\"won_version\":\"4.0.2-aether\",\"guide\":\"ai/guide/WON-AI-GUIDE-v1.4.md\",\"target\":\"")
+    string::string_push_str(&mut out, "\"schema_version\":\"won.cli/v1\",\"command\":\"context\",\"status\":\"ok\",\"won_version\":\"4.0.3-aether\",\"guide\":\"ai/guide/WON-AI-GUIDE-v1.4.md\",\"target\":\"")
     json_escape_into(&mut out, &target)
     string::string_push_str(&mut out, "\",\"inspect_ok\":")
     string::string_push_bool(&mut out, ri.exit_code == 0)
@@ -1635,7 +1643,7 @@ fn cmd_rpc() -> i64:
             string::string_push_byte(&mut r, 123 as u8)
             string::string_push_str(&mut r, "\"jsonrpc\":\"2.0\",\"id\":")
             string::string_push_i64(&mut r, id_num)
-            string::string_push_str(&mut r, ",\"result\":{\"won_version\":\"4.0.2-aether\",\"compiler_version\":\"4.0.2-aether\",\"python_dependency\":false}")
+            string::string_push_str(&mut r, ",\"result\":{\"won_version\":\"4.0.3-aether\",\"compiler_version\":\"4.0.3-aether\",\"python_dependency\":false}")
             string::string_push_byte(&mut r, 125 as u8)
             println(r.as_str())
         elif string::string_eq_str(&method, "won/explain"):
@@ -2183,7 +2191,7 @@ fn cmd_lsp() -> i64:
             string::string_push_byte(&mut r, 123 as u8)
             string::string_push_str(&mut r, "\"jsonrpc\":\"2.0\",\"id\":")
             string::string_push_i64(&mut r, id_num)
-            string::string_push_str(&mut r, ",\"result\":{\"capabilities\":{\"textDocumentSync\":1,\"documentSymbolProvider\":true,\"hoverProvider\":true,\"definitionProvider\":true,\"completionProvider\":{\"triggerCharacters\":[\".\",\":\"]},\"codeActionProvider\":true},\"serverInfo\":{\"name\":\"won-lsp-native\",\"version\":\"4.0.2-aether\"}}")
+            string::string_push_str(&mut r, ",\"result\":{\"capabilities\":{\"textDocumentSync\":1,\"documentSymbolProvider\":true,\"hoverProvider\":true,\"definitionProvider\":true,\"completionProvider\":{\"triggerCharacters\":[\".\",\":\"]},\"codeActionProvider\":true},\"serverInfo\":{\"name\":\"won-lsp-native\",\"version\":\"4.0.3-aether\"}}")
             string::string_push_byte(&mut r, 125 as u8)
             lsp_send(r.as_str())
         elif string::string_eq_str(&method, "textDocument/didOpen") or string::string_eq_str(&method, "textDocument/didChange"):

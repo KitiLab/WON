@@ -950,7 +950,7 @@ fn lower_expr(src: *const u8, ar: &ast::AstArena, eid: i64, tctx: &mut types::Ty
             let mlen = ast::node_len(ar, eid)
             let mh = symbols::hash_span(src, moff, mlen)
             let is_view_method = mlen == 6 and mh == symbols::hash_span("as_str".as_bytes().as_ptr(), 0, 6)
-            let is_ref_method = (mlen == 7 and mh == symbols::hash_span("is_some".as_bytes().as_ptr(), 0, 7)) or (mlen == 7 and mh == symbols::hash_span("is_none".as_bytes().as_ptr(), 0, 7)) or (mlen == 5 and mh == symbols::hash_span("is_ok".as_bytes().as_ptr(), 0, 5)) or (mlen == 6 and mh == symbols::hash_span("is_err".as_bytes().as_ptr(), 0, 6)) or (mlen == 3 and mh == symbols::hash_span("len".as_bytes().as_ptr(), 0, 3)) or (mlen == 8 and mh == symbols::hash_span("is_empty".as_bytes().as_ptr(), 0, 8)) or (mlen == 8 and mh == symbols::hash_span("as_bytes".as_bytes().as_ptr(), 0, 8)) or (mlen == 6 and mh == symbols::hash_span("as_ptr".as_bytes().as_ptr(), 0, 6)) or (mlen == 9 and mh == symbols::hash_span("unwrap_or".as_bytes().as_ptr(), 0, 9))
+            let is_consuming_method = (mlen == 6 and mh == symbols::hash_span("unwrap".as_bytes().as_ptr(), 0, 6)) or (mlen == 10 and mh == symbols::hash_span("into_inner".as_bytes().as_ptr(), 0, 10)) or (mlen == 10 and mh == symbols::hash_span("into_bytes".as_bytes().as_ptr(), 0, 10)) or (mlen == 4 and mh == symbols::hash_span("drop".as_bytes().as_ptr(), 0, 4)) or (mlen == 4 and mh == symbols::hash_span("free".as_bytes().as_ptr(), 0, 4)) or (mlen == 5 and mh == symbols::hash_span("close".as_bytes().as_ptr(), 0, 5)) or (mlen == 4 and mh == symbols::hash_span("join".as_bytes().as_ptr(), 0, 4))
             if is_view_method:
                 let rpid = lower_place(src, ar, recv_e, &(*tctx), symtab, &(*fb), &mut (*pc))
                 if rpid >= 0:
@@ -959,7 +959,7 @@ fn lower_expr(src: *const u8, ar: &ast::AstArena, eid: i64, tctx: &mut types::Ty
                     let rty_v = place_elem_type(&(*pc), rpid)
                     emit_stmt(&mut (*pc), fb.cur_bb, op_borrow_shared(), rpid, rty_v, fb_cur_scope(&(*fb)), eoff, loan_v, borrow_shared(), invalid_place(), tmp_v, 0)
                     return tmp_v
-            if is_ref_method:
+            if not is_consuming_method:
                 let rpid2 = lower_place(src, ar, recv_e, &(*tctx), symtab, &(*fb), &mut (*pc))
                 if rpid2 >= 0:
                     let rty2 = place_elem_type(&(*pc), rpid2)

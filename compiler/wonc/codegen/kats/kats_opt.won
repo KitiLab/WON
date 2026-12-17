@@ -2557,5 +2557,15 @@ pub fn optimize_module_kats_with_proofs(m: &mut ir::IrModule) -> prove::ProofSum
         fid = fid + 1
     return psum
 
+pub fn analyze_module_proofs_for_graph(m: &mut ir::IrModule) -> prove::ProofSummary:
+    var psum = prove::summary_new()
+    let fc = m.func_count
+    var fid: i64 = 0
+    while fid < fc:
+        if ir::fn_blk_count(&(*m), fid) > 0:
+            let _c = prove::prove_func(&mut (*m), fid, &mut psum)
+        fid = fid + 1
+    return psum
+
 pub fn optimize_module_kats(m: &mut ir::IrModule):
     let _ps = optimize_module_kats_with_proofs(&mut (*m))

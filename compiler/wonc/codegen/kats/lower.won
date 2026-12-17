@@ -4061,6 +4061,9 @@ fn register_fn_decl(m: &mut ir::IrModule, src: *const u8, ar: &ast::AstArena, di
     return fid
 
 pub fn lower_program(src: *const u8, ar: &ast::AstArena, prog_id: i64) -> LowerResult:
+    return lower_program_opts(src, ar, prog_id, true)
+
+pub fn lower_program_opts(src: *const u8, ar: &ast::AstArena, prog_id: i64, run_opt: bool) -> LowerResult:
     var m = ir::module_new()
     var ctx = LowerCtx {
         fid: -1,
@@ -4446,7 +4449,7 @@ pub fn lower_program(src: *const u8, ar: &ast::AstArena, prog_id: i64) -> LowerR
           ir::fn_finalize(&mut m, tfid)
           sw_i = sw_i + 1
 
-    if not ctx.had_err:
+    if not ctx.had_err and run_opt:
         opt::optimize_module(&mut m)
 
     vec::i64buf_free(&mut agg_ast_ids)

@@ -331,6 +331,11 @@ configure_path_and_symlinks() {
             if append_path_to_rc "${HOME}/.profile"; then
                 UPDATED_RC="${HOME}/.profile"
             fi
+            if [ -f "${HOME}/.bashrc" ] || command -v bash >/dev/null 2>&1; then
+                if append_path_to_rc "${HOME}/.bashrc"; then
+                    UPDATED_RC="${HOME}/.bashrc"
+                fi
+            fi
             ;;
     esac
 }

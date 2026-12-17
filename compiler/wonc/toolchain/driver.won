@@ -604,6 +604,7 @@ pub fn compile_native_asm(t: TargetID, asm_path: *const u8, asm_len: u64, out_pa
         if rrc == 0:
             var ren_rc: i32 = -1
             unsafe:
+                let _ch = won_rt::won_rt_fs_chmod_0600(rt_tmp.ptr as *const u8, rt_tmp.len)
                 ren_rc = won_rt::won_rt_fs_rename(rt_tmp.ptr as *const u8, rt_tmp.len, rt_obj.ptr as *const u8, rt_obj.len)
             if ren_rc == 0:
                 has_rt_obj = true

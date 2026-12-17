@@ -13,7 +13,7 @@ on:
       tag:
         description: "Release tag to build & publish (e.g. v4.0.0)"
         required: true
-        default: "v4.0.2"
+        default: "v4.0.3"
 
 permissions:
   contents: read
@@ -81,9 +81,9 @@ jobs:
         run: |
           set -euo pipefail
           cc -std=c11 -O2 -w -Istd/runtime bootstrap/seed/wonc.won.c -o /tmp/wonc_seed ${{ matrix.ldflags }}
-          /tmp/wonc_seed build -o /tmp/wonc1 compiler/wonc/main.won
-          /tmp/wonc1 build -o /tmp/wonc2 compiler/wonc/main.won
-          /tmp/wonc2 build -o /tmp/wonc3 compiler/wonc/main.won
+          /tmp/wonc_seed build --release -o /tmp/wonc1 compiler/wonc/main.won
+          /tmp/wonc1 build --release -o /tmp/wonc2 compiler/wonc/main.won
+          /tmp/wonc2 build --release -o /tmp/wonc3 compiler/wonc/main.won
           cmp -s /tmp/wonc2.won.c /tmp/wonc3.won.c
           echo "Stage 2 == Stage 3 converged cleanly."
 
