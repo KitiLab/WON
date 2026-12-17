@@ -51,7 +51,7 @@ fn area(s: Shape) -> i64:
 fn main() -> i32:
     let shape = Shape::Rect(6, 7)
     let res: Option[i64] = Option::Some(area(shape))
-    println(f"Hello from WON 4.2.0! area={res.unwrap()}")
+    println(f"Hello from WON 4.3.0! area={res.unwrap()}")
     return 0
 ```
 
@@ -78,7 +78,7 @@ wonc build --backend=kats --emit-asm -o /tmp/hello_nat hello.won
 Expected output from both backends:
 
 ```text
-Hello from WON 4.2.0! area=42
+Hello from WON 4.3.0! area=42
 ```
 
 ## 3. Create a Project with `won new`

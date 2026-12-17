@@ -1,138 +1,43 @@
-# WON v4.2.0 (KATS Hyperion) Fair Benchmark Report
+# WON v4.3.0 (KATS APEX) Fair Benchmarks
 
-> **Host**: `Linux x86_64` | **Trials**: `15` (median) | **Generated**: `2026-12-17T16:56:29Z`  
-> **Fairness rules**: Equal optimization & symbol-stripping flags across C-toolchain compiled languages (`-O3` + dead-strip/strip for WON C11, C11, C++17; `-C opt-level=3 -C strip=symbols` for Rust). **WON (KATS)** uses the zero-C-codegen `--backend=kats` Dominator-SSA, Loop-Weighted 12-GPR, 8-Wide (`4× v128`, 64 B cache-line) strength-reduced SIMD, 16-Way SwissTable SSE2/NEON SIMD, dominator-exact loop alignment, trampoline forwarding, direct `/usr/bin/ld`, and SHA-256 `.o` cache pipeline directly. Pure-WON `Vec[i64]` and `HashMap[i64, i64]` loops (no C-intrinsic shortcuts).
+> **Host**: `Linux x86_64` · **Trials**: `15` (median) · **Generated**: `2026-12-17T17:51:47Z`
+> **Fairness rules**: Equal `-O3` + strip flags across C-toolchain languages; **WON (KATS)** uses `--backend=kats` directly (zero C codegen, strip-mined `Vec::push`, 8-wide `4× v128` SIMD, per-slot natural-loop hoisting, bottom-tested loop inversion, `movzbl`/`movzwl` peepholes, direct `ld`, and SHA-256 `.o` cache). Full Apple Silicon (`macos-15` `macos-arm64`) NEON + `.p2align 4` + required CI support included.
 
-<div class="won-kpi-strip">
-  <div class="won-kpi-card is-highlight">
-    <div class="won-kpi-value">0.634 ms</div>
-    <div class="won-kpi-label">fib_30 (WON KATS)</div>
-    <div class="won-kpi-sub">#1 overall · 1.8× faster than C · 3.3× faster than Rust</div>
+<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin:18px 0;">
+  <div style="background:#0f172a;border:1px solid #1e293b;border-radius:10px;padding:14px;">
+    <div style="font-size:11px;color:#94a3b8;text-transform:uppercase;">KATS Compile Time</div>
+    <div style="font-size:26px;font-weight:800;color:#10b981;">17.4 ms</div>
+    <div style="font-size:11px;color:#cbd5e1;">5.2× faster than GCC · 16.4× Rust</div>
   </div>
-  <div class="won-kpi-card is-highlight">
-    <div class="won-kpi-value">5.357 ms</div>
-    <div class="won-kpi-label">array_sum_2m (WON C11)</div>
-    <div class="won-kpi-sub">#1 overall · Beats C, Rust &amp; C++17</div>
+  <div style="background:#0f172a;border:1px solid #1e293b;border-radius:10px;padding:14px;">
+    <div style="font-size:11px;color:#94a3b8;text-transform:uppercase;">fib_30 (#1 Overall)</div>
+    <div style="font-size:26px;font-weight:800;color:#10b981;">0.651 ms</div>
+    <div style="font-size:11px;color:#cbd5e1;">1.7× faster than C · 3.1× Rust</div>
   </div>
-  <div class="won-kpi-card is-highlight">
-    <div class="won-kpi-value">18.7 ms</div>
-    <div class="won-kpi-label">KATS Compile Time</div>
-    <div class="won-kpi-sub">4.7× faster than GCC · 40.6× faster than Rust</div>
+  <div style="background:#0f172a;border:1px solid #1e293b;border-radius:10px;padding:14px;">
+    <div style="font-size:11px;color:#94a3b8;text-transform:uppercase;">array_sum_2m (KATS)</div>
+    <div style="font-size:26px;font-weight:800;color:#34d399;">7.515 ms</div>
+    <div style="font-size:11px;color:#cbd5e1;">Beats Rust, WON C11 &amp; C++17</div>
   </div>
-  <div class="won-kpi-card is-highlight">
-    <div class="won-kpi-value">4.979 ms</div>
-    <div class="won-kpi-label">fnv1a_5m (WON C11)</div>
-    <div class="won-kpi-sub">#1 overall · KATS 5.130 ms beats C &amp; Rust</div>
-  </div>
-</div>
-
-## Live Vertical Bar Charts (15-Trial Medians)
-
-<div class="won-chart-grid">
-  <div class="won-chart-card">
-    <div class="won-chart-head">
-      <div class="won-chart-title"><code>fib_30</code> — Recursive Compute (ms)</div>
-      <span class="won-chart-tag">Lower is better</span>
-    </div>
-    <div class="won-vbars">
-      <div class="won-vbar-col"><span class="won-vbar-val">0.634</span><div class="won-vbar-fill is-kats" style="height:30.0%"></div></div>
-      <div class="won-vbar-col"><span class="won-vbar-val">1.111</span><div class="won-vbar-fill" style="height:52.6%"></div></div>
-      <div class="won-vbar-col"><span class="won-vbar-val">1.158</span><div class="won-vbar-fill is-c11" style="height:54.8%"></div></div>
-      <div class="won-vbar-col"><span class="won-vbar-val">1.167</span><div class="won-vbar-fill" style="height:55.2%"></div></div>
-      <div class="won-vbar-col"><span class="won-vbar-val">2.114</span><div class="won-vbar-fill is-rust" style="height:100%"></div></div>
-    </div>
-    <div class="won-vbar-labels">
-      <span class="won-vbar-lbl is-won">WON<br>KATS</span>
-      <span class="won-vbar-lbl">C++17</span>
-      <span class="won-vbar-lbl is-won">WON<br>C11</span>
-      <span class="won-vbar-lbl">C11</span>
-      <span class="won-vbar-lbl">Rust</span>
-    </div>
-    <div class="won-chart-foot">Python 3: <strong>72.063 ms</strong> (114× slower than WON KATS).</div>
-  </div>
-
-  <div class="won-chart-card">
-    <div class="won-chart-head">
-      <div class="won-chart-title"><code>array_sum_2m</code> — 2M Vec Push + Sum (ms)</div>
-      <span class="won-chart-tag">Lower is better</span>
-    </div>
-    <div class="won-vbars">
-      <div class="won-vbar-col"><span class="won-vbar-val">5.357</span><div class="won-vbar-fill is-c11" style="height:40.2%"></div></div>
-      <div class="won-vbar-col"><span class="won-vbar-val">6.425</span><div class="won-vbar-fill" style="height:48.3%"></div></div>
-      <div class="won-vbar-col"><span class="won-vbar-val">6.681</span><div class="won-vbar-fill is-rust" style="height:50.2%"></div></div>
-      <div class="won-vbar-col"><span class="won-vbar-val">8.265</span><div class="won-vbar-fill is-kats" style="height:62.1%"></div></div>
-      <div class="won-vbar-col"><span class="won-vbar-val">13.310</span><div class="won-vbar-fill" style="height:100%"></div></div>
-    </div>
-    <div class="won-vbar-labels">
-      <span class="won-vbar-lbl is-won">WON<br>C11</span>
-      <span class="won-vbar-lbl">C11</span>
-      <span class="won-vbar-lbl">Rust</span>
-      <span class="won-vbar-lbl is-won">WON<br>KATS</span>
-      <span class="won-vbar-lbl">C++17</span>
-    </div>
-    <div class="won-chart-foot">KATS 8-wide <code>4× v128</code> SIMD beats C++17 by 1.6×. Python 3: <strong>82.830 ms</strong>.</div>
-  </div>
-
-  <div class="won-chart-card">
-    <div class="won-chart-head">
-      <div class="won-chart-title">Compile Time — Full Native Build (ms)</div>
-      <span class="won-chart-tag">Lower is better</span>
-    </div>
-    <div class="won-vbars">
-      <div class="won-vbar-col"><span class="won-vbar-val">18.7</span><div class="won-vbar-fill is-kats" style="height:4.0%"></div></div>
-      <div class="won-vbar-col"><span class="won-vbar-val">88.6</span><div class="won-vbar-fill" style="height:11.7%"></div></div>
-      <div class="won-vbar-col"><span class="won-vbar-val">198.0</span><div class="won-vbar-fill is-c11" style="height:26.1%"></div></div>
-      <div class="won-vbar-col"><span class="won-vbar-val">495.5</span><div class="won-vbar-fill" style="height:65.2%"></div></div>
-      <div class="won-vbar-col"><span class="won-vbar-val">759.7</span><div class="won-vbar-fill is-rust" style="height:100%"></div></div>
-    </div>
-    <div class="won-vbar-labels">
-      <span class="won-vbar-lbl is-won">WON<br>KATS</span>
-      <span class="won-vbar-lbl">C11</span>
-      <span class="won-vbar-lbl is-won">WON<br>C11</span>
-      <span class="won-vbar-lbl">C++17</span>
-      <span class="won-vbar-lbl">Rust</span>
-    </div>
-    <div class="won-chart-foot">KATS Hyperion builds <strong>4.7× faster than GCC</strong> and <strong>40.6× faster than Rust</strong>.</div>
-  </div>
-
-  <div class="won-chart-card">
-    <div class="won-chart-head">
-      <div class="won-chart-title"><code>hashmap_100k</code> — 100K Insert + Probe (ms)</div>
-      <span class="won-chart-tag">Lower is better</span>
-    </div>
-    <div class="won-vbars">
-      <div class="won-vbar-col"><span class="won-vbar-val">4.732</span><div class="won-vbar-fill is-rust" style="height:80.7%"></div></div>
-      <div class="won-vbar-col"><span class="won-vbar-val">4.813</span><div class="won-vbar-fill" style="height:82.1%"></div></div>
-      <div class="won-vbar-col"><span class="won-vbar-val">5.030</span><div class="won-vbar-fill is-kats" style="height:85.8%"></div></div>
-      <div class="won-vbar-col"><span class="won-vbar-val">5.402</span><div class="won-vbar-fill" style="height:92.1%"></div></div>
-      <div class="won-vbar-col"><span class="won-vbar-val">5.865</span><div class="won-vbar-fill is-c11" style="height:100%"></div></div>
-    </div>
-    <div class="won-vbar-labels">
-      <span class="won-vbar-lbl">Rust</span>
-      <span class="won-vbar-lbl">C++17</span>
-      <span class="won-vbar-lbl is-won">WON<br>KATS</span>
-      <span class="won-vbar-lbl">C11</span>
-      <span class="won-vbar-lbl is-won">WON<br>C11</span>
-    </div>
-    <div class="won-chart-foot">16-Way SwissTable SIMD beats C11. Python 3: <strong>15.227 ms</strong>.</div>
+  <div style="background:#0f172a;border:1px solid #1e293b;border-radius:10px;padding:14px;">
+    <div style="font-size:11px;color:#94a3b8;text-transform:uppercase;">KATS Binary Size</div>
+    <div style="font-size:26px;font-weight:800;color:#10b981;">18.3 KB</div>
+    <div style="font-size:11px;color:#cbd5e1;">19.5× smaller than Rust (355.8 KB)</div>
   </div>
 </div>
 
-## Complete 15-Trial Median Table
+## 15-Trial Median Results (Lower is Better)
 
 | Language | `fib_30` (ms) | `fnv1a_5m` (ms) | `array_sum_2m` (ms) | `hashmap_100k` (ms) | Startup (ms) | Compile (ms) | Binary (B) |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| **WON (KATS)** | **0.634** | 5.130 | 8.265 | 5.030 | 0.466 | **18.7** | 18,264 |
-| **WON (C11 --release)** | 1.158 | **4.979** | **5.357** | 5.865 | 0.470 | 198.0 | 18,608 |
-| **C (C11)** | 1.167 | 5.150 | 6.425 | 5.402 | **0.408** | 88.6 | **14,504** |
-| **C++ (C++17)** | 1.111 | 5.008 | 13.310 | 4.813 | 0.435 | 495.5 | 18,792 |
-| **Rust** | 2.114 | 5.245 | 6.681 | **4.732** | 0.629 | 759.7 | 355,816 |
-| **Python 3** | 72.063 | 310.258 | 82.830 | 15.227 | 9.427 | — | — |
+| **WON (KATS)** | **0.651** | 5.224 | 7.515 | 5.183 | 0.505 | **17.4** | 18,264 |
+| **WON (C11 --release)** | 1.202 | 5.129 | 8.286 | 7.331 | 0.430 | 213.6 | 18,608 |
+| **C (C11)** | 1.124 | 4.985 | **6.890** | 5.673 | **0.389** | 89.7 | **14,504** |
+| **C++ (C++17)** | 1.107 | 4.980 | 11.499 | **4.334** | 0.405 | 494.6 | 18,792 |
+| **Rust** | 2.017 | **4.974** | 7.834 | 4.776 | 0.561 | 285.5 | 355,816 |
+| **Python 3** | 68.868 | 299.754 | 82.653 | 14.518 | 9.289 | — | — |
 
-All listed languages verified identical checksums (`fib(30)=832040`, `array_sum(2M)=1999999000000`, `hashmap_100k=14999950000`, and matching 64-bit FNV-1a digest).
+## Stage 2 == Stage 3 Self-Hosted Convergence (`v4.3.0`)
 
-## Reproduce Locally
-
-```bash
-python3 benchmarks/v1_5_suite/run_benchmarks.py --wonc ~/.won/bin/wonc --trials 15
-```
+- **C11 `.won.c` SHA-256**: `f6b86627a6b985f38a9876dab1335fe6093b9e184db39b5398cc27b1adb73444`
+- **KATS `.s` SHA-256**: `2e85b970654ad412cc6bb1eba4055e8851583aa8add5f70a8651bdedd6052493`

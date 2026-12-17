@@ -1859,22 +1859,35 @@ pub fn emit_x86_64(tgt: driver::TargetID, src: *const u8, m: &ir::IrModule) -> v
                     let b_is_imm = b >= v0 and b - v0 < vc and vec::i64buf_get(&imm_ok, (b - v0) as u64) != 0
                     if b_is_imm and ra >= 0 and ra < 100 and rd >= 0 and rd < 100:
                         let iv = vec::i64buf_get(&imm_val, (b - v0) as u64)
-                        if ra != rd:
-                            emit_s(&mut out, "    movq ")
-                            emit_s(&mut out, regalloc::gpr_name(ra))
+                        if op == ir::op_bit_and() and iv == 255:
+                            emit_s(&mut out, "    movzbl ")
+                            emit_s(&mut out, gpr_name8(ra))
+                            emit_s(&mut out, ", ")
+                            emit_s(&mut out, gpr_name32(rd))
+                            emit_s(&mut out, "\n")
+                        elif op == ir::op_bit_and() and iv == 65535:
+                            emit_s(&mut out, "    movzwl ")
+                            emit_s(&mut out, gpr_name16(ra))
+                            emit_s(&mut out, ", ")
+                            emit_s(&mut out, gpr_name32(rd))
+                            emit_s(&mut out, "\n")
+                        else:
+                            if ra != rd:
+                                emit_s(&mut out, "    movq ")
+                                emit_s(&mut out, regalloc::gpr_name(ra))
+                                emit_s(&mut out, ", ")
+                                emit_s(&mut out, regalloc::gpr_name(rd))
+                                emit_s(&mut out, "\n")
+                            if op == ir::op_bit_and():
+                                emit_s(&mut out, "    andq $")
+                            elif op == ir::op_bit_or():
+                                emit_s(&mut out, "    orq $")
+                            else:
+                                emit_s(&mut out, "    xorq $")
+                            emit_i64(&mut out, iv)
                             emit_s(&mut out, ", ")
                             emit_s(&mut out, regalloc::gpr_name(rd))
                             emit_s(&mut out, "\n")
-                        if op == ir::op_bit_and():
-                            emit_s(&mut out, "    andq $")
-                        elif op == ir::op_bit_or():
-                            emit_s(&mut out, "    orq $")
-                        else:
-                            emit_s(&mut out, "    xorq $")
-                        emit_i64(&mut out, iv)
-                        emit_s(&mut out, ", ")
-                        emit_s(&mut out, regalloc::gpr_name(rd))
-                        emit_s(&mut out, "\n")
                     elif b_is_imm:
                         let iv = vec::i64buf_get(&imm_val, (b - v0) as u64)
                         emit_load_gpr(&mut out, &fa, v0, spill_base, a, "%rax")
@@ -2804,7 +2817,53 @@ pub fn emit_x86_64(tgt: driver::TargetID, src: *const u8, m: &ir::IrModule) -> v
                 if acnt == 0:
                     dst = resolve_trampoline_target(m, b0, bc, dst)
                 emit_edge_copies(&mut out, m, &fa, v0, spill_base, dst, ast, acnt)
-                if dst != next_bid:
+                var inverted_latch = false
+                if dst != next_bid and dst >= b0 and dst < b0 + bc and vec::i64buf_get(&is_loop_hdr, (dst - b0) as u64) != 0 and ir::blk_term_kind(m, dst) == ir::term_br():
+                    let dbxi = ir::blk_term_d(m, dst)
+                    if ir::br_then_arg_count(m, dbxi) == 0 and ir::br_else_arg_count(m, dbxi) == 0:
+                        let dist = ir::blk_inst_start(m, dst)
+                        let dicnt = ir::blk_inst_count(m, dst)
+                        let dcv = ir::blk_term_a(m, dst)
+                        var d_icmp: i64 = -1
+                        var d_pure = true
+                        var dii: i64 = 0
+                        while dii < dicnt:
+                            let diid = dist + dii
+                            let dop = ir::inst_op(m, diid)
+                            if dop != 0:
+                                let dres = ir::inst_res(m, diid)
+                                if is_icmp_op(dop) and not is_fcmp_op(dop) and dres == dcv and d_icmp < 0 and dres >= v0 and dres - v0 < vc and vec::i64buf_get(&val_uses, (dres - v0) as u64) == 1:
+                                    d_icmp = diid
+                                elif dop == ir::op_const_int() and dres >= v0 and dres - v0 < vc and vec::i64buf_get(&imm_ok, (dres - v0) as u64) != 0 and vec::i64buf_get(&val_uses, (dres - v0) as u64) <= vec::i64buf_get(&folded_uses, (dres - v0) as u64):
+                                    let _ok_imm = 0
+                                else:
+                                    d_pure = false
+                                    break
+                            dii = dii + 1
+                        if d_pure and d_icmp >= 0:
+                            var dtbb = resolve_trampoline_target(m, b0, bc, ir::blk_term_b(m, dst))
+                            var debb = resolve_trampoline_target(m, b0, bc, ir::blk_term_c(m, dst))
+                            let dfop = ir::inst_op(m, d_icmp)
+                            let dfa = ir::inst_a(m, d_icmp)
+                            let dfb = ir::inst_b(m, d_icmp)
+                            emit_cmp_operands(&mut out, &fa, v0, spill_base, dfa, dfb, &imm_ok, &imm_val)
+                            if debb == next_bid:
+                                emit_direct_jcc(&mut out, dfop)
+                                emit_bb_label(&mut out, fid, dtbb)
+                                emit_s(&mut out, "\n")
+                            elif dtbb == next_bid:
+                                emit_inverted_jcc(&mut out, dfop)
+                                emit_bb_label(&mut out, fid, debb)
+                                emit_s(&mut out, "\n")
+                            else:
+                                emit_direct_jcc(&mut out, dfop)
+                                emit_bb_label(&mut out, fid, dtbb)
+                                emit_s(&mut out, "\n")
+                                emit_s(&mut out, "    jmp ")
+                                emit_bb_label(&mut out, fid, debb)
+                                emit_s(&mut out, "\n")
+                            inverted_latch = true
+                if not inverted_latch and dst != next_bid:
                     emit_s(&mut out, "    jmp ")
                     emit_bb_label(&mut out, fid, dst)
                     emit_s(&mut out, "\n")

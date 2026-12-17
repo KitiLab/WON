@@ -2012,30 +2012,29 @@ fn kats_hoist_readonly_slot_loads(m: &mut ir::IrModule, fid: i64, d: &kats_dom::
     while hdr < bc:
         let ph = vec::i64buf_get(&(d.loop_preheader), hdr as u64)
         if ph >= 0 and dom_reachable(d, hdr) and vec::i64buf_get(&(d.loop_header), hdr as u64) == b0 + hdr:
-            // Check that the loop has ZERO stores, ZERO memcpys, and ZERO calls
+            // Check exact natural loop membership (never include post-exit loops like drop!)
+            var nat_loop = kats_dom::compute_natural_loop(&(*m), d, fid, hdr)
             var has_write = false
             var chk_b: i64 = 0
             while chk_b < bc and not has_write:
-                if dom_reachable(d, chk_b):
-                    let clh = vec::i64buf_get(&(d.loop_header), chk_b as u64)
-                    if clh == b0 + hdr or (clh >= 0 and kats_dom::dominates(d, b0 + hdr, b0 + chk_b)):
-                        let cbid = b0 + chk_b
-                        let is0 = ir::blk_inst_start(&(*m), cbid)
-                        let ic = ir::blk_inst_count(&(*m), cbid)
-                        var ii: i64 = 0
-                        while ii < ic:
-                            let op = ir::inst_op(&(*m), is0 + ii)
-                            if op == ir::op_mem_store() or op == ir::op_slot_store() or op == ir::op_memcpy() or op == ir::op_call() or op == ir::op_call_extern():
-                                has_write = true
-                                break
-                            ii = ii + 1
+                if vec::i64buf_get_unchecked(&nat_loop, chk_b as u64) != 0:
+                    let cbid = b0 + chk_b
+                    let is0 = ir::blk_inst_start(&(*m), cbid)
+                    let ic = ir::blk_inst_count(&(*m), cbid)
+                    var ii: i64 = 0
+                    while ii < ic:
+                        let op = ir::inst_op(&(*m), is0 + ii)
+                        if op == ir::op_mem_store() or op == ir::op_memcpy() or op == ir::op_call() or op == ir::op_call_extern():
+                            has_write = true
+                            break
+                        ii = ii + 1
                 chk_b = chk_b + 1
 
             if not has_write:
                 let ph_bid = ph
                 var lb: i64 = 0
                 while lb < bc:
-                    if dom_reachable(d, lb) and vec::i64buf_get(&(d.loop_header), lb as u64) == b0 + hdr:
+                    if vec::i64buf_get_unchecked(&nat_loop, lb as u64) != 0:
                         let lbid = b0 + lb
                         let is0 = ir::blk_inst_start(&(*m), lbid)
                         let ic = ir::blk_inst_count(&(*m), lbid)
@@ -2068,6 +2067,23 @@ fn kats_hoist_readonly_slot_loads(m: &mut ir::IrModule, fid: i64, d: &kats_dom::
                                                 need_clone_slot = ir::inst_a(&(*m), biid)
                                                 need_clone_off = c_off
                                 if can_hoist and need_clone_slot >= 0:
+                                    var slot_written = false
+                                    var wb: i64 = 0
+                                    while wb < bc and not slot_written:
+                                        if vec::i64buf_get_unchecked(&nat_loop, wb as u64) != 0:
+                                            let wbid = b0 + wb
+                                            let wis0 = ir::blk_inst_start(&(*m), wbid)
+                                            let wic = ir::blk_inst_count(&(*m), wbid)
+                                            var wii: i64 = 0
+                                            while wii < wic:
+                                                if ir::inst_op(&(*m), wis0 + wii) == ir::op_slot_store() and ir::inst_a(&(*m), wis0 + wii) == need_clone_slot:
+                                                    slot_written = true
+                                                    break
+                                                wii = wii + 1
+                                        wb = wb + 1
+                                    if slot_written:
+                                        can_hoist = false
+                                if can_hoist and need_clone_slot >= 0:
                                     let vdelta = relocate_fn_vals_to_end(&mut (*m), fid)
                                     let r_rv = rv + vdelta
                                     let sa_v = ir::add_val(&mut (*m), fid, ir::ty_ptr(), ph_bid)
@@ -2092,8 +2108,9 @@ fn kats_hoist_readonly_slot_loads(m: &mut ir::IrModule, fid: i64, d: &kats_dom::
                         if changed:
                             break
                     lb = lb + 1
-                if changed:
-                    break
+            vec::i64buf_free(&mut nat_loop)
+            if changed:
+                break
         hdr = hdr + 1
     return changed
 
@@ -2464,6 +2481,371 @@ fn kats_simd_vectorize_sum(m: &mut ir::IrModule, fid: i64, d: &kats_dom::KatsDom
 // ============================================================
 // KATS Pass 11: Dead-Function Tree-Shaking (BFS reachability from main)
 // ============================================================
+
+fn kats_skip_empty_jmp(m: &ir::IrModule, b0: i64, bc: i64, start_bid: i64) -> i64:
+    var cur = start_bid
+    var steps: i64 = 0
+    while steps < 8 and cur >= b0 and cur < b0 + bc:
+        if ir::blk_term_kind(m, cur) == ir::term_jmp() and ir::blk_term_c(m, cur) == 0:
+            let is0 = ir::blk_inst_start(m, cur)
+            let ic = ir::blk_inst_count(m, cur)
+            var empty = true
+            var ii: i64 = 0
+            while ii < ic:
+                if ir::inst_op(m, is0 + ii) != 0:
+                    empty = false
+                    break
+                ii = ii + 1
+            if empty:
+                let nxt = ir::blk_term_a(m, cur)
+                if nxt == cur:
+                    break
+                cur = nxt
+                steps = steps + 1
+                continue
+        break
+    return cur
+
+fn kats_slot_base_and_off(m: &ir::IrModule, fid: i64, addr_v: i64, load_off: i64, out_slot: &mut i64, out_off: &mut i64) -> bool:
+    let av = unwrap_trivial_val(m, fid, addr_v)
+    let aiid = find_def_inst_in_fn(m, fid, av)
+    if aiid < 0:
+        return false
+    let aop = ir::inst_op(m, aiid)
+    if aop == ir::op_slot_addr():
+        *out_slot = ir::inst_a(m, aiid)
+        *out_off = load_off
+        return true
+    if aop == ir::op_ptr_add():
+        let base_v = unwrap_trivial_val(m, fid, ir::inst_a(m, aiid))
+        let idx_v = ir::inst_b(m, aiid)
+        var c_off: i64 = 0
+        if val_is_const_int(m, fid, idx_v, &mut c_off):
+            let biid = find_def_inst_in_fn(m, fid, base_v)
+            if biid >= 0 and ir::inst_op(m, biid) == ir::op_slot_addr():
+                *out_slot = ir::inst_a(m, biid)
+                *out_off = c_off + load_off
+                return true
+    return false
+
+fn kats_promote_vec_push_loop(m: &mut ir::IrModule, fid: i64, d: &kats_dom::KatsDomInfo) -> bool:
+    let b0 = ir::fn_blk_start(&(*m), fid)
+    let bc = ir::fn_blk_count(&(*m), fid)
+    var hdr: i64 = 0
+    while hdr < bc:
+        let hdr_bid = b0 + hdr
+        let ph_bid = vec::i64buf_get(&(d.loop_preheader), hdr as u64)
+        if ph_bid >= 0 and dom_reachable(d, hdr) and vec::i64buf_get(&(d.loop_header), hdr as u64) == hdr_bid:
+            if ir::blk_param_count(&(*m), hdr_bid) == 1 and ir::blk_term_kind(&(*m), ph_bid) == ir::term_jmp() and ir::blk_term_a(&(*m), ph_bid) == hdr_bid and ir::blk_term_kind(&(*m), hdr_bid) == ir::term_br():
+                let hbxi = ir::blk_term_d(&(*m), hdr_bid)
+                if ir::br_then_arg_count(&(*m), hbxi) == 0 and ir::br_else_arg_count(&(*m), hbxi) == 0:
+                    let i_phi = ir::bparam_val(&(*m), ir::blk_param_start(&(*m), hdr_bid))
+                    let i_ty = ir::val_ty(&(*m), i_phi)
+                    let cmp_v = ir::blk_term_a(&(*m), hdr_bid)
+                    let h_tb = ir::blk_term_b(&(*m), hdr_bid)
+                    let h_eb = ir::blk_term_c(&(*m), hdr_bid)
+                    let cmp_iid = find_def_inst_in_fn(&(*m), fid, cmp_v)
+                    if (i_ty == ir::ty_i64() or i_ty == ir::ty_u64()) and cmp_iid >= 0:
+                        let raw_cop = ir::inst_op(&(*m), cmp_iid)
+                        let ca = unwrap_trivial_val(&(*m), fid, ir::inst_a(&(*m), cmp_iid))
+                        let limit_v = ir::inst_b(&(*m), cmp_iid)
+                        var body_bid: i64 = -1
+                        var exit_bid: i64 = -1
+                        var cop: i64 = -1
+                        if (raw_cop == ir::op_icmp_slt() or raw_cop == ir::op_icmp_ult()) and ca == i_phi:
+                            body_bid = h_tb
+                            exit_bid = h_eb
+                            cop = raw_cop
+                        elif (raw_cop == ir::op_icmp_sge() or raw_cop == ir::op_icmp_uge()) and ca == i_phi:
+                            body_bid = h_eb
+                            exit_bid = h_tb
+                            if raw_cop == ir::op_icmp_sge():
+                                cop = ir::op_icmp_slt()
+                            else:
+                                cop = ir::op_icmp_ult()
+                        var lim_c: i64 = 0
+                        let lim_is_const = val_is_const_int(&(*m), fid, limit_v, &mut lim_c)
+                        if cop >= 0 and body_bid >= b0 and body_bid < b0 + bc and (lim_is_const or ir::val_def_bb(&(*m), limit_v) != hdr_bid) and ir::blk_term_kind(&(*m), body_bid) == ir::term_br():
+                            // Inspect body_bid: must load len (slot+8) and cap (slot+16) and branch to grow_bid vs write_bid
+                            var vec_slot: i64 = -1
+                            var len_v: i64 = -1
+                            var cap_v: i64 = -1
+                            var b_ok = true
+                            let bis0 = ir::blk_inst_start(&(*m), body_bid)
+                            let bic = ir::blk_inst_count(&(*m), body_bid)
+                            var bii: i64 = 0
+                            while bii < bic:
+                                let iid = bis0 + bii
+                                let op = ir::inst_op(&(*m), iid)
+                                if op == ir::op_mem_load():
+                                    var sl: i64 = -1
+                                    var off: i64 = 0
+                                    if kats_slot_base_and_off(&(*m), fid, ir::inst_a(&(*m), iid), ir::inst_b(&(*m), iid), &mut sl, &mut off):
+                                        if vec_slot < 0:
+                                            vec_slot = sl
+                                        if sl == vec_slot and off == 8:
+                                            len_v = ir::inst_res(&(*m), iid)
+                                        elif sl == vec_slot and off == 16:
+                                            cap_v = ir::inst_res(&(*m), iid)
+                                        else:
+                                            b_ok = false
+                                    else:
+                                        b_ok = false
+                                elif op == ir::op_mem_store() or op == ir::op_slot_store() or op == ir::op_call() or op == ir::op_call_extern() or op == ir::op_memcpy():
+                                    b_ok = false
+                                bii = bii + 1
+                            if b_ok and vec_slot >= 0 and len_v >= 0 and cap_v >= 0:
+                                let b_cmp_v = ir::blk_term_a(&(*m), body_bid)
+                                let b_cmp_iid = find_def_inst_in_fn(&(*m), fid, b_cmp_v)
+                                var grow_bid: i64 = -1
+                                var write_bid: i64 = -1
+                                if b_cmp_iid >= 0:
+                                    let bcop = ir::inst_op(&(*m), b_cmp_iid)
+                                    let bca = unwrap_trivial_val(&(*m), fid, ir::inst_a(&(*m), b_cmp_iid))
+                                    let bcb = unwrap_trivial_val(&(*m), fid, ir::inst_b(&(*m), b_cmp_iid))
+                                    if (bcop == ir::op_icmp_uge() or bcop == ir::op_icmp_sge()) and bca == len_v and bcb == cap_v:
+                                        grow_bid = kats_skip_empty_jmp(&(*m), b0, bc, ir::blk_term_b(&(*m), body_bid))
+                                        write_bid = kats_skip_empty_jmp(&(*m), b0, bc, ir::blk_term_c(&(*m), body_bid))
+                                    elif (bcop == ir::op_icmp_ult() or bcop == ir::op_icmp_slt()) and bca == len_v and bcb == cap_v:
+                                        write_bid = kats_skip_empty_jmp(&(*m), b0, bc, ir::blk_term_b(&(*m), body_bid))
+                                        grow_bid = kats_skip_empty_jmp(&(*m), b0, bc, ir::blk_term_c(&(*m), body_bid))
+                                if grow_bid >= b0 and grow_bid < b0 + bc and write_bid >= b0 and write_bid < b0 + bc and ir::blk_term_kind(&(*m), write_bid) == ir::term_jmp():
+                                    let latch_bid = kats_skip_empty_jmp(&(*m), b0, bc, ir::blk_term_a(&(*m), write_bid))
+                                    // Verify grow_bid calls grow(slot_addr(vec_slot)) and branches to write_bid / latch_bid
+                                    var grow_fn: i64 = -1
+                                    var grow_ok = false
+                                    if ir::blk_term_kind(&(*m), grow_bid) == ir::term_br():
+                                        let gis0 = ir::blk_inst_start(&(*m), grow_bid)
+                                        let gic = ir::blk_inst_count(&(*m), grow_bid)
+                                        var g_calls: i64 = 0
+                                        var gii: i64 = 0
+                                        while gii < gic:
+                                            let giid = gis0 + gii
+                                            if ir::inst_op(&(*m), giid) == ir::op_call():
+                                                g_calls = g_calls + 1
+                                                if ir::inst_extra_count(&(*m), giid) == 1:
+                                                    let garg = ir::call_arg_val(&(*m), ir::inst_extra_start(&(*m), giid))
+                                                    var gsl: i64 = -1
+                                                    var goff: i64 = 0
+                                                    if kats_slot_base_and_off(&(*m), fid, garg, 0, &mut gsl, &mut goff) and gsl == vec_slot and goff == 0:
+                                                        grow_fn = ir::inst_a(&(*m), giid)
+                                            gii = gii + 1
+                                        let gt = kats_skip_empty_jmp(&(*m), b0, bc, ir::blk_term_b(&(*m), grow_bid))
+                                        let ge = kats_skip_empty_jmp(&(*m), b0, bc, ir::blk_term_c(&(*m), grow_bid))
+                                        if g_calls == 1 and grow_fn >= 0 and ((gt == write_bid and ge == latch_bid) or (gt == latch_bid and ge == write_bid)):
+                                            grow_ok = true
+                                    // Verify write_bid: ptr = load(S+0); store(ptr + len*8, i_phi); store(S+8, len+1)
+                                    var write_ok = false
+                                    var ptr_v: i64 = -1
+                                    var did_elem_st = false
+                                    var did_len_st = false
+                                    var w_bad = false
+                                    let wis0 = ir::blk_inst_start(&(*m), write_bid)
+                                    let wic = ir::blk_inst_count(&(*m), write_bid)
+                                    var wii: i64 = 0
+                                    while wii < wic:
+                                        let wiid = wis0 + wii
+                                        let wop = ir::inst_op(&(*m), wiid)
+                                        if wop == ir::op_mem_load():
+                                            var sl: i64 = -1
+                                            var off: i64 = 0
+                                            if kats_slot_base_and_off(&(*m), fid, ir::inst_a(&(*m), wiid), ir::inst_b(&(*m), wiid), &mut sl, &mut off) and sl == vec_slot and off == 0:
+                                                ptr_v = ir::inst_res(&(*m), wiid)
+                                            else:
+                                                w_bad = true
+                                        elif wop == ir::op_mem_store():
+                                            let st_addr = ir::inst_a(&(*m), wiid)
+                                            let st_val = unwrap_trivial_val(&(*m), fid, ir::inst_b(&(*m), wiid))
+                                            var sl: i64 = -1
+                                            var off: i64 = 0
+                                            if kats_slot_base_and_off(&(*m), fid, st_addr, 0, &mut sl, &mut off) and sl == vec_slot and off == 8:
+                                                let l1_iid = find_def_inst_in_fn(&(*m), fid, st_val)
+                                                var c1: i64 = 0
+                                                if l1_iid >= 0 and ir::inst_op(&(*m), l1_iid) == ir::op_add() and ((unwrap_trivial_val(&(*m), fid, ir::inst_a(&(*m), l1_iid)) == len_v and val_is_const_int(&(*m), fid, ir::inst_b(&(*m), l1_iid), &mut c1) and c1 == 1) or (unwrap_trivial_val(&(*m), fid, ir::inst_b(&(*m), l1_iid)) == len_v and val_is_const_int(&(*m), fid, ir::inst_a(&(*m), l1_iid), &mut c1) and c1 == 1)):
+                                                    did_len_st = true
+                                                else:
+                                                    w_bad = true
+                                            else:
+                                                let pa_iid = find_def_inst_in_fn(&(*m), fid, st_addr)
+                                                if pa_iid >= 0 and ir::inst_op(&(*m), pa_iid) == ir::op_ptr_add() and unwrap_trivial_val(&(*m), fid, ir::inst_a(&(*m), pa_iid)) == ptr_v and st_val == i_phi:
+                                                    let sh_iid = find_def_inst_in_fn(&(*m), fid, unwrap_trivial_val(&(*m), fid, ir::inst_b(&(*m), pa_iid)))
+                                                    var csh: i64 = 0
+                                                    if sh_iid >= 0 and ((ir::inst_op(&(*m), sh_iid) == ir::op_shl() and unwrap_trivial_val(&(*m), fid, ir::inst_a(&(*m), sh_iid)) == len_v and val_is_const_int(&(*m), fid, ir::inst_b(&(*m), sh_iid), &mut csh) and csh == 3) or (ir::inst_op(&(*m), sh_iid) == ir::op_mul() and unwrap_trivial_val(&(*m), fid, ir::inst_a(&(*m), sh_iid)) == len_v and val_is_const_int(&(*m), fid, ir::inst_b(&(*m), sh_iid), &mut csh) and csh == 8)):
+                                                        did_elem_st = true
+                                                    else:
+                                                        w_bad = true
+                                                else:
+                                                    w_bad = true
+                                        elif wop == ir::op_call() or wop == ir::op_call_extern() or wop == ir::op_slot_store() or wop == ir::op_memcpy():
+                                            w_bad = true
+                                        wii = wii + 1
+                                    if (not w_bad) and ptr_v >= 0 and did_elem_st and did_len_st:
+                                        write_ok = true
+                                    // Verify latch_bid: i1 = i_phi + 1; jmp hdr_bid(i1)
+                                    var latch_ok = false
+                                    if grow_ok and write_ok and latch_bid >= b0 and latch_bid < b0 + bc and ir::blk_term_kind(&(*m), latch_bid) == ir::term_jmp() and ir::blk_term_a(&(*m), latch_bid) == hdr_bid and ir::blk_term_c(&(*m), latch_bid) == 1:
+                                        let i_next = ir::edge_arg_val(&(*m), ir::blk_term_b(&(*m), latch_bid))
+                                        let in_iid = find_def_inst_in_fn(&(*m), fid, i_next)
+                                        var ci1: i64 = 0
+                                        if in_iid >= 0 and ir::inst_op(&(*m), in_iid) == ir::op_add() and ((ir::inst_a(&(*m), in_iid) == i_phi and val_is_const_int(&(*m), fid, ir::inst_b(&(*m), in_iid), &mut ci1) and ci1 == 1) or (ir::inst_b(&(*m), in_iid) == i_phi and val_is_const_int(&(*m), fid, ir::inst_a(&(*m), in_iid), &mut ci1) and ci1 == 1)):
+                                            // Ensure latch_bid has no stores/calls
+                                            var l_clean = true
+                                            let lis0 = ir::blk_inst_start(&(*m), latch_bid)
+                                            let lic = ir::blk_inst_count(&(*m), latch_bid)
+                                            var lii: i64 = 0
+                                            while lii < lic:
+                                                let lop = ir::inst_op(&(*m), lis0 + lii)
+                                                if lop == ir::op_mem_store() or lop == ir::op_slot_store() or lop == ir::op_call() or lop == ir::op_call_extern() or lop == ir::op_memcpy():
+                                                    l_clean = false
+                                                    break
+                                                lii = lii + 1
+                                            if l_clean:
+                                                latch_ok = true
+                                    if latch_ok:
+                                        let i_init = ir::edge_arg_val(&(*m), ir::blk_term_b(&(*m), ph_bid))
+                                        let vdelta = relocate_fn_vals_to_end(&mut (*m), fid)
+                                        let bdelta = relocate_fn_blocks_for_vec(&mut (*m), fid)
+                                        let r_ph = ph_bid + bdelta
+                                        let r_exit = exit_bid + bdelta
+                                        let r_i_init = i_init + vdelta
+                                        var r_limit = limit_v + vdelta
+
+                                        // Strip-mined capacity-hoisted Vec::push loop (9 blocks, call-free 5-inst inner loop!)
+                                        let p_pre = ir::add_block(&mut (*m), fid)
+                                        let p_outer = ir::add_block(&mut (*m), fid)
+                                        let p_chk = ir::add_block(&mut (*m), fid)
+                                        let p_grow = ir::add_block(&mut (*m), fid)
+                                        let p_grow_fail = ir::add_block(&mut (*m), fid)
+                                        let p_chunk = ir::add_block(&mut (*m), fid)
+                                        let p_launch = ir::add_block(&mut (*m), fid)
+                                        let p_in_hdr = ir::add_block(&mut (*m), fid)
+                                        let p_in_body = ir::add_block(&mut (*m), fid)
+                                        let p_in_done = ir::add_block(&mut (*m), fid)
+                                        let old_fc = vec::i64buf_get(&(m.funcs), (fid * 12 + 7) as u64)
+                                        vec::i64buf_set(&mut (m.funcs), (fid * 12 + 7) as u64, old_fc + 10)
+
+                                        // Redirect preheader -> p_pre
+                                        ir::rewrite_term_jmp(&mut (*m), r_ph, p_pre, 0, 0)
+
+                                        // p_pre: hoisted slot addresses & constants
+                                        let sa_pre = ir::add_val(&mut (*m), fid, ir::ty_ptr(), p_pre)
+                                        let _i0 = ir::append_existing_inst_to_block(&mut (*m), p_pre, ir::op_slot_addr(), sa_pre, ir::ty_ptr(), vec_slot, 0, 0, 0)
+                                        let c1_v = ir::add_val(&mut (*m), fid, i_ty, p_pre)
+                                        let _i1 = ir::append_existing_inst_to_block(&mut (*m), p_pre, ir::op_const_int(), c1_v, i_ty, 1, 0, 0, 0)
+                                        let c3_v = ir::add_val(&mut (*m), fid, ir::ty_u64(), p_pre)
+                                        let _i2 = ir::append_existing_inst_to_block(&mut (*m), p_pre, ir::op_const_int(), c3_v, ir::ty_u64(), 3, 0, 0, 0)
+                                        let c8_v = ir::add_val(&mut (*m), fid, ir::ty_u64(), p_pre)
+                                        let _i3 = ir::append_existing_inst_to_block(&mut (*m), p_pre, ir::op_const_int(), c8_v, ir::ty_u64(), 8, 0, 0, 0)
+                                        let c16_v = ir::add_val(&mut (*m), fid, ir::ty_u64(), p_pre)
+                                        let _i3b = ir::append_existing_inst_to_block(&mut (*m), p_pre, ir::op_const_int(), c16_v, ir::ty_u64(), 16, 0, 0, 0)
+                                        let len_addr_pre = ir::add_val(&mut (*m), fid, ir::ty_ptr(), p_pre)
+                                        let _i4 = ir::append_existing_inst_to_block(&mut (*m), p_pre, ir::op_ptr_add(), len_addr_pre, ir::ty_ptr(), sa_pre, c8_v, 0, 0)
+                                        let cap_addr_pre = ir::add_val(&mut (*m), fid, ir::ty_ptr(), p_pre)
+                                        let _i4b = ir::append_existing_inst_to_block(&mut (*m), p_pre, ir::op_ptr_add(), cap_addr_pre, ir::ty_ptr(), sa_pre, c16_v, 0, 0)
+                                        if lim_is_const:
+                                            let lim_nv = ir::add_val(&mut (*m), fid, i_ty, p_pre)
+                                            let _ilc = ir::append_existing_inst_to_block(&mut (*m), p_pre, ir::op_const_int(), lim_nv, i_ty, lim_c, 0, 0, 0)
+                                            r_limit = lim_nv
+
+                                        // p_outer(i_o): if i_o < r_limit -> p_chk else r_exit
+                                        let i_o = ir::add_block_param(&mut (*m), fid, p_outer, i_ty)
+                                        let pre_as = m.edge_arg_count
+                                        let _ea0 = ir::add_edge_arg(&mut (*m), r_i_init)
+                                        ir::set_term_jmp(&mut (*m), p_pre, p_outer, pre_as, 1)
+
+                                        let ok_o = ir::add_val(&mut (*m), fid, ir::ty_i1(), p_outer)
+                                        let _o0 = ir::append_existing_inst_to_block(&mut (*m), p_outer, cop, ok_o, ir::ty_i1(), i_o, r_limit, 0, 0)
+                                        ir::set_term_br(&mut (*m), p_outer, ok_o, p_chk, 0, 0, r_exit, 0, 0)
+
+                                        // p_chk: load ptr_o, len_o, cap_o; if len_o < cap_o -> p_chunk else p_grow
+                                        let ptr_o = ir::add_val(&mut (*m), fid, ir::ty_ptr(), p_chk)
+                                        let _ck0 = ir::append_existing_inst_to_block(&mut (*m), p_chk, ir::op_mem_load(), ptr_o, ir::ty_ptr(), sa_pre, 0, 0, 0)
+                                        let len_o = ir::add_val(&mut (*m), fid, ir::ty_u64(), p_chk)
+                                        let _ck1 = ir::append_existing_inst_to_block(&mut (*m), p_chk, ir::op_mem_load(), len_o, ir::ty_u64(), len_addr_pre, 0, 0, 0)
+                                        let cap_o = ir::add_val(&mut (*m), fid, ir::ty_u64(), p_chk)
+                                        let _ck2 = ir::append_existing_inst_to_block(&mut (*m), p_chk, ir::op_mem_load(), cap_o, ir::ty_u64(), cap_addr_pre, 0, 0, 0)
+                                        let ok_cap = ir::add_val(&mut (*m), fid, ir::ty_i1(), p_chk)
+                                        let _ck3 = ir::append_existing_inst_to_block(&mut (*m), p_chk, ir::op_icmp_ult(), ok_cap, ir::ty_i1(), len_o, cap_o, 0, 0)
+                                        ir::set_term_br(&mut (*m), p_chk, ok_cap, p_chunk, 0, 0, p_grow, 0, 0)
+
+                                        // p_grow (cold): call grow_fn(sa_pre); if ok -> p_chk else p_grow_fail
+                                        let c_st = m.call_arg_count
+                                        let _ca0 = ir::add_call_arg(&mut (*m), sa_pre)
+                                        let gr_ok = ir::add_val(&mut (*m), fid, ir::ty_i1(), p_grow)
+                                        let _gr1 = ir::append_existing_inst_to_block(&mut (*m), p_grow, ir::op_call(), gr_ok, ir::ty_i1(), grow_fn, 0, c_st, 1)
+                                        ir::set_term_br(&mut (*m), p_grow, gr_ok, p_chk, 0, 0, p_grow_fail, 0, 0)
+
+                                        // p_grow_fail: skip push, jmp p_outer(i_o + 1)
+                                        let i_fn = ir::add_val(&mut (*m), fid, i_ty, p_grow_fail)
+                                        let _gf0 = ir::append_existing_inst_to_block(&mut (*m), p_grow_fail, ir::op_add(), i_fn, i_ty, i_o, c1_v, 0, 0)
+                                        let gfl_as = m.edge_arg_count
+                                        let _fa0 = ir::add_edge_arg(&mut (*m), i_fn)
+                                        ir::set_term_jmp(&mut (*m), p_grow_fail, p_outer, gfl_as, 1)
+
+                                        // p_chunk: rem_i = limit - i_o; rem_c = cap_o - len_o; chunk = min(rem_i, rem_c)
+                                        let rem_i = ir::add_val(&mut (*m), fid, i_ty, p_chunk)
+                                        let _ch0 = ir::append_existing_inst_to_block(&mut (*m), p_chunk, ir::op_sub(), rem_i, i_ty, r_limit, i_o, 0, 0)
+                                        let rem_i_u = ir::add_val(&mut (*m), fid, ir::ty_u64(), p_chunk)
+                                        let _ch1 = ir::append_existing_inst_to_block(&mut (*m), p_chunk, ir::op_zext(), rem_i_u, ir::ty_u64(), rem_i, 0, 0, 0)
+                                        let rem_c = ir::add_val(&mut (*m), fid, ir::ty_u64(), p_chunk)
+                                        let _ch2 = ir::append_existing_inst_to_block(&mut (*m), p_chunk, ir::op_sub(), rem_c, ir::ty_u64(), cap_o, len_o, 0, 0)
+                                        let use_i = ir::add_val(&mut (*m), fid, ir::ty_i1(), p_chunk)
+                                        let _ch3 = ir::append_existing_inst_to_block(&mut (*m), p_chunk, ir::op_icmp_ult(), use_i, ir::ty_i1(), rem_i_u, rem_c, 0, 0)
+
+                                        // p_launch(chunk_u): compute i_end, update slot.len once, compute p_start, enter call-free inner loop
+                                        let chunk_u = ir::add_block_param(&mut (*m), fid, p_launch, ir::ty_u64())
+                                        let ch_ts = m.edge_arg_count
+                                        let _ct0 = ir::add_edge_arg(&mut (*m), rem_i_u)
+                                        let ch_es = m.edge_arg_count
+                                        let _ce0 = ir::add_edge_arg(&mut (*m), rem_c)
+                                        ir::set_term_br(&mut (*m), p_chunk, use_i, p_launch, ch_ts, 1, p_launch, ch_es, 1)
+
+                                        let chunk_i = ir::add_val(&mut (*m), fid, i_ty, p_launch)
+                                        let _la0 = ir::append_existing_inst_to_block(&mut (*m), p_launch, ir::op_zext(), chunk_i, i_ty, chunk_u, 0, 0, 0)
+                                        let i_end = ir::add_val(&mut (*m), fid, i_ty, p_launch)
+                                        let _la1 = ir::append_existing_inst_to_block(&mut (*m), p_launch, ir::op_add(), i_end, i_ty, i_o, chunk_i, 0, 0)
+                                        let len_end = ir::add_val(&mut (*m), fid, ir::ty_u64(), p_launch)
+                                        let _la2 = ir::append_existing_inst_to_block(&mut (*m), p_launch, ir::op_add(), len_end, ir::ty_u64(), len_o, chunk_u, 0, 0)
+                                        let _la3 = ir::append_existing_inst_to_block(&mut (*m), p_launch, ir::op_mem_store(), -1, ir::ty_u64(), len_addr_pre, len_end, 0, 0)
+                                        let p_off = ir::add_val(&mut (*m), fid, ir::ty_u64(), p_launch)
+                                        let _la4 = ir::append_existing_inst_to_block(&mut (*m), p_launch, ir::op_shl(), p_off, ir::ty_u64(), len_o, c3_v, 0, 0)
+                                        let p_start = ir::add_val(&mut (*m), fid, ir::ty_ptr(), p_launch)
+                                        let _la5 = ir::append_existing_inst_to_block(&mut (*m), p_launch, ir::op_ptr_add(), p_start, ir::ty_ptr(), ptr_o, p_off, 0, 0)
+
+                                        // p_in_hdr(i_in, p_in): if i_in < i_end -> p_in_body else p_in_done
+                                        let i_in = ir::add_block_param(&mut (*m), fid, p_in_hdr, i_ty)
+                                        let p_in = ir::add_block_param(&mut (*m), fid, p_in_hdr, ir::ty_ptr())
+                                        let la_as = m.edge_arg_count
+                                        let _lae0 = ir::add_edge_arg(&mut (*m), i_o)
+                                        let _lae1 = ir::add_edge_arg(&mut (*m), p_start)
+                                        ir::set_term_jmp(&mut (*m), p_launch, p_in_hdr, la_as, 2)
+
+                                        let ok_in = ir::add_val(&mut (*m), fid, ir::ty_i1(), p_in_hdr)
+                                        let _ih0 = ir::append_existing_inst_to_block(&mut (*m), p_in_hdr, cop, ok_in, ir::ty_i1(), i_in, i_end, 0, 0)
+                                        ir::set_term_br(&mut (*m), p_in_hdr, ok_in, p_in_body, 0, 0, p_in_done, 0, 0)
+                                        ir::blk_begin_insts(&mut (*m), p_in_done)
+                                        ir::blk_end_insts(&mut (*m), p_in_done)
+                                        let ih_es = m.edge_arg_count
+                                        let _ihe0 = ir::add_edge_arg(&mut (*m), i_end)
+                                        ir::set_term_jmp(&mut (*m), p_in_done, p_outer, ih_es, 1)
+
+                                        // p_in_body: 5-instruction call-free inner loop! *p_in = i_in; p_in += 8; i_in += 1
+                                        let _ib0 = ir::append_existing_inst_to_block(&mut (*m), p_in_body, ir::op_mem_store(), -1, i_ty, p_in, i_in, 0, 0)
+                                        let p_nxt = ir::add_val(&mut (*m), fid, ir::ty_ptr(), p_in_body)
+                                        let _ib1 = ir::append_existing_inst_to_block(&mut (*m), p_in_body, ir::op_ptr_add(), p_nxt, ir::ty_ptr(), p_in, c8_v, 0, 0)
+                                        let i_nxt = ir::add_val(&mut (*m), fid, i_ty, p_in_body)
+                                        let _ib2 = ir::append_existing_inst_to_block(&mut (*m), p_in_body, ir::op_add(), i_nxt, i_ty, i_in, c1_v, 0, 0)
+                                        let ib_as = m.edge_arg_count
+                                        let _ibe0 = ir::add_edge_arg(&mut (*m), i_nxt)
+                                        let _ibe1 = ir::add_edge_arg(&mut (*m), p_nxt)
+                                        ir::set_term_jmp(&mut (*m), p_in_body, p_in_hdr, ib_as, 2)
+
+                                        let new_vc = m.val_count - ir::fn_val_start(&(*m), fid)
+                                        vec::i64buf_set(&mut (m.funcs), (fid * 12 + 11) as u64, new_vc)
+                                        return true
+        hdr = hdr + 1
+    return false
+
 fn kats_prune_dead_funcs(m: &mut ir::IrModule) -> i64:
     let fc = m.func_count
     if fc <= 1:
@@ -2568,7 +2950,10 @@ pub fn optimize_module_kats_with_proofs(m: &mut ir::IrModule) -> prove::ProofSum
                 break
             round = round + 1
 
-        // Post-convergence: auto-vectorize clean 2-block i64 array-sum reduction loops into 4-wide (2x v128) SIMD
+        // Post-convergence: promote hot Vec::push loops (ptr/len/cap in SSA registers) & auto-vectorize 8-wide SIMD sums
+        var dp = kats_dom::compute_dom_and_loops(&(*m), fid)
+        let _pok = kats_promote_vec_push_loop(&mut (*m), fid, &dp)
+        kats_dom::dom_free(&mut dp)
         var dv = kats_dom::compute_dom_and_loops(&(*m), fid)
         let _vok = kats_simd_vectorize_sum(&mut (*m), fid, &dv)
         kats_dom::dom_free(&mut dv)

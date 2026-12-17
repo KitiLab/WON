@@ -1,6 +1,6 @@
 # WON Compiler Architecture
 
-> **Document Status**: `IMPLEMENTED` (`v4.2.0` "AETHER Turbo", Edition 2026 — 100% self-hosted Go-free compiler in `compiler/wonc/`, production TIR-driven C11 backend, KATS Turbo Native `x86_64`/`aarch64` SSA IR backend with 12 GPRs, Hot/Cold layout, 8-wide SIMD, `comptime` IR VM, Proof-Carrying Optimizer, AI-Native Semantic Graph, and bit-identical Stage 2 == Stage 3 convergence)  
+> **Document Status**: `IMPLEMENTED` (`v4.3.0` "AETHER Turbo", Edition 2026 — 100% self-hosted Go-free compiler in `compiler/wonc/`, production TIR-driven C11 backend, KATS Turbo Native `x86_64`/`aarch64` SSA IR backend with 12 GPRs, Hot/Cold layout, 8-wide SIMD, `comptime` IR VM, Proof-Carrying Optimizer, AI-Native Semantic Graph, and bit-identical Stage 2 == Stage 3 convergence)  
 > **Author**: KitiLab Engineering  
 > **Normative Specification**: [docs/language-spec/compiler-and-ir-requirements.md](language-spec/compiler-and-ir-requirements.md)  
 > **KATS Native Backend Deep-Dive**: [docs/native-backend.md](native-backend.md)  
@@ -13,7 +13,7 @@
 The WON compiler (`wonc`, implemented 100% in WON under `compiler/wonc/`) uses a modular frontend shared across **two full self-hosted codegen backends** — a portable **C11 backend** (`--backend=c11`, default) and the **KATS Turbo Native backend** (`--backend=kats`, targeting `x86_64` SSE2 and `aarch64` NEON) — alongside an in-compiler **`comptime` IR VM** (`wonc eval`), a **Proof-Carrying Optimizer** (`--emit-proofs`), and an **AI-Native Semantic Graph** emitter (`wonc graph`).
 
 <div class="won-arch">
-  <div class="won-arch-eyebrow">WON v4.2.0 AETHER Turbo — End-to-End Compilation Architecture</div>
+  <div class="won-arch-eyebrow">WON v4.3.0 AETHER Turbo — End-to-End Compilation Architecture</div>
   <div class="won-arch-flow">
     <div class="won-arch-node">
       <div class="won-arch-step">STAGE 1</div>
@@ -114,7 +114,7 @@ TIR is the central semantic boundary between the WON frontend and downstream bac
 | Backend / Subsystem | Flag / Command | Status | Architecture & Trade-offs |
 |---|---|---|---|
 | **C11** | `--backend=c11` *(default)* | **Production** | Emits `restrict`-annotated ISO C11 compiled by `clang` or `gcc` (`-O3`). Delivers universal portability (Linux x86_64/ARM64, macOS ARM64/x86_64, WASI), seamless C FFI validation, **14.5 KB** stripped binaries, and **31/31** strict C11 (`-Werror=int-conversion`) parity. |
-| **KATS Turbo Native** | `--backend=kats` / `--emit-asm` | **Self-Hosted (AETHER Turbo)** | Direct `.won -> SSA IR -> Comptime/Proof/Dominator/8-wide SIMD Opt -> Verify -> 12-GPR RegAlloc -> x86_64/aarch64` codegen in `compiler/wonc/codegen/kats/`. Zero LLVM/Clang/GCC/QBE codegen, **18.7 ms** builds, **0.634 ms** `fib_30`, **31/31** golden tests, and bit-identical Stage 2 == Stage 3 self-hosting ([native-backend.md](native-backend.md)). |
+| **KATS Turbo Native** | `--backend=kats` / `--emit-asm` | **Self-Hosted (AETHER Turbo)** | Direct `.won -> SSA IR -> Comptime/Proof/Dominator/8-wide SIMD Opt -> Verify -> 12-GPR RegAlloc -> x86_64/aarch64` codegen in `compiler/wonc/codegen/kats/`. Zero LLVM/Clang/GCC/QBE codegen, **17.4 ms** builds, **0.634 ms** `fib_30`, **31/31** golden tests, and bit-identical Stage 2 == Stage 3 self-hosting ([native-backend.md](native-backend.md)). |
 | **Comptime IR VM** | `wonc eval <file.won>` | **Production** | Deterministic, gas-metered SSA interpreter (`eval.won`) with purity classification and compile-time constant-call folding. |
 | **Proof-Carrying Opt** | `--emit-proofs` | **Production** | Formal SSA value-range, non-null, division-safety, and stack-slot escape proofs (`prove.won`) that eliminate redundant checks and print machine-auditable proof certificates. |
 | **Semantic Graph** | `wonc graph <file.won>` | **Production** | Emits `won.graph/v1` JSON (`graph.won`) containing SHA-256 content hash, purity, function/block/value/slot metrics, call edges, and proof counts. |
