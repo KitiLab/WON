@@ -1,0 +1,231 @@
+# Examples & Cookbook
+
+Complete, idiomatic **WON v4.4.0** programs you can copy, compile, and run immediately with `wonc build`.
+
+---
+
+## 1. Fast CLI & Math Utility
+
+A zero-overhead command-line utility using `std::core::math`:
+
+```python
+import std::core::math
+
+fn sum_squares(n: i64) -> i64:
+    var total: i64 = 0
+    var i: i64 = 1
+    while i <= n:
+        total = total + i * i
+        i = i + 1
+    return total
+
+fn main() -> i32:
+    let g = math::gcd_u64(48, 18)
+    let p = math::pow_u64(2, 10)
+    let s = sum_squares(10)
+    println(f"gcd={g} pow={p} sum_squares={s}")
+    return 0
+```
+
+```bash
+wonc build -o /tmp/math_cli math_cli.won && /tmp/math_cli
+# Output: gcd=6 pow=1024 sum_squares=385
+```
+
+---
+
+## 2. Error Handling with `Result[T, E]` & `match`
+
+Explicit, zero-exception error propagation with exhaustive pattern matching:
+
+```python
+enum MathErr:
+    DivByZero
+    Overflow
+
+fn safe_div(a: i64, b: i64) -> Result[i64, MathErr]:
+    if b == 0:
+        return Result::Err(MathErr::DivByZero)
+    return Result::Ok(a / b)
+
+fn main() -> i32:
+    let ok_val = match safe_div(84, 2):
+        Result::Ok(v) => v
+        Result::Err(MathErr::DivByZero) => -1
+        Result::Err(MathErr::Overflow) => -2
+
+    let err_val = match safe_div(10, 0):
+        Result::Ok(v) => v
+        Result::Err(MathErr::DivByZero) => -1
+        Result::Err(MathErr::Overflow) => -2
+
+    println(f"ok={ok_val} err={err_val}")
+    return 0
+```
+
+---
+
+## 3. High-Speed `Vec[i64]` & `HashMap[i64, i64]`
+
+KATS NOVA automatically optimizes `Vec::push` loops into 64-byte (`4× v128`) cache-line SIMD fills and `HashMap` lookups into 16-way SwissTable SIMD probing:
+
+```python
+fn main() -> i32:
+    var v = Vec[i64]::new()
+    var i: i64 = 0
+    while i < 100000:
+        v.push(i)
+        i = i + 1
+
+    var sum: i64 = 0
+    i = 0
+    while i < v.len():
+        sum = sum + v.get(i)
+        i = i + 1
+
+    var m = HashMap[i64, i64]::new()
+    i = 0
+    while i < 10000:
+        m.insert(i, i * 3)
+        i = i + 1
+
+    println(f"vec_sum={sum} map_val={m.get(5000)}")
+    return 0
+```
+
+---
+
+## 4. JSON Construction & Parsing (`std::json`)
+
+Build and inspect structured JSON without external dependencies:
+
+```python
+import std::collections::vec
+import std::io::stdio
+import std::json::json
+
+fn main() -> i32:
+    var out = vec::bytebuf_new()
+    vec::bytebuf_push(&mut out, 123 as u8)
+    let k = "language"
+    let v = "WON"
+    json::append_quoted(&mut out, k.as_bytes().as_ptr(), k.len() as u64)
+    vec::bytebuf_push(&mut out, 58 as u8)
+    json::append_quoted(&mut out, v.as_bytes().as_ptr(), v.len() as u64)
+    vec::bytebuf_push(&mut out, 125 as u8)
+    vec::bytebuf_push(&mut out, 10 as u8)
+    stdio::write_bytes(out.ptr as *const u8, out.len)
+    vec::bytebuf_free(&mut out)
+    return 0
+```
+
+---
+
+## 5. Zero-GIL Concurrency (`std::sync`)
+
+Lock-free atomics and single-producer/single-consumer ring buffers (`SpscI64`) verified with zero ThreadSanitizer data races:
+
+```python
+import std::sync::spsc
+import std::sync::sync
+
+fn main() -> i32:
+    var atom = sync::atomic_i64_new(0)
+    let _a = sync::atomic_i64_fetch_add(&mut atom, 40)
+    let _b = sync::atomic_i64_fetch_add(&mut atom, 2)
+
+    var q = spsc::spsc_new(16)
+    let _p = spsc::spsc_push(&mut q, sync::atomic_i64_load(&atom))
+    var out: i64 = 0
+    if spsc::spsc_pop(&mut q, &mut out):
+        println(f"received from lock-free ring = {out}")
+    spsc::spsc_free(&mut q)
+    return 0
+```
+
+---
+
+## 6. File I/O & Pure-WON SHA-256 (`std::io::files`, `std::crypto::sha256`)
+
+Read files and compute FIPS 180-4 SHA-256 digests in pure WON:
+
+```python
+import std::crypto::sha256
+import std::collections::vec
+import std::io::stdio
+
+fn main() -> i32:
+    let msg = "hello won"
+    var digest = sha256::sha256_hex(msg.as_bytes().as_ptr(), msg.len() as u64)
+    stdio::write_bytes(digest.ptr as *const u8, digest.len)
+    stdio::write_line("")
+    vec::bytebuf_free(&mut digest)
+    return 0
+```
+
+---
+
+## 7. Zero-Copy Embedded Python (`std::python::cpython`)
+
+Share a WON heap buffer directly with CPython via `PyMemoryView_FromMemory` with zero serialization or IPC:
+
+```python
+import std::collections::vec
+import std::python::cpython
+
+fn main() -> i32:
+    if cpython::init() == false:
+        return 1
+
+    var buf = vec::i64buf_new()
+    vec::i64buf_push(&mut buf, 10 as i64)
+    vec::i64buf_push(&mut buf, 20 as i64)
+    vec::i64buf_push(&mut buf, 30 as i64)
+
+    let _bind = cpython::bind_i64buf_zerocopy("won_buf", &mut buf, true)
+    let _run = cpython::run("v = won_buf.cast('q')\nfor i in range(len(v)): v[i] *= 2\n")
+    let total = cpython::eval_i64("sum(v)", 0 as i64)
+    println(f"python mutated sum = {total}")
+
+    let _cleanup = cpython::run("del v, won_buf")
+    let _fin = cpython::finalize()
+    vec::i64buf_free(&mut buf)
+    return 0
+```
+
+---
+
+## 8. C FFI & Capability Auditing
+
+External C calls must be explicitly scoped inside `unsafe:` blocks, and `wonc audit` enforces a capability manifest at compile time:
+
+```python
+#import <won_rt.h>
+
+fn main() -> i32:
+    var ns: i64 = 0
+    unsafe:
+        ns = won_rt::won_rt_time_monotonic_ns()
+    if ns > 0:
+        println("monotonic clock OK")
+        return 0
+    return 1
+```
+
+Audit allowed capabilities before shipping to production:
+
+```bash
+wonc audit --allow-caps=ffi,time clock_demo.won
+```
+
+---
+
+## Repository Examples
+
+For full multi-file applications in the repository, explore [`examples/`](https://github.com/KitiLab/WON/tree/main/examples):
+
+- `examples/fast_cli/` — Standalone native CLI
+- `examples/json_pipeline/` — Streaming JSON processing
+- `examples/phase3_concurrent_server/` — Multi-threaded server
+- `examples/phase6_embedded_python/` — In-process zero-copy CPython bridge
+- `examples/v1_5_showcases/` — HTTP + SQLite service, sandboxed AI tool runner, and zero-copy Python pipeline

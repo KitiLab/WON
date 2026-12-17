@@ -648,6 +648,9 @@ pub fn compile_native_asm(t: TargetID, asm_path: *const u8, asm_len: u64, out_pa
         let fds = "-fdata-sections"
         append_arg(&mut rc_args, ffs.as_bytes().as_ptr(), 19)
         append_arg(&mut rc_args, fds.as_bytes().as_ptr(), 15)
+        if (not is_macos) and (not is_arm64):
+            let fnp_rt = "-fno-pie"
+            append_arg(&mut rc_args, fnp_rt.as_bytes().as_ptr(), 8)
         var finc = vec::bytebuf_new()
         let fi_pref = "-I"
         vec::bytebuf_append(&mut finc, fi_pref.as_bytes().as_ptr(), 2)

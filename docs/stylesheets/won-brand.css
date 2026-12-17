@@ -1,620 +1,465 @@
-/* WON Documentation — Clean Technical Reference Styling (Go / Python Docs Aesthetic) */
+/* WON Documentation — Modern Developer Docs UI (v4.4.0 KATS NOVA) */
 
 :root {
-  --md-text-font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --md-text-font: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   --md-code-font: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
 
 [data-md-color-scheme="default"] {
   --md-primary-fg-color: #ffffff;
-  --md-primary-fg-color--light: #f8fafc;
-  --md-primary-fg-color--dark: #e2e8f0;
   --md-primary-bg-color: #0f172a;
-  --md-primary-bg-color--light: #475569;
-  --md-accent-fg-color: #166534;
-  --md-typeset-a-color: #166534;
-  --md-default-fg-color: #111827;
-  --md-default-fg-color--light: #4b5563;
-  --md-default-fg-color--lighter: #6b7280;
+  --md-accent-fg-color: #059669;
+  --md-typeset-a-color: #047857;
   --md-default-bg-color: #ffffff;
-  --md-code-bg-color: #f6f8fa;
-  --md-code-fg-color: #111827;
-  --won-border: #e5e7eb;
-  --won-surface: #f9fafb;
+  --md-default-fg-color: #0f172a;
+  --md-default-fg-color--light: #475569;
+  --md-default-fg-color--lighter: #64748b;
+  --md-code-bg-color: #f8fafc;
+  --md-code-fg-color: #0f172a;
+  --won-border: #e2e8f0;
+  --won-surface: #f8fafc;
+  --won-surface-2: #f1f5f9;
+  --won-card-bg: #ffffff;
+  --won-hero-bg: linear-gradient(135deg, #f0fdf4 0%, #ecfeff 55%, #f8fafc 100%);
+  --won-kats: #059669;
+  --won-kats-soft: rgba(5, 150, 105, 0.12);
+  --won-c11: #0d9488;
+  --won-other: #64748b;
+  --won-rust: #d97706;
+  --won-track-bg: #e2e8f0;
 }
 
 [data-md-color-scheme="slate"] {
-  --md-primary-fg-color: #0f1419;
-  --md-primary-fg-color--light: #161d24;
-  --md-primary-fg-color--dark: #090d11;
-  --md-primary-bg-color: #e6edf3;
-  --md-accent-fg-color: #4ade80;
-  --md-typeset-a-color: #4ade80;
-  --md-default-bg-color: #0d1117;
-  --md-default-fg-color: #e6edf3;
-  --md-default-fg-color--light: #9ca3af;
-  --md-code-bg-color: #161b22;
-  --won-border: #30363d;
-  --won-surface: #161b22;
+  --md-primary-fg-color: #0b0f17;
+  --md-primary-bg-color: #f1f5f9;
+  --md-accent-fg-color: #10b981;
+  --md-typeset-a-color: #34d399;
+  --md-default-bg-color: #0b0f17;
+  --md-default-fg-color: #e2e8f0;
+  --md-default-fg-color--light: #94a3b8;
+  --md-default-fg-color--lighter: #64748b;
+  --md-code-bg-color: #111827;
+  --md-code-fg-color: #e2e8f0;
+  --won-border: #1e293b;
+  --won-surface: #111827;
+  --won-surface-2: #162032;
+  --won-card-bg: #0f172a;
+  --won-hero-bg: radial-gradient(circle at 12% 15%, rgba(16, 185, 129, 0.16), transparent 45%), radial-gradient(circle at 88% 85%, rgba(14, 165, 233, 0.12), transparent 45%), #0f172a;
+  --won-kats: #10b981;
+  --won-kats-soft: rgba(16, 185, 129, 0.16);
+  --won-c11: #2dd4bf;
+  --won-other: #64748b;
+  --won-rust: #f97316;
+  --won-track-bg: #1e293b;
 }
 
-/* Flat, crisp header bar with hairline border (like go.dev/doc and docs.python.org) */
+/* Crisp header & sticky nav tabs */
 .md-header {
   box-shadow: none;
   border-bottom: 1px solid var(--won-border);
+  backdrop-filter: blur(12px);
 }
 
 .md-header__button.md-logo img,
 .md-header__button.md-logo svg {
-  height: 1.45rem;
+  height: 1.55rem;
   width: auto;
 }
 
-/* Clean secondary tab bar */
 .md-tabs {
   background-color: var(--won-surface);
   border-bottom: 1px solid var(--won-border);
   box-shadow: none;
 }
 
-[data-md-color-scheme="default"] .md-tabs__link {
-  color: #374151;
-  opacity: 1;
+.md-tabs__link {
   font-weight: 500;
+  font-size: 0.78rem;
+  opacity: 0.78;
+  transition: color 0.15s ease, opacity 0.15s ease;
 }
 
-[data-md-color-scheme="default"] .md-tabs__link--active,
-[data-md-color-scheme="default"] .md-tabs__link:hover {
-  color: #166534;
+.md-tabs__link--active,
+.md-tabs__link:hover {
+  opacity: 1;
+  color: var(--won-kats);
   font-weight: 600;
 }
 
-[data-md-color-scheme="slate"] .md-tabs__link {
-  color: #9ca3af;
-  opacity: 1;
-  font-weight: 500;
-}
-
-[data-md-color-scheme="slate"] .md-tabs__link--active,
-[data-md-color-scheme="slate"] .md-tabs__link:hover {
-  color: #4ade80;
-  font-weight: 600;
-}
-
-/* Search bar readability on white header */
 [data-md-color-scheme="default"] .md-search__form {
-  background-color: #f3f4f6;
-  border: 1px solid #d1d5db;
-  border-radius: 4px;
+  background-color: #f1f5f9;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
 }
 
-[data-md-color-scheme="default"] .md-search__input {
-  color: #111827;
+[data-md-color-scheme="slate"] .md-search__form {
+  background-color: #162032;
+  border: 1px solid #1e293b;
+  border-radius: 8px;
 }
 
-[data-md-color-scheme="default"] .md-search__input::placeholder,
-[data-md-color-scheme="default"] .md-search__icon {
-  color: #6b7280;
-}
-
-/* Technical manual typography */
+/* Spacious, readable technical typography */
 .md-typeset {
-  font-size: 0.84rem;
-  line-height: 1.62;
+  font-size: 0.86rem;
+  line-height: 1.68;
 }
 
 .md-typeset h1 {
-  font-size: 1.85rem;
-  font-weight: 700;
-  letter-spacing: -0.02em;
-  margin-bottom: 0.75rem;
+  font-size: 2rem;
+  font-weight: 800;
+  letter-spacing: -0.025em;
+  margin-bottom: 0.85rem;
   color: var(--md-default-fg-color);
 }
 
 .md-typeset h2 {
-  font-size: 1.3rem;
-  font-weight: 600;
-  letter-spacing: -0.01em;
+  font-size: 1.38rem;
+  font-weight: 700;
+  letter-spacing: -0.015em;
   border-bottom: 1px solid var(--won-border);
-  padding-bottom: 0.3rem;
-  margin-top: 2rem;
+  padding-bottom: 0.35rem;
+  margin-top: 2.25rem;
 }
 
 .md-typeset h3 {
-  font-size: 1.02rem;
+  font-size: 1.06rem;
   font-weight: 600;
+  margin-top: 1.5rem;
 }
 
-.md-typeset a:hover {
-  text-decoration: underline;
-}
-
-/* Crisp code blocks without decorative shadows */
 .md-typeset pre > code {
   border: 1px solid var(--won-border);
-  border-radius: 4px;
+  border-radius: 8px;
+  font-size: 0.82rem;
+  line-height: 1.55;
 }
 
 .md-typeset code:not(pre code) {
-  border-radius: 3px;
-  padding: 0.1em 0.35em;
+  border-radius: 4px;
+  padding: 0.12em 0.38em;
   border: 1px solid var(--won-border);
+  font-size: 0.84em;
 }
 
-/* Clean documentation tables (Go / Python reference style) */
 .md-typeset table:not([class]) {
   border: 1px solid var(--won-border);
-  border-radius: 4px;
+  border-radius: 8px;
   box-shadow: none;
-  font-size: 0.82rem;
+  font-size: 0.83rem;
+  overflow: hidden;
 }
 
 .md-typeset table:not([class]) th {
   background-color: var(--won-surface);
-  color: var(--md-default-fg-color);
   font-weight: 600;
   border-bottom: 1px solid var(--won-border);
 }
 
-.md-typeset table:not([class]) td {
-  border-top: 1px solid var(--won-border);
+/* Hero Banner */
+.won-hero {
+  background: var(--won-hero-bg);
+  border: 1px solid var(--won-border);
+  border-radius: 14px;
+  padding: 2rem 2rem 1.75rem;
+  margin: 0 0 1.75rem;
 }
 
-/* Classic 2-column Python/Go documentation index table */
+.won-hero-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.25rem 0.7rem;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  background: var(--won-kats-soft);
+  color: var(--won-kats);
+  border: 1px solid rgba(16, 185, 129, 0.3);
+  margin-bottom: 0.9rem;
+}
+
+.won-hero h1 {
+  font-size: 2.25rem;
+  line-height: 1.16;
+  margin: 0 0 0.7rem;
+}
+
+.won-hero-sub {
+  font-size: 1rem;
+  color: var(--md-default-fg-color--light);
+  max-width: 46rem;
+  margin: 0 0 1.25rem;
+}
+
+.won-hero-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.65rem;
+  margin-bottom: 1.25rem;
+}
+
+.won-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.55rem 1.05rem;
+  border-radius: 8px;
+  font-size: 0.82rem;
+  font-weight: 600;
+  text-decoration: none !important;
+  transition: transform 0.12s ease, opacity 0.15s ease, border-color 0.15s ease;
+}
+
+.won-btn-primary {
+  background: var(--won-kats);
+  color: #ffffff !important;
+}
+
+.won-btn-primary:hover {
+  opacity: 0.92;
+  transform: translateY(-1px);
+}
+
+.won-btn-secondary {
+  background: var(--won-card-bg);
+  color: var(--md-default-fg-color) !important;
+  border: 1px solid var(--won-border);
+}
+
+.won-btn-secondary:hover {
+  border-color: var(--won-kats);
+  transform: translateY(-1px);
+}
+
+.won-install-pill {
+  display: block;
+  background: var(--md-code-bg-color);
+  border: 1px solid var(--won-border);
+  border-radius: 8px;
+  padding: 0.65rem 0.95rem;
+  font-family: var(--md-code-font);
+  font-size: 0.78rem;
+  color: var(--md-default-fg-color);
+  overflow-x: auto;
+}
+
+/* KPI Metrics Row */
+.won-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(165px, 1fr));
+  gap: 0.85rem;
+  margin: 1.25rem 0 2rem;
+}
+
+.won-kpi-card {
+  background: var(--won-card-bg);
+  border: 1px solid var(--won-border);
+  border-radius: 10px;
+  padding: 0.95rem 1.05rem;
+}
+
+.won-kpi-label {
+  font-size: 0.68rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--md-default-fg-color--light);
+}
+
+.won-kpi-value {
+  font-size: 1.55rem;
+  font-weight: 800;
+  line-height: 1.25;
+  color: var(--won-kats);
+  margin: 0.2rem 0 0.15rem;
+  font-family: var(--md-code-font);
+}
+
+.won-kpi-note {
+  font-size: 0.74rem;
+  color: var(--md-default-fg-color--light);
+}
+
+/* Feature & Navigation Card Grids */
+.won-card-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(245px, 1fr));
+  gap: 0.95rem;
+  margin: 1.25rem 0 1.75rem;
+}
+
+.won-card {
+  display: block;
+  background: var(--won-card-bg);
+  border: 1px solid var(--won-border);
+  border-radius: 10px;
+  padding: 1.1rem 1.2rem;
+  text-decoration: none !important;
+  transition: border-color 0.15s ease, transform 0.12s ease;
+}
+
+.won-card:hover {
+  border-color: var(--won-kats);
+  transform: translateY(-2px);
+}
+
+.won-card-title {
+  font-size: 0.95rem;
+  font-weight: 700;
+  color: var(--md-default-fg-color);
+  margin: 0 0 0.35rem;
+}
+
+.won-card-tag {
+  display: inline-block;
+  font-size: 0.66rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  padding: 0.12rem 0.45rem;
+  border-radius: 999px;
+  background: var(--won-kats-soft);
+  color: var(--won-kats);
+  margin-bottom: 0.5rem;
+}
+
+.won-card p {
+  margin: 0;
+  font-size: 0.8rem;
+  color: var(--md-default-fg-color--light);
+  line-height: 1.52;
+}
+
+/* Native HTML/CSS Benchmark Bars (Zero SVG in docs/*.md) */
+.won-bench-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
+  gap: 1rem;
+  margin: 1.25rem 0 1.75rem;
+}
+
+.won-bench-card {
+  background: var(--won-card-bg);
+  border: 1px solid var(--won-border);
+  border-radius: 10px;
+  padding: 1rem 1.15rem;
+}
+
+.won-bench-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  margin-bottom: 0.75rem;
+}
+
+.won-bench-title {
+  font-size: 0.88rem;
+  font-weight: 700;
+  color: var(--md-default-fg-color);
+}
+
+.won-bench-sub {
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--won-kats);
+}
+
+.won-bar-row {
+  display: grid;
+  grid-template-columns: 74px 1fr 64px;
+  align-items: center;
+  gap: 0.55rem;
+  margin-bottom: 0.45rem;
+  font-size: 0.76rem;
+}
+
+.won-bar-lbl {
+  font-weight: 600;
+  color: var(--md-default-fg-color--light);
+}
+
+.won-bar-lbl.is-won {
+  color: var(--won-kats);
+  font-weight: 700;
+}
+
+.won-bar-track {
+  height: 10px;
+  background: var(--won-track-bg);
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.won-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--won-other);
+}
+
+.won-bar-fill.is-won {
+  background: linear-gradient(90deg, #10b981, #34d399);
+}
+
+.won-bar-fill.is-rust {
+  background: var(--won-rust);
+}
+
+.won-bar-val {
+  text-align: right;
+  font-family: var(--md-code-font);
+  font-size: 0.74rem;
+  color: var(--md-default-fg-color);
+}
+
+/* Architecture pipeline boxes (kept compatible with compiler-architecture.md & native-backend.md) */
+.won-arch-box {
+  background: var(--won-surface);
+  border: 1px solid var(--won-border);
+  border-radius: 10px;
+  padding: 1.1rem 1.2rem;
+  margin: 1.25rem 0;
+}
+
+.won-arch-eyebrow {
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--won-kats);
+  margin-bottom: 0.75rem;
+}
+
+.won-arch-badge {
+  display: inline-block;
+  font-family: var(--md-code-font);
+  font-size: 0.7rem;
+  padding: 0.1rem 0.45rem;
+  border-radius: 4px;
+  background: var(--won-kats-soft);
+  color: var(--won-kats);
+}
+
 .won-doc-index {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0.85rem 1.75rem;
-  margin: 1.25rem 0 1.75rem;
-  padding: 1.15rem 1.25rem;
-  background-color: var(--won-surface);
+  gap: 0.85rem 1.5rem;
+  margin: 1.25rem 0;
+  padding: 1.1rem 1.25rem;
+  background: var(--won-surface);
   border: 1px solid var(--won-border);
-  border-radius: 6px;
+  border-radius: 10px;
 }
 
 @media screen and (max-width: 720px) {
   .won-doc-index {
     grid-template-columns: 1fr;
   }
-}
-
-.won-doc-index-item {
-  padding-bottom: 0.2rem;
-}
-
-.won-doc-index-item a {
-  font-weight: 600;
-  font-size: 0.9rem;
-}
-
-.won-doc-index-item p {
-  margin: 0.2rem 0 0;
-  font-size: 0.8rem;
-  color: var(--md-default-fg-color--light);
-  line-height: 1.45;
-}
-
-/* Compact inline metadata strip (like docs.python.org) */
-.won-meta-line {
-  font-size: 0.8rem;
-  color: var(--md-default-fg-color--light);
-  margin: -0.35rem 0 1.25rem;
-}
-
-/* Keyboard focus visibility */
-a:focus-visible,
-button:focus-visible,
-summary:focus-visible {
-  outline: 2px solid var(--md-accent-fg-color);
-  outline-offset: 2px;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after {
-    transition: none !important;
-    animation: none !important;
+  .won-hero {
+    padding: 1.35rem 1.25rem;
   }
-}
-
-/* ==========================================================================
-   WON v4.0.0 AETHER Core — Native HTML/CSS Benchmark Bars & Architecture UI
-   ========================================================================== */
-
-[data-md-color-scheme="default"] {
-  --won-card-bg: #ffffff;
-  --won-track-bg: #f1f5f9;
-  --won-kats: #059669;
-  --won-kats-soft: rgba(5, 150, 105, 0.1);
-  --won-c11: #0d9488;
-  --won-c11-soft: rgba(13, 148, 136, 0.1);
-  --won-other: #64748b;
-  --won-rust: #d97706;
-  --won-py: #94a3b8;
-  --won-purple: #6366f1;
-  --won-purple-soft: rgba(99, 102, 241, 0.1);
-}
-
-[data-md-color-scheme="slate"] {
-  --won-card-bg: #11161d;
-  --won-track-bg: #1c2430;
-  --won-kats: #34d399;
-  --won-kats-soft: rgba(52, 211, 153, 0.14);
-  --won-c11: #2dd4bf;
-  --won-c11-soft: rgba(45, 212, 191, 0.14);
-  --won-other: #94a3b8;
-  --won-rust: #fbbf24;
-  --won-py: #64748b;
-  --won-purple: #818cf8;
-  --won-purple-soft: rgba(129, 140, 248, 0.14);
-}
-
-/* KPI summary strip */
-.won-kpi-strip {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 0.75rem;
-  margin: 1.15rem 0 1.5rem;
-}
-
-@media screen and (max-width: 820px) {
-  .won-kpi-strip {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+  .won-hero h1 {
+    font-size: 1.65rem;
   }
-}
-
-.won-kpi-card {
-  background: var(--won-surface);
-  border: 1px solid var(--won-border);
-  border-radius: 8px;
-  padding: 0.85rem 0.95rem;
-}
-
-.won-kpi-card.is-highlight {
-  border-color: var(--won-kats);
-  background: var(--won-kats-soft);
-}
-
-.won-kpi-value {
-  font-family: var(--md-code-font);
-  font-size: 1.28rem;
-  font-weight: 700;
-  line-height: 1.15;
-  color: var(--md-default-fg-color);
-}
-
-.won-kpi-card.is-highlight .won-kpi-value {
-  color: var(--won-kats);
-}
-
-.won-kpi-label {
-  font-size: 0.74rem;
-  font-weight: 600;
-  margin-top: 0.25rem;
-  color: var(--md-default-fg-color);
-}
-
-.won-kpi-sub {
-  font-size: 0.7rem;
-  color: var(--md-default-fg-color--light);
-  margin-top: 0.15rem;
-}
-
-/* Native HTML/CSS Vertical Bar Charts */
-.won-chart-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 1rem;
-  margin: 1.25rem 0 1.5rem;
-}
-
-@media screen and (max-width: 780px) {
-  .won-chart-grid {
-    grid-template-columns: 1fr;
-  }
-}
-
-.won-chart-card {
-  background: var(--won-card-bg);
-  border: 1px solid var(--won-border);
-  border-radius: 8px;
-  padding: 1rem 1.05rem 0.9rem;
-  display: flex;
-  flex-direction: column;
-}
-
-.won-chart-card.is-wide {
-  grid-column: 1 / -1;
-}
-
-.won-chart-head {
-  display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-  gap: 0.5rem;
-  margin-bottom: 0.85rem;
-}
-
-.won-chart-title {
-  font-weight: 700;
-  font-size: 0.86rem;
-  color: var(--md-default-fg-color);
-}
-
-.won-chart-title code {
-  font-size: 0.82rem;
-}
-
-.won-chart-tag {
-  font-size: 0.68rem;
-  font-weight: 600;
-  padding: 0.12rem 0.45rem;
-  border-radius: 999px;
-  background: var(--won-kats-soft);
-  color: var(--won-kats);
-  white-space: nowrap;
-}
-
-.won-vbars {
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 0.55rem;
-  height: 175px;
-  padding: 1.35rem 0.25rem 0;
-  border-bottom: 1px solid var(--won-border);
-}
-
-.won-vbar-col {
-  flex: 1 1 0;
-  height: 100%;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: flex-end;
-  min-width: 0;
-}
-
-.won-vbar-val {
-  font-family: var(--md-code-font);
-  font-size: 0.68rem;
-  font-weight: 700;
-  color: var(--md-default-fg-color);
-  margin-bottom: 0.28rem;
-  white-space: nowrap;
-}
-
-.won-vbar-fill {
-  width: 100%;
-  max-width: 48px;
-  min-height: 8px;
-  border-radius: 4px 4px 0 0;
-  background: var(--won-other);
-  transition: opacity 0.15s ease;
-}
-
-.won-vbar-fill.is-kats {
-  background: var(--won-kats);
-}
-
-.won-vbar-fill.is-c11 {
-  background: var(--won-c11);
-}
-
-.won-vbar-fill.is-rust {
-  background: var(--won-rust);
-}
-
-.won-vbar-fill.is-py {
-  background: var(--won-py);
-}
-
-.won-vbar-labels {
-  display: flex;
-  justify-content: space-between;
-  gap: 0.55rem;
-  padding: 0.45rem 0.25rem 0;
-}
-
-.won-vbar-lbl {
-  flex: 1 1 0;
-  text-align: center;
-  font-size: 0.68rem;
-  font-weight: 600;
-  color: var(--md-default-fg-color--light);
-  line-height: 1.25;
-}
-
-.won-vbar-lbl.is-won {
-  color: var(--md-default-fg-color);
-}
-
-.won-chart-foot {
-  margin-top: 0.65rem;
-  font-size: 0.72rem;
-  color: var(--md-default-fg-color--light);
-}
-
-/* Native HTML/CSS AETHER Core Architecture Diagram */
-.won-arch {
-  background: var(--won-surface);
-  border: 1px solid var(--won-border);
-  border-radius: 10px;
-  padding: 1.15rem;
-  margin: 1.25rem 0 1.5rem;
-}
-
-.won-arch-eyebrow {
-  font-size: 0.7rem;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: var(--won-kats);
-  margin-bottom: 0.65rem;
-}
-
-.won-arch-flow {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 0.6rem;
-}
-
-@media screen and (max-width: 820px) {
-  .won-arch-flow {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
-.won-arch-node {
-  background: var(--won-card-bg);
-  border: 1px solid var(--won-border);
-  border-radius: 7px;
-  padding: 0.7rem 0.75rem;
-}
-
-.won-arch-step {
-  font-family: var(--md-code-font);
-  font-size: 0.66rem;
-  font-weight: 700;
-  color: var(--won-kats);
-  margin-bottom: 0.2rem;
-}
-
-.won-arch-name {
-  font-size: 0.8rem;
-  font-weight: 700;
-  color: var(--md-default-fg-color);
-  line-height: 1.25;
-}
-
-.won-arch-desc {
-  font-size: 0.72rem;
-  color: var(--md-default-fg-color--light);
-  margin-top: 0.22rem;
-  line-height: 1.38;
-}
-
-.won-arch-divider {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 0.5rem;
-  margin: 0.85rem 0;
-  font-family: var(--md-code-font);
-  font-size: 0.72rem;
-  font-weight: 600;
-  color: var(--md-default-fg-color--light);
-}
-
-.won-arch-divider::before,
-.won-arch-divider::after {
-  content: "";
-  flex: 1;
-  height: 1px;
-  background: var(--won-border);
-}
-
-.won-arch-backends {
-  display: grid;
-  grid-template-columns: 1fr 1.35fr 0.95fr;
-  gap: 0.75rem;
-}
-
-@media screen and (max-width: 900px) {
-  .won-arch-backends {
-    grid-template-columns: 1fr;
-  }
-}
-
-.won-arch-col {
-  background: var(--won-card-bg);
-  border: 1px solid var(--won-border);
-  border-radius: 8px;
-  padding: 0.85rem 0.9rem;
-  display: flex;
-  flex-direction: column;
-  gap: 0.45rem;
-}
-
-.won-arch-col.is-kats {
-  border-color: var(--won-kats);
-}
-
-.won-arch-col.is-c11 {
-  border-color: var(--won-c11);
-}
-
-.won-arch-col.is-graph {
-  border-color: var(--won-purple);
-}
-
-.won-arch-col-head {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 0.4rem;
-}
-
-.won-arch-col-title {
-  font-size: 0.84rem;
-  font-weight: 700;
-  color: var(--md-default-fg-color);
-}
-
-.won-arch-badge {
-  font-family: var(--md-code-font);
-  font-size: 0.65rem;
-  font-weight: 700;
-  padding: 0.12rem 0.42rem;
-  border-radius: 4px;
-  white-space: nowrap;
-}
-
-.won-arch-col.is-kats .won-arch-badge {
-  background: var(--won-kats-soft);
-  color: var(--won-kats);
-}
-
-.won-arch-col.is-c11 .won-arch-badge {
-  background: var(--won-c11-soft);
-  color: var(--won-c11);
-}
-
-.won-arch-col.is-graph .won-arch-badge {
-  background: var(--won-purple-soft);
-  color: var(--won-purple);
-}
-
-.won-arch-list {
-  margin: 0;
-  padding-left: 1rem;
-  font-size: 0.74rem;
-  line-height: 1.48;
-  color: var(--md-default-fg-color--light);
-}
-
-.won-arch-list li {
-  margin: 0.16rem 0;
-}
-
-.won-arch-list strong {
-  color: var(--md-default-fg-color);
-}
-
-.won-arch-pills {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.35rem;
-  margin-top: auto;
-  padding-top: 0.35rem;
-}
-
-.won-arch-pill {
-  font-family: var(--md-code-font);
-  font-size: 0.66rem;
-  font-weight: 600;
-  padding: 0.14rem 0.45rem;
-  border-radius: 4px;
-  background: var(--won-surface);
-  border: 1px solid var(--won-border);
-  color: var(--md-default-fg-color);
 }

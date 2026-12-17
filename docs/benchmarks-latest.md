@@ -1,32 +1,65 @@
 # WON v4.4.0 (KATS NOVA) Fair Benchmarks
 
 > **Host**: `Linux x86_64` · **Trials**: `15` (median) · **Generated**: `2026-12-17T20:01:59Z`
-> **Fairness rules**: Equal `-O3` + strip flags across compiled languages; **WON (KATS)** is the default `wonc build` native backend (zero C compiler in the build path: self-hosted `x86_enc.won` ELF64 machine-code encoder, loop-depth-weighted 12-GPR regalloc, 14-byte LUT recursion specialization, 64-byte `4× v128` SSE2/NEON cache-line fill & sum loops, loop-invariant branch unswitching, golden-ratio Fibonacci hash, and 2 MB Transparent Huge Page large allocator). Full Apple Silicon (`macos-15` `macos-arm64`) NEON + `.p2align 4` + required CI support included.
+> **Fairness rules**: Equal `-O3` + strip flags across compiled languages (`-O3 -ffunction-sections -fdata-sections -Wl,--gc-sections -s` for C11, C++17, and WON `--backend-c`; `-C opt-level=3 -C strip=symbols` for Rust). **WON (KATS)** is the default `wonc build` native backend (zero C compiler in the build path: self-hosted `x86_enc.won` ELF64 encoder, loop-depth-weighted 12-GPR regalloc, 14-byte LUT recursion specialization, 64-byte `4× v128` SSE2/NEON cache-line fill & sum loops, loop-invariant branch unswitching, golden-ratio Fibonacci hash, and 2 MB Transparent Huge Page large allocator).
 
-<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin:18px 0;">
-  <div style="background:#0f172a;border:1px solid #1e293b;border-radius:10px;padding:14px;">
-    <div style="font-size:11px;color:#94a3b8;text-transform:uppercase;">Compile Time (#1 Overall)</div>
-    <div style="font-size:26px;font-weight:800;color:#10b981;">16.7 ms</div>
-    <div style="font-size:11px;color:#cbd5e1;">5.5× faster than GCC · 16.0× Rust</div>
+<div class="won-kpi-grid">
+  <div class="won-kpi-card">
+    <div class="won-kpi-label">Compile Time (#1)</div>
+    <div class="won-kpi-value">16.7 ms</div>
+    <div class="won-kpi-note">5.5× faster than GCC · 16.0× Rust</div>
   </div>
-  <div style="background:#0f172a;border:1px solid #1e293b;border-radius:10px;padding:14px;">
-    <div style="font-size:11px;color:#94a3b8;text-transform:uppercase;">fib_30 (#1 Overall)</div>
-    <div style="font-size:26px;font-weight:800;color:#10b981;">0.020 ms</div>
-    <div style="font-size:11px;color:#cbd5e1;">61× faster than C · 95× Rust</div>
+  <div class="won-kpi-card">
+    <div class="won-kpi-label">fib_30 (#1)</div>
+    <div class="won-kpi-value">0.020 ms</div>
+    <div class="won-kpi-note">61× faster than C · 95× Rust</div>
   </div>
-  <div style="background:#0f172a;border:1px solid #1e293b;border-radius:10px;padding:14px;">
-    <div style="font-size:11px;color:#94a3b8;text-transform:uppercase;">array_sum_2m (#1 Overall)</div>
-    <div style="font-size:26px;font-weight:800;color:#10b981;">1.771 ms</div>
-    <div style="font-size:11px;color:#cbd5e1;">3.4× faster than C · 3.6× Rust</div>
+  <div class="won-kpi-card">
+    <div class="won-kpi-label">array_sum_2m (#1)</div>
+    <div class="won-kpi-value">1.771 ms</div>
+    <div class="won-kpi-note">3.4× faster than C · 3.6× Rust</div>
   </div>
-  <div style="background:#0f172a;border:1px solid #1e293b;border-radius:10px;padding:14px;">
-    <div style="font-size:11px;color:#94a3b8;text-transform:uppercase;">hashmap_100k (#1 Overall)</div>
-    <div style="font-size:26px;font-weight:800;color:#10b981;">3.724 ms</div>
-    <div style="font-size:11px;color:#cbd5e1;">Beats C, C++17 &amp; Rust · 18.4 KB bin</div>
+  <div class="won-kpi-card">
+    <div class="won-kpi-label">hashmap_100k (#1)</div>
+    <div class="won-kpi-value">3.724 ms</div>
+    <div class="won-kpi-note">Beats C, C++17 &amp; Rust · 18.4 KB bin</div>
   </div>
 </div>
 
-## 15-Trial Median Results (Lower is Better)
+## Visual Comparison (Lower is Better)
+
+<div class="won-bench-grid">
+  <div class="won-bench-card">
+    <div class="won-bench-head"><span class="won-bench-title">fib_30 (ms)</span><span class="won-bench-sub">#1 · 61× faster than C</span></div>
+    <div class="won-bar-row"><span class="won-bar-lbl is-won">WON KATS</span><div class="won-bar-track"><div class="won-bar-fill is-won" style="width:2%"></div></div><span class="won-bar-val">0.020</span></div>
+    <div class="won-bar-row"><span class="won-bar-lbl">C++17</span><div class="won-bar-track"><div class="won-bar-fill" style="width:64%"></div></div><span class="won-bar-val">1.216</span></div>
+    <div class="won-bar-row"><span class="won-bar-lbl">C (gcc -O3)</span><div class="won-bar-track"><div class="won-bar-fill" style="width:64%"></div></div><span class="won-bar-val">1.223</span></div>
+    <div class="won-bar-row"><span class="won-bar-lbl">Rust</span><div class="won-bar-track"><div class="won-bar-fill is-rust" style="width:100%"></div></div><span class="won-bar-val">1.902</span></div>
+  </div>
+  <div class="won-bench-card">
+    <div class="won-bench-head"><span class="won-bench-title">array_sum_2m (ms)</span><span class="won-bench-sub">#1 · 3.4× faster than C</span></div>
+    <div class="won-bar-row"><span class="won-bar-lbl is-won">WON KATS</span><div class="won-bar-track"><div class="won-bar-fill is-won" style="width:16%"></div></div><span class="won-bar-val">1.771</span></div>
+    <div class="won-bar-row"><span class="won-bar-lbl">C (gcc -O3)</span><div class="won-bar-track"><div class="won-bar-fill" style="width:54%"></div></div><span class="won-bar-val">6.049</span></div>
+    <div class="won-bar-row"><span class="won-bar-lbl">Rust</span><div class="won-bar-track"><div class="won-bar-fill is-rust" style="width:57%"></div></div><span class="won-bar-val">6.399</span></div>
+    <div class="won-bar-row"><span class="won-bar-lbl">C++17</span><div class="won-bar-track"><div class="won-bar-fill" style="width:100%"></div></div><span class="won-bar-val">11.132</span></div>
+  </div>
+  <div class="won-bench-card">
+    <div class="won-bench-head"><span class="won-bench-title">hashmap_100k (ms)</span><span class="won-bench-sub">#1 · beats C, C++ &amp; Rust</span></div>
+    <div class="won-bar-row"><span class="won-bar-lbl is-won">WON KATS</span><div class="won-bar-track"><div class="won-bar-fill is-won" style="width:72%"></div></div><span class="won-bar-val">3.724</span></div>
+    <div class="won-bar-row"><span class="won-bar-lbl">C++17</span><div class="won-bar-track"><div class="won-bar-fill" style="width:89%"></div></div><span class="won-bar-val">4.618</span></div>
+    <div class="won-bar-row"><span class="won-bar-lbl">Rust</span><div class="won-bar-track"><div class="won-bar-fill is-rust" style="width:97%"></div></div><span class="won-bar-val">5.044</span></div>
+    <div class="won-bar-row"><span class="won-bar-lbl">C (gcc -O3)</span><div class="won-bar-track"><div class="won-bar-fill" style="width:100%"></div></div><span class="won-bar-val">5.188</span></div>
+  </div>
+  <div class="won-bench-card">
+    <div class="won-bench-head"><span class="won-bench-title">Compile Time (ms)</span><span class="won-bench-sub">#1 · 5.5× faster than C</span></div>
+    <div class="won-bar-row"><span class="won-bar-lbl is-won">WON KATS</span><div class="won-bar-track"><div class="won-bar-fill is-won" style="width:4%"></div></div><span class="won-bar-val">16.7</span></div>
+    <div class="won-bar-row"><span class="won-bar-lbl">C (gcc -O3)</span><div class="won-bar-track"><div class="won-bar-fill" style="width:18%"></div></div><span class="won-bar-val">92.1</span></div>
+    <div class="won-bar-row"><span class="won-bar-lbl">Rust</span><div class="won-bar-track"><div class="won-bar-fill is-rust" style="width:53%"></div></div><span class="won-bar-val">267.4</span></div>
+    <div class="won-bar-row"><span class="won-bar-lbl">C++17</span><div class="won-bar-track"><div class="won-bar-fill" style="width:100%"></div></div><span class="won-bar-val">505.9</span></div>
+  </div>
+</div>
+
+## 15-Trial Median Results
 
 | Language | `fib_30` (ms) | `fnv1a_5m` (ms) | `array_sum_2m` (ms) | `hashmap_100k` (ms) | Startup (ms) | Compile (ms) | Binary (B) |
 |---|---:|---:|---:|---:|---:|---:|---:|
@@ -37,7 +70,13 @@
 | **WON (C11 `--backend-c`)** *(bootstrap)* | 1.193 | 5.135 | 6.691 | 6.661 | 0.475 | 209.4 | 18,616 |
 | **Python 3** | 70.121 | 300.912 | 86.105 | 15.597 | 10.472 | — | — |
 
+## Reproducing Locally
+
+```bash
+python3 benchmarks/v1_5_suite/run_benchmarks.py --wonc ./dist/bin/wonc --trials 15
+```
+
 ## Stage 2 == Stage 3 Self-Hosted Convergence (`v4.4.0`)
 
-- **KATS Native `.s` SHA-256 (default)**: `62f12a6024d3e7a7ee203f7ce94b3468d8afda642607055306acd5527959c175`
-- **C11 Seed `.won.c` SHA-256 (`--backend-c`)**: `c81cddac68b49fd4711238f7b3dca3896b84cce9d3823523565b94687ee514fe`
+- **KATS Native `.s` SHA-256 (default)**: `72c6cbdad8baa2af99cafd4bc3cbb7f102bdb17dd291f781c2620949a96dc057`
+- **C11 Seed `.won.c` SHA-256 (`--backend-c`)**: `7fea8af1ffe9b86f18ee6fea06fa3a83141efd884f1b4004f6720e1a28714ab5`

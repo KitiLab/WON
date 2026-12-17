@@ -1,5 +1,5 @@
-site_name: WON Documentation
-site_description: Official documentation for the WON programming language (v4.0.1 AETHER Turbo, Edition 2026).
+site_name: WON Language
+site_description: Official documentation for the WON Programming Language (v4.4.0 KATS NOVA, Edition 2026) — Pythonic clarity, native KATS SSA + SIMD speed, ownership-lite safety, and 100% self-hosted builds.
 site_url: https://kitilab.github.io/WON/
 repo_url: https://github.com/KitiLab/WON
 repo_name: KitiLab/WON
@@ -10,31 +10,40 @@ theme:
   name: material
   logo: assets/won-favicon.svg
   favicon: assets/won-favicon.svg
-  font: false
+  font:
+    text: Inter
+    code: JetBrains Mono
   palette:
-    - media: "(prefers-color-scheme: light)"
-      scheme: default
-      primary: white
-      accent: green
-      toggle:
-        icon: material/brightness-7
-        name: Switch to dark mode
     - media: "(prefers-color-scheme: dark)"
       scheme: slate
       primary: black
-      accent: green
+      accent: teal
       toggle:
-        icon: material/brightness-4
+        icon: material/weather-sunny
         name: Switch to light mode
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: white
+      accent: teal
+      toggle:
+        icon: material/weather-night
+        name: Switch to dark mode
   features:
+    - navigation.instant
+    - navigation.tracking
     - navigation.tabs
+    - navigation.tabs.sticky
     - navigation.sections
+    - navigation.expand
     - navigation.path
     - navigation.top
     - navigation.footer
+    - toc.follow
     - search.suggest
     - search.highlight
+    - search.share
     - content.code.copy
+    - content.code.annotate
     - content.tabs.link
 
 extra:
@@ -70,6 +79,7 @@ nav:
   - Home: index.md
   - Get Started:
       - Quickstart Tutorial: getting-started.md
+      - Examples & Cookbook: examples.md
       - CLI & Toolchain: toolchain/CLI-AND-TOOLCHAIN.md
       - Package Registry & LSP: registry.md
       - AI Coding Guide: ai/WON-AI-GUIDE.md
@@ -79,6 +89,7 @@ nav:
       - Syntax & Grammar: language-spec/syntax-and-grammar.md
       - Type System: language-spec/type-system.md
       - Ownership & Borrowing: language-spec/ownership-and-borrowing.md
+      - Memory Model: memory-model.md
       - Error Handling: language-spec/error-handling.md
       - Concurrency Model: language-spec/concurrency-model.md
       - C Interop & Unsafe: language-spec/c-interop-and-unsafe.md
@@ -89,7 +100,12 @@ nav:
       - Module Reference (std/): stdlib.md
       - Embedded Python & Interop: embedded-python.md
       - C FFI & Polyglot Bridges: interoperability.md
+  - Compiler & KATS:
+      - KATS NOVA Native Backend: native-backend.md
+      - Compiler Architecture: compiler-architecture.md
+      - AI-Native Design: ai-native-design.md
+      - Security Model: security-model.md
+      - Performance Principles: performance-principles.md
   - Benchmarks:
-      - Benchmarks (v4.0): benchmarks-latest.md
-      - KATS Native Backend: native-backend.md
+      - Benchmarks (v4.4.0): benchmarks-latest.md
       - Benchmark Methodology: benchmarking.md

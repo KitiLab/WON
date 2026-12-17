@@ -1,196 +1,204 @@
-# WON 4.4.0 ("KATS NOVA") Documentation
+---
+hide:
+  - navigation
+  - toc
+---
 
-<p class="won-meta-line">
-  Edition 2026 · 100% Self-Hosted (C11 + KATS Native x86_64/ARM64) · Comptime VM + Proof Engine + Semantic Graph · Apache-2.0 / MIT · <a href="https://github.com/KitiLab/WON">GitHub</a>
-</p>
+<div class="won-hero">
+  <div class="won-hero-badge">v4.4.0 KATS NOVA · Edition 2026 · 100% Self-Hosted</div>
+  <h1>Pythonic clarity.<br/>Native KATS speed.</h1>
+  <p class="won-hero-sub">
+    WON is a statically typed, natively compiled systems programming language with indentation-based syntax, compile-time ownership &amp; NLL borrow checking, zero garbage collection, zero GIL, and the <strong>KATS NOVA</strong> SSA + SIMD native backend as its sole default compiler.
+  </p>
+  <div class="won-hero-actions">
+    <a class="won-btn won-btn-primary" href="getting-started/">Get Started in 5 Minutes</a>
+    <a class="won-btn won-btn-secondary" href="examples/">Browse Examples &amp; Cookbook</a>
+    <a class="won-btn won-btn-secondary" href="benchmarks-latest/">15-Trial Fair Benchmarks</a>
+    <a class="won-btn won-btn-secondary" href="native-backend/">KATS Native Backend</a>
+  </div>
+  <code class="won-install-pill">curl -fsSL https://raw.githubusercontent.com/KitiLab/WON/main/install.sh | sh</code>
+</div>
 
-WON is a statically typed, natively compiled systems programming language with indentation-based syntax, compile-time ownership and NLL borrow checking, zero garbage collection, and zero GIL. **WON v4.4.0 ("KATS NOVA")** upgrades the 100% self-hosted compiler (`wonc`) with four integrated capabilities on top of its shared Typed SSA IR: **KATS Turbo** (12 GPRs, Hot/Cold block layout, 8-wide `4× v128` SIMD), a deterministic **`comptime` IR VM** (`wonc eval`), a **Proof-Carrying Optimizer** (`--emit-proofs`), and an **AI-Native Semantic Graph** (`wonc graph`). **v4.4.0** builds on the 4-wave **63/63** security & soundness audit with Wave A DX fixes: non-consuming `&self`/`&mut self` method-receiver borrows, Ubuntu `umask 0002` `0600` cache fix + `--release` shipped `wonc`, pre-inline `wonc graph` purity & call edges, `--target=<triple>`, `--backend`/`--template` validation, and full `line:col` human diagnostics. **v4.4.0 (Wave B)** closes the C11/KATS parity bugs found in independent sandbox evaluation: full statement and nested-`match` emission in C11 `match` arms, non-generic `impl` `Type::method()` dispatch and `&mut` receiver calls in C11, KATS `WON-NAT-003` fix on all-early-return aggregate matches, unoptimized `call_edges` in `wonc graph`, explicit `WON-PAT-001` diagnostics for nested pattern bindings, and `--help` handling on `wonc` subcommands. **v4.4.0 (KATS NOVA)** pushes the KATS native backend past GCC `-O3` (C11) on all four core benchmarks via 8-wide (`4× v128`, 64-byte cache-line) strength-reduced SIMD vectorization, dominator-exact loop alignment, zero-overhead empty-trampoline forwarding, proven non-zero `bsfq` elision, direct Linux `/usr/bin/ld` linking, and a content-addressed SHA-256 `.o` object cache.
-
-## Documentation Index
-
-<div class="won-doc-index" markdown="1">
-  <div class="won-doc-index-item" markdown="1">
-  [Getting Started](getting-started.md)
-  Install WON, compile your first program with C11 or `--backend=kats`, run `wonc eval`, and inspect proofs and graphs.
+<div class="won-kpi-grid">
+  <div class="won-kpi-card">
+    <div class="won-kpi-label">Compile Time</div>
+    <div class="won-kpi-value">16.7 ms</div>
+    <div class="won-kpi-note">#1 overall · 5.5× faster than GCC, 16× Rust</div>
   </div>
-  <div class="won-doc-index-item" markdown="1">
-  [Language Specification](language-spec/README.md)
-  Formal syntax, types, affine ownership and NLL borrowing, `match`, generics, traits, and `unsafe` FFI.
+  <div class="won-kpi-card">
+    <div class="won-kpi-label">fib_30</div>
+    <div class="won-kpi-value">0.020 ms</div>
+    <div class="won-kpi-note">#1 overall · 61× faster than C, 95× Rust</div>
   </div>
-  <div class="won-doc-index-item" markdown="1">
-  [Standard Library (`std/`)](stdlib.md)
-  `Vec`, aligned 64-bit `HashMap`, `Arena`, `Mutex`/`Scope`, `SpscI64`, SIMD `tensor`, portable GPU, and `Poller`.
+  <div class="won-kpi-card">
+    <div class="won-kpi-label">array_sum_2m</div>
+    <div class="won-kpi-value">1.771 ms</div>
+    <div class="won-kpi-note">#1 overall · 3.4× faster than C, 3.6× Rust</div>
   </div>
-  <div class="won-doc-index-item" markdown="1">
-  [Embedded Python & Interop](embedded-python.md)
-  In-process CPython embedding via `PyMemoryView`, plus Apache Arrow and DLPack C-ABI adapters.
+  <div class="won-kpi-card">
+    <div class="won-kpi-label">hashmap_100k</div>
+    <div class="won-kpi-value">3.724 ms</div>
+    <div class="won-kpi-note">#1 overall · beats C, C++17 &amp; Rust</div>
   </div>
-  <div class="won-doc-index-item" markdown="1">
-  [CLI & Toolchain](toolchain/CLI-AND-TOOLCHAIN.md)
-  Native `won` CLI, `wonc eval`, `wonc graph`, `--emit-proofs`, `--diag-format=json`, `won check`, `won query`, `won fix`, and `won fmt`.
-  </div>
-  <div class="won-doc-index-item" markdown="1">
-  [Package Registry & LSP](registry.md)
-  Sparse registry (`won publish`, `won add`, `won update`), semantic `won lsp`, and the VS Code extension.
-  </div>
-  <div class="won-doc-index-item" markdown="1">
-  [Compiler & Bootstrap](compiler-architecture.md)
-  AETHER Core pipeline, Typed IR (TIR), dual C11 + KATS Native (`x86_64` / `aarch64`) codegen, and bit-identical Stage 2 == Stage 3 convergence.
-  </div>
-  <div class="won-doc-index-item" markdown="1">
-  [KATS Native Backend](native-backend.md)
-  12-GPR linear-scan regalloc, Hot/Cold block layout, 8-wide SIMD, `eval.won` comptime VM, `prove.won` proof engine, and `graph.won`.
-  </div>
-  <div class="won-doc-index-item" markdown="1">
-  [Benchmarks (v4.2)](benchmarks-latest.md)
-  15-trial fair benchmarks for WON C11 and WON KATS vs. C11, C++17, Rust, and Python 3, plus the multi-core HPC suite.
+  <div class="won-kpi-card">
+    <div class="won-kpi-label">Binary Size</div>
+    <div class="won-kpi-value">18.4 KB</div>
+    <div class="won-kpi-note">19.4× smaller than Rust (355.8 KB)</div>
   </div>
 </div>
 
-## Quick Install
+## See WON in Action
 
-WON requires only a C11 compiler (`clang` or `gcc`):
+=== "Enums & Exhaustive Match"
 
-```bash
-curl -fsSL https://raw.githubusercontent.com/KitiLab/WON/main/install.sh | sh
-won version && won doctor
-```
+    ```python
+    enum Shape:
+        Circle(i64)
+        Rect(i64, i64)
+        Empty
 
-For source bootstrap and a complete walkthrough, see the [Getting Started Tutorial](getting-started.md).
+    fn area(s: Shape) -> i64:
+        return match s:
+            Shape::Circle(r) => r * r * 3
+            Shape::Rect(w, h) => w * h
+            Shape::Empty => 0
 
-## Compiler Backends
+    fn main() -> i32:
+        let res: Option[i64] = Option::Some(area(Shape::Rect(6, 7)))
+        println(f"area = {res.unwrap()}")
+        return 0
+    ```
 
-| Backend | Flag | Status | Supported Scope |
-|---|---|---|---|
-| **C11** | `--backend=c11` *(default)* | **Production** | Full Edition 2026 language, `std/`, C FFI, NLL + `Drop`, Linux x86_64/ARM64, macOS ARM64/x86_64, WASI (`--target=wasm32-wasi`), **14.5 KB** stripped binaries. |
-| **KATS Native (`x86_64` / `aarch64`)** | `--backend=kats` / `--emit-asm` | **Self-Hosted (AETHER Core)** | 12-GPR regalloc, Hot/Cold block layout, 8-wide `4× v128` SSE2/NEON SIMD, `comptime` IR VM (`wonc eval`), proof-carrying optimizer (`--emit-proofs`), and semantic graph (`wonc graph`) ([details](native-backend.md)). **31/31** golden tests, **16.7 ms** builds, and bit-identical Stage 2 == Stage 3 self-hosting. |
+    ```bash
+    wonc build -o /tmp/shapes shapes.won && /tmp/shapes
+    ```
 
-## AETHER Core Architecture
+=== "Ownership, Vec & HashMap"
 
-<div class="won-arch">
-  <div class="won-arch-eyebrow">WON v4.4.0 — 100% Self-Hosted Compiler Pipeline</div>
-  <div class="won-arch-flow">
-    <div class="won-arch-node">
-      <div class="won-arch-step">01 · FRONTEND</div>
-      <div class="won-arch-name">Lexer &amp; Parser</div>
-      <div class="won-arch-desc">Indentation AST, module resolver, symbol tables.</div>
-    </div>
-    <div class="won-arch-node">
-      <div class="won-arch-step">02 · SEMANTICS</div>
-      <div class="won-arch-name">Types &amp; Monomorph</div>
-      <div class="won-arch-desc">Traits, generics, fixed-width integer checking.</div>
-    </div>
-    <div class="won-arch-node">
-      <div class="won-arch-step">03 · SAFETY</div>
-      <div class="won-arch-name">NLL Borrow &amp; Drop</div>
-      <div class="won-arch-desc">Affine moves, backward-CFG liveness, DropPlan.</div>
-    </div>
-    <div class="won-arch-node">
-      <div class="won-arch-step">04 · VERIFIED IR</div>
-      <div class="won-arch-name">TIR &amp; Capability Audit</div>
-      <div class="won-arch-desc">Static security audit + shared typed IR boundary.</div>
-    </div>
-  </div>
-  <div class="won-arch-divider">Shared Verified TIR / Flat-Arena Typed SSA IR</div>
-  <div class="won-arch-backends">
-    <div class="won-arch-col is-c11">
-      <div class="won-arch-col-head">
-        <span class="won-arch-col-title">C11 Backend</span>
-        <span class="won-arch-badge">--backend=c11</span>
-      </div>
-      <ul class="won-arch-list">
-        <li><strong>ISO C11</strong> with <code>restrict</code> &amp; wrapping casts</li>
-        <li>Compiled via <code>clang</code> / <code>gcc -O3</code></li>
-        <li>Linux x64/ARM64, macOS, WASI</li>
-        <li>Cold seed bootstrap (<code>Stage 1 == Stage 2</code>)</li>
-      </ul>
-      <div class="won-arch-pills">
-        <span class="won-arch-pill">14.5 KB binary</span>
-        <span class="won-arch-pill">31/31 strict C11</span>
-      </div>
-    </div>
-    <div class="won-arch-col is-kats">
-      <div class="won-arch-col-head">
-        <span class="won-arch-col-title">KATS Turbo Native</span>
-        <span class="won-arch-badge">--backend=kats</span>
-      </div>
-      <ul class="won-arch-list">
-        <li><strong><code>eval.won</code></strong>: Deterministic gas-metered <code>comptime</code> VM + purity folding</li>
-        <li><strong><code>prove.won</code></strong>: Value-range, non-null, div-safe &amp; escape proofs (<code>--emit-proofs</code>)</li>
-        <li><strong><code>kats_opt.won</code></strong>: Dominator GVN, LICM, BCE, 8-wide <code>4× v128</code> SIMD</li>
-        <li><strong><code>regalloc.won</code></strong>: <strong>Loop-Weighted 12 GPRs</strong> + 16-Way SwissTable SIMD → x86_64 SSE2 &amp; ARM64 NEON</li>
-      </ul>
-      <div class="won-arch-pills">
-        <span class="won-arch-pill">28.5 ms build</span>
-        <span class="won-arch-pill">0.619 ms fib_30</span>
-        <span class="won-arch-pill">Stage 2 == Stage 3</span>
-      </div>
-    </div>
-    <div class="won-arch-col is-graph">
-      <div class="won-arch-col-head">
-        <span class="won-arch-col-title">Semantic Graph</span>
-        <span class="won-arch-badge">wonc graph</span>
-      </div>
-      <ul class="won-arch-list">
-        <li><strong><code>graph.won</code></strong> emits <code>won.graph/v1</code> JSON</li>
-        <li>SHA-256 content hash &amp; purity flags</li>
-        <li>Call edges, block/value/slot counts</li>
-        <li>Proof telemetry &amp; <code>--diag-format=json</code></li>
-      </ul>
-      <div class="won-arch-pills">
-        <span class="won-arch-pill">won.graph/v1</span>
-        <span class="won-arch-pill">AI-native JSON</span>
-      </div>
-    </div>
-  </div>
+    ```python
+    fn main() -> i32:
+        var nums = Vec[i64]::new()
+        var i: i64 = 0
+        while i < 1000:
+            nums.push(i * 2)
+            i = i + 1
+
+        var map = HashMap[i64, i64]::new()
+        map.insert(42, nums.get(21))
+        println(f"len={nums.len()} val={map.get(42)}")
+        return 0
+    ```
+
+    Compiled directly by **KATS NOVA** with 64-byte (`4× v128`) SSE2/NEON vectorization and 16-way SwissTable SIMD probing — zero GC pauses, deterministic `Drop` at scope exit.
+
+=== "Zero-GIL Concurrency"
+
+    ```python
+    import std::sync::sync
+
+    fn main() -> i32:
+        var counter = sync::atomic_i64_new(0)
+        var i: i64 = 0
+        while i < 100:
+            let _ = sync::atomic_i64_fetch_add(&mut counter, 1)
+            i = i + 1
+        println(f"atomic total = {sync::atomic_i64_load(&counter)}")
+        return 0
+    ```
+
+    Structured `pthread` scopes, `AtomicI64`, `Mutex[T]`, and lock-free `SpscI64` ring buffers — verified with **0 ThreadSanitizer data races**.
+
+=== "Zero-Copy Embedded Python"
+
+    ```python
+    import std::collections::vec
+    import std::python::cpython
+
+    fn main() -> i32:
+        if cpython::init() == false:
+            return 1
+        var tensor = vec::i64buf_new()
+        vec::i64buf_push(&mut tensor, 10 as i64)
+        vec::i64buf_push(&mut tensor, 20 as i64)
+
+        let _b = cpython::bind_i64buf_zerocopy("won_tensor", &mut tensor, true)
+        let _r = cpython::run("v = won_tensor.cast('q')\nfor i in range(len(v)): v[i] *= 2\n")
+        println(f"sum = {cpython::eval_i64('sum(v)', 0 as i64)}")
+
+        let _c = cpython::run("del v, won_tensor")
+        let _f = cpython::finalize()
+        vec::i64buf_free(&mut tensor)
+        return 0
+    ```
+
+## Explore the Documentation
+
+<div class="won-card-grid">
+  <a class="won-card" href="getting-started/">
+    <span class="won-card-tag">Start Here</span>
+    <div class="won-card-title">Quickstart Tutorial</div>
+    <p>Install WON in one command and walk through types, structs, enums, ownership, collections, proofs, and comptime eval.</p>
+  </a>
+  <a class="won-card" href="examples/">
+    <span class="won-card-tag">8 Recipes</span>
+    <div class="won-card-title">Examples &amp; Cookbook</div>
+    <p>Copy-pasteable programs covering CLI tools, Result error handling, Vec/HashMap, JSON, concurrency, SHA-256, Python, and C FFI.</p>
+  </a>
+  <a class="won-card" href="language-spec/">
+    <span class="won-card-tag">Edition 2026</span>
+    <div class="won-card-title">Language Specification</div>
+    <p>Complete reference for grammar, type inference, generics, NLL borrow checking, deterministic drops, and capability safety.</p>
+  </a>
+  <a class="won-card" href="stdlib/">
+    <span class="won-card-tag">23 Modules</span>
+    <div class="won-card-title">Standard Library (std/)</div>
+    <p>Collections, arenas, SHA-256, JSON, TCP/HTTP, AVX2/NEON tensors, portable Metal/WGSL GPU compute, and CPython/Arrow/DLPack.</p>
+  </a>
+  <a class="won-card" href="native-backend/">
+    <span class="won-card-tag">Default Backend</span>
+    <div class="won-card-title">KATS NOVA Native Engine</div>
+    <p>Inside WON's self-hosted SSA IR, loop-weighted 12-GPR regalloc, 4× v128 SIMD, x86_enc ELF64 encoder, and ARM64 NEON codegen.</p>
+  </a>
+  <a class="won-card" href="toolchain/CLI-AND-TOOLCHAIN/">
+    <span class="won-card-tag">Zero Python / Go</span>
+    <div class="won-card-title">CLI, LSP &amp; AI Tooling</div>
+    <p>Use <code>wonc build</code>, <code>wonc eval</code>, <code>wonc graph</code>, <code>--emit-proofs</code>, <code>won lsp</code>, and JSON-RPC AI repair loops.</p>
+  </a>
 </div>
 
-## Fair Benchmarks (v4.4.0)
+## 15-Trial Fair Benchmarks (`v4.4.0 KATS NOVA`)
 
-<div class="won-chart-grid">
-  <div class="won-chart-card">
-    <div class="won-chart-head">
-      <div class="won-chart-title"><code>fib_30</code> — Recursive Compute (ms)</div>
-      <span class="won-chart-tag">Lower is better</span>
+Measured on `Linux x86_64` (15-trial median, default `wonc build` vs `-O3` + symbol stripping across compiled languages, identical checksums). See full methodology and results on the [Benchmarks page](benchmarks-latest.md).
+
+<div class="won-bench-grid">
+  <div class="won-bench-card">
+    <div class="won-bench-head">
+      <span class="won-bench-title">array_sum_2m (ms)</span>
+      <span class="won-bench-sub">#1 · 3.4× faster than C</span>
     </div>
-    <div class="won-vbars">
-      <div class="won-vbar-col"><span class="won-vbar-val">0.619</span><div class="won-vbar-fill is-kats" style="height:29.4%"></div></div>
-      <div class="won-vbar-col"><span class="won-vbar-val">1.117</span><div class="won-vbar-fill" style="height:54.5%"></div></div>
-      <div class="won-vbar-col"><span class="won-vbar-val">1.164</span><div class="won-vbar-fill" style="height:55.5%"></div></div>
-      <div class="won-vbar-col"><span class="won-vbar-val">1.204</span><div class="won-vbar-fill is-c11" style="height:57.3%"></div></div>
-      <div class="won-vbar-col"><span class="won-vbar-val">2.103</span><div class="won-vbar-fill is-rust" style="height:100%"></div></div>
-    </div>
-    <div class="won-vbar-labels">
-      <span class="won-vbar-lbl is-won">WON<br>KATS</span>
-      <span class="won-vbar-lbl">C++17</span>
-      <span class="won-vbar-lbl">C11</span>
-      <span class="won-vbar-lbl is-won">WON<br>C11</span>
-      <span class="won-vbar-lbl">Rust</span>
-    </div>
-    <div class="won-chart-foot">Python 3: <strong>71.245 ms</strong> · WON KATS is <strong>1.9× faster than C</strong> and <strong>3.4× faster than Rust</strong>.</div>
+    <div class="won-bar-row"><span class="won-bar-lbl is-won">WON KATS</span><div class="won-bar-track"><div class="won-bar-fill is-won" style="width:16%"></div></div><span class="won-bar-val">1.771</span></div>
+    <div class="won-bar-row"><span class="won-bar-lbl">C (gcc -O3)</span><div class="won-bar-track"><div class="won-bar-fill" style="width:54%"></div></div><span class="won-bar-val">6.049</span></div>
+    <div class="won-bar-row"><span class="won-bar-lbl">Rust</span><div class="won-bar-track"><div class="won-bar-fill is-rust" style="width:57%"></div></div><span class="won-bar-val">6.399</span></div>
+    <div class="won-bar-row"><span class="won-bar-lbl">C++17</span><div class="won-bar-track"><div class="won-bar-fill" style="width:100%"></div></div><span class="won-bar-val">11.132</span></div>
   </div>
-
-  <div class="won-chart-card">
-    <div class="won-chart-head">
-      <div class="won-chart-title">Cold Compile Time (ms)</div>
-      <span class="won-chart-tag">Lower is better</span>
+  <div class="won-bench-card">
+    <div class="won-bench-head">
+      <span class="won-bench-title">hashmap_100k (ms)</span>
+      <span class="won-bench-sub">#1 · beats C, C++ &amp; Rust</span>
     </div>
-    <div class="won-vbars">
-      <div class="won-vbar-col"><span class="won-vbar-val">28.5</span><div class="won-vbar-fill is-kats" style="height:5.9%"></div></div>
-      <div class="won-vbar-col"><span class="won-vbar-val">89.5</span><div class="won-vbar-fill" style="height:18.5%"></div></div>
-      <div class="won-vbar-col"><span class="won-vbar-val">196.6</span><div class="won-vbar-fill is-c11" style="height:40.4%"></div></div>
-      <div class="won-vbar-col"><span class="won-vbar-val">249.1</span><div class="won-vbar-fill is-rust" style="height:51.9%"></div></div>
-      <div class="won-vbar-col"><span class="won-vbar-val">486.1</span><div class="won-vbar-fill" style="height:100%"></div></div>
+    <div class="won-bar-row"><span class="won-bar-lbl is-won">WON KATS</span><div class="won-bar-track"><div class="won-bar-fill is-won" style="width:72%"></div></div><span class="won-bar-val">3.724</span></div>
+    <div class="won-bar-row"><span class="won-bar-lbl">C++17</span><div class="won-bar-track"><div class="won-bar-fill" style="width:89%"></div></div><span class="won-bar-val">4.618</span></div>
+    <div class="won-bar-row"><span class="won-bar-lbl">Rust</span><div class="won-bar-track"><div class="won-bar-fill is-rust" style="width:97%"></div></div><span class="won-bar-val">5.044</span></div>
+    <div class="won-bar-row"><span class="won-bar-lbl">C (gcc -O3)</span><div class="won-bar-track"><div class="won-bar-fill" style="width:100%"></div></div><span class="won-bar-val">5.188</span></div>
+  </div>
+  <div class="won-bench-card">
+    <div class="won-bench-head">
+      <span class="won-bench-title">Compile Time (ms)</span>
+      <span class="won-bench-sub">#1 · 5.5× faster than C</span>
     </div>
-    <div class="won-vbar-labels">
-      <span class="won-vbar-lbl is-won">WON<br>KATS</span>
-      <span class="won-vbar-lbl">C11<br>(GCC)</span>
-      <span class="won-vbar-lbl is-won">WON<br>C11</span>
-      <span class="won-vbar-lbl">Rust</span>
-      <span class="won-vbar-lbl">C++17</span>
-    </div>
-    <div class="won-chart-foot">WON KATS builds <strong>3.1× faster than GCC</strong> and <strong>8.7× faster than Rust</strong>.</div>
+    <div class="won-bar-row"><span class="won-bar-lbl is-won">WON KATS</span><div class="won-bar-track"><div class="won-bar-fill is-won" style="width:4%"></div></div><span class="won-bar-val">16.7</span></div>
+    <div class="won-bar-row"><span class="won-bar-lbl">C (gcc -O3)</span><div class="won-bar-track"><div class="won-bar-fill" style="width:18%"></div></div><span class="won-bar-val">92.1</span></div>
+    <div class="won-bar-row"><span class="won-bar-lbl">Rust</span><div class="won-bar-track"><div class="won-bar-fill is-rust" style="width:53%"></div></div><span class="won-bar-val">267.4</span></div>
+    <div class="won-bar-row"><span class="won-bar-lbl">C++17</span><div class="won-bar-track"><div class="won-bar-fill" style="width:100%"></div></div><span class="won-bar-val">505.9</span></div>
   </div>
 </div>
-
-Full 15-trial charts (`array_sum_2m`, `fnv1a_5m`, `hashmap_100k`), tables, checksums, and reproduction commands are on the [Benchmarks (v4.2)](benchmarks-latest.md) page.

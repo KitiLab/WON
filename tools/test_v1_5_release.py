@@ -106,7 +106,7 @@ def main() -> int:
             capture_output=True,
             text=True,
         )
-        assert rb.returncode == 0 and "| **WON (C11 --release)** |" in rb.stdout, rb.stdout + rb.stderr
+        assert rb.returncode == 0 and "| **WON (KATS)** |" in rb.stdout, rb.stdout + rb.stderr
 
         print(f"[PASS] v1.5 release suite (install.sh={elapsed_s:.1f}s, audit-deps={aud['inspector']}/{aud['dep_lines']}L, 3/3 flagship showcases, 7-lang bench)")
     return 0

@@ -1,21 +1,28 @@
-# Getting Started with WON
+# Quickstart Tutorial
 
-This tutorial walks through installing WON, writing your first program, compiling with both the default C11 backend and the self-hosted native `x86_64` backend, structuring a multi-file project with `won.toml`, running tests, and using compile-time ownership checks.
+Get from zero to compiling native binaries with **WON v4.4.0 (KATS NOVA)** in under 5 minutes.
 
-## Prerequisites
+---
 
-WON requires only a standard C11 compiler (`clang` or `gcc`) for bootstrapping and the default C11 backend. No Go, Python runtime, or LLVM SDK is needed.
+## 1. Install WON
 
-## 1. Install the Toolchain
+Install the prebuilt native toolchain (`won` + `wonc` + `std/`) for Linux or macOS (`x86_64` and `arm64`):
 
-=== "Installer Script (macOS / Linux)"
+```bash
+curl -fsSL https://raw.githubusercontent.com/KitiLab/WON/main/install.sh | sh
+export PATH="$HOME/.won/bin:$PATH"
+wonc version
+```
 
-    ```bash
-    curl -fsSL https://raw.githubusercontent.com/KitiLab/WON/main/install.sh | sh
-    export PATH="$HOME/.won/bin:$PATH"
-    ```
+Expected output:
 
-=== "Cold Bootstrap from Source"
+```text
+wonc version 4.4.0-nova (WON Stage 1/2)
+linux-x86_64-gnu
+ELF64
+```
+
+??? note "Cold Bootstrap from Source (~15 seconds, zero Go/Python/LLVM required)"
 
     ```bash
     git clone https://github.com/KitiLab/WON.git && cd WON
@@ -23,111 +30,165 @@ WON requires only a standard C11 compiler (`clang` or `gcc`) for bootstrapping a
     export PATH="$HOME/.won/bin:$PATH"
     ```
 
-Verify the installation:
+---
 
-```bash
-won version
-won doctor
-```
+## 2. Your First Program
 
-`won doctor` checks that `wonc`, your host C11 compiler, and standard library include paths are configured.
-
-## 2. Write and Run Your First Program
-
-Create a file named `hello.won`:
+Create `hello.won`:
 
 ```python
-enum Shape:
-    Circle(i64)
-    Rect(i64, i64)
-    Empty
-
-fn area(s: Shape) -> i64:
-    return match s:
-        Shape::Circle(r) => r * r * 3
-        Shape::Rect(w, h) => w * h
-        Shape::Empty => 0
-
 fn main() -> i32:
-    let shape = Shape::Rect(6, 7)
-    let res: Option[i64] = Option::Some(area(shape))
-    println(f"Hello from WON 4.4.0! area={res.unwrap()}")
+    println("Hello from WON v4.4.0 KATS NOVA!")
     return 0
 ```
 
-Compile and run with the **default C11 backend** (`--release` for maximum `-O3` runtime speed and ~14.5 KB stripped binaries):
+Compile and run using the default **KATS NOVA** native backend (~17 ms compile time, zero C compiler invoked):
 
 ```bash
-wonc build --release -o /tmp/hello hello.won
-/tmp/hello
+wonc build -o /tmp/hello hello.won && /tmp/hello
 ```
 
-Or compile directly with the **self-hosted Native `x86_64` backend** (`--backend=kats` — zero C/LLVM codegen, ~5× faster compile times, works from any working directory on Linux & macOS `x86_64`):
+---
+
+## 3. Variables, Types & Functions
+
+WON uses `let` for immutable bindings and `var` for mutable bindings. Types are inferred locally and explicit on function signatures:
+
+```python
+fn clamp(x: i64, lo: i64, hi: i64) -> i64:
+    if x < lo:
+        return lo
+    if x > hi:
+        return hi
+    return x
+
+fn main() -> i32:
+    let limit: i64 = 100
+    var score: i64 = 145
+    score = clamp(score, 0, limit)
+    println(f"clamped score = {score}")
+    return 0
+```
+
+| Primitive | Description |
+|---|---|
+| `i8`, `i16`, `i32`, `i64` | Signed fixed-width two's-complement integers |
+| `u8`, `u16`, `u32`, `u64` | Unsigned fixed-width integers |
+| `f32`, `f64` | IEEE-754 floating-point numbers |
+| `bool`, `str`, `unit` | Booleans, UTF-8 string slices, and void unit type |
+
+---
+
+## 4. Structs, `impl` Blocks & Methods
+
+Group data with `struct` and attach methods with `impl`. Use `&self` for read-only borrows and `&mut self` for in-place mutation:
+
+```python
+struct Counter:
+    value: i64
+
+impl Counter:
+    fn new(start: i64) -> Counter:
+        return Counter { value: start }
+
+    fn add(&mut self, delta: i64):
+        self.value = self.value + delta
+
+    fn get(&self) -> i64:
+        return self.value
+
+fn main() -> i32:
+    var c = Counter::new(10)
+    c.add(32)
+    println(f"counter = {c.get()}")
+    return 0
+```
+
+---
+
+## 5. Enums, `Option`/`Result` & Exhaustive `match`
+
+WON has algebraic data types (`enum`) with payloads and compile-time exhaustive `match` checking — no null pointer exceptions:
+
+```python
+enum ParseErr:
+    Empty
+    Negative(i64)
+
+fn parse_positive(n: i64) -> Result[i64, ParseErr]:
+    if n == 0:
+        return Result::Err(ParseErr::Empty)
+    if n < 0:
+        return Result::Err(ParseErr::Negative(n))
+    return Result::Ok(n)
+
+fn main() -> i32:
+    let r = parse_positive(42)
+    let out = match r:
+        Result::Ok(v) => v
+        Result::Err(ParseErr::Empty) => -1
+        Result::Err(ParseErr::Negative(bad)) => bad
+    println(f"result = {out}")
+    return 0
+```
+
+---
+
+## 6. Ownership & Non-Lexical Borrowing
+
+Every heap-backed value (`Vec[T]`, `HashMap[K, V]`, `String`) has a single owner and is deterministically freed when its owner goes out of scope:
+
+- **Move by default**: passing a non-`Copy` value transfers ownership (`WON-MEM-001` catches use-after-move at compile time).
+- **Shared borrows (`&T`)**: unlimited simultaneous readers.
+- **Exclusive mutable borrow (`&mut T`)**: one writer at a time, with non-lexical lifetimes (NLL) releasing borrows immediately after their last use.
+
+```python
+fn sum_vec(xs: &Vec[i64]) -> i64:
+    var acc: i64 = 0
+    var i: i64 = 0
+    let n = xs.len()
+    while i < n:
+        acc = acc + xs.get(i)
+        i = i + 1
+    return acc
+
+fn main() -> i32:
+    var nums = Vec[i64]::new()
+    nums.push(10)
+    nums.push(20)
+    nums.push(30)
+    println(f"sum = {sum_vec(&nums)}")
+    return 0
+```
+
+---
+
+## 7. Built-In Compiler Superpowers
+
+Beyond fast native compilation, `wonc` ships three built-in analysis and evaluation tools:
 
 ```bash
-wonc build -o /tmp/hello_nat hello.won
-/tmp/hello_nat
+# 1. Inspect formal safety proofs eliminated by KATS
+wonc build --emit-proofs -o /tmp/hello hello.won
+
+# 2. Evaluate pure WON programs directly in the comptime SSA VM (~2 ms)
+wonc eval tests/golden/v4_0_comptime_eval/test_v4_0_comptime_eval.won
+
+# 3. Export an AI-native won.graph/v1 semantic graph JSON
+wonc graph hello.won | python3 -m json.tool
+
+# 4. Emit native assembly (.s) for inspection
+wonc build --emit-asm -o /tmp/hello hello.won
+
+# 5. Internal C11 bootstrap/portability target (for --debug, --hardened, or WASI)
+wonc build --backend-c --debug -o /tmp/hello_dbg hello.won
 ```
 
-To inspect the emitted `x86_64` assembly, add `--emit-asm`:
+---
 
-```bash
-wonc build --emit-asm -o /tmp/hello_nat hello.won
-```
+## Next Steps
 
-Expected output from both backends:
-
-```text
-Hello from WON 4.4.0! area=42
-```
-
-## 3. Create a Project with `won new`
-
-Scaffold a standard project layout:
-
-```bash
-won new myapp
-cd myapp
-```
-
-This creates:
-
-```text
-myapp/
-├── won.toml
-└── src/
-    └── main.won
-```
-
-Common project commands:
-
-```bash
-won check              # Type-check and run NLL borrow checker
-won build --release    # Build an optimized native binary
-won run                # Compile and execute src/main.won
-won test               # Run unit tests
-won fmt                # Format .won files with 4-space indentation
-```
-
-## 4. Compile-Time Ownership in 60 Seconds
-
-WON enforces affine ownership and non-lexical lifetimes (NLL) at compile time without a garbage collector:
-
-- Assigning or passing an owned value moves it; reading it afterward triggers `WON-MEM-001`.
-- Returning a reference to a local variable triggers `WON-MEM-003`.
-- Taking overlapping mutable borrows triggers `WON-MEM-005`.
-
-You can inspect any diagnostic code from the command line:
-
-```bash
-won explain WON-MEM-001
-won check --format=json src/main.won
-```
-
-## 5. Next Steps
-
-- Read the [Language Specification](language-spec/README.md) for grammar, types, ownership, and concurrency rules.
-- Explore the [Native `x86_64` Backend](native-backend.md) for SSA IR passes, register allocation, and native self-hosting.
-- Browse the [Standard Library Reference](stdlib.md) for `Vec`, `HashMap`, `Arena`, `Scope`, `Mutex`, SIMD `tensor`, and portable GPU compute.
-- See [Embedded Python & Interop](embedded-python.md) to call CPython in-process with `PyMemoryView`.
-- Check the [CLI & Toolchain Guide](toolchain/CLI-AND-TOOLCHAIN.md) for `won query`, `won fix`, and `won lsp`.
+- **[Examples & Cookbook](examples.md)** — 8 complete, real-world WON programs (CLI, JSON, concurrency, SHA-256, embedded Python, C FFI).
+- **[Standard Library Reference](stdlib.md)** — Browse all 23 `std/` modules.
+- **[Language Specification](language-spec/README.md)** — Deep dive into grammar, generics, and borrow checking.
+- **[KATS NOVA Native Backend](native-backend.md)** — Learn how WON beats C, C++, and Rust on native benchmarks.

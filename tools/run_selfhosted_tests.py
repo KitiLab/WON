@@ -131,7 +131,7 @@ def main() -> int:
         # 1. CLI version & self-check
         res = run_cmd([str(wonc), "version"], cwd=repo_root)
         assert res.returncode == 0, f"version failed: {res.stderr}"
-        assert ("selfhosted" in res.stdout or "aether" in res.stdout), f"unexpected version output: {res.stdout}"
+        assert ("wonc version" in res.stdout or "selfhosted" in res.stdout), f"unexpected version output: {res.stdout}"
         print(f"[PASS] version: {res.stdout.splitlines()[0]}")
 
         res = run_cmd([str(wonc), "check", "compiler/wonc/main.won"], cwd=repo_root)
