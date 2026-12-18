@@ -2209,7 +2209,13 @@ fn lower_expr(m: &mut ir::IrModule, src: *const u8, ar: &ast::AstArena, eid: i64
             var fn_ptr: *const u8 = src
             unsafe:
                 fn_ptr = won_rt::won_rt_ptr_add(src as *mut unit, fn_off) as *const u8
-            let rty = ctx.expected_ext_ret_ty
+            var rty = ctx.expected_ext_ret_ty
+            if sp_eq(src, fn_off, fn_len, "won_rt_file_exists") or sp_eq(src, fn_off, fn_len, "won_rt_ptr_is_null") or sp_eq(src, fn_off, fn_len, "won_rt_is_safe_owned_file") or sp_eq(src, fn_off, fn_len, "won_rt_rand_os_u64") or sp_eq(src, fn_off, fn_len, "won_rt_rand_os_bytes") or sp_eq(src, fn_off, fn_len, "won_rt_parse_i64") or sp_eq(src, fn_off, fn_len, "won_rt_parse_f64") or sp_eq(src, fn_off, fn_len, "won_rt_fs_is_file") or sp_eq(src, fn_off, fn_len, "won_rt_fs_is_dir") or sp_eq(src, fn_off, fn_len, "won_rt_chan_send") or sp_eq(src, fn_off, fn_len, "won_rt_chan_recv") or sp_eq(src, fn_off, fn_len, "won_rt_scope_spawn") or sp_eq(src, fn_off, fn_len, "won_rt_scope_spawn_ptr") or sp_eq(src, fn_off, fn_len, "won_rt_sandbox_no_new_privs") or sp_eq(src, fn_off, fn_len, "won_rt_sandbox_harden_process") or sp_eq(src, fn_off, fn_len, "won_rt_sandbox_is_hardened") or sp_eq(src, fn_off, fn_len, "won_rt_spsc_try_push") or sp_eq(src, fn_off, fn_len, "won_rt_spsc_try_pop") or sp_eq(src, fn_off, fn_len, "won_rt_poller_add") or sp_eq(src, fn_off, fn_len, "won_rt_poller_remove") or sp_eq(src, fn_off, fn_len, "won_rt_pipe_pair"):
+                rty = ir::ty_i1()
+            elif sp_eq(src, fn_off, fn_len, "won_rt_byte_at"):
+                rty = ir::ty_u8()
+            elif sp_eq(src, fn_off, fn_len, "won_rt_memcmp") or sp_eq(src, fn_off, fn_len, "won_rt_argc") or sp_eq(src, fn_off, fn_len, "won_rt_host_target_code") or sp_eq(src, fn_off, fn_len, "won_rt_mkdir_p") or sp_eq(src, fn_off, fn_len, "won_rt_file_write") or sp_eq(src, fn_off, fn_len, "won_rt_secure_file_write") or sp_eq(src, fn_off, fn_len, "won_rt_fs_remove") or sp_eq(src, fn_off, fn_len, "won_rt_fs_rename") or sp_eq(src, fn_off, fn_len, "won_rt_fs_chmod_0600"):
+                rty = ir::ty_i32()
             let ext_id = get_or_add_extern(&mut (*m), &mut (*ctx), fn_ptr, fn_len, rty)
             let ast_st = ast::node_b(ar, eid) as u64
             let ast_cnt = ast::node_c(ar, eid) as u64

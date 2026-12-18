@@ -2804,11 +2804,25 @@ pub fn emit_x86_64(tgt: driver::TargetID, src: *const u8, m: &ir::IrModule) -> v
                         emit_i64(&mut out, cleanup)
                         emit_s(&mut out, ", %rsp\n")
                     if res >= 0:
-                        if ir::ty_is_float(ir::val_ty(m, res)):
-                            if ir::val_ty(m, res) == ir::ty_f32():
+                        let rty_c = ir::val_ty(m, res)
+                        if ir::ty_is_float(rty_c):
+                            if rty_c == ir::ty_f32():
                                 emit_s(&mut out, "    cvtss2sd %xmm0, %xmm0\n")
                             emit_store_xmm(&mut out, &fa, v0, spill_base, res, "%xmm0")
                         else:
+                            if is_ext:
+                                if rty_c == ir::ty_i1() or rty_c == ir::ty_u8():
+                                    emit_s(&mut out, "    movzbq %al, %rax\n")
+                                elif rty_c == ir::ty_i8():
+                                    emit_s(&mut out, "    movsbq %al, %rax\n")
+                                elif rty_c == ir::ty_u16():
+                                    emit_s(&mut out, "    movzwq %ax, %rax\n")
+                                elif rty_c == ir::ty_i16():
+                                    emit_s(&mut out, "    movswq %ax, %rax\n")
+                                elif rty_c == ir::ty_u32():
+                                    emit_s(&mut out, "    movl %eax, %eax\n")
+                                elif rty_c == ir::ty_i32():
+                                    emit_s(&mut out, "    movslq %eax, %rax\n")
                             emit_store_gpr(&mut out, &fa, v0, spill_base, res, "%rax")
                 ii = ii + 1
 

@@ -240,6 +240,27 @@ fn emit_extern_sym(out: &mut vec::ByteBuf, m: &ir::IrModule, eid: i64, macos: bo
         emit_s(&mut (*out), "_")
     emit_sp(&mut (*out), m.ext_bytes.ptr as *const u8, ir::ext_off(m, eid) as u64, ir::ext_len(m, eid) as u64)
 
+fn extern_is_printf(m: &ir::IrModule, eid: i64) -> bool:
+    let elen = ir::ext_len(m, eid) as u64
+    if elen != 6:
+        return false
+    let eoff = ir::ext_off(m, eid) as u64
+    let ep = m.ext_bytes.ptr as *const u8
+    var b0: u8 = 0
+    var b1: u8 = 0
+    var b2: u8 = 0
+    var b3: u8 = 0
+    var b4: u8 = 0
+    var b5: u8 = 0
+    unsafe:
+        b0 = won_rt::won_rt_byte_at(ep, eoff)
+        b1 = won_rt::won_rt_byte_at(ep, eoff + 1)
+        b2 = won_rt::won_rt_byte_at(ep, eoff + 2)
+        b3 = won_rt::won_rt_byte_at(ep, eoff + 3)
+        b4 = won_rt::won_rt_byte_at(ep, eoff + 4)
+        b5 = won_rt::won_rt_byte_at(ep, eoff + 5)
+    return b0 == 112 and b1 == 114 and b2 == 105 and b3 == 110 and b4 == 116 and b5 == 102
+
 fn emit_bb_label(out: &mut vec::ByteBuf, fid: i64, bid: i64):
     emit_s(&mut (*out), "L_f")
     emit_i64(&mut (*out), fid)
@@ -1623,81 +1644,100 @@ pub fn emit_aarch64(t: driver::TargetID, src: *const u8, m: &ir::IrModule) -> ve
                     let is_ext = op == ir::op_call_extern()
                     let ex_st = ir::inst_extra_start(m, iid)
                     let ex_cnt = ir::inst_extra_count(m, iid)
-                    var g_cnt: i64 = 0
-                    var f_cnt: i64 = 0
-                    var stk_cnt: i64 = 0
-                    var ci: i64 = 0
-                    while ci < ex_cnt:
-                        let cv = ir::call_arg_val(m, ex_st + ci)
-                        if ir::ty_is_float(ir::val_ty(m, cv)):
-                            if f_cnt < 8:
-                                f_cnt = f_cnt + 1
-                            else:
-                                stk_cnt = stk_cnt + 1
-                        else:
-                            if g_cnt < 8:
-                                g_cnt = g_cnt + 1
-                            else:
-                                stk_cnt = stk_cnt + 1
-                        ci = ci + 1
-                    let stk_bytes = ((stk_cnt * 8 + 15) / 16) * 16
-                    if stk_bytes > 0:
+                    let macos_varargs = macos and is_ext and extern_is_printf(m, a) and ex_cnt > 1
+                    var stk_bytes: i64 = 0
+                    if macos_varargs:
+                        // Darwin AAPCS64 ABI: all variadic args (index >= 1) go on stack [sp, #(i-1)*8]
+                        stk_bytes = (((ex_cnt - 1) * 8 + 15) / 16) * 16
                         emit_sub_sp(&mut out, stk_bytes)
-                        var s_gi: i64 = 0
-                        var s_fi: i64 = 0
-                        var s_idx: i64 = 0
-                        var si2: i64 = 0
-                        while si2 < ex_cnt:
-                            let sv = ir::call_arg_val(m, ex_st + si2)
+                        var vi: i64 = 1
+                        while vi < ex_cnt:
+                            let sv = ir::call_arg_val(m, ex_st + vi)
                             if ir::ty_is_float(ir::val_ty(m, sv)):
-                                if s_fi < 8:
-                                    s_fi = s_fi + 1
-                                else:
-                                    emit_load_fpr(&mut out, &fa, v0, spill_base, sv, "d0")
-                                    var stk_is_f32 = ir::val_ty(m, sv) == ir::ty_f32()
-                                    if not is_ext:
-                                        let c_ps_stk = ir::fn_param_start(m, a)
-                                        if ir::fparam_ty(m, c_ps_stk + si2) == ir::ty_f32():
-                                            stk_is_f32 = true
-                                    if stk_is_f32:
-                                        emit_s(&mut out, "    fcvt s0, d0\n    fmov w13, s0\n")
-                                        emit_sp_st(&mut out, "x13", s_idx * 8)
-                                    else:
-                                        emit_sp_st(&mut out, "d0", s_idx * 8)
-                                    s_idx = s_idx + 1
+                                emit_load_fpr(&mut out, &fa, v0, spill_base, sv, "d0")
+                                emit_sp_st(&mut out, "d0", (vi - 1) * 8)
                             else:
-                                if s_gi < 8:
-                                    s_gi = s_gi + 1
+                                emit_load_gpr(&mut out, &fa, v0, spill_base, sv, "x13")
+                                emit_sp_st(&mut out, "x13", (vi - 1) * 8)
+                            vi = vi + 1
+                        let fmt_v = ir::call_arg_val(m, ex_st)
+                        emit_load_gpr(&mut out, &fa, v0, spill_base, fmt_v, "x0")
+                    else:
+                        var g_cnt: i64 = 0
+                        var f_cnt: i64 = 0
+                        var stk_cnt: i64 = 0
+                        var ci: i64 = 0
+                        while ci < ex_cnt:
+                            let cv = ir::call_arg_val(m, ex_st + ci)
+                            if ir::ty_is_float(ir::val_ty(m, cv)):
+                                if f_cnt < 8:
+                                    f_cnt = f_cnt + 1
                                 else:
-                                    emit_load_gpr(&mut out, &fa, v0, spill_base, sv, "x13")
-                                    emit_sp_st(&mut out, "x13", s_idx * 8)
-                                    s_idx = s_idx + 1
-                            si2 = si2 + 1
-                    var gi2: i64 = 0
-                    var fi2: i64 = 0
-                    var ri2: i64 = 0
-                    while ri2 < ex_cnt:
-                        let rv = ir::call_arg_val(m, ex_st + ri2)
-                        if ir::ty_is_float(ir::val_ty(m, rv)):
-                            if fi2 < 8:
-                                emit_load_fpr(&mut out, &fa, v0, spill_base, rv, arm_arg_d(fi2))
-                                var arg_is_f32 = ir::val_ty(m, rv) == ir::ty_f32()
-                                if not is_ext:
-                                    let c_ps = ir::fn_param_start(m, a)
-                                    if ir::fparam_ty(m, c_ps + ri2) == ir::ty_f32():
-                                        arg_is_f32 = true
-                                if arg_is_f32:
-                                    emit_s(&mut out, "    fcvt ")
-                                    emit_s(&mut out, arm_arg_s(fi2))
-                                    emit_s(&mut out, ", ")
-                                    emit_s(&mut out, arm_arg_d(fi2))
-                                    emit_s(&mut out, "\n")
-                                fi2 = fi2 + 1
-                        else:
-                            if gi2 < 8:
-                                emit_load_gpr(&mut out, &fa, v0, spill_base, rv, arm_arg_x(gi2))
-                                gi2 = gi2 + 1
-                        ri2 = ri2 + 1
+                                    stk_cnt = stk_cnt + 1
+                            else:
+                                if g_cnt < 8:
+                                    g_cnt = g_cnt + 1
+                                else:
+                                    stk_cnt = stk_cnt + 1
+                            ci = ci + 1
+                        stk_bytes = ((stk_cnt * 8 + 15) / 16) * 16
+                        if stk_bytes > 0:
+                            emit_sub_sp(&mut out, stk_bytes)
+                            var s_gi: i64 = 0
+                            var s_fi: i64 = 0
+                            var s_idx: i64 = 0
+                            var si2: i64 = 0
+                            while si2 < ex_cnt:
+                                let sv = ir::call_arg_val(m, ex_st + si2)
+                                if ir::ty_is_float(ir::val_ty(m, sv)):
+                                    if s_fi < 8:
+                                        s_fi = s_fi + 1
+                                    else:
+                                        emit_load_fpr(&mut out, &fa, v0, spill_base, sv, "d0")
+                                        var stk_is_f32 = ir::val_ty(m, sv) == ir::ty_f32()
+                                        if not is_ext:
+                                            let c_ps_stk = ir::fn_param_start(m, a)
+                                            if ir::fparam_ty(m, c_ps_stk + si2) == ir::ty_f32():
+                                                stk_is_f32 = true
+                                        if stk_is_f32:
+                                            emit_s(&mut out, "    fcvt s0, d0\n    fmov w13, s0\n")
+                                            emit_sp_st(&mut out, "x13", s_idx * 8)
+                                        else:
+                                            emit_sp_st(&mut out, "d0", s_idx * 8)
+                                        s_idx = s_idx + 1
+                                else:
+                                    if s_gi < 8:
+                                        s_gi = s_gi + 1
+                                    else:
+                                        emit_load_gpr(&mut out, &fa, v0, spill_base, sv, "x13")
+                                        emit_sp_st(&mut out, "x13", s_idx * 8)
+                                        s_idx = s_idx + 1
+                                si2 = si2 + 1
+                        var gi2: i64 = 0
+                        var fi2: i64 = 0
+                        var ri2: i64 = 0
+                        while ri2 < ex_cnt:
+                            let rv = ir::call_arg_val(m, ex_st + ri2)
+                            if ir::ty_is_float(ir::val_ty(m, rv)):
+                                if fi2 < 8:
+                                    emit_load_fpr(&mut out, &fa, v0, spill_base, rv, arm_arg_d(fi2))
+                                    var arg_is_f32 = ir::val_ty(m, rv) == ir::ty_f32()
+                                    if not is_ext:
+                                        let c_ps = ir::fn_param_start(m, a)
+                                        if ir::fparam_ty(m, c_ps + ri2) == ir::ty_f32():
+                                            arg_is_f32 = true
+                                    if arg_is_f32:
+                                        emit_s(&mut out, "    fcvt ")
+                                        emit_s(&mut out, arm_arg_s(fi2))
+                                        emit_s(&mut out, ", ")
+                                        emit_s(&mut out, arm_arg_d(fi2))
+                                        emit_s(&mut out, "\n")
+                                    fi2 = fi2 + 1
+                            else:
+                                if gi2 < 8:
+                                    emit_load_gpr(&mut out, &fa, v0, spill_base, rv, arm_arg_x(gi2))
+                                    gi2 = gi2 + 1
+                            ri2 = ri2 + 1
                     emit_s(&mut out, "    bl ")
                     if is_ext:
                         emit_extern_sym(&mut out, m, a, macos)
@@ -1712,6 +1752,19 @@ pub fn emit_aarch64(t: driver::TargetID, src: *const u8, m: &ir::IrModule) -> ve
                                 emit_s(&mut out, "    fcvt d0, s0\n")
                             emit_store_fpr(&mut out, &fa, v0, spill_base, res, "d0")
                         else:
+                            if is_ext:
+                                if ty == ir::ty_i1() or ty == ir::ty_u8():
+                                    emit_s(&mut out, "    uxtb x0, w0\n")
+                                elif ty == ir::ty_i8():
+                                    emit_s(&mut out, "    sxtb x0, w0\n")
+                                elif ty == ir::ty_u16():
+                                    emit_s(&mut out, "    uxth x0, w0\n")
+                                elif ty == ir::ty_i16():
+                                    emit_s(&mut out, "    sxth x0, w0\n")
+                                elif ty == ir::ty_u32():
+                                    emit_s(&mut out, "    uxtw x0, w0\n")
+                                elif ty == ir::ty_i32():
+                                    emit_s(&mut out, "    sxtw x0, w0\n")
                             emit_store_gpr(&mut out, &fa, v0, spill_base, res, "x0")
                 ii = ii + 1
 

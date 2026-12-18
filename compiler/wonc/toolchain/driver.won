@@ -381,11 +381,11 @@ fn resolve_macos_cached_tool(cache_name: &str, flag1: &str, flag2: &str, fallbac
             rptr = won_rt::won_rt_secure_file_read(cache_path.ptr as *const u8, cache_path.len, &mut rlen)
         if rlen > 1:
             var b0: u8 = 0
-            var ex: i32 = 0
+            var ex = false
             unsafe:
                 b0 = won_rt::won_rt_byte_at(rptr as *const u8, 0)
                 ex = won_rt::won_rt_file_exists(rptr as *const u8, rlen)
-            if b0 == 47 and ex != 0:
+            if b0 == 47 and ex:
                 vec::bytebuf_append(&mut out, rptr as *const u8, rlen)
             unsafe:
                 won_rt::won_rt_free(rptr as *mut unit)
@@ -564,10 +564,10 @@ pub fn compile_native_asm(t: TargetID, asm_path: *const u8, asm_len: u64, out_pa
 
     var rt_obj = vec::bytebuf_new()
     var rt_obj_is_cached = false
-    var rt_exists: i32 = 0
+    var rt_exists = false
     unsafe:
         rt_exists = won_rt::won_rt_file_exists(rt_src.ptr as *const u8, rt_src.len)
-    if rt_exists != 0:
+    if rt_exists:
         var cd_len: u64 = 0
         var cd_ptr: *mut u8 = 0 as *mut u8
         unsafe:
@@ -620,7 +620,7 @@ pub fn compile_native_asm(t: TargetID, asm_path: *const u8, asm_len: u64, out_pa
             rto_safe = won_rt::won_rt_is_safe_owned_file(rt_obj.ptr as *const u8, rt_obj.len)
         if rto_safe:
             has_rt_obj = true
-    if (not has_rt_obj) and rt_exists != 0 and rt_obj.len > 0:
+    if (not has_rt_obj) and rt_exists and rt_obj.len > 0:
         var rt_tmp = vec::bytebuf_new()
         vec::bytebuf_append(&mut rt_tmp, rt_obj.ptr as *const u8, rt_obj.len)
         let t_dot = ".tmp."
@@ -743,32 +743,32 @@ pub fn compile_native_asm(t: TargetID, asm_path: *const u8, asm_len: u64, out_pa
         let crtn = "/usr/lib/x86_64-linux-gnu/crtn.o"
         let dynl = "/lib64/ld-linux-x86-64.so.2"
         var fast_ld = ""
-        var e_crt: i32 = 0
-        var e_dyn: i32 = 0
+        var e_crt = false
+        var e_dyn = false
         unsafe:
             e_crt = won_rt::won_rt_file_exists(crt1.as_bytes().as_ptr(), crt1.len() as u64)
             e_dyn = won_rt::won_rt_file_exists(dynl.as_bytes().as_ptr(), dynl.len() as u64)
-        if e_crt != 0 and e_dyn != 0:
+        if e_crt and e_dyn:
             let p_mold = "/usr/bin/mold"
             let p_lld = "/usr/bin/ld.lld"
             let p_gold = "/usr/bin/ld.gold"
             let p_bfd = "/usr/bin/ld"
-            var ex_m: i32 = 0
-            var ex_l: i32 = 0
-            var ex_g: i32 = 0
-            var ex_b: i32 = 0
+            var ex_m = false
+            var ex_l = false
+            var ex_g = false
+            var ex_b = false
             unsafe:
                 ex_m = won_rt::won_rt_file_exists(p_mold.as_bytes().as_ptr(), p_mold.len() as u64)
                 ex_l = won_rt::won_rt_file_exists(p_lld.as_bytes().as_ptr(), p_lld.len() as u64)
                 ex_g = won_rt::won_rt_file_exists(p_gold.as_bytes().as_ptr(), p_gold.len() as u64)
                 ex_b = won_rt::won_rt_file_exists(p_bfd.as_bytes().as_ptr(), p_bfd.len() as u64)
-            if ex_m != 0:
+            if ex_m:
                 fast_ld = p_mold
-            elif ex_l != 0:
+            elif ex_l:
                 fast_ld = p_lld
-            elif ex_g != 0:
+            elif ex_g:
                 fast_ld = p_gold
-            elif ex_b != 0:
+            elif ex_b:
                 fast_ld = p_bfd
         if fast_ld.len() > 0:
             var dl_args = vec::bytebuf_new()
