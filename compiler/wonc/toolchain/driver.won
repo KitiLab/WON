@@ -503,6 +503,11 @@ pub fn compile_native_asm(t: TargetID, asm_path: *const u8, asm_len: u64, out_pa
     if not obj_cached_hit:
       var as_args = vec::bytebuf_new()
       if is_macos:
+          // Use the clang driver's integrated assembler instead of Xcode's
+          // `as` wrapper script, which shells out to `realpath`/`dirname` and
+          // fails in minimal PATH environments (e.g. the clean-env CLI test).
+          let fc_as = "-c"
+          append_arg(&mut as_args, fc_as.as_bytes().as_ptr(), 2)
           let fa = "-arch"
           append_arg(&mut as_args, fa.as_bytes().as_ptr(), 5)
           if is_arm64:
@@ -518,7 +523,7 @@ pub fn compile_native_asm(t: TargetID, asm_path: *const u8, asm_len: u64, out_pa
       var as_bin_buf = vec::bytebuf_new()
       if is_macos:
           vec::bytebuf_free(&mut as_bin_buf)
-          as_bin_buf = resolve_macos_cached_tool("macos_as_path.txt", "-f", "as", "as")
+          as_bin_buf = resolve_macos_cached_tool("macos_clang_path.txt", "-f", "clang", "clang")
       elif cross_linux_arm64:
           let ab = "aarch64-linux-gnu-as"
           vec::bytebuf_append(&mut as_bin_buf, ab.as_bytes().as_ptr(), ab.len() as u64)

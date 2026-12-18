@@ -13930,6 +13930,8 @@ won_rt_free(((void*)(asm_cd_ptr)));
 if (((bool)!obj_cached_hit)) {
 ByteBuf as_args = __won_mod_std_collections_vec__bytebuf_new();
 if (is_macos) {
+_won_str_t fc_as = ((_won_str_t){ .ptr = (const uint8_t*)"-c", .len = (sizeof("-c") - 1) });
+__won_mod_compiler_wonc_toolchain_driver__append_arg((&(as_args)), (fc_as).ptr, 2);
 _won_str_t fa = ((_won_str_t){ .ptr = (const uint8_t*)"-arch", .len = (sizeof("-arch") - 1) });
 __won_mod_compiler_wonc_toolchain_driver__append_arg((&(as_args)), (fa).ptr, 5);
 if (is_arm64) {
@@ -13947,7 +13949,7 @@ __won_mod_compiler_wonc_toolchain_driver__append_arg((&(as_args)), asm_path, asm
 ByteBuf as_bin_buf = __won_mod_std_collections_vec__bytebuf_new();
 if (is_macos) {
 __won_mod_std_collections_vec__bytebuf_free((&(as_bin_buf)));
-as_bin_buf = __won_mod_compiler_wonc_toolchain_driver__resolve_macos_cached_tool(((_won_str_t){ .ptr = (const uint8_t*)"macos_as_path.txt", .len = (sizeof("macos_as_path.txt") - 1) }), ((_won_str_t){ .ptr = (const uint8_t*)"-f", .len = (sizeof("-f") - 1) }), ((_won_str_t){ .ptr = (const uint8_t*)"as", .len = (sizeof("as") - 1) }), ((_won_str_t){ .ptr = (const uint8_t*)"as", .len = (sizeof("as") - 1) }));
+as_bin_buf = __won_mod_compiler_wonc_toolchain_driver__resolve_macos_cached_tool(((_won_str_t){ .ptr = (const uint8_t*)"macos_clang_path.txt", .len = (sizeof("macos_clang_path.txt") - 1) }), ((_won_str_t){ .ptr = (const uint8_t*)"-f", .len = (sizeof("-f") - 1) }), ((_won_str_t){ .ptr = (const uint8_t*)"clang", .len = (sizeof("clang") - 1) }), ((_won_str_t){ .ptr = (const uint8_t*)"clang", .len = (sizeof("clang") - 1) }));
 } else if (cross_linux_arm64) {
 _won_str_t ab = ((_won_str_t){ .ptr = (const uint8_t*)"aarch64-linux-gnu-as", .len = (sizeof("aarch64-linux-gnu-as") - 1) });
 __won_mod_std_collections_vec__bytebuf_append((&(as_bin_buf)), (ab).ptr, ((uint64_t)((ab).len)));
