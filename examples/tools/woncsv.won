@@ -1,0 +1,145 @@
+// woncsv — Zero-unsafe RFC 4180 CSV inspector & numeric column analyzer in WON
+// Usage:
+//   woncsv summary <file.csv>
+//   woncsv get <file.csv> <row> <col>
+//   woncsv stats <file.csv> <col>
+
+import std::env::env
+import std::fs::fs
+import std::strings::string
+import std::text::csv
+
+fn append_string(dst: &mut string::String, src: &string::String):
+    let n = string::string_len(src)
+    var i: u64 = (0 as u64)
+    while i < n:
+        string::string_push_byte(dst, string::string_byte_at(src, i))
+        i = i + (1 as u64)
+
+fn main() -> i32:
+    let argc = env::env_argc()
+    if argc < 3:
+        println("usage: woncsv summary <file> | get <file> <row> <col> | stats <file> <col>")
+        return 2
+
+    var path = string::string_from_arg(2)
+    if not fs::exists_s(&path):
+        println("woncsv: file not found")
+        string::string_free(&mut path)
+        return 1
+
+    var data = fs::read_to_string_s(&path)
+    let rows = csv::csv_row_count(&data)
+
+    if env::env_arg_eq(1, "summary"):
+        let cols = csv::csv_col_count(&data, (0 as u64))
+        var line = string::string_from("rows=")
+        string::string_push_i64(&mut line, rows as i64)
+        string::string_push_str(&mut line, " cols=")
+        string::string_push_i64(&mut line, cols as i64)
+        string::string_println(&line)
+        string::string_free(&mut line)
+
+        var c: u64 = (0 as u64)
+        while c < cols:
+            var h = csv::csv_field_at(&data, (0 as u64), c)
+            var hline = string::string_from("  col[")
+            string::string_push_i64(&mut hline, c as i64)
+            string::string_push_str(&mut hline, "]: ")
+            append_string(&mut hline, &h)
+            string::string_println(&hline)
+            string::string_free(&mut hline)
+            string::string_free(&mut h)
+            c = c + (1 as u64)
+
+        string::string_free(&mut data)
+        string::string_free(&mut path)
+        return 0
+
+    if env::env_arg_eq(1, "get"):
+        if argc < 5:
+            println("usage: woncsv get <file> <row> <col>")
+            string::string_free(&mut data)
+            string::string_free(&mut path)
+            return 2
+        var r_arg = string::string_from_arg(3)
+        var c_arg = string::string_from_arg(4)
+        let r = csv::csv_parse_i64(&r_arg)
+        let c = csv::csv_parse_i64(&c_arg)
+        string::string_free(&mut r_arg)
+        string::string_free(&mut c_arg)
+        if r < 0 or c < 0 or (r as u64) >= rows:
+            println("woncsv: row or column out of range")
+            string::string_free(&mut data)
+            string::string_free(&mut path)
+            return 1
+        var val = csv::csv_field_at(&data, r as u64, c as u64)
+        string::string_println(&val)
+        string::string_free(&mut val)
+        string::string_free(&mut data)
+        string::string_free(&mut path)
+        return 0
+
+    if env::env_arg_eq(1, "stats"):
+        if argc < 4:
+            println("usage: woncsv stats <file> <col>")
+            string::string_free(&mut data)
+            string::string_free(&mut path)
+            return 2
+        var c_arg = string::string_from_arg(3)
+        let c = csv::csv_parse_i64(&c_arg)
+        string::string_free(&mut c_arg)
+        if c < 0 or rows <= (1 as u64):
+            println("woncsv: invalid column or no data rows")
+            string::string_free(&mut data)
+            string::string_free(&mut path)
+            return 1
+
+        let col_u = c as u64
+        var hdr = csv::csv_field_at(&data, (0 as u64), col_u)
+        var count: i64 = 0
+        var total: i64 = 0
+        var min_v: i64 = 0
+        var max_v: i64 = 0
+        var r: u64 = (1 as u64)
+        while r < rows:
+            var cell = csv::csv_field_at(&data, r, col_u)
+            let v = csv::csv_parse_i64(&cell)
+            if count == 0:
+                min_v = v
+                max_v = v
+            else:
+                if v < min_v:
+                    min_v = v
+                if v > max_v:
+                    max_v = v
+            total = total + v
+            count = count + 1
+            string::string_free(&mut cell)
+            r = r + (1 as u64)
+
+        let mean = total / count
+        var out = string::string_from("column=")
+        append_string(&mut out, &hdr)
+        string::string_push_str(&mut out, " count=")
+        string::string_push_i64(&mut out, count)
+        string::string_push_str(&mut out, " sum=")
+        string::string_push_i64(&mut out, total)
+        string::string_push_str(&mut out, " min=")
+        string::string_push_i64(&mut out, min_v)
+        string::string_push_str(&mut out, " max=")
+        string::string_push_i64(&mut out, max_v)
+        string::string_push_str(&mut out, " mean=")
+        string::string_push_i64(&mut out, mean)
+        string::string_println(&out)
+
+        string::string_free(&mut out)
+        string::string_free(&mut hdr)
+        string::string_free(&mut data)
+        string::string_free(&mut path)
+        return 0
+
+    println("woncsv: unknown command (expected summary, get, or stats)")
+    string::string_free(&mut data)
+    string::string_free(&mut path)
+    return 2

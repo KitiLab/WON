@@ -1,0 +1,89 @@
+// wonsha256 — Zero-unsafe SHA-256 & HMAC-SHA256 checksum utility (sha256sum clone) in WON
+// Usage:
+//   wonsha256 <file1> [file2 ...]        (output matches GNU sha256sum byte-for-byte)
+//   wonsha256 -s <text>                  (hash literal string)
+//   wonsha256 --hmac <key> <file>        (compute HMAC-SHA256 of file)
+
+import std::crypto::sha256
+import std::env::env
+import std::fs::fs
+import std::strings::string
+
+fn append_string(dst: &mut string::String, src: &string::String):
+    let n = string::string_len(src)
+    var i: u64 = (0 as u64)
+    while i < n:
+        string::string_push_byte(dst, string::string_byte_at(src, i))
+        i = i + (1 as u64)
+
+fn main() -> i32:
+    let argc = env::env_argc()
+    if argc < 2:
+        println("usage: wonsha256 <file1> [file2 ...] | -s <text> | --hmac <key> <file>")
+        return 2
+
+    if env::env_arg_eq(1, "-s"):
+        if argc < 3:
+            println("usage: wonsha256 -s <text>")
+            return 2
+        var text = string::string_from_arg(2)
+        var digest = sha256::sha256_string(&text)
+        string::string_println(&digest)
+        string::string_free(&mut digest)
+        string::string_free(&mut text)
+        return 0
+
+    if env::env_arg_eq(1, "--hmac"):
+        if argc < 4:
+            println("usage: wonsha256 --hmac <key> <file>")
+            return 2
+        var key = string::string_from_arg(2)
+        var path = string::string_from_arg(3)
+        if not fs::exists_s(&path):
+            println("wonsha256: file not found")
+            string::string_free(&mut key)
+            string::string_free(&mut path)
+            return 1
+        var content = fs::read_to_string_s(&path)
+        var mac = sha256::hmac_sha256_string(&key, &content)
+        var out = string::string_new()
+        append_string(&mut out, &mac)
+        string::string_push_str(&mut out, "  ")
+        append_string(&mut out, &path)
+        string::string_println(&out)
+        string::string_free(&mut out)
+        string::string_free(&mut mac)
+        string::string_free(&mut content)
+        string::string_free(&mut path)
+        string::string_free(&mut key)
+        return 0
+
+    var idx: i32 = 1
+    var had_err: i32 = 0
+    while idx < argc:
+        var path = string::string_from_arg(idx)
+        if not fs::exists_s(&path):
+            var err = string::string_from("wonsha256: cannot open: ")
+            append_string(&mut err, &path)
+            string::string_println(&err)
+            string::string_free(&mut err)
+            string::string_free(&mut path)
+            had_err = 1
+            idx = idx + 1
+            continue
+
+        var content = fs::read_to_string_s(&path)
+        var digest = sha256::sha256_string(&content)
+        var out = string::string_new()
+        append_string(&mut out, &digest)
+        string::string_push_str(&mut out, "  ")
+        append_string(&mut out, &path)
+        string::string_println(&out)
+
+        string::string_free(&mut out)
+        string::string_free(&mut digest)
+        string::string_free(&mut content)
+        string::string_free(&mut path)
+        idx = idx + 1
+
+    return had_err

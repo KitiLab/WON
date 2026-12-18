@@ -276,6 +276,52 @@ fn code_hint(code_ptr: *const u8, code_len: u64) -> &str:
         return "declare the struct field with `var` to allow mutation"
     return ""
 
+fn append_demangled_slice(cb: &mut vec::ByteBuf, src: *const u8, start: u64, end: u64):
+    let pfx = "__won_mod_"
+    var i = start
+    while i < end:
+        var matched: bool = false
+        if i + 10 <= end:
+            unsafe:
+                let sp = won_rt::won_rt_ptr_add(src as *mut unit, i) as *const u8
+                if utf8::bytes_equal(sp, 10, pfx.as_bytes().as_ptr(), 10):
+                    matched = true
+        if matched:
+            var sep: u64 = i + 10
+            var found_sep: bool = false
+            while sep + 1 < end:
+                var b0: u8 = 0
+                var b1: u8 = 0
+                unsafe:
+                    b0 = won_rt::won_rt_byte_at(src, sep)
+                    b1 = won_rt::won_rt_byte_at(src, sep + 1)
+                if b0 == 95 and b1 == 95:
+                    found_sep = true
+                    break
+                sep = sep + 1
+            if found_sep:
+                var mod_start = i + 10
+                var k = sep
+                while k > i + 10:
+                    var kb: u8 = 0
+                    unsafe:
+                        kb = won_rt::won_rt_byte_at(src, k - 1)
+                    if kb == 95:
+                        mod_start = k
+                        break
+                    k = k - 1
+                unsafe:
+                    let mp = won_rt::won_rt_ptr_add(src as *mut unit, mod_start) as *const u8
+                    vec::bytebuf_append(&mut (*cb), mp, sep - mod_start)
+                jb_str(&mut (*cb), "::")
+                i = sep + 2
+                continue
+        var ch: u8 = 0
+        unsafe:
+            ch = won_rt::won_rt_byte_at(src, i)
+        vec::bytebuf_push(&mut (*cb), ch)
+        i = i + 1
+
 fn render_caret_snippet(src: *const u8, slen: u64, target_line: i32, display_line: i32, target_col: i32, code_ptr: *const u8, code_len: u64):
     if target_line <= 0 or slen == 0:
         return
@@ -310,18 +356,12 @@ fn render_caret_snippet(src: *const u8, slen: u64, target_line: i32, display_lin
         jb_str(&mut cb, " ")
         jb_u64(&mut cb, (display_line - 1) as u64)
         jb_str(&mut cb, " | ")
-        var pp: *const u8 = src
-        unsafe:
-            pp = won_rt::won_rt_ptr_add(src as *mut unit, prev_start) as *const u8
-        vec::bytebuf_append(&mut cb, pp, prev_end - prev_start)
+        append_demangled_slice(&mut cb, src, prev_start, prev_end)
         jb_str(&mut cb, "\n")
     jb_str(&mut cb, " ")
     jb_u64(&mut cb, display_line as u64)
     jb_str(&mut cb, " | ")
-    var lp: *const u8 = src
-    unsafe:
-        lp = won_rt::won_rt_ptr_add(src as *mut unit, lstart) as *const u8
-    vec::bytebuf_append(&mut cb, lp, lend - lstart)
+    append_demangled_slice(&mut cb, src, lstart, lend)
     jb_str(&mut cb, "\n   | ")
     var sp: i32 = 1
     while sp < target_col:

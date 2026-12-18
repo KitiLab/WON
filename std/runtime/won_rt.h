@@ -2728,6 +2728,8 @@ extern long syscall(long number, ...);
 #endif
 #endif
 
+static volatile int _won_seal_pkey_blocked = 0;
+
 typedef struct WonVaultHandle {
     uint8_t *ptr;
     size_t alloc_len;
@@ -2854,6 +2856,7 @@ WON_RT_API void *won_rt_vault_alloc(uint64_t size) {
     h->locked = 0;
     h->spin = 0;
 #if defined(__linux__) && defined(__x86_64__) && defined(SYS_pkey_alloc)
+    if (!_won_seal_pkey_blocked) {
     long pk = syscall(SYS_pkey_alloc, 0, 0);
     if (pk >= 0) {
         if (syscall(SYS_pkey_mprotect, mem, alen, PROT_READ | PROT_WRITE, pk) == 0) {
@@ -2863,6 +2866,7 @@ WON_RT_API void *won_rt_vault_alloc(uint64_t size) {
             return (void *)h;
         }
         syscall(SYS_pkey_free, pk);
+    }
     }
 #endif
     (void)mprotect(mem, alen, PROT_NONE);
@@ -3160,6 +3164,9 @@ WON_RT_API int32_t won_rt_lockdown(uint64_t flags) {
     if (prctl(PR_SET_SECCOMP, SECCOMP_MODE_FILTER, &prog) != 0) {
         if (flags & 32ULL) abort();
         return -errno;
+    }
+    if (flags & 16ULL) {
+        _won_seal_pkey_blocked = 1;
     }
     return 0;
 #else

@@ -201,3 +201,51 @@ pub fn string_free(s: &mut String):
         s.len = 0
         s.cap = 0
     return
+
+pub fn string_len(s: &String) -> u64:
+    return s.len
+
+pub fn string_byte_at(s: &String, idx: u64) -> u8:
+    if idx >= s.len:
+        return 0
+    var b: u8 = 0
+    unsafe:
+        b = won_rt::won_rt_byte_at(s.ptr as *const u8, idx)
+    return b
+
+pub fn string_slice(s: &String, start: u64, end: u64) -> String:
+    if start >= s.len or end <= start:
+        return string_new()
+    var e = end
+    if e > s.len:
+        e = s.len
+    var p: *const u8 = s.ptr as *const u8
+    unsafe:
+        p = won_rt::won_rt_ptr_add(s.ptr as *mut unit, start) as *const u8
+    return string_from_bytes(p, e - start)
+
+pub fn string_from_arg(idx: i32) -> String:
+    var p: *const u8 = 0 as *const u8
+    var n: u64 = 0
+    unsafe:
+        p = won_rt::won_rt_argv_ptr(idx)
+        n = won_rt::won_rt_argv_len(idx)
+    return string_from_bytes(p, n)
+
+pub fn string_eq(a: &String, b: &String) -> bool:
+    if a.len != b.len:
+        return false
+    if a.len == 0:
+        return true
+    return utf8::bytes_equal(a.ptr as *const u8, a.len, b.ptr as *const u8, b.len)
+
+pub fn string_print(s: &String):
+    if s.len > 0:
+        unsafe:
+            won_rt::won_rt_write_stdout(s.ptr as *const u8, s.len)
+
+pub fn string_println(s: &String):
+    string_print(s)
+    let nl = "\n"
+    unsafe:
+        won_rt::won_rt_write_stdout(nl.as_bytes().as_ptr(), 1)

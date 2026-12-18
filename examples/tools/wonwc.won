@@ -1,0 +1,127 @@
+// wonwc — Zero-unsafe multi-file line/word/byte counter (wc clone) in WON
+// Usage: wonwc [-l] [-w] [-c] <file1> [file2 ...]
+
+import std::env::env
+import std::fs::fs
+import std::strings::string
+
+fn is_space(b: u8) -> bool:
+    if b == (32 as u8) or b == (9 as u8) or b == (10 as u8) or b == (13 as u8) or b == (11 as u8) or b == (12 as u8):
+        return true
+    return false
+
+fn print_counts(lines: i64, words: i64, bytes: i64, show_l: bool, show_w: bool, show_c: bool, label: &string::String):
+    var out = string::string_new()
+    var first = true
+    if show_l:
+        string::string_push_i64(&mut out, lines)
+        first = false
+    if show_w:
+        if not first:
+            string::string_push_byte(&mut out, (32 as u8))
+        string::string_push_i64(&mut out, words)
+        first = false
+    if show_c:
+        if not first:
+            string::string_push_byte(&mut out, (32 as u8))
+        string::string_push_i64(&mut out, bytes)
+        first = false
+    string::string_push_byte(&mut out, (32 as u8))
+    let n = string::string_len(label)
+    var i: u64 = (0 as u64)
+    while i < n:
+        string::string_push_byte(&mut out, string::string_byte_at(label, i))
+        i = i + (1 as u64)
+    string::string_println(&out)
+    string::string_free(&mut out)
+
+fn main() -> i32:
+    let argc = env::env_argc()
+    if argc < 2:
+        println("usage: wonwc [-l] [-w] [-c] <file1> [file2 ...]")
+        return 2
+
+    var opt_l = false
+    var opt_w = false
+    var opt_c = false
+    var idx: i32 = 1
+
+    while idx < argc:
+        if env::env_arg_eq(idx, "-l"):
+            opt_l = true
+            idx = idx + 1
+        elif env::env_arg_eq(idx, "-w"):
+            opt_w = true
+            idx = idx + 1
+        elif env::env_arg_eq(idx, "-c"):
+            opt_c = true
+            idx = idx + 1
+        else:
+            break
+
+    if not opt_l and not opt_w and not opt_c:
+        opt_l = true
+        opt_w = true
+        opt_c = true
+
+    let file_count = argc - idx
+    if file_count <= 0:
+        println("usage: wonwc [-l] [-w] [-c] <file1> [file2 ...]")
+        return 2
+
+    var total_lines: i64 = 0
+    var total_words: i64 = 0
+    var total_bytes: i64 = 0
+    var had_err: i32 = 0
+
+    while idx < argc:
+        var path = string::string_from_arg(idx)
+        if not fs::exists_s(&path):
+            var msg = string::string_from("wonwc: cannot open: ")
+            var k: u64 = (0 as u64)
+            let plen = string::string_len(&path)
+            while k < plen:
+                string::string_push_byte(&mut msg, string::string_byte_at(&path, k))
+                k = k + (1 as u64)
+            string::string_println(&msg)
+            string::string_free(&mut msg)
+            string::string_free(&mut path)
+            had_err = 1
+            idx = idx + 1
+            continue
+
+        var content = fs::read_to_string_s(&path)
+        let n = string::string_len(&content)
+        var lines: i64 = 0
+        var words: i64 = 0
+        var in_word = false
+        var i: u64 = (0 as u64)
+
+        while i < n:
+            let b = string::string_byte_at(&content, i)
+            if b == (10 as u8):
+                lines = lines + 1
+            if is_space(b):
+                in_word = false
+            else:
+                if not in_word:
+                    words = words + 1
+                    in_word = true
+            i = i + (1 as u64)
+
+        let bytes = n as i64
+        print_counts(lines, words, bytes, opt_l, opt_w, opt_c, &path)
+        total_lines = total_lines + lines
+        total_words = total_words + words
+        total_bytes = total_bytes + bytes
+
+        string::string_free(&mut content)
+        string::string_free(&mut path)
+        idx = idx + 1
+
+    if file_count > 1:
+        var total_lbl = string::string_from("total")
+        print_counts(total_lines, total_words, total_bytes, opt_l, opt_w, opt_c, &total_lbl)
+        string::string_free(&mut total_lbl)
+
+    return had_err

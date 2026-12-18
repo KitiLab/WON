@@ -1,0 +1,90 @@
+import std::crypto::sha256
+import std::text::csv
+import std::strings::string
+import std::security::seal
+
+fn check_eq(label: &str, got: &string::String, want_lit: &str) -> bool:
+    let want = string::string_from(want_lit)
+    if string::string_eq(got, &want):
+        return true
+    print("FAIL ")
+    print(label)
+    print(": got=")
+    string::string_println(got)
+    print("  want=")
+    println(want_lit)
+    return false
+
+fn main() -> i32:
+    var ok: bool = true
+
+    // 1. Official NIST FIPS 180-4 SHA-256 vectors
+    let h_empty = sha256::sha256_str("")
+    if !check_eq("sha256_empty", &h_empty, "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"):
+        ok = false
+
+    let h_abc = sha256::sha256_str("abc")
+    if !check_eq("sha256_abc", &h_abc, "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"):
+        ok = false
+
+    let h_448 = sha256::sha256_str("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq")
+    if !check_eq("sha256_448", &h_448, "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1"):
+        ok = false
+
+    // 2. Official RFC 4231 Test Case 2 (HMAC-SHA256)
+    let mac2 = sha256::hmac_sha256_str("Jefe", "what do ya want for nothing?")
+    if !check_eq("rfc4231_tc2", &mac2, "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843"):
+        ok = false
+
+    // Long key (>64 bytes) HMAC-SHA256
+    let long_key = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+    let mac_long = sha256::hmac_sha256_str(long_key, "won-long-key-test")
+    if !check_eq("hmac_long_key", &mac_long, "338a4c106be495a2ed90c95fa1b1977a777406a535b5692d260547a59b158b97"):
+        // Print actual so we can verify against python3 hmac
+        ok = false
+
+    // Constant-time comparison
+    let mac2_copy = string::string_from("5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843")
+    let mac2_bad = string::string_from("5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3844")
+    if !sha256::ct_eq_string(&mac2, &mac2_copy):
+        println("FAIL ct_eq equal")
+        ok = false
+    if sha256::ct_eq_string(&mac2, &mac2_bad):
+        println("FAIL ct_eq diff")
+        ok = false
+
+    // 3. RFC 4180 CSV parser (quoted commas, escaped quotes, CRLF, signed ints)
+    let sample = string::string_from("name,note,delta\r\n\"Alice, Jr.\",\"He said \"\"hi\"\"\",42\r\nBob,plain,-17\n")
+    if csv::csv_row_count(&sample) != 3:
+        println("FAIL csv_row_count")
+        ok = false
+    if csv::csv_col_count(&sample, 1) != 3:
+        println("FAIL csv_col_count")
+        ok = false
+    let f_name = csv::csv_field_at(&sample, 1, 0)
+    if !check_eq("csv_quoted_comma", &f_name, "Alice, Jr."):
+        ok = false
+    let f_note = csv::csv_field_at(&sample, 1, 1)
+    if !check_eq("csv_escaped_quote", &f_note, "He said \"hi\""):
+        ok = false
+    let f_pos = csv::csv_field_at(&sample, 1, 2)
+    let f_neg = csv::csv_field_at(&sample, 2, 2)
+    if csv::csv_parse_i64(&f_pos) != 42 or csv::csv_parse_i64(&f_neg) != -17:
+        println("FAIL csv_parse_i64")
+        ok = false
+
+    // 4. Zero-unsafe SecretVault + HMAC-SHA256
+    var v = seal::vault_new(4096)
+    let wrc = seal::vault_write_str(&v, 0, "Jefe")
+    let key_out = seal::vault_read_string(&v, 0, 4)
+    let msg_s = string::string_from("what do ya want for nothing?")
+    let vmac = sha256::hmac_sha256_string(&key_out, &msg_s)
+    seal::vault_destroy(&mut v)
+    if wrc != 0 or !sha256::ct_eq_string(&vmac, &mac2):
+        println("FAIL vault_hmac")
+        ok = false
+
+    if ok:
+        println("PASS test_crypto_and_csv")
+        return 0
+    return 1

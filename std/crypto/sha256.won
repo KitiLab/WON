@@ -87,20 +87,33 @@ fn sha256_k_table() -> vec::I64Buf:
     vec::i64buf_push(&mut k, 3329325298)
     return k
 
-fn emit_hex_u32(out: &mut vec::ByteBuf, v: u64):
-    let hex = "0123456789abcdef"
-    let hp: *const u8 = hex.as_bytes().as_ptr()
-    var shift: i64 = 28
-    while shift >= 0:
-        let nib = (v >> (shift as u64)) & 15
-        var ch: u8 = 48
-        unsafe:
-            ch = won_rt::won_rt_byte_at(hp, nib)
-        vec::bytebuf_push(&mut (*out), ch)
-        shift = shift - 4
+fn emit_raw_u32(out: &mut vec::ByteBuf, v: u64):
+    let _ = vec::bytebuf_push(&mut (*out), ((v >> 24) & 255) as u8)
+    let _ = vec::bytebuf_push(&mut (*out), ((v >> 16) & 255) as u8)
+    let _ = vec::bytebuf_push(&mut (*out), ((v >> 8) & 255) as u8)
+    let _ = vec::bytebuf_push(&mut (*out), (v & 255) as u8)
     return
 
-pub fn sha256_hex(ptr: *const u8, length: u64) -> vec::ByteBuf:
+fn bytes_to_hex_buf(raw: &vec::ByteBuf) -> vec::ByteBuf:
+    let hex = "0123456789abcdef"
+    let hp: *const u8 = hex.as_bytes().as_ptr()
+    var out = vec::bytebuf_new()
+    var i: u64 = 0
+    while i < raw.len:
+        let b = b_at(raw.ptr as *const u8, i)
+        let hi = (b >> 4) & 15
+        let lo = b & 15
+        var c1: u8 = 48
+        var c2: u8 = 48
+        unsafe:
+            c1 = won_rt::won_rt_byte_at(hp, hi)
+            c2 = won_rt::won_rt_byte_at(hp, lo)
+        let _ = vec::bytebuf_push(&mut out, c1)
+        let _ = vec::bytebuf_push(&mut out, c2)
+        i = i + 1
+    return out
+
+pub fn sha256_raw(ptr: *const u8, length: u64) -> vec::ByteBuf:
     var h0: u64 = 1779033703
     var h1: u64 = 3144134277
     var h2: u64 = 1013904242
@@ -115,20 +128,20 @@ pub fn sha256_hex(ptr: *const u8, length: u64) -> vec::ByteBuf:
         if not vec::bytebuf_append(&mut msg, ptr, length):
             vec::bytebuf_free(&mut msg)
             return vec::bytebuf_new()
-    vec::bytebuf_push(&mut msg, 128 as u8)
+    let _ = vec::bytebuf_push(&mut msg, 128 as u8)
     while (msg.len % 64) != 56:
-        vec::bytebuf_push(&mut msg, 0 as u8)
+        let _ = vec::bytebuf_push(&mut msg, 0 as u8)
     let bit_len: u64 = length * 8
     var bi: i64 = 56
     while bi >= 0:
-        vec::bytebuf_push(&mut msg, ((bit_len >> (bi as u64)) & 255) as u8)
+        let _ = vec::bytebuf_push(&mut msg, ((bit_len >> (bi as u64)) & 255) as u8)
         bi = bi - 8
 
     var k = sha256_k_table()
     var w = vec::i64buf_new()
     var wi0: i64 = 0
     while wi0 < 64:
-        vec::i64buf_push(&mut w, 0)
+        let _ = vec::i64buf_push(&mut w, 0)
         wi0 = wi0 + 1
 
     let mp = msg.ptr as *const u8
@@ -199,14 +212,20 @@ pub fn sha256_hex(ptr: *const u8, length: u64) -> vec::ByteBuf:
     vec::bytebuf_free(&mut msg)
 
     var out = vec::bytebuf_new()
-    emit_hex_u32(&mut out, h0)
-    emit_hex_u32(&mut out, h1)
-    emit_hex_u32(&mut out, h2)
-    emit_hex_u32(&mut out, h3)
-    emit_hex_u32(&mut out, h4)
-    emit_hex_u32(&mut out, h5)
-    emit_hex_u32(&mut out, h6)
-    emit_hex_u32(&mut out, h7)
+    emit_raw_u32(&mut out, h0)
+    emit_raw_u32(&mut out, h1)
+    emit_raw_u32(&mut out, h2)
+    emit_raw_u32(&mut out, h3)
+    emit_raw_u32(&mut out, h4)
+    emit_raw_u32(&mut out, h5)
+    emit_raw_u32(&mut out, h6)
+    emit_raw_u32(&mut out, h7)
+    return out
+
+pub fn sha256_hex(ptr: *const u8, length: u64) -> vec::ByteBuf:
+    var raw = sha256_raw(ptr, length)
+    let out = bytes_to_hex_buf(&raw)
+    vec::bytebuf_free(&mut raw)
     return out
 
 pub fn sha256_str(s: &str) -> string::String:
@@ -214,3 +233,74 @@ pub fn sha256_str(s: &str) -> string::String:
     let res = string::string_from_bytes(b.ptr as *const u8, b.len)
     vec::bytebuf_free(&mut b)
     return res
+
+pub fn sha256_string(s: &string::String) -> string::String:
+    var b = sha256_hex(s.ptr as *const u8, s.len)
+    let res = string::string_from_bytes(b.ptr as *const u8, b.len)
+    vec::bytebuf_free(&mut b)
+    return res
+
+// RFC 2104 / RFC 4231 HMAC-SHA256 returning 32 raw digest bytes
+pub fn hmac_sha256_raw(key_ptr: *const u8, key_len: u64, msg_ptr: *const u8, msg_len: u64) -> vec::ByteBuf:
+    var key_block = vec::bytebuf_new()
+    if key_len > 64:
+        var kh = sha256_raw(key_ptr, key_len)
+        let _ = vec::bytebuf_append(&mut key_block, kh.ptr as *const u8, kh.len)
+        vec::bytebuf_free(&mut kh)
+    else:
+        if key_len > 0:
+            let _ = vec::bytebuf_append(&mut key_block, key_ptr, key_len)
+    while key_block.len < 64:
+        let _ = vec::bytebuf_push(&mut key_block, 0 as u8)
+
+    var inner = vec::bytebuf_new()
+    var i: u64 = 0
+    while i < 64:
+        let kb = b_at(key_block.ptr as *const u8, i)
+        let _ = vec::bytebuf_push(&mut inner, (kb ^ 54) as u8)
+        i = i + 1
+    if msg_len > 0:
+        let _ = vec::bytebuf_append(&mut inner, msg_ptr, msg_len)
+    var inner_hash = sha256_raw(inner.ptr as *const u8, inner.len)
+    vec::bytebuf_free(&mut inner)
+
+    var outer = vec::bytebuf_new()
+    var j: u64 = 0
+    while j < 64:
+        let kb = b_at(key_block.ptr as *const u8, j)
+        let _ = vec::bytebuf_push(&mut outer, (kb ^ 92) as u8)
+        j = j + 1
+    let _ = vec::bytebuf_append(&mut outer, inner_hash.ptr as *const u8, inner_hash.len)
+    vec::bytebuf_free(&mut inner_hash)
+    vec::bytebuf_free(&mut key_block)
+
+    let mac = sha256_raw(outer.ptr as *const u8, outer.len)
+    vec::bytebuf_free(&mut outer)
+    return mac
+
+pub fn hmac_sha256_hex(key_ptr: *const u8, key_len: u64, msg_ptr: *const u8, msg_len: u64) -> string::String:
+    var raw = hmac_sha256_raw(key_ptr, key_len, msg_ptr, msg_len)
+    var hex = bytes_to_hex_buf(&raw)
+    vec::bytebuf_free(&mut raw)
+    let res = string::string_from_bytes(hex.ptr as *const u8, hex.len)
+    vec::bytebuf_free(&mut hex)
+    return res
+
+pub fn hmac_sha256_str(key: &str, msg: &str) -> string::String:
+    return hmac_sha256_hex(key.as_bytes().as_ptr(), key.len() as u64, msg.as_bytes().as_ptr(), msg.len() as u64)
+
+pub fn hmac_sha256_string(key: &string::String, msg: &string::String) -> string::String:
+    return hmac_sha256_hex(key.ptr as *const u8, key.len, msg.ptr as *const u8, msg.len)
+
+// Constant-time string comparison for verifying MACs/digests without timing leaks
+pub fn ct_eq_string(a: &string::String, b: &string::String) -> bool:
+    if a.len != b.len:
+        return false
+    var diff: u64 = 0
+    var i: u64 = 0
+    while i < a.len:
+        let ba = b_at(a.ptr as *const u8, i)
+        let bb = b_at(b.ptr as *const u8, i)
+        diff = diff | (ba ^ bb)
+        i = i + 1
+    return diff == 0

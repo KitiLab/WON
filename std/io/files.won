@@ -36,3 +36,11 @@ pub fn write_file_bytes(path: *const u8, path_len: u64, data: *const u8, data_le
 pub fn free_file_data(fd: FileData):
     unsafe:
         won_rt::won_rt_free(fd.ptr as *mut unit)
+
+pub fn byte_at(fd: &FileData, idx: u64) -> u8:
+    if idx >= fd.len:
+        return 0
+    var b: u8 = 0
+    unsafe:
+        b = won_rt::won_rt_byte_at(fd.ptr as *const u8, idx)
+    return b

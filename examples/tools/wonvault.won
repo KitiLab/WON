@@ -1,0 +1,111 @@
+// wonvault — Zero-unsafe Silicon + Kernel Sealed HMAC-SHA256 Signer & Verifier in WON
+// Demonstrates:
+//   1. Reading a signing secret into a hardware/kernel-protected SecretVault
+//      (mlock + MADV_DONTDUMP + MPK/PKU or PROT_NONE).
+//   2. Engaging irreversible kernel lockdown (seccomp-bpf: no execve, no socket,
+//      no openat, no W+X mmap, no ptrace) BEFORE computing the cryptographic MAC.
+//   3. Zero `unsafe` blocks anywhere in application code.
+//
+// Usage:
+//   wonvault probe
+//   wonvault sign <secret_file> <message_file>
+//   wonvault verify <secret_file> <message_file> <expected_hex>
+
+import std::crypto::sha256
+import std::env::env
+import std::fs::fs
+import std::security::seal
+import std::strings::string
+
+fn main() -> i32:
+    let argc = env::env_argc()
+    if argc < 2:
+        println("usage: wonvault probe | sign <secret_file> <msg_file> | verify <secret_file> <msg_file> <hex>")
+        return 2
+
+    if env::env_arg_eq(1, "probe"):
+        let st = seal::status()
+        var out = string::string_from("wonvault seal status: pku=")
+        string::string_push_bool(&mut out, st.has_pku)
+        string::string_push_str(&mut out, " mseal=")
+        string::string_push_bool(&mut out, st.has_mseal)
+        string::string_push_str(&mut out, " seccomp=")
+        string::string_push_bool(&mut out, st.has_seccomp)
+        string::string_push_str(&mut out, " landlock=")
+        string::string_push_bool(&mut out, st.has_landlock)
+        string::string_push_str(&mut out, " landlock_abi=")
+        string::string_push_i64(&mut out, st.landlock_abi as i64)
+        string::string_println(&out)
+        string::string_free(&mut out)
+        return 0
+
+    let is_sign = env::env_arg_eq(1, "sign")
+    let is_verify = env::env_arg_eq(1, "verify")
+    if not is_sign and not is_verify:
+        println("wonvault: unknown command (expected probe, sign, or verify)")
+        return 2
+
+    if is_sign and argc < 4:
+        println("usage: wonvault sign <secret_file> <msg_file>")
+        return 2
+    if is_verify and argc < 5:
+        println("usage: wonvault verify <secret_file> <msg_file> <expected_hex>")
+        return 2
+
+    var sec_path = string::string_from_arg(2)
+    var msg_path = string::string_from_arg(3)
+    if not fs::exists_s(&sec_path) or not fs::exists_s(&msg_path):
+        println("wonvault: secret or message file not found")
+        string::string_free(&mut sec_path)
+        string::string_free(&mut msg_path)
+        return 1
+
+    var raw_secret = fs::read_to_string_s(&sec_path)
+    var secret_trimmed = string::string_trim(&raw_secret)
+    var message = fs::read_to_string_s(&msg_path)
+    string::string_free(&mut raw_secret)
+    string::string_free(&mut sec_path)
+    string::string_free(&mut msg_path)
+
+    let sec_len = string::string_len(&secret_trimmed)
+    if sec_len == (0 as u64) or sec_len > (4096 as u64):
+        println("wonvault: secret must be 1..4096 bytes")
+        string::string_free(&mut secret_trimmed)
+        string::string_free(&mut message)
+        return 1
+
+    // Store secret into protected SecretVault and release heap copy
+    var vault = seal::vault_new((4096 as u64))
+    let wr = seal::vault_write_string(&vault, (0 as u64), &secret_trimmed)
+    string::string_free(&mut secret_trimmed)
+    if wr != 0:
+        println("wonvault: failed to seal secret into SecretVault")
+        seal::vault_destroy(&mut vault)
+        string::string_free(&mut message)
+        return 1
+
+    // Engage kernel compute-only lockdown before cryptographic work:
+    // blocks execve, socket, openat, ptrace, and W+X mmap irreversibly.
+    let _ = seal::lockdown_compute_only()
+
+    // Read secret transiently from vault, compute HMAC-SHA256, destroy vault
+    var vaulted_key = seal::vault_read_string(&vault, (0 as u64), sec_len)
+    var mac = sha256::hmac_sha256_string(&vaulted_key, &message)
+    string::string_free(&mut vaulted_key)
+    seal::vault_destroy(&mut vault)
+    string::string_free(&mut message)
+
+    if is_sign:
+        string::string_println(&mac)
+        string::string_free(&mut mac)
+        return 0
+
+    var expected = string::string_from_arg(4)
+    let ok = sha256::ct_eq_string(&mac, &expected)
+    string::string_free(&mut expected)
+    string::string_free(&mut mac)
+    if ok:
+        println("VALID")
+        return 0
+    println("INVALID")
+    return 1

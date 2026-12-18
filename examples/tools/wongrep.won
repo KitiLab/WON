@@ -1,0 +1,163 @@
+// wongrep — Zero-unsafe pattern search CLI utility (grep clone) in WON
+// Usage: wongrep [-c] [-n] [-i] [-v] <pattern> <file1> [file2 ...]
+// Exit codes: 0 = match found, 1 = no match, 2 = usage or file error
+
+import std::env::env
+import std::fs::fs
+import std::strings::string
+
+fn to_lower_ascii(b: u8) -> u8:
+    if b >= (65 as u8) and b <= (90 as u8):
+        return b + (32 as u8)
+    return b
+
+fn line_matches(data: &string::String, start: u64, end: u64, pat: &string::String, ignore_case: bool) -> bool:
+    let plen = string::string_len(pat)
+    if plen == (0 as u64):
+        return true
+    if end < start:
+        return false
+    let llen = end - start
+    if llen < plen:
+        return false
+
+    let limit = end - plen
+    var pos = start
+    while pos <= limit:
+        var j: u64 = (0 as u64)
+        var ok = true
+        while j < plen:
+            var a = string::string_byte_at(data, pos + j)
+            var b = string::string_byte_at(pat, j)
+            if ignore_case:
+                a = to_lower_ascii(a)
+                b = to_lower_ascii(b)
+            if a != b:
+                ok = false
+                break
+            j = j + (1 as u64)
+        if ok:
+            return true
+        pos = pos + (1 as u64)
+    return false
+
+fn append_string(dst: &mut string::String, src: &string::String):
+    let n = string::string_len(src)
+    var i: u64 = (0 as u64)
+    while i < n:
+        string::string_push_byte(dst, string::string_byte_at(src, i))
+        i = i + (1 as u64)
+
+fn main() -> i32:
+    let argc = env::env_argc()
+    if argc < 3:
+        println("usage: wongrep [-c] [-n] [-i] [-v] <pattern> <file1> [file2 ...]")
+        return 2
+
+    var opt_c = false
+    var opt_n = false
+    var opt_i = false
+    var opt_v = false
+    var idx: i32 = 1
+
+    while idx < argc:
+        if env::env_arg_eq(idx, "-c"):
+            opt_c = true
+            idx = idx + 1
+        elif env::env_arg_eq(idx, "-n"):
+            opt_n = true
+            idx = idx + 1
+        elif env::env_arg_eq(idx, "-i"):
+            opt_i = true
+            idx = idx + 1
+        elif env::env_arg_eq(idx, "-v"):
+            opt_v = true
+            idx = idx + 1
+        else:
+            break
+
+    if argc - idx < 2:
+        println("usage: wongrep [-c] [-n] [-i] [-v] <pattern> <file1> [file2 ...]")
+        return 2
+
+    var pat = string::string_from_arg(idx)
+    idx = idx + 1
+
+    let multi_file = (argc - idx) > 1
+    var any_match = false
+    var had_err = false
+
+    while idx < argc:
+        var path = string::string_from_arg(idx)
+        if not fs::exists_s(&path):
+            var err = string::string_from("wongrep: cannot open: ")
+            append_string(&mut err, &path)
+            string::string_println(&err)
+            string::string_free(&mut err)
+            string::string_free(&mut path)
+            had_err = true
+            idx = idx + 1
+            continue
+
+        var content = fs::read_to_string_s(&path)
+        let n = string::string_len(&content)
+        var pos: u64 = (0 as u64)
+        var line_num: i64 = 1
+        var match_count: i64 = 0
+
+        while pos < n:
+            var end = pos
+            while end < n and string::string_byte_at(&content, end) != (10 as u8):
+                end = end + (1 as u64)
+
+            var line_end = end
+            if line_end > pos and string::string_byte_at(&content, line_end - (1 as u64)) == (13 as u8):
+                line_end = line_end - (1 as u64)
+
+            var matched = line_matches(&content, pos, line_end, &pat, opt_i)
+            if opt_v:
+                matched = not matched
+
+            if matched:
+                any_match = true
+                match_count = match_count + 1
+                if not opt_c:
+                    var out = string::string_new()
+                    if multi_file:
+                        append_string(&mut out, &path)
+                        string::string_push_byte(&mut out, (58 as u8))
+                    if opt_n:
+                        string::string_push_i64(&mut out, line_num)
+                        string::string_push_byte(&mut out, (58 as u8))
+                    var k = pos
+                    while k < line_end:
+                        string::string_push_byte(&mut out, string::string_byte_at(&content, k))
+                        k = k + (1 as u64)
+                    string::string_println(&out)
+                    string::string_free(&mut out)
+
+            if end < n and string::string_byte_at(&content, end) == (10 as u8):
+                pos = end + (1 as u64)
+            else:
+                pos = end
+            line_num = line_num + 1
+
+        if opt_c:
+            var out = string::string_new()
+            if multi_file:
+                append_string(&mut out, &path)
+                string::string_push_byte(&mut out, (58 as u8))
+            string::string_push_i64(&mut out, match_count)
+            string::string_println(&out)
+            string::string_free(&mut out)
+
+        string::string_free(&mut content)
+        string::string_free(&mut path)
+        idx = idx + 1
+
+    string::string_free(&mut pat)
+    if had_err:
+        return 2
+    if any_match:
+        return 0
+    return 1

@@ -1,4 +1,6 @@
 #import <won_rt.h>
+import std::strings::string
+import std::core::memory
 
 // WON Silicon + Kernel Seal ("pledge/unveil for Linux, built into the language")
 //
@@ -163,6 +165,25 @@ pub fn vault_read(v: &SecretVault, off: u64, dst: *mut u8, len: u64) -> i32:
     unsafe:
         rc = won_rt::won_rt_vault_read(v.handle, off, dst, len)
     return rc
+
+// Zero-unsafe ergonomic helpers for storing/reading String and &str secrets
+pub fn vault_write_str(v: &SecretVault, off: u64, s: &str) -> i32:
+    return vault_write(v, off, s.as_bytes().as_ptr(), s.len() as u64)
+
+pub fn vault_write_string(v: &SecretVault, off: u64, s: &string::String) -> i32:
+    return vault_write(v, off, s.ptr as *const u8, s.len)
+
+pub fn vault_read_string(v: &SecretVault, off: u64, len: u64) -> string::String:
+    var out = string::string_new()
+    if len == 0:
+        return out
+    if !string::string_reserve(&mut out, len):
+        return out
+    let rc = vault_read(v, off, out.ptr, len)
+    if rc == 0:
+        out.len = len
+        memory::write_byte(out.ptr, len, 0 as u8)
+    return out
 
 pub fn vault_destroy(v: &mut SecretVault):
     unsafe:

@@ -1813,9 +1813,24 @@ fn emit_expr(out: &mut vec::ByteBuf, src: *const u8, ar: &ast::AstArena, prog_id
                     if ast::node_kind(ar, ai) == ast::nk_fstr():
                         emit_fstr_print(&mut (*out), src, ast::node_off(ar, ai), ast::node_len(ar, ai), false)
                     else:
-                        emit_str(&mut (*out), "_won_print_val(")
-                        emit_expr(&mut (*out), src, ar, prog_id, ai, ret_ty, ptr_vars, &mut (*ctx))
-                        emit_str(&mut (*out), ")")
+                        var ai_is_bool_expr: bool = false
+                        let ai_nk = ast::node_kind(ar, ai)
+                        if ai_nk == ast::nk_binary():
+                            let abop = ast::node_flags(ar, ai)
+                            if abop == lexer::tok_eq() or abop == lexer::tok_ne() or abop == lexer::tok_lt() or abop == lexer::tok_le() or abop == lexer::tok_gt() or abop == lexer::tok_ge() or abop == lexer::tok_and() or abop == lexer::tok_or():
+                                ai_is_bool_expr = true
+                        elif ai_nk == ast::nk_unary():
+                            let auop = ast::node_flags(ar, ai)
+                            if auop == lexer::tok_bang() or auop == lexer::tok_not():
+                                ai_is_bool_expr = true
+                        if ai_is_bool_expr:
+                            emit_str(&mut (*out), "_won_print_val((bool)(")
+                            emit_expr(&mut (*out), src, ar, prog_id, ai, ret_ty, ptr_vars, &mut (*ctx))
+                            emit_str(&mut (*out), "))")
+                        else:
+                            emit_str(&mut (*out), "_won_print_val(")
+                            emit_expr(&mut (*out), src, ar, prog_id, ai, ret_ty, ptr_vars, &mut (*ctx))
+                            emit_str(&mut (*out), ")")
                     pi = pi + 1
                 if with_nl:
                     emit_str(&mut (*out), ", putchar('\\n')")
