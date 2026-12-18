@@ -1324,6 +1324,18 @@ pub fn parse_program(p: &mut Parser, rep: &mut diag::DiagReport) -> i64:
                 let imcnt = impl_meths.len as i64
                 vec::i64buf_push(&mut decls, ast::arena_alloc(&mut (p.ar), ast::nk_impl_inherent(), impl_toff, impl_tlen, impl_gflags, imst, imcnt, 0, 0))
             vec::i64buf_free(&mut impl_meths)
+        elif dk == lexer::tok_ident() and tok_is_text(&(*p), "const"):
+            advance(&mut (*p))
+            let c_off = lexer::ts_off(&(p.ts), p.pos)
+            let c_len = lexer::ts_len(&(p.ts), p.pos)
+            expect_tok(&mut (*p), lexer::tok_ident(), &mut (*rep))
+            var c_ty: i64 = -1
+            if cur_kind(&mut (*p)) == lexer::tok_colon():
+                advance(&mut (*p))
+                c_ty = parse_type_node(&mut (*p), &mut (*rep))
+            expect_tok(&mut (*p), lexer::tok_assign(), &mut (*rep))
+            let c_init = parse_expr(&mut (*p), &mut (*rep), 0)
+            vec::i64buf_push(&mut decls, ast::arena_alloc(&mut (p.ar), ast::nk_const_decl(), c_off, c_len, is_pub, c_ty, c_init, 0, 0))
         else:
             advance(&mut (*p))
         skip_newlines(&mut (*p))

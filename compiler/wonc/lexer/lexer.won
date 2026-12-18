@@ -432,9 +432,6 @@ pub fn tokenize(src: *const u8, src_len: u64, rep: &mut diag::DiagReport) -> Tok
             pos = pos + 1
             col = col + 1
             let start = pos
-            var interp_open: bool = false
-            var interp_line: i32 = line
-            var interp_col: i32 = col
             while pos < src_len and byte_at(src, pos) != 34:
                 let sb = byte_at(src, pos)
                 if sb == 92 and pos + 1 < src_len:
@@ -448,28 +445,6 @@ pub fn tokenize(src: *const u8, src_len: u64, rep: &mut diag::DiagReport) -> Tok
                     pos = pos + 1
                     line = line + 1
                     col = 1
-                elif sb == 123:
-                    if !(interp_open) and pos + 1 < src_len and byte_at(src, pos + 1) == 123:
-                        pos = pos + 2
-                        col = col + 2
-                    else:
-                        if !(interp_open):
-                            interp_open = true
-                            interp_line = line
-                            interp_col = col
-                        pos = pos + 1
-                        col = col + 1
-                elif sb == 125:
-                    if interp_open:
-                        interp_open = false
-                        pos = pos + 1
-                        col = col + 1
-                    elif pos + 1 < src_len and byte_at(src, pos + 1) == 125:
-                        pos = pos + 2
-                        col = col + 2
-                    else:
-                        pos = pos + 1
-                        col = col + 1
                 else:
                     pos = pos + 1
                     col = col + 1
@@ -481,10 +456,6 @@ pub fn tokenize(src: *const u8, src_len: u64, rep: &mut diag::DiagReport) -> Tok
                 let ucode = "WON-LEX-001"
                 let umsg = "unterminated string literal"
                 diag::report_add_error(&mut (*rep), ucode.as_bytes().as_ptr(), ucode.len() as u64, umsg.as_bytes().as_ptr(), umsg.len() as u64, str_line, tok_col)
-            if interp_open:
-                let icode = "WON-SYN-007"
-                let imsg = "unclosed string interpolation delimiter"
-                diag::report_add_error(&mut (*rep), icode.as_bytes().as_ptr(), icode.len() as u64, imsg.as_bytes().as_ptr(), imsg.len() as u64, interp_line, interp_col)
             ts_push(&mut ts, tok_str(), start, slen, str_line, tok_col)
             continue
         if b == 39:

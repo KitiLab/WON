@@ -1,0 +1,61 @@
+import std::collections::hashmap
+import std::strings::string
+import std::core::bytes
+import std::sync::sync
+
+const MAX_KEYS: i64 = 200
+const MAGIC_BYTE: u8 = 65 as u8
+
+struct BoxedMap:
+    var counts: hashmap::HashMap[string::String, i64]
+
+fn bump(x: &mut i64):
+    *x = *x + 1
+
+fn bump_twice(x: &mut i64):
+    bump(x)
+    bump(x)
+
+fn check_ref_str(s: &str) -> usize:
+    let p = s.as_bytes().as_ptr()
+    let n = s.len()
+    if p as u64 == 0:
+        return 0
+    return n
+
+fn main() -> i32:
+    var bm = BoxedMap { counts: hashmap::HashMap[string::String, i64]::new() }
+    var i: i64 = 0
+    while i < MAX_KEYS:
+        let k = string::string_from(f"key_{i % 25}")
+        bm.counts.insert(k, i)
+        i = i + 1
+    let probe = string::string_from("key_0")
+    let got = bm.counts.get(probe)
+    if got.is_none():
+        return 1
+
+    let json = "{\"status\":\"ok\"}"
+    if check_ref_str(json) != 15:
+        return 2
+
+    let s = "ABC"
+    let b: u8 = bytes::read_u8(s.as_bytes().as_ptr(), s.len() as u64, 0).unwrap_or(0 as u8)
+    if b != MAGIC_BYTE:
+        return 3
+
+    var v: i64 = 10
+    bump_twice(&mut v)
+    if v != 12:
+        return 4
+
+    let mu = sync::Mutex[string::String]::new(string::string_from("hello"))
+    let mlen = mu.with_lock(|p: *mut string::String| -> usize:
+        unsafe:
+            return (*p).as_str().len()
+    )
+    if mlen != 5:
+        return 5
+
+    println(f"ALL_V451_OK len={mlen} v={v} b={b}")
+    return 0

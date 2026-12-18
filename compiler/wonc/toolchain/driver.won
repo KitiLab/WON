@@ -850,6 +850,8 @@ pub fn compile_native_asm(t: TargetID, asm_path: *const u8, asm_len: u64, out_pa
             vec::bytebuf_free(&mut fast_args)
             if flrc == 0:
                 vec::bytebuf_free(&mut dl_args)
+                unsafe:
+                    let _rmo1 = won_rt::won_rt_fs_remove(obj_path.ptr as *const u8, obj_path.len)
                 vec::bytebuf_free(&mut rt_obj)
                 vec::bytebuf_free(&mut obj_path)
                 return 0
@@ -894,6 +896,9 @@ pub fn compile_native_asm(t: TargetID, asm_path: *const u8, asm_len: u64, out_pa
         unsafe:
             won_rt::won_rt_write_stderr(leo.out_ptr as *const u8, leo.out_len)
     process::free_exec_output(leo)
+    if lrc == 0:
+        unsafe:
+            let _rmo2 = won_rt::won_rt_fs_remove(obj_path.ptr as *const u8, obj_path.len)
     vec::bytebuf_free(&mut l_args)
     vec::bytebuf_free(&mut rt_obj)
     vec::bytebuf_free(&mut obj_path)

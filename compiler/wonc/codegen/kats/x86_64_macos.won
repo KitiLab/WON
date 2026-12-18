@@ -1134,7 +1134,15 @@ pub fn emit_x86_64(tgt: driver::TargetID, src: *const u8, m: &ir::IrModule) -> v
                     if pop == ir::op_mem_store():
                         sv_p = pb
                     let mm = classify_mem_addr(m, &fa, v0, vc, pii, piid, pa, sv_p, &val_uses, &imm_ok, &imm_val)
-                    if mm == 1 or mm == 5:
+                    if mm == 1:
+                        bump_val_use(pa, v0, vc, &mut folded_uses)
+                        let p1_a = ir::inst_a(m, piid - 1)
+                        let p1_r = ir::inst_res(m, piid - 1)
+                        let p1_ra = val_reg(&fa, v0, p1_a)
+                        let p1_rd = val_reg(&fa, v0, p1_r)
+                        if not (p1_ra >= 0 and p1_ra < 100 and p1_rd >= 0 and p1_rd < 100):
+                            bump_val_use(ir::inst_b(m, piid - 1), v0, vc, &mut folded_uses)
+                    elif mm == 5:
                         bump_val_use(pa, v0, vc, &mut folded_uses)
                         bump_val_use(ir::inst_b(m, piid - 1), v0, vc, &mut folded_uses)
                     elif mm == 2:
@@ -1143,7 +1151,12 @@ pub fn emit_x86_64(tgt: driver::TargetID, src: *const u8, m: &ir::IrModule) -> v
                         bump_val_use(pa, v0, vc, &mut folded_uses)
                         let sh_v = ir::inst_b(m, piid - 1)
                         bump_val_use(sh_v, v0, vc, &mut folded_uses)
-                        bump_val_use(ir::inst_b(m, piid - 2), v0, vc, &mut folded_uses)
+                        let p2_op = ir::inst_op(m, piid - 2)
+                        if p2_op == ir::op_mul():
+                            let p2_ra = val_reg(&fa, v0, ir::inst_a(m, piid - 2))
+                            let p2_rd = val_reg(&fa, v0, ir::inst_res(m, piid - 2))
+                            if not (p2_ra >= 0 and p2_ra < 100 and p2_rd >= 0 and p2_rd < 100):
+                                bump_val_use(ir::inst_b(m, piid - 2), v0, vc, &mut folded_uses)
                     elif mm == 4:
                         bump_val_use(pa, v0, vc, &mut folded_uses)
                 elif pop == ir::op_call() or pop == ir::op_call_extern():

@@ -972,7 +972,19 @@ fn lower_expr(src: *const u8, ar: &ast::AstArena, eid: i64, tctx: &mut types::Ty
         let cnt = ast::node_c(ar, eid) as u64
         var i: u64 = 0
         while i < cnt:
-            let _at = lower_expr(src, ar, vec::i64buf_get(&(ar.extra), st + i), &mut (*tctx), symtab, &mut (*fb), &mut (*pc))
+            let ae = vec::i64buf_get(&(ar.extra), st + i)
+            var reborrowed: bool = false
+            if ae >= 0 and ast::node_kind(ar, ae) == ast::nk_ident():
+                let apid = lower_place(src, ar, ae, &(*tctx), symtab, &(*fb), &mut (*pc))
+                if apid >= 0:
+                    let aty = place_elem_type(&(*pc), apid)
+                    if aty != types::ty_invalid() and types::type_kind(&(*tctx), aty) == types::kind_ref() and types::type_is_mut(&(*tctx), aty):
+                        let rtmp = fb_alloc_temp(&mut (*fb))
+                        let rloan = fb_alloc_loan(&mut (*fb))
+                        emit_stmt(&mut (*pc), fb.cur_bb, op_borrow_mut(), apid, aty, fb_cur_scope(&(*fb)), ast::node_off(ar, ae), rloan, borrow_mut(), invalid_place(), rtmp, 0)
+                        reborrowed = true
+            if not reborrowed:
+                let _at = lower_expr(src, ar, ae, &mut (*tctx), symtab, &mut (*fb), &mut (*pc))
             i = i + 1
         let tmp = fb_alloc_temp(&mut (*fb))
         emit_stmt(&mut (*pc), fb.cur_bb, op_call(), invalid_place(), 0, fb_cur_scope(&(*fb)), eoff, 0, 0, invalid_place(), tmp, 0)

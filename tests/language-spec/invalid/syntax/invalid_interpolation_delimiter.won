@@ -6,4 +6,4 @@
 
 fn main():
     let x = 42
-    let s = "Value: {x"
+    let s = f"Value: {x"

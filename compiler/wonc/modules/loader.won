@@ -476,14 +476,47 @@ fn load_mod_recursive(l: &mut ModLoader, path: *const u8, plen: u64, mod_key: *c
 
         var cp = pos
         var in_str: bool = false
+        var in_fstr: bool = false
+        var fstr_depth: i64 = 0
         while cp < line_end:
             let ch = b_at(src, cp)
-            if ch == 34:
-                in_str = !in_str
+            if in_str and fstr_depth == 0 and ch == 92 and cp + 1 < line_end:
+                vec::bytebuf_push(&mut (l.merged), ch)
+                vec::bytebuf_push(&mut (l.merged), b_at(src, cp + 1))
+                cp = cp + 2
+                continue
+            if ch == 34 and fstr_depth == 0:
+                if !in_str:
+                    in_str = true
+                    in_fstr = (cp > pos and b_at(src, cp - 1) == 102 and (cp == pos + 1 or !is_ident_ch(b_at(src, cp - 2))))
+                else:
+                    in_str = false
+                    in_fstr = false
                 vec::bytebuf_push(&mut (l.merged), ch)
                 cp = cp + 1
                 continue
-            if !in_str and is_ident_ch(ch):
+            if in_fstr and ch == 123:
+                if fstr_depth == 0 and cp + 1 < line_end and b_at(src, cp + 1) == 123:
+                    vec::bytebuf_push(&mut (l.merged), ch)
+                    vec::bytebuf_push(&mut (l.merged), ch)
+                    cp = cp + 2
+                    continue
+                fstr_depth = fstr_depth + 1
+                vec::bytebuf_push(&mut (l.merged), ch)
+                cp = cp + 1
+                continue
+            if in_fstr and ch == 125:
+                if fstr_depth > 0:
+                    fstr_depth = fstr_depth - 1
+                elif cp + 1 < line_end and b_at(src, cp + 1) == 125:
+                    vec::bytebuf_push(&mut (l.merged), ch)
+                    vec::bytebuf_push(&mut (l.merged), ch)
+                    cp = cp + 2
+                    continue
+                vec::bytebuf_push(&mut (l.merged), ch)
+                cp = cp + 1
+                continue
+            if (!in_str or fstr_depth > 0) and is_ident_ch(ch):
                 var ie = cp
                 while ie < line_end and is_ident_ch(b_at(src, ie)):
                     ie = ie + 1

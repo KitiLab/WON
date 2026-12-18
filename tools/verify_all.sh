@@ -49,7 +49,8 @@ fi
 STAGE_SHA="$(sha256_of "${TMP_DIR}/wonc2.won.c")"
 echo "    [PASS] Go-free Stage 2 == Stage 3 bit-identical C11 (sha256=${STAGE_SHA})"
 (cd "${REPO_ROOT}" && "${TMP_DIR}/wonc2" build -o "${TMP_DIR}/wonc2_kats" compiler/wonc/main.won)
-(cd "${REPO_ROOT}" && "${TMP_DIR}/wonc2_kats" build -o "${TMP_DIR}/wonc3_kats" compiler/wonc/main.won)
+(cd "${REPO_ROOT}" && "${TMP_DIR}/wonc2" build --emit-asm -o "${TMP_DIR}/wonc2_kats" compiler/wonc/main.won)
+(cd "${REPO_ROOT}" && "${TMP_DIR}/wonc2_kats" build --emit-asm -o "${TMP_DIR}/wonc3_kats" compiler/wonc/main.won)
 if ! cmp -s "${TMP_DIR}/wonc2_kats.s" "${TMP_DIR}/wonc3_kats.s"; then
     echo "ERROR: Stage-2 and Stage-3 KATS native outputs differ!" >&2
     exit 1

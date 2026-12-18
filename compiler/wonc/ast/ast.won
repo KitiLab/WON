@@ -114,6 +114,8 @@ pub fn nk_type_tuple() -> i64:
     return 64
 pub fn nk_type_param() -> i64:
     return 65
+pub fn nk_const_decl() -> i64:
+    return 66
 
 pub fn pack_gen_flags(base: i64, st: i64, cnt: i64) -> i64:
     if cnt <= 0:

@@ -55,6 +55,7 @@ struct LowerCtx:
     var drop_stack: vec::I64Buf
     var drop_stack_count: i64
     var fn_map: hashmap::HashMapI64
+    var const_map: hashmap::HashMapI64
     // fn_sigs (4 * i64): [0:won_ret_tag, 1:has_sret, 2:won_param_start, 3:won_param_count]
     var fn_sigs: vec::I64Buf
     var won_fparams: vec::I64Buf
@@ -1672,6 +1673,17 @@ fn lower_expr(m: &mut ir::IrModule, src: *const u8, ar: &ast::AstArena, eid: i64
             return ValRef { vid: base_ptr, tag: otag }
         let ih = hash_sp(src, ioff, ilen)
         if hashmap::hashmap_i64_get(&(ctx.locals_map), ih).is_none():
+            let cm_opt = hashmap::hashmap_i64_get(&(ctx.const_map), ih)
+            if cm_opt.is_some():
+                let cdid = cm_opt.unwrap()
+                let cty_n = ast::node_a(ar, cdid)
+                let cinit_n = ast::node_b(ar, cdid)
+                let cv = lower_expr(&mut (*m), src, ar, cinit_n, &mut (*ctx))
+                if cty_n >= 0:
+                    let ctag = lower_type(src, ar, cty_n, &mut (*ctx))
+                    if ctag >= 0 and ctag != cv.tag and (not is_agg(ctag)) and (not is_agg(cv.tag)):
+                        return ValRef { vid: cv.vid, tag: ctag }
+                return cv
             let fn_opt = hashmap::hashmap_i64_get(&(ctx.fn_map), ih)
             if fn_opt.is_some():
                 let fv = ir::add_val(&mut (*m), ctx.fid, ir::ty_ptr(), ctx.cur_bb)
@@ -1768,15 +1780,20 @@ fn lower_expr(m: &mut ir::IrModule, src: *const u8, ar: &ast::AstArena, eid: i64
 
         // Builtin &str methods: .len(), .as_bytes(), .as_ptr()
         var recv_val = ValRef { vid: -1, tag: ir::ty_i64() }
-        let rnk = ast::node_kind(ar, recv_node)
+        let rnode = recv_node
+        let rnk = ast::node_kind(ar, rnode)
         if rnk == ast::nk_ident() or rnk == ast::nk_field_access() or rnk == ast::nk_index():
-            recv_val = lower_lvalue_addr(&mut (*m), src, ar, recv_node, &mut (*ctx))
-            if is_ref_tag(recv_val.tag):
+            recv_val = lower_lvalue_addr(&mut (*m), src, ar, rnode, &mut (*ctx))
+            while is_ref_tag(recv_val.tag):
                 let ptr_v = ir::add_val(&mut (*m), ctx.fid, ir::ty_ptr(), ctx.cur_bb)
                 let _ld = ir::add_inst(&mut (*m), ir::op_mem_load(), ptr_v, ir::ty_ptr(), recv_val.vid, 0, 0, 0)
                 recv_val = ValRef { vid: ptr_v, tag: deref_tag(recv_val.tag) }
+        elif rnk == ast::nk_unary() and ast::node_flags(ar, rnode) == lexer::tok_star():
+            recv_val = lower_expr(&mut (*m), src, ar, ast::node_a(ar, rnode), &mut (*ctx))
+            if is_ref_tag(recv_val.tag):
+                recv_val = ValRef { vid: recv_val.vid, tag: deref_tag(recv_val.tag) }
         else:
-            recv_val = lower_expr(&mut (*m), src, ar, recv_node, &mut (*ctx))
+            recv_val = lower_expr(&mut (*m), src, ar, rnode, &mut (*ctx))
             if is_ref_tag(recv_val.tag):
                 recv_val = ValRef { vid: recv_val.vid, tag: deref_tag(recv_val.tag) }
         if ctx.had_err:
@@ -1982,8 +1999,30 @@ fn lower_expr(m: &mut ir::IrModule, src: *const u8, ar: &ast::AstArena, eid: i64
                         var bi: u64 = 0
                         while bi < bcnt:
                             let stn = vec::i64buf_get(&(ar.extra), bst + bi)
-                            if bi + 1 == bcnt and ast::node_kind(ar, stn) == ast::nk_expr_stmt():
-                                wres = lower_expr(&mut (*m), src, ar, ast::node_a(ar, stn), &mut (*ctx))
+                            let stnk = ast::node_kind(ar, stn)
+                            if bi + 1 == bcnt and (stnk == ast::nk_expr_stmt() or stnk == ast::nk_return()):
+                                let re = ast::node_a(ar, stn)
+                                if re >= 0:
+                                    wres = lower_expr(&mut (*m), src, ar, re, &mut (*ctx))
+                            elif bi + 1 == bcnt and stnk == ast::nk_unsafe():
+                                let ublk = ast::node_a(ar, stn)
+                                let prev_u = ctx.in_unsafe
+                                ctx.in_unsafe = true
+                                if ublk >= 0 and ast::node_kind(ar, ublk) == ast::nk_block():
+                                    let ust = ast::node_a(ar, ublk) as u64
+                                    let ucnt = ast::node_b(ar, ublk) as u64
+                                    var ui: u64 = 0
+                                    while ui < ucnt:
+                                        let ustn = vec::i64buf_get(&(ar.extra), ust + ui)
+                                        let ustnk = ast::node_kind(ar, ustn)
+                                        if ui + 1 == ucnt and (ustnk == ast::nk_expr_stmt() or ustnk == ast::nk_return()):
+                                            let ure = ast::node_a(ar, ustn)
+                                            if ure >= 0:
+                                                wres = lower_expr(&mut (*m), src, ar, ure, &mut (*ctx))
+                                        else:
+                                            let _ut = lower_stmt(&mut (*m), src, ar, ustn, &mut (*ctx))
+                                        ui = ui + 1
+                                ctx.in_unsafe = prev_u
                             else:
                                 let _t = lower_stmt(&mut (*m), src, ar, stn, &mut (*ctx))
                             bi = bi + 1
@@ -3085,7 +3124,7 @@ fn lower_expr(m: &mut ir::IrModule, src: *const u8, ar: &ast::AstArena, eid: i64
                 return ValRef { vid: eq, tag: ir::ty_i1() }
 
         // Builtins: bytes_equal(a, b, n), assert(cond), panic(...)
-        if sp_eq(src, coff, clen, "bytes_equal") and ast_cnt == 3:
+        if sp_eq(src, coff, clen, "bytes_equal") and ast_cnt == 3 and hashmap::hashmap_i64_get(&(ctx.fn_map), hash_sp(src, coff, clen)).is_none():
             let a0 = lower_expr(&mut (*m), src, ar, vec::i64buf_get(&(ar.extra), ast_st), &mut (*ctx))
             let a1 = lower_expr(&mut (*m), src, ar, vec::i64buf_get(&(ar.extra), ast_st + 1), &mut (*ctx))
             let a2 = lower_expr(&mut (*m), src, ar, vec::i64buf_get(&(ar.extra), ast_st + 2), &mut (*ctx))
@@ -4078,6 +4117,7 @@ pub fn lower_program_opts(src: *const u8, ar: &ast::AstArena, prog_id: i64, run_
         drop_stack: vec::i64buf_new(),
         drop_stack_count: 0,
         fn_map: hashmap::hashmap_i64_new(),
+        const_map: hashmap::hashmap_i64_new(),
         fn_sigs: vec::i64buf_new(),
         won_fparams: vec::i64buf_new(),
         agg_map: hashmap::hashmap_i64_new(),
@@ -4145,7 +4185,10 @@ pub fn lower_program_opts(src: *const u8, ar: &ast::AstArena, prog_id: i64, run_
     while i < cnt:
         let did = vec::i64buf_get(&(ar.extra), st + i)
         let dnk = ast::node_kind(ar, did)
-        if dnk == ast::nk_c_import():
+        if dnk == ast::nk_const_decl():
+            let ch = hash_sp(src, ast::node_off(ar, did), ast::node_len(ar, did))
+            let _cm = hashmap::hashmap_i64_insert(&mut (ctx.const_map), ch, did)
+        elif dnk == ast::nk_c_import():
             register_c_import_name(src, ast::node_off(ar, did), ast::node_len(ar, did), &mut (ctx.c_imports_map))
             ctx.c_import_count = ctx.c_import_count + 1
         elif dnk == ast::nk_struct_decl():
@@ -4193,15 +4236,22 @@ pub fn lower_program_opts(src: *const u8, ar: &ast::AstArena, prog_id: i64, run_
         if dnk == ast::nk_struct_decl():
             let fst = ast::node_a(ar, did) as u64
             let fcnt = ast::node_b(ar, did) as u64
+            var resolved_ftags = vec::i64buf_new()
+            var fi0: u64 = 0
+            while fi0 < fcnt:
+                let fnode0 = vec::i64buf_get(&(ar.extra), fst + fi0)
+                let ftag0 = lower_type(src, ar, ast::node_a(ar, fnode0), &mut ctx)
+                if ctx.had_err:
+                    break
+                vec::i64buf_push(&mut resolved_ftags, ftag0)
+                fi0 = fi0 + 1
             let sf_start = ctx.struct_field_count
             var byte_off: i64 = 0
             var fi: u64 = 0
-            while fi < fcnt:
+            while fi < fcnt and (not ctx.had_err):
                 let fnode = vec::i64buf_get(&(ar.extra), fst + fi)
                 let fh = hash_sp(src, ast::node_off(ar, fnode), ast::node_len(ar, fnode))
-                let ftag = lower_type(src, ar, ast::node_a(ar, fnode), &mut ctx)
-                if ctx.had_err:
-                    break
+                let ftag = vec::i64buf_get(&resolved_ftags, fi)
                 let fsz = tag_byte_size(&ctx, ftag)
                 vec::i64buf_push(&mut (ctx.struct_fields), fh)
                 vec::i64buf_push(&mut (ctx.struct_fields), ftag)
@@ -4210,6 +4260,7 @@ pub fn lower_program_opts(src: *const u8, ar: &ast::AstArena, prog_id: i64, run_
                 ctx.struct_field_count = ctx.struct_field_count + 1
                 byte_off = byte_off + fsz
                 fi = fi + 1
+            vec::i64buf_free(&mut resolved_ftags)
             if byte_off < 8:
                 byte_off = 8
             vec::i64buf_set(&mut (ctx.agg_defs), (real_aid * 7 + 2) as u64, byte_off)
@@ -4350,7 +4401,7 @@ pub fn lower_program_opts(src: *const u8, ar: &ast::AstArena, prog_id: i64, run_
                     let _mi = hashmap::hashmap_i64_insert(&mut (ctx.method_map), target_aid * 1000003 + mh, fid)
                     mi = mi + 1
                 ctx.cur_self_tag = -1
-        elif dnk != ast::nk_struct_decl() and dnk != ast::nk_enum_decl() and dnk != ast::nk_c_import() and dnk != ast::nk_trait_decl():
+        elif dnk != ast::nk_struct_decl() and dnk != ast::nk_enum_decl() and dnk != ast::nk_c_import() and dnk != ast::nk_trait_decl() and dnk != ast::nk_const_decl():
             set_err(&mut ctx, "WON-NAT-001: unsupported top-level declaration in native backend Stage 3")
             break
         i = i + 1
@@ -4454,6 +4505,7 @@ pub fn lower_program_opts(src: *const u8, ar: &ast::AstArena, prog_id: i64, run_
     vec::i64buf_free(&mut (ctx.local_hashes))
     vec::i64buf_free(&mut (ctx.drop_stack))
     hashmap::hashmap_i64_free(&mut (ctx.fn_map))
+    hashmap::hashmap_i64_free(&mut (ctx.const_map))
     vec::i64buf_free(&mut (ctx.fn_sigs))
     vec::i64buf_free(&mut (ctx.won_fparams))
     hashmap::hashmap_i64_free(&mut (ctx.agg_map))
