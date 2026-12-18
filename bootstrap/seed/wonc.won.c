@@ -44785,7 +44785,7 @@ TargetID tgt = __won_mod_compiler_wonc_toolchain_driver__host_target();
 _won_str_t tname = __won_mod_compiler_wonc_toolchain_driver__target_name(tgt);
 _won_str_t fmt = __won_mod_compiler_wonc_toolchain_driver__target_obj_format(tgt);
 if (((bool)!json_mode)) {
-(_won_print_val(((_won_str_t){ .ptr = (const uint8_t*)"wonc version 4.5.1-nova (WON Stage 1/2)", .len = (sizeof("wonc version 4.5.1-nova (WON Stage 1/2)") - 1) })), putchar('\n'));
+(_won_print_val(((_won_str_t){ .ptr = (const uint8_t*)"wonc version 4.6.0-nova (WON Stage 1/2)", .len = (sizeof("wonc version 4.6.0-nova (WON Stage 1/2)") - 1) })), putchar('\n'));
 (_won_print_val(tname), putchar('\n'));
 (_won_print_val(fmt), putchar('\n'));
 return;
@@ -44798,7 +44798,7 @@ jb_qstr((&(out)), ((_won_str_t){ .ptr = (const uint8_t*)"won.cli/v1", .len = (si
 jb_str((&(out)), ((_won_str_t){ .ptr = (const uint8_t*)",", .len = (sizeof(",") - 1) }));
 jb_qstr((&(out)), ((_won_str_t){ .ptr = (const uint8_t*)"compiler_version", .len = (sizeof("compiler_version") - 1) }));
 jb_str((&(out)), ((_won_str_t){ .ptr = (const uint8_t*)":", .len = (sizeof(":") - 1) }));
-jb_qstr((&(out)), ((_won_str_t){ .ptr = (const uint8_t*)"4.5.1-nova", .len = (sizeof("4.5.1-nova") - 1) }));
+jb_qstr((&(out)), ((_won_str_t){ .ptr = (const uint8_t*)"4.6.0-nova", .len = (sizeof("4.6.0-nova") - 1) }));
 jb_str((&(out)), ((_won_str_t){ .ptr = (const uint8_t*)",", .len = (sizeof(",") - 1) }));
 jb_qstr((&(out)), ((_won_str_t){ .ptr = (const uint8_t*)"command", .len = (sizeof("command") - 1) }));
 jb_str((&(out)), ((_won_str_t){ .ptr = (const uint8_t*)":", .len = (sizeof(":") - 1) }));
@@ -45137,7 +45137,7 @@ jb_qstr((&(out)), ((_won_str_t){ .ptr = (const uint8_t*)"won.cli/v1", .len = (si
 jb_str((&(out)), ((_won_str_t){ .ptr = (const uint8_t*)",", .len = (sizeof(",") - 1) }));
 jb_qstr((&(out)), ((_won_str_t){ .ptr = (const uint8_t*)"compiler_version", .len = (sizeof("compiler_version") - 1) }));
 jb_str((&(out)), ((_won_str_t){ .ptr = (const uint8_t*)":", .len = (sizeof(":") - 1) }));
-jb_qstr((&(out)), ((_won_str_t){ .ptr = (const uint8_t*)"4.5.1-nova", .len = (sizeof("4.5.1-nova") - 1) }));
+jb_qstr((&(out)), ((_won_str_t){ .ptr = (const uint8_t*)"4.6.0-nova", .len = (sizeof("4.6.0-nova") - 1) }));
 jb_str((&(out)), ((_won_str_t){ .ptr = (const uint8_t*)",", .len = (sizeof(",") - 1) }));
 jb_qstr((&(out)), ((_won_str_t){ .ptr = (const uint8_t*)"command", .len = (sizeof("command") - 1) }));
 jb_str((&(out)), ((_won_str_t){ .ptr = (const uint8_t*)":", .len = (sizeof(":") - 1) }));
@@ -45381,7 +45381,7 @@ if (((((((((bool)!is_check) && ((bool)!is_build)) && ((bool)!is_inspect)) && ((b
 return 1;
 }
 if ((argc >= 3) && (arg_eq(2, ((_won_str_t){ .ptr = (const uint8_t*)"--help", .len = (sizeof("--help") - 1) })) || arg_eq(2, ((_won_str_t){ .ptr = (const uint8_t*)"-h", .len = (sizeof("-h") - 1) })))) {
-(_won_print_val(((_won_str_t){ .ptr = (const uint8_t*)"wonc — WON Self-Hosted Compiler (4.5.1-nova)", .len = (sizeof("wonc — WON Self-Hosted Compiler (4.5.1-nova)") - 1) })), putchar('\n'));
+(_won_print_val(((_won_str_t){ .ptr = (const uint8_t*)"wonc — WON Self-Hosted Compiler (4.6.0-nova)", .len = (sizeof("wonc — WON Self-Hosted Compiler (4.6.0-nova)") - 1) })), putchar('\n'));
 (_won_print_val(((_won_str_t){ .ptr = (const uint8_t*)"Usage: wonc <command> [options] <file.won>", .len = (sizeof("Usage: wonc <command> [options] <file.won>") - 1) })), putchar('\n'));
 (_won_print_val(((_won_str_t){ .ptr = (const uint8_t*)"Commands: version | check | build | inspect | parse | query | audit | eval | graph | bindings", .len = (sizeof("Commands: version | check | build | inspect | parse | query | audit | eval | graph | bindings") - 1) })), putchar('\n'));
 (_won_print_val(((_won_str_t){ .ptr = (const uint8_t*)"Options:  -o <out> | --emit-asm | --emit-proofs | --backend-c | --emit-c | --release | --debug | --hardened | --seal-caps | --format=json | --target <triple> | --allow-caps=<csv>", .len = (sizeof("Options:  -o <out> | --emit-asm | --emit-proofs | --backend-c | --emit-c | --release | --debug | --hardened | --seal-caps | --format=json | --target <triple> | --allow-caps=<csv>") - 1) })), putchar('\n'));
@@ -45732,7 +45732,7 @@ __won_mod_std_collections_vec__bytebuf_free((&(merged_src)));
 return 0;
 }
 if (is_query) {
-ByteBuf ckey = __won_mod_compiler_wonc_cache_cache__build_cache_key(((_won_str_t){ .ptr = (const uint8_t*)"4.5.1-nova", .len = (sizeof("4.5.1-nova") - 1) }), tname, ((_won_str_t){ .ptr = (const uint8_t*)"query", .len = (sizeof("query") - 1) }), ((const uint8_t*)(merged_src.ptr)), merged_src.len);
+ByteBuf ckey = __won_mod_compiler_wonc_cache_cache__build_cache_key(((_won_str_t){ .ptr = (const uint8_t*)"4.6.0-nova", .len = (sizeof("4.6.0-nova") - 1) }), tname, ((_won_str_t){ .ptr = (const uint8_t*)"query", .len = (sizeof("query") - 1) }), ((const uint8_t*)(merged_src.ptr)), merged_src.len);
 ByteBuf qb = __won_mod_std_collections_vec__bytebuf_new();
 __won_mod_std_collections_vec__bytebuf_push((&(qb)), ((uint8_t)(123)));
 jb_qstr((&(qb)), ((_won_str_t){ .ptr = (const uint8_t*)"schema_version", .len = (sizeof("schema_version") - 1) }));

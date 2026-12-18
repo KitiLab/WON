@@ -5,7 +5,7 @@ hide:
 ---
 
 <div class="won-hero">
-  <div class="won-hero-badge">v4.5.1 KATS NOVA · Edition 2026 · 100% Self-Hosted</div>
+  <div class="won-hero-badge">v4.6.0 KATS NOVA · Edition 2026 · 100% Self-Hosted</div>
   <h1>Pythonic clarity.<br/>Native KATS speed.</h1>
   <p class="won-hero-sub">
     WON is a statically typed, natively compiled systems programming language with indentation-based syntax, compile-time ownership &amp; NLL borrow checking, zero garbage collection, zero GIL, and the <strong>KATS NOVA</strong> SSA + SIMD native backend as its sole default compiler.
@@ -166,7 +166,7 @@ hide:
   </a>
 </div>
 
-## 15-Trial Fair Benchmarks (`v4.5.1 KATS NOVA`)
+## 15-Trial Fair Benchmarks (`v4.6.0 KATS NOVA`)
 
 Measured on `Linux x86_64` (15-trial median, default `wonc build` vs `-O3` + symbol stripping across compiled languages, identical checksums). See full methodology and results on the [Benchmarks page](benchmarks-latest.md).
 

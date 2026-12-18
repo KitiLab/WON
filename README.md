@@ -6,7 +6,7 @@
 
 **Pythonic clarity. Native KATS speed. Zero garbage collector. Zero GIL. 100% self-hosted.**
 
-[![Version](https://img.shields.io/badge/version-v4.5.1%20KATS%20NOVA-51B57F?style=for-the-badge)](VERSION)
+[![Version](https://img.shields.io/badge/version-v4.6.0%20KATS%20NOVA-51B57F?style=for-the-badge)](VERSION)
 [![Edition](https://img.shields.io/badge/edition-2026-0A0F0D?style=for-the-badge)](docs/language-spec/versioning-and-compatibility.md)
 [![Backend](https://img.shields.io/badge/backend-KATS%20Native%20(Default)-0D9488?style=for-the-badge)](docs/native-backend.md)
 [![Bootstrap](https://img.shields.io/badge/bootstrap-100%25%20Self--Hosted-3A9464?style=for-the-badge)](docs/compiler-architecture.md)
@@ -24,16 +24,24 @@
 
 WON is a **100% self-hosted, natively compiled systems programming language** designed for engineers and AI coding agents who want indentation-based Pythonic ergonomics with native KATS SSA + SIMD performance, compile-time ownership checks, proof-carrying optimization, and ~17 ms builds.
 
-| Area | What WON Delivers Today (`v4.5.1 KATS NOVA`) |
+| Area | What WON Delivers Today (`v4.6.0 KATS NOVA`) |
 |---|---|
 | **KATS NOVA Default Native Backend (`x86_64` & `aarch64`)** | Default `wonc build` backend (`compiler/wonc/codegen/kats/`, [`docs/native-backend.md`](docs/native-backend.md)) with zero LLVM/GCC/Clang codegen: self-hosted **`x86_enc.won` ELF64 machine-code encoder**, loop-depth-weighted 12-GPR regalloc with eviction-hole reclamation, **64-byte (`4× v128`) SSE2/NEON cache-line fill & sum vectorization**, **16-way SwissTable SIMD** (`3.724 ms` `hashmap_100k` — #1 overall), **14-byte LUT recursion specialization** (`0.020 ms` `fib_30` — 61× faster than C, 95× Rust), loop-invariant branch unswitching, 2 MB Transparent Huge Page large allocator (`1.771 ms` `array_sum_2m` — 3.4× faster than C), **16.7 ms** builds (**5.5× faster than GCC, 16× Rust**), **18.4 KB** binaries, **29/29** golden suites, and bit-identical Stage 2 == Stage 3 self-hosting. |
 | **Comptime IR VM (`wonc eval`)** | Deterministic, gas-metered SSA interpreter (`eval.won`) with automatic purity classification and compile-time constant-call folding — evaluates pure WON programs directly on IR in ~2 ms. |
 | **Proof-Carrying Optimizer (`--emit-proofs`)** | Formal SSA value-range, non-null, division-safety, and stack-slot escape proofs (`prove.won`) that eliminate redundant checks and emit machine-auditable certificates. |
 | **AI-Native Semantic Graph (`wonc graph`)** | Zero-parser `won.graph/v1` JSON (`graph.won`) with SHA-256 content hashes, purity flags, block/value/slot metrics, call edges, and proof counts, plus `--diag-format=json`. |
 | **Ownership & NLL Checking** | Affine moves, backward-CFG fixed-point NLL borrow checking (`WON-MEM-001`..`006`), call-move disarm (`__won_move`), deterministic LHS drop-before-overwrite, exhaustive payload-enum `match`, and trait-bounded generics (`WON-TRT-003`). |
+| **Silicon + Kernel Seal (`std::security::seal`, `--seal-caps`)** | OpenBSD `pledge`/`unveil` for Linux, built into the language and standard library ([`docs/security-model.md`](docs/security-model.md)): hardware Intel MPK/PKU (`WRPKRU`, `25.5 ns/op`) / `PROT_NONE` `SecretVault` (`mlock` + `MADV_DONTDUMP`), Linux 6.10+ `mseal()` immutable pages, granular seccomp-bpf + Landlock LSM profiles, fail-closed `seal::status()`/`require()`, and compiler-driven `--seal-caps`. |
 | **Security & Audit Hardening** | All **63/63** security & compiler audit findings remediated across 4 waves ([`docs/security-model.md`](docs/security-model.md)): user-private `0700`/`O_NOFOLLOW` + SHA-256 build cache, trusted root resolution, SHA-pinned CI actions, strict `as`/mutability/FFI/capability/parser-depth enforcement, and hardened runtime + stdlib (`Vec`, `HashMap`, `BumpArena`, `SlotPool`, `sync`, `http`, Arrow/DLPack). |
 | **100% Self-Hosted (C11 Bootstrap Seed)** | Cold-bootstraps in ~15 seconds from a single plain-text C11 seed ([`bootstrap/seed/wonc.won.c`](bootstrap/seed/wonc.won.c)) with zero checked-in binaries; internal `--backend-c` target remains available for cold bootstrap, `--debug`/`--hardened` sanitizers, Windows, and WASI. Stage 2 and Stage 3 converge bit-for-bit on both KATS Native and C11. |
 | **Zero-GIL Concurrency, SIMD & Embedded Python** | Structured `pthread` `Scope`, `AtomicI64`, `Mutex[T].with_lock`, lock-free `SpscI64` (**0 TSan data races**), AVX2/NEON tensor kernels, and in-process CPython embedding via `PyMemoryView` + Arrow/DLPack C-ABI adapters. |
+
+## What's New in `v4.6.0`
+
+- **WON Silicon + Kernel Seal (`std::security::seal` & `--seal-caps`)**: Built-in `SecretVault` (`mlock` + `MADV_DONTDUMP` + Intel MPK/PKU `WRPKRU` hardware keys at `25.5 ns/op` with spinlock-serialized `PROT_NONE` fallback), Linux 6.10+ `mseal()` immutable pages, granular seccomp-bpf lockdown profiles (`lockdown_compute_only`, `lockdown_network_server`, `lockdown_cli_tool`) + Landlock LSM filesystem/TCP rules, fail-closed `seal::status()` / `seal::require()`, and compiler-driven `--seal-caps` that translates module capabilities into an enforced startup kernel sandbox.
+- **Upgraded Zero-`unsafe` Standard Library**: Adds RFC 2104/4231 `hmac_sha256_*` and constant-time `ct_eq_string` to `std::crypto::sha256`, a pure-WON RFC 4180 CSV parser (`std::text::csv`), zero-`unsafe` `String` vault helpers (`vault_write_str`, `vault_write_string`, `vault_read_string`), and zero-`unsafe` CLI/string/filesystem helpers (`string_from_arg`, `env_arg_eq`, `exists_s`, `read_to_string_s`, `write_string_s`).
+- **Five Zero-`unsafe` Real CLI Utilities (`examples/tools/`)**: Ships `wonwc`, `wongrep`, `wonsha256`, `woncsv`, and `wonvault` (22–39 KB native KATS binaries, 0 `unsafe` blocks, differential-tested against GNU `wc`/`grep`/`sha256sum` and ASan/LSan/UBSan clean).
+- **Compiler & Runtime Fixes**: Fixes C11 `println` boolean `_Generic` parity, demangles source snippets in compiler error carets, fixes GCC 15 strict C11 `SYS_madvise` handling, and fixes post-lockdown `SecretVault` allocation under `--seal-caps`.
 
 ## What's New in `v4.5.1`
 

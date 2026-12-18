@@ -1,6 +1,6 @@
 # Examples & Cookbook
 
-Complete, idiomatic **WON v4.5.1** programs you can copy, compile, and run immediately with `wonc build`.
+Complete, idiomatic **WON v4.6.0** programs you can copy, compile, and run immediately with `wonc build`.
 
 ---
 
@@ -229,3 +229,10 @@ For full multi-file applications in the repository, explore [`examples/`](https:
 - `examples/phase3_concurrent_server/` — Multi-threaded server
 - `examples/phase6_embedded_python/` — In-process zero-copy CPython bridge
 - `examples/v1_5_showcases/` — HTTP + SQLite service, sandboxed AI tool runner, and zero-copy Python pipeline
+
+- `examples/tools/` — Five zero-`unsafe` real CLI utilities verified against GNU reference tools and ASan/UBSan:
+  - `wonwc.won` — Multi-file `wc` clone (`-l`, `-w`, `-c`, totals)
+  - `wongrep.won` — `grep` clone (`-c`, `-n`, `-i`, `-v`, POSIX exit codes)
+  - `wonsha256.won` — `sha256sum` clone + `-s <text>` + `--hmac <key> <file>`
+  - `woncsv.won` — RFC 4180 CSV inspector (`summary`, `get`, numeric column `stats`)
+  - `wonvault.won` — Silicon + Kernel Sealed HMAC-SHA256 signer & verifier (`--seal-caps`)
