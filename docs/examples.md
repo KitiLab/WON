@@ -220,6 +220,117 @@ wonc audit --allow-caps=ffi,time clock_demo.won
 
 ---
 
+---
+
+## 9. Collections, Sorting & Descriptive Statistics (`4.6.A`)
+
+Use `DequeI64`, `MinHeapI64`, `HashSetI64`, `BitSet`, `std::algo::sort`, and `std::math::stats` with zero `unsafe`:
+
+```python
+import std::algo::sort
+import std::collections::deque
+import std::collections::heap
+import std::collections::vec
+import std::math::stats
+
+fn main() -> i32:
+    var arr = vec::i64buf_new()
+    let _ = vec::i64buf_push(&mut arr, 42)
+    let _ = vec::i64buf_push(&mut arr, 7)
+    let _ = vec::i64buf_push(&mut arr, 19)
+    let _ = vec::i64buf_push(&mut arr, 7)
+
+    println(f"sum={stats::sum_i64(&arr)} median={stats::median_i64(&arr).unwrap_or(0)}")
+    sort::sort_i64(&mut arr)
+    let uniq = sort::dedup_sorted_i64(&mut arr)
+    let idx = sort::binary_search_i64(&arr, 19)
+    println(f"unique={uniq} idx_of_19={idx}")
+    vec::i64buf_free(&mut arr)
+
+    var dq = deque::deque_new()
+    deque::deque_push_back(&mut dq, 10)
+    deque::deque_push_front(&mut dq, 5)
+    println(f"front={deque::deque_pop_front(&mut dq).unwrap_or(0)}")
+    deque::deque_free(&mut dq)
+
+    var hp = heap::heap_new()
+    heap::heap_push(&mut hp, 30)
+    heap::heap_push(&mut hp, 5)
+    println(f"min={heap::heap_pop(&mut hp).unwrap_or(0)}")
+    heap::heap_free(&mut hp)
+    return 0
+```
+
+---
+
+## 10. Base64, Hex, URL, CRC-32, UUID v4 & ISO-8601 Logging (`4.6.A`)
+
+```python
+import std::crypto::crc32
+import std::crypto::uuid
+import std::encoding::base64
+import std::encoding::hex
+import std::log::log
+import std::strings::string
+import std::text::fmt
+
+fn main() -> i32:
+    var msg = string::string_from("WON 4.6.A")
+    var b64 = base64::base64_encode(&msg)
+    var hx = hex::hex_encode(&msg)
+    var id = uuid::uuid_v4()
+    var crc = fmt::fmt_hex_u64(crc32::crc32_str("123456789") as u64, false)
+
+    b64.println()
+    hx.println()
+    id.println()
+    crc.println()
+    log::log_info("encoding demo completed")
+
+    crc.release()
+    id.release()
+    hx.release()
+    b64.release()
+    msg.release()
+    return 0
+```
+
+---
+
+## 11. Silicon + Kernel Seal (`std::security::seal` + `--seal-caps`)
+
+Protect secrets in RAM with `SecretVault` (`mlock` + `MADV_DONTDUMP` + Intel MPK/PKU `WRPKRU` or `PROT_NONE`) and lock down syscalls irreversibly before signing:
+
+```python
+import std::crypto::sha256
+import std::security::seal
+import std::strings::string
+
+fn main() -> i32:
+    var vault = seal::vault_new(4096 as u64)
+    let _ = seal::vault_write_str(&vault, 0 as u64, "signing-key-2026")
+    let _ = seal::lockdown_compute_only()
+
+    var key = seal::vault_read_string(&vault, 0 as u64, 16 as u64)
+    var payload = string::string_from("tx:1000")
+    var mac = sha256::hmac_sha256_string(&key, &payload)
+    mac.println()
+
+    mac.release()
+    payload.release()
+    key.release()
+    seal::vault_destroy(&mut vault)
+    return 0
+```
+
+Compile with compiler-enforced capability sealing:
+
+```bash
+wonc build --seal-caps signer.won -o signer
+```
+
+---
+
 ## Repository Examples
 
 For full multi-file applications in the repository, explore [`examples/`](https://github.com/KitiLab/WON/tree/main/examples):

@@ -14,7 +14,7 @@
 [![Docs](https://img.shields.io/badge/docs-kitilab.github.io%2FWON-0ea5e9?style=for-the-badge)](https://kitilab.github.io/WON/)
 [![License](https://img.shields.io/badge/license-Apache--2.0%20%2F%20MIT-64748b?style=for-the-badge)](LICENSE)
 
-[Quickstart](#quickstart) • [Highlights](#why-won) • [Backends](#compiler-backends) • [Benchmarks](#verified-benchmarks) • [Embedded Python](#embedded-python) • [Architecture](#architecture) • [Docs Site](https://kitilab.github.io/WON/)
+[Quickstart](#quickstart) • [Highlights](#why-won) • [Backends](#compiler-backends) • [Benchmarks](#verified-benchmarks) • [Embedded Python](#embedded-python) • [Architecture](#architecture) • [AI Agent & Dev Cookbook](docs/ai-agent-cookbook.md) • [55-Module Stdlib](docs/stdlib.md) • [Docs Site](https://kitilab.github.io/WON/)
 
 </div>
 

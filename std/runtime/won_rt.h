@@ -3203,10 +3203,7 @@ WON_RT_API int64_t won_rt_unix_epoch_ms(void) {
 
 WON_RT_API int32_t won_rt_csprng_fill(uint8_t *dst, uint64_t n) {
     if (!dst || n == 0) return 0;
-#if defined(__APPLE__)
-    arc4random_buf(dst, (size_t)n);
-    return 0;
-#elif defined(__linux__) && defined(SYS_getrandom)
+#if defined(__linux__) && defined(SYS_getrandom)
     uint64_t off = 0;
     while (off < n) {
         long r = syscall(SYS_getrandom, dst + off, (size_t)(n - off), 0);
