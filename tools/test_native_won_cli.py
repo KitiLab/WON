@@ -82,7 +82,9 @@ def main() -> int:
         main_won = proj / "src" / "main.won"
         assert run_won(won_bin, ["check", str(main_won)], env, ROOT).returncode == 0
         r_run = run_won(won_bin, ["run", str(main_won)], env, ROOT)
-        assert r_run.returncode == 0 and "ok" in r_run.stdout
+        assert r_run.returncode == 0 and "ok" in r_run.stdout, (
+            f"won run failed: rc={r_run.returncode} stdout={r_run.stdout!r} stderr={r_run.stderr!r}"
+        )
         assert run_won(won_bin, ["fmt", "--check", str(main_won)], env, ROOT).returncode == 0
         assert run_won(won_bin, ["agent-rules", "--check", str(proj)], env, ROOT).returncode == 0
 
