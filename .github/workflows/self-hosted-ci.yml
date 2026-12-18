@@ -38,7 +38,8 @@ jobs:
           "${BUILD_DIR}/wonc2" build --backend-c -o "${BUILD_DIR}/wonc3" compiler/wonc/main.won
           cmp -s "${BUILD_DIR}/wonc2.won.c" "${BUILD_DIR}/wonc3.won.c"
           "${BUILD_DIR}/wonc2" build -o "${BUILD_DIR}/wonc2_kats" compiler/wonc/main.won
-          "${BUILD_DIR}/wonc2_kats" build -o "${BUILD_DIR}/wonc3_kats" compiler/wonc/main.won
+          "${BUILD_DIR}/wonc2" build --emit-asm -o "${BUILD_DIR}/wonc2_kats" compiler/wonc/main.won
+          "${BUILD_DIR}/wonc2_kats" build --emit-asm -o "${BUILD_DIR}/wonc3_kats" compiler/wonc/main.won
           cmp -s "${BUILD_DIR}/wonc2_kats.s" "${BUILD_DIR}/wonc3_kats.s"
           "${BUILD_DIR}/wonc2" version
 
