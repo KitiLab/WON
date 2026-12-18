@@ -24,3 +24,7 @@
 - `std/security/`: `sandbox.won` (OS process hardening `restrict_no_new_privs`, `harden_process`, `is_hardened`, `backend_name`)
 - `std/test/`: `assert.won` (test assertion helpers)
 - `std/runtime/`: `won_rt.h` (portable C11/POSIX runtime header with Arena, SPSC atomics, `bf16`/`f16`, dot/cosine, and `poll(2)`), `won_py_rt.h` (`pthread_once` + GIL-guarded CPython embedding header), `won_dlpack_rt.h` (DLPack v1.0 C ABI), `won_arrow_rt.h`, `won_sqlite_rt.h`, `won_curl_rt.h`
+
+### Binary Endianness Readers (`std::core::bytes`)
+
+Bounds-checked little-endian and big-endian readers (`read_u8`, `read_u16_le`, `read_u32_le`, `read_u64_le`, `read_u16_be`, `read_u32_be`, `read_u64_be`) in `std/core/bytes.won` for zero-copy binary header parsing, network protocols, and systems runtimes.

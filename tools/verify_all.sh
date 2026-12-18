@@ -73,7 +73,7 @@ echo "==> [5/8] Checking Markdown relative links..."
 
 echo "==> [6/8] Running Phase 4 security audit, hardened build, ASan+UBSan fuzzing & TSan verification..."
 (cd "${REPO_ROOT}" && python3 tests/fuzz/run_fuzz.py --wonc "${TMP_DIR}/wonc2" --iterations 100)
-(cd "${REPO_ROOT}" && "${CC_BIN}" -std=c11 -O1 -g -fsanitize=address,undefined -Istd/runtime tests/runtime/test_won_rt.c -o "${TMP_DIR}/test_won_rt" -pthread -lm && "${TMP_DIR}/test_won_rt")
+(cd "${REPO_ROOT}" && "${CC_BIN}" -std=c11 -O1 -g -fsanitize=address,undefined -Istd/runtime tests/runtime/test_won_rt.c -o "${TMP_DIR}/test_won_rt" -pthread -lm && ASAN_OPTIONS=allocator_may_return_null=1 "${TMP_DIR}/test_won_rt")
 (cd "${REPO_ROOT}" && python3 tests/fuzz/diff_kats_c11.py --wonc "${TMP_DIR}/wonc2" --count 30)
 
 echo "==> [7/8] Packaging and verifying standalone release bundle..."

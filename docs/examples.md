@@ -1,6 +1,6 @@
 # Examples & Cookbook
 
-Complete, idiomatic **WON v4.4.0** programs you can copy, compile, and run immediately with `wonc build`.
+Complete, idiomatic **WON v4.5.0** programs you can copy, compile, and run immediately with `wonc build`.
 
 ---
 

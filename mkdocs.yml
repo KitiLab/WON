@@ -1,5 +1,5 @@
 site_name: WON Language
-site_description: Official documentation for the WON Programming Language (v4.4.0 KATS NOVA, Edition 2026) — Pythonic clarity, native KATS SSA + SIMD speed, ownership-lite safety, and 100% self-hosted builds.
+site_description: Official documentation for the WON Programming Language (v4.5.0 KATS NOVA, Edition 2026) — Pythonic clarity, native KATS SSA + SIMD speed, ownership-lite safety, and 100% self-hosted builds.
 site_url: https://kitilab.github.io/WON/
 repo_url: https://github.com/KitiLab/WON
 repo_name: KitiLab/WON
@@ -107,5 +107,5 @@ nav:
       - Security Model: security-model.md
       - Performance Principles: performance-principles.md
   - Benchmarks:
-      - Benchmarks (v4.4.0): benchmarks-latest.md
+      - Benchmarks (v4.5.0): benchmarks-latest.md
       - Benchmark Methodology: benchmarking.md

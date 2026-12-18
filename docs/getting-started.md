@@ -1,6 +1,6 @@
 # Quickstart Tutorial
 
-Get from zero to compiling native binaries with **WON v4.4.0 (KATS NOVA)** in under 5 minutes.
+Get from zero to compiling native binaries with **WON v4.5.0 (KATS NOVA)** in under 5 minutes.
 
 ---
 
@@ -17,7 +17,7 @@ wonc version
 Expected output:
 
 ```text
-wonc version 4.4.0-nova (WON Stage 1/2)
+wonc version 4.5.0-nova (WON Stage 1/2)
 linux-x86_64-gnu
 ELF64
 ```
@@ -38,7 +38,7 @@ Create `hello.won`:
 
 ```python
 fn main() -> i32:
-    println("Hello from WON v4.4.0 KATS NOVA!")
+    println("Hello from WON v4.5.0 KATS NOVA!")
     return 0
 ```
 

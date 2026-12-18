@@ -1,13 +1,13 @@
 # KATS Native Backend & KATS NOVA (`--backend=kats`)
 
-**KATS** (**K**ernel **A**OT **T**race & **S**IMD) is WON's self-hosted native optimizing compiler backend inside `compiler/wonc/codegen/kats/`. In **WON v4.4.0 ("KATS NOVA")**, KATS expands into a four-pillar native engine: **KATS Turbo** (12 GPRs, Hot/Cold block layout, 8-wide `4× v128` SIMD), a deterministic **`comptime` IR VM** (`eval.won`), a **Proof-Carrying Optimizer** (`prove.won`), and an **AI-Native Semantic Graph** (`compiler/wonc/graph/graph.won`).
+**KATS** (**K**ernel **A**OT **T**race & **S**IMD) is WON's self-hosted native optimizing compiler backend inside `compiler/wonc/codegen/kats/`. In **WON v4.5.0 ("KATS NOVA")**, KATS expands into a four-pillar native engine: **KATS Turbo** (12 GPRs, Hot/Cold block layout, 8-wide `4× v128` SIMD), a deterministic **`comptime` IR VM** (`eval.won`), a **Proof-Carrying Optimizer** (`prove.won`), and an **AI-Native Semantic Graph** (`compiler/wonc/graph/graph.won`).
 
 It does **not** use LLVM, Clang, GCC, or QBE to generate code. It emits native **`x86_64`** (SSE2) and **`aarch64`** (NEON) assembly directly for **macOS (Mach-O)** and **Linux (ELF)**, links against a tiny cached runtime object (`std/runtime/won_rt_native.c`), passes **31/31 golden test suites** with exact `--backend=c11` parity, and achieves **bit-identical Stage 2 == Stage 3 self-hosting**.
 
 ## Pipeline Overview
 
 <div class="won-arch">
-  <div class="won-arch-eyebrow">KATS v4.4.0 KATS NOVA — SSA Pipeline</div>
+  <div class="won-arch-eyebrow">KATS v4.5.0 KATS NOVA — SSA Pipeline</div>
   <div class="won-arch-flow">
     <div class="won-arch-node">
       <div class="won-arch-step">1 · LOWER</div>
@@ -84,7 +84,7 @@ wonc build compiler/wonc/main.won -o /tmp/wonc_kats_s1
 shasum -a 256 /tmp/stage2.s /tmp/stage3.s
 ```
 
-Verified bit-identical on `Linux x86_64` (`v4.4.0`):
+Verified bit-identical on `Linux x86_64` (`v4.5.0`):
 - **KATS (`Stage 2 == Stage 3`)**: `687a11ddcc0f37631c4dea85a8e41c9acdc629a1037c652b1ed1707c6900f1ce`
 - **C11 Bootstrap Seed (`Stage 1 == Stage 2`)**: `ca1d5a5d47c591dcfb0793a5ffb39570e8e1855e84758bf8ab7f2d9df07b8f1e`
 

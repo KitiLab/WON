@@ -100,7 +100,7 @@ static inline void *won_rt_hp_mmap(size_t bytes) {
 #endif
 
 WON_RT_API void *won_rt_alloc(uint64_t bytes) {
-    if (bytes == 0) {
+    if (bytes == 0 || bytes > (uint64_t)PTRDIFF_MAX) {
         return NULL;
     }
 #if defined(__linux__) && defined(MADV_HUGEPAGE)
@@ -113,6 +113,9 @@ WON_RT_API void *won_rt_alloc(uint64_t bytes) {
 }
 
 WON_RT_API void *won_rt_realloc(void *ptr, uint64_t new_bytes) {
+    if (new_bytes > (uint64_t)PTRDIFF_MAX) {
+        return NULL;
+    }
     if (new_bytes == 0) {
         if (ptr != NULL) {
 #if defined(__linux__) && defined(MADV_HUGEPAGE)

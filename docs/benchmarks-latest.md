@@ -1,4 +1,4 @@
-# WON v4.4.0 (KATS NOVA) Fair Benchmarks
+# WON v4.5.0 (KATS NOVA) Fair Benchmarks
 
 > **Host**: `Linux x86_64` · **Trials**: `15` (median) · **Generated**: `2026-12-17T20:01:59Z`
 > **Fairness rules**: Equal `-O3` + strip flags across compiled languages (`-O3 -ffunction-sections -fdata-sections -Wl,--gc-sections -s` for C11, C++17, and WON `--backend-c`; `-C opt-level=3 -C strip=symbols` for Rust). **WON (KATS)** is the default `wonc build` native backend (zero C compiler in the build path: self-hosted `x86_enc.won` ELF64 encoder, loop-depth-weighted 12-GPR regalloc, 14-byte LUT recursion specialization, 64-byte `4× v128` SSE2/NEON cache-line fill & sum loops, loop-invariant branch unswitching, golden-ratio Fibonacci hash, and 2 MB Transparent Huge Page large allocator).
@@ -76,7 +76,18 @@
 python3 benchmarks/v1_5_suite/run_benchmarks.py --wonc ./dist/bin/wonc --trials 15
 ```
 
-## Stage 2 == Stage 3 Self-Hosted Convergence (`v4.4.0`)
+## Stage 2 == Stage 3 Self-Hosted Convergence (`v4.5.0`)
 
 - **KATS Native `.s` SHA-256 (default)**: `72c6cbdad8baa2af99cafd4bc3cbb7f102bdb17dd291f781c2620949a96dc057`
 - **C11 Seed `.won.c` SHA-256 (`--backend-c`)**: `7fea8af1ffe9b86f18ee6fea06fa3a83141efd884f1b4004f6720e1a28714ab5`
+
+## Latest Verified v4.5.0 Run (2026-12-18, 15 Trials Median)
+
+| Language | `fib_30` (ms) | `fnv1a_5m` (ms) | `array_sum_2m` (ms) | `hashmap_100k` (ms) | Startup (ms) | Compile (ms) | Binary (B) |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| **WON (KATS)** | **0.021** | 5.232 | **3.806** | **4.482** | 0.550 | **33.0** | 18,368 |
+| **WON (C11 `--backend-c`)** | 1.204 | 5.250 | 10.605 | 7.524 | 0.524 | 218.6 | 18,616 |
+| **C (C11 `-O3`)** | 1.179 | 5.252 | 7.825 | 6.208 | 0.595 | 97.1 | 14,504 |
+| **C++ (C++17 `-O3`)** | 1.154 | 5.214 | 16.145 | 5.172 | 0.487 | 509.6 | 18,792 |
+| **Rust (`-C opt-level=3`)** | 1.847 | 5.129 | 10.176 | 5.926 | 0.654 | 295.8 | 355,768 |
+| **Python 3** | 70.603 | 308.289 | 99.261 | 18.019 | 9.794 | — | — |
