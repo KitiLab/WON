@@ -43,13 +43,6 @@ WON is a **100% self-hosted, natively compiled systems programming language** de
 - **Five Zero-`unsafe` Real CLI Utilities (`examples/tools/`)**: Ships `wonwc`, `wongrep`, `wonsha256`, `woncsv`, and `wonvault` (22–39 KB native KATS binaries, 0 `unsafe` blocks, differential-tested against GNU `wc`/`grep`/`sha256sum` and ASan/LSan/UBSan clean).
 - **Compiler & Runtime Fixes**: Fixes C11 `println` boolean `_Generic` parity, demangles source snippets in compiler error carets, fixes GCC 15 strict C11 `SYS_madvise` handling, and fixes post-lockdown `SecretVault` allocation under `--seal-caps`.
 
-## What's New in `v4.5.1`
-
-- **Memory safety & ownership**: Disarms moved-from owned locals in both method calls and `won_ptr_write` (fixing `HashMap[String, V]` rehash/insert UAF & double-free under ASan+UBSan+LSan) and adds automatic `&mut T` reborrowing on calls.
-- **KATS & C11 backend parity**: Fixes KATS `folded_uses` miscompilation on `std::core::bytes` / nested `Option[T]`, `Mutex[T].with_lock` trailing `return` / `unsafe: return` + `(*p).method()`, structs with generic fields, and user `fn bytes_equal` runtime name collisions.
-- **Language & ergonomics**: Adds top-level `[pub] const NAME[: Type] = Expr`, keeps `{` literal in plain `"..."` strings (interpolation strictly on `f"..."`), rewrites module aliases inside f-strings, preserves inner `T` on `Option[T]` / `Result[T, E]` `.unwrap()`/`.unwrap_or()`, and prints `(expected <E>, found <F>)` in `WON-TYP-001` diagnostics.
-- **Toolchain & releases**: Auto-cleans temporary `.s`/`.o` files after `wonc build`, adds `won ai guide`, adds HTTP `405`/`413` status reasons, supports `install.sh --prefix <dir>`, and builds `linux-x86_64-gnu` on `ubuntu-22.04` (glibc 2.35+ compatibility for Debian 12+).
-
 ## Quickstart
 
 WON requires **no Go, no Python runtime dependency, and no LLVM SDK download** (a standard system linker/C toolchain is used only for linking or cold source bootstrap).
