@@ -965,6 +965,9 @@ fn emit_mem_operand(
         emit_s(&mut (*out), ")")
 
 pub fn emit_x86_64(tgt: driver::TargetID, src: *const u8, m: &ir::IrModule) -> vec::ByteBuf:
+    return emit_x86_64_sealed(tgt, src, m, 0)
+
+pub fn emit_x86_64_sealed(tgt: driver::TargetID, src: *const u8, m: &ir::IrModule, seal_mask: u64) -> vec::ByteBuf:
     var out = vec::bytebuf_new()
     var f64_consts = vec::i64buf_new()
     let macos = is_macos_target(tgt)
@@ -1292,6 +1295,8 @@ pub fn emit_x86_64(tgt: driver::TargetID, src: *const u8, m: &ir::IrModule) -> v
 
         let eb_ps = ir::blk_param_start(m, b0)
         let eb_pc = ir::blk_param_count(m, b0)
+        if ir::fn_is_main(m, fid) != 0 and seal_mask != 0:
+            has_call = true
         let omit_frame = (not has_call) and frame_bytes == 0 and eff_callee_mask == 0 and eb_pc <= 6
         let lite_frame = (not omit_frame) and (not has_slot_use) and fa.spill_count == 0 and eb_pc <= 6
 
@@ -1438,6 +1443,14 @@ pub fn emit_x86_64(tgt: driver::TargetID, src: *const u8, m: &ir::IrModule) -> v
                     emit_store_gpr(&mut out, &fa, v0, spill_base, pv, "%rax")
                     p_stk = p_stk + 1
             pi = pi + 1
+        if ir::fn_is_main(m, fid) != 0 and seal_mask != 0:
+            emit_s(&mut out, "    movq $")
+            emit_i64(&mut out, seal_mask as i64)
+            emit_s(&mut out, ", %rdi\n")
+            if macos:
+                emit_s(&mut out, "    call _won_rt_lockdown\n")
+            else:
+                emit_s(&mut out, "    call won_rt_lockdown\n")
         if tre_acc_cr >= 0:
             emit_s(&mut out, "    xorq ")
             emit_s(&mut out, regalloc::gpr_name(tre_acc_cr))

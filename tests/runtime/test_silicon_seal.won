@@ -1,0 +1,48 @@
+import std::security::seal
+
+fn main() -> i32:
+    let st = seal::status()
+    println("SEAL_STATUS", "mask=", st.mask, "pku=", st.has_pku, "mseal=", st.has_mseal, "seccomp=", st.has_seccomp, "landlock=", st.has_landlock, "ll_abi=", st.landlock_abi)
+
+    let req_seccomp = seal::require(seal::cap_seccomp())
+    if req_seccomp != 0:
+        println("FAIL_REQ_SECCOMP")
+        return 1
+
+    let req_impossible = seal::require(128)
+    if req_impossible == 0:
+        println("FAIL_REQ_IMPOSSIBLE")
+        return 2
+
+    var v = seal::vault_new(64)
+    let is_pku = seal::vault_is_hardware_pku(&v)
+    let is_mlock = seal::vault_is_mlocked(&v)
+
+    let secret = "won-v46-secret-token"
+    let wr = seal::vault_write(&v, 0, secret.as_bytes().as_ptr(), secret.len() as u64)
+    if wr != 0:
+        println("FAIL_VAULT_WRITE")
+        seal::vault_destroy(&mut v)
+        return 3
+
+    let rc = seal::lockdown_compute_only()
+    if rc != 0:
+        println("FAIL_LOCKDOWN", rc)
+        seal::vault_destroy(&mut v)
+        return 4
+
+    var out: [u8; 32] = [0; 32]
+    let rd = seal::vault_read(&v, 0, (&mut out[0]) as *mut u8, secret.len() as u64)
+    if rd != 0:
+        println("FAIL_VAULT_READ")
+        seal::vault_destroy(&mut v)
+        return 5
+
+    if out[0] != 119 or out[1] != 111 or out[2] != 110:
+        println("FAIL_VAULT_CONTENT")
+        seal::vault_destroy(&mut v)
+        return 6
+
+    seal::vault_destroy(&mut v)
+    println("WON_SILICON_SEAL_V46_OK", "hw_pku=", is_pku, "mlocked=", is_mlock, "lockdown_rc=", rc)
+    return 0

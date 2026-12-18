@@ -588,7 +588,7 @@ fn main() -> i32:
         println("wonc — WON Self-Hosted Compiler (Stage 1/2)")
         println("Usage: wonc <command> [options] <file.won>")
         println("Commands: version | check | build | inspect | parse | query | audit | bindings")
-        println("Options:  -o <out> | --emit-asm | --emit-proofs | --backend-c | --emit-c | --release | --debug | --hardened | --format=json | --target <triple> | --allow-caps=<csv>")
+        println("Options:  -o <out> | --emit-asm | --emit-proofs | --backend-c | --emit-c | --release | --debug | --hardened | --seal-caps | --format=json | --target <triple> | --allow-caps=<csv>")
         return 0
 
     if arg_eq(1, "version") or arg_eq(1, "--version"):
@@ -643,7 +643,7 @@ fn main() -> i32:
         println("wonc — WON Self-Hosted Compiler (4.5.1-nova)")
         println("Usage: wonc <command> [options] <file.won>")
         println("Commands: version | check | build | inspect | parse | query | audit | eval | graph | bindings")
-        println("Options:  -o <out> | --emit-asm | --emit-proofs | --backend-c | --emit-c | --release | --debug | --hardened | --format=json | --target <triple> | --allow-caps=<csv>")
+        println("Options:  -o <out> | --emit-asm | --emit-proofs | --backend-c | --emit-c | --release | --debug | --hardened | --seal-caps | --format=json | --target <triple> | --allow-caps=<csv>")
         return 0
 
     var emit_c: bool = false
@@ -656,6 +656,7 @@ fn main() -> i32:
     var dump_tir: bool = false
     var opt_level: i32 = 0
     var has_allow_caps: bool = false
+    var seal_caps: bool = false
     var allowed_caps_mask: u64 = cap::cap_all()
     var allow_caps_ptr: *const u8 = 0 as *const u8
     var allow_caps_len: u64 = 0
@@ -707,6 +708,8 @@ fn main() -> i32:
             opt_level = 3
             if not backend_explicit:
                 backend_mode = 0
+        elif arg_eq(i, "--seal-caps"):
+            seal_caps = true
         elif arg_eq(i, "--allow-caps"):
             if i + 1 < argc:
                 i = i + 1
@@ -850,6 +853,18 @@ fn main() -> i32:
     var aud = cap::analyze_program(merged_src.ptr as *const u8, &(p.ar))
     if has_allow_caps and !diag::report_has_errors(&rep):
         cap::enforce_manifest(&mut aud, allowed_caps_mask, &mut rep)
+    var seal_lock_mask: u64 = 0
+    if seal_caps or (opt_level == 3 and has_allow_caps):
+        var eff_caps: u64 = aud.caps_mask
+        if has_allow_caps:
+            eff_caps = allowed_caps_mask
+        seal_lock_mask = 18
+        if (eff_caps & cap::cap_exec()) == 0:
+            seal_lock_mask = seal_lock_mask | 1
+        if (eff_caps & (cap::cap_net_connect() | cap::cap_net_listen())) == 0:
+            seal_lock_mask = seal_lock_mask | 4
+        if (eff_caps & (cap::cap_fs_read() | cap::cap_fs_write())) == 0:
+            seal_lock_mask = seal_lock_mask | 8
 
     if is_audit:
         let aud_ok = !diag::report_has_errors(&rep) and tir_ok
@@ -1466,10 +1481,10 @@ fn main() -> i32:
         var asm_buf = vec::bytebuf_new()
         if is_nat_arm:
             vec::bytebuf_free(&mut asm_buf)
-            asm_buf = aarch64::emit_aarch64(tgt, merged_src.ptr as *const u8, &(lr.module))
+            asm_buf = aarch64::emit_aarch64_sealed(tgt, merged_src.ptr as *const u8, &(lr.module), seal_lock_mask)
         else:
             vec::bytebuf_free(&mut asm_buf)
-            asm_buf = x86_64_macos::emit_x86_64(tgt, merged_src.ptr as *const u8, &(lr.module))
+            asm_buf = x86_64_macos::emit_x86_64_sealed(tgt, merged_src.ptr as *const u8, &(lr.module), seal_lock_mask)
         let wr_asm = files::write_file_bytes(asm_path.ptr as *const u8, asm_path.len, asm_buf.ptr as *const u8, asm_buf.len)
         var n_rc: i32 = 0
         if wr_asm != 0:
@@ -1533,7 +1548,7 @@ fn main() -> i32:
     if opt_level == 2:
         c_buf = c11::emit_c11_debug(tgt, merged_src.ptr as *const u8, &(p.ar), prog_id, &tp, allow_unverified_ownership, src_ptr, src_len, entry_line_off)
     else:
-        c_buf = c11::emit_c11(tgt, merged_src.ptr as *const u8, &(p.ar), prog_id, &tp, allow_unverified_ownership)
+        c_buf = c11::emit_c11_sealed(tgt, merged_src.ptr as *const u8, &(p.ar), prog_id, &tp, allow_unverified_ownership, seal_lock_mask)
 
     var out_ptr: *const u8
     var out_len: u64 = 0

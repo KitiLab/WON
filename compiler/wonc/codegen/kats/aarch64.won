@@ -788,6 +788,9 @@ fn arm_resolve_trampoline(m: &ir::IrModule, b0: i64, bc: i64, dst: i64) -> i64:
     return cur
 
 pub fn emit_aarch64(t: driver::TargetID, src: *const u8, m: &ir::IrModule) -> vec::ByteBuf:
+    return emit_aarch64_sealed(t, src, m, 0)
+
+pub fn emit_aarch64_sealed(t: driver::TargetID, src: *const u8, m: &ir::IrModule, seal_mask: u64) -> vec::ByteBuf:
     var out = vec::bytebuf_new()
     let macos = is_macos_arm64(t)
     var f64_consts = vec::i64buf_new()
@@ -887,6 +890,15 @@ pub fn emit_aarch64(t: driver::TargetID, src: *const u8, m: &ir::IrModule) -> ve
                         emit_store_gpr(&mut out, &fa, v0, spill_base, pv, "x13")
                         stki = stki + 1
                 pi = pi + 1
+
+        if ir::fn_is_main(m, fid) != 0 and seal_mask != 0:
+            emit_s(&mut out, "    mov x0, #")
+            emit_i64(&mut out, seal_mask as i64)
+            emit_s(&mut out, "\n")
+            if macos:
+                emit_s(&mut out, "    bl _won_rt_lockdown\n")
+            else:
+                emit_s(&mut out, "    bl won_rt_lockdown\n")
 
         // Dominator-exact loop header detection for Apple Silicon / ARM64 .p2align 4 & loop inversion
         var arm_dom = kats_dom::compute_dom_and_loops(m, fid)

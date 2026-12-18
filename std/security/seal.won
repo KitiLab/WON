@@ -1,0 +1,171 @@
+#import <won_rt.h>
+
+// WON Silicon + Kernel Seal ("pledge/unveil for Linux, built into the language")
+//
+// Threat model (defense in depth):
+//   - SecretVault (MPK/PKU hardware keys or PROT_NONE fallback): protects secrets
+//     against memory-disclosure bugs (OOB reads, stray pointers, core dumps).
+//     Note: Hardware PKU (WRPKRU) is per-thread; PROT_NONE fallback serializes
+//     concurrent accesses with a spinlock but temporarily exposes the page
+//     process-wide during the ~1 us copy window.
+//   - mseal_ro (Linux 6.10+): permanently freezes read-only pages against
+//     mprotect/munmap tampering.
+//   - lockdown / landlock_* (seccomp-bpf + Landlock LSM): irreversible kernel
+//     sandbox containing post-compromise actions (no execve, no W^X shellcode,
+//     no ptrace, restricted filesystem and TCP ports).
+
+pub fn cap_pku() -> u64:
+    return 1
+pub fn cap_mseal() -> u64:
+    return 2
+pub fn cap_seccomp() -> u64:
+    return 4
+pub fn cap_landlock() -> u64:
+    return 8
+pub fn cap_dumpable() -> u64:
+    return 16
+
+pub fn lock_no_exec() -> u64:
+    return 1
+pub fn lock_wx() -> u64:
+    return 2
+pub fn lock_no_net() -> u64:
+    return 4
+pub fn lock_no_fs() -> u64:
+    return 8
+pub fn lock_no_ptrace() -> u64:
+    return 16
+pub fn lock_strict() -> u64:
+    return 32
+
+pub struct SealStatus:
+    pub var mask: u64
+    pub var has_pku: bool
+    pub var has_mseal: bool
+    pub var has_seccomp: bool
+    pub var has_landlock: bool
+    pub var has_dumpable: bool
+    pub var landlock_abi: i32
+
+pub fn probe() -> u64:
+    var m: u64 = 0
+    unsafe:
+        m = won_rt::won_rt_seal_probe()
+    return m
+
+pub fn landlock_abi() -> i32:
+    var abi: i32 = 0
+    unsafe:
+        abi = won_rt::won_rt_seal_landlock_abi()
+    return abi
+
+pub fn status() -> SealStatus:
+    let m = probe()
+    let abi = landlock_abi()
+    return SealStatus {
+        mask: m,
+        has_pku: (m & 1) != 0,
+        has_mseal: (m & 2) != 0,
+        has_seccomp: (m & 4) != 0,
+        has_landlock: (m & 8) != 0,
+        has_dumpable: (m & 16) != 0,
+        landlock_abi: abi,
+    }
+
+// Fail-closed capability gate: returns 0 if all required_caps are supported, else -1.
+pub fn is_locked_down() -> bool:
+    var active: bool = false
+    unsafe:
+        active = won_rt::won_rt_seal_is_locked_down()
+    return active
+
+pub fn require(required_caps: u64) -> i32:
+    var rc: i32 = -1
+    unsafe:
+        rc = won_rt::won_rt_seal_require(required_caps, false)
+    return rc
+
+// Fail-closed capability gate: aborts the process immediately if required_caps are missing.
+pub fn require_or_abort(required_caps: u64):
+    unsafe:
+        let _ = won_rt::won_rt_seal_require(required_caps, true)
+
+// Irreversible kernel lockdown with granular bitmask flags.
+pub fn lockdown(flags: u64) -> i32:
+    var rc: i32 = -1
+    unsafe:
+        rc = won_rt::won_rt_lockdown(flags)
+    return rc
+
+// Named profile: pure compute worker (no exec, no W^X, no net, no new FS opens, no ptrace).
+pub fn lockdown_compute_only() -> i32:
+    return lockdown(lock_no_exec() | lock_wx() | lock_no_net() | lock_no_fs() | lock_no_ptrace())
+
+// Named profile: network server (e.g. wonkv) — keeps sockets & FS open, blocks exec, W^X, ptrace.
+pub fn lockdown_network_server() -> i32:
+    return lockdown(lock_no_exec() | lock_wx() | lock_no_ptrace())
+
+// Named profile: local CLI tool — keeps FS open, blocks exec, W^X, network, ptrace.
+pub fn lockdown_cli_tool() -> i32:
+    return lockdown(lock_no_exec() | lock_wx() | lock_no_net() | lock_no_ptrace())
+
+// Landlock LSM directory jail (Linux 5.13+). Returns ABI version (>0) on success, negative errno on error.
+pub fn landlock_allow_dir(path: &str, allow_write: bool) -> i32:
+    var rc: i32 = -1
+    unsafe:
+        rc = won_rt::won_rt_landlock_allow_dir(path.as_bytes().as_ptr(), path.len() as u64, allow_write)
+    return rc
+
+// Landlock LSM TCP port restriction (ABI v4+, Linux 6.7+). Returns ABI version (>=4) on success.
+pub fn landlock_allow_tcp_port(port: u16, allow_bind: bool, allow_connect: bool) -> i32:
+    var rc: i32 = -1
+    unsafe:
+        rc = won_rt::won_rt_landlock_allow_tcp_port(port, allow_bind, allow_connect)
+    return rc
+
+// Permanently seal a page-aligned memory region read-only via Linux 6.10+ mseal().
+pub fn mseal_ro(ptr: *mut unit, len: u64) -> i32:
+    var rc: i32 = -1
+    unsafe:
+        rc = won_rt::won_rt_mseal_ro(ptr, len)
+    return rc
+
+pub struct SecretVault:
+    pub var handle: *mut unit
+    pub var size: u64
+
+pub fn vault_new(size: u64) -> SecretVault:
+    var h: *mut unit = 0 as *mut unit
+    unsafe:
+        h = won_rt::won_rt_vault_alloc(size)
+    return SecretVault { handle: h, size: size }
+
+pub fn vault_is_hardware_pku(v: &SecretVault) -> bool:
+    var ok: bool = false
+    unsafe:
+        ok = won_rt::won_rt_vault_is_pku(v.handle)
+    return ok
+
+pub fn vault_is_mlocked(v: &SecretVault) -> bool:
+    var ok: bool = false
+    unsafe:
+        ok = won_rt::won_rt_vault_is_mlocked(v.handle)
+    return ok
+
+pub fn vault_write(v: &SecretVault, off: u64, src: *const u8, len: u64) -> i32:
+    var rc: i32 = -1
+    unsafe:
+        rc = won_rt::won_rt_vault_write(v.handle, off, src, len)
+    return rc
+
+pub fn vault_read(v: &SecretVault, off: u64, dst: *mut u8, len: u64) -> i32:
+    var rc: i32 = -1
+    unsafe:
+        rc = won_rt::won_rt_vault_read(v.handle, off, dst, len)
+    return rc
+
+pub fn vault_destroy(v: &mut SecretVault):
+    unsafe:
+        won_rt::won_rt_vault_free(v.handle)
+    v.handle = 0 as *mut unit
+    v.size = 0

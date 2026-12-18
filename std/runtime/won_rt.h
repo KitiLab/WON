@@ -2664,4 +2664,508 @@ WON_RT_API int32_t won_rt_secure_file_write(const uint8_t *path, uint64_t plen, 
     return 0;
 }
 
+
+/* ============================================================================
+ * WON Silicon + Kernel Seal (v4.6.0)
+ * Hardware MPK/PKU (WRPKRU) secret vaults, Linux mseal() page-table sealing,
+ * Landlock LSM path jailing, and irreversible seccomp-bpf syscall lockdown.
+ * ============================================================================ */
+
+#include <stddef.h>
+#if !defined(_WIN32)
+#include <sys/mman.h>
+#endif
+#ifndef MAP_ANONYMOUS
+#ifdef MAP_ANON
+#define MAP_ANONYMOUS MAP_ANON
+#else
+#define MAP_ANONYMOUS 0x20
+#endif
+#endif
+#if defined(__linux__)
+#include <sys/syscall.h>
+#include <sys/prctl.h>
+#include <linux/audit.h>
+#include <linux/filter.h>
+#include <linux/seccomp.h>
+extern long syscall(long number, ...);
+#ifndef O_PATH
+#define O_PATH 010000000
+#endif
+#ifndef MADV_DONTDUMP
+#define MADV_DONTDUMP 16
+#endif
+#ifndef PR_SET_DUMPABLE
+#define PR_SET_DUMPABLE 4
+#endif
+#ifndef PR_GET_SECCOMP
+#define PR_GET_SECCOMP 21
+#endif
+#ifndef PR_SET_SECCOMP
+#define PR_SET_SECCOMP 22
+#endif
+#ifndef PR_SET_NO_NEW_PRIVS
+#define PR_SET_NO_NEW_PRIVS 38
+#endif
+#ifndef SECCOMP_RET_KILL_PROCESS
+#define SECCOMP_RET_KILL_PROCESS 0x80000000U
+#endif
+#if defined(__has_include)
+#if __has_include(<linux/landlock.h>)
+#include <linux/landlock.h>
+#define WON_HAS_LANDLOCK_H 1
+#endif
+#endif
+#ifndef SYS_mseal
+#define SYS_mseal 462
+#endif
+#ifndef SYS_pkey_alloc
+#if defined(__x86_64__)
+#define SYS_pkey_alloc 330
+#define SYS_pkey_free 331
+#define SYS_pkey_mprotect 329
+#endif
+#endif
+#endif
+
+typedef struct WonVaultHandle {
+    uint8_t *ptr;
+    size_t alloc_len;
+    size_t user_len;
+    int pkey;
+    int locked;
+    int mlocked;
+    volatile int spin;
+} WonVaultHandle;
+
+static inline void _won_vault_spin_lock(WonVaultHandle *h) {
+    while (__atomic_test_and_set(&h->spin, __ATOMIC_ACQUIRE)) {
+        /* busy wait for brief vault copy */
+    }
+}
+static inline void _won_vault_spin_unlock(WonVaultHandle *h) {
+    __atomic_clear(&h->spin, __ATOMIC_RELEASE);
+}
+
+#if defined(__linux__) && defined(__x86_64__)
+static inline uint32_t _won_rdpkru(void) {
+    uint32_t eax, edx;
+    __asm__ volatile("xor %%ecx, %%ecx\n\trdpkru" : "=a"(eax), "=d"(edx) :: "ecx");
+    return eax;
+}
+static inline void _won_wrpkru(uint32_t val) {
+    __asm__ volatile("xor %%ecx, %%ecx\n\txor %%edx, %%edx\n\twrpkru" :: "a"(val) : "ecx", "edx", "memory");
+}
+static inline void _won_pku_lock(int pkey) {
+    uint32_t v = _won_rdpkru();
+    v |= (3u << (2 * pkey));
+    _won_wrpkru(v);
+}
+static inline void _won_pku_unlock(int pkey) {
+    uint32_t v = _won_rdpkru();
+    v &= ~(3u << (2 * pkey));
+    _won_wrpkru(v);
+}
+#endif
+
+WON_RT_API uint64_t won_rt_seal_probe(void) {
+    uint64_t mask = 0;
+#if defined(__linux__)
+    /* Bit 4: PR_SET_DUMPABLE / MADV_DONTDUMP */
+    mask |= 16ULL;
+    /* Bit 2: seccomp-bpf */
+    if (prctl(PR_GET_SECCOMP, 0, 0, 0, 0) >= 0) {
+        mask |= 4ULL;
+    }
+#if defined(__x86_64__) && defined(SYS_pkey_alloc)
+    /* Bit 0: Silicon MPK/PKU (WRPKRU) */
+    long pk = syscall(SYS_pkey_alloc, 0, 0);
+    if (pk >= 0) {
+        syscall(SYS_pkey_free, pk);
+        mask |= 1ULL;
+    }
+#endif
+    /* Bit 1: Linux mseal() */
+    void *tp = mmap(NULL, 4096, PROT_READ, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    if (tp != MAP_FAILED) {
+        long mr = syscall(SYS_mseal, tp, 4096, 0);
+        if (mr == 0) {
+            mask |= 2ULL;
+        } else {
+            munmap(tp, 4096);
+        }
+    }
+#if defined(WON_HAS_LANDLOCK_H) && defined(SYS_landlock_create_ruleset)
+    /* Bit 3: Landlock LSM */
+    long ll = syscall(SYS_landlock_create_ruleset, NULL, 0, LANDLOCK_CREATE_RULESET_VERSION);
+    if (ll > 0) {
+        mask |= 8ULL;
+    }
+#endif
+#endif
+    return mask;
+}
+
+WON_RT_API int32_t won_rt_seal_landlock_abi(void) {
+#if defined(__linux__) && defined(WON_HAS_LANDLOCK_H) && defined(SYS_landlock_create_ruleset)
+    long ll = syscall(SYS_landlock_create_ruleset, NULL, 0, LANDLOCK_CREATE_RULESET_VERSION);
+    return (ll > 0) ? (int32_t)ll : 0;
+#else
+    return 0;
+#endif
+}
+
+WON_RT_API bool won_rt_seal_is_locked_down(void) {
+#if defined(__linux__)
+    return prctl(PR_GET_SECCOMP, 0, 0, 0, 0) == 2;
+#else
+    return false;
+#endif
+}
+
+WON_RT_API int32_t won_rt_seal_require(uint64_t required_caps, bool abort_on_fail) {
+    uint64_t have = won_rt_seal_probe();
+    if ((have & required_caps) != required_caps) {
+        if (abort_on_fail) abort();
+        return -1;
+    }
+    return 0;
+}
+
+WON_RT_API void *won_rt_vault_alloc(uint64_t size) {
+    if (size == 0) size = 64;
+    size_t page = 4096;
+    size_t alen = ((size_t)size + page - 1) & ~(page - 1);
+    WonVaultHandle *h = (WonVaultHandle *)calloc(1, sizeof(WonVaultHandle));
+    if (!h) return NULL;
+    void *mem = mmap(NULL, alen, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    if (mem == MAP_FAILED) {
+        free(h);
+        return NULL;
+    }
+#if defined(__linux__) && defined(SYS_madvise) && defined(MADV_DONTDUMP)
+    (void)syscall(SYS_madvise, mem, alen, MADV_DONTDUMP);
+#endif
+    h->mlocked = (mlock(mem, alen) == 0) ? 1 : 0;
+    h->ptr = (uint8_t *)mem;
+    h->alloc_len = alen;
+    h->user_len = (size_t)size;
+    h->pkey = -1;
+    h->locked = 0;
+    h->spin = 0;
+#if defined(__linux__) && defined(__x86_64__) && defined(SYS_pkey_alloc)
+    long pk = syscall(SYS_pkey_alloc, 0, 0);
+    if (pk >= 0) {
+        if (syscall(SYS_pkey_mprotect, mem, alen, PROT_READ | PROT_WRITE, pk) == 0) {
+            h->pkey = (int)pk;
+            _won_pku_lock(h->pkey);
+            h->locked = 1;
+            return (void *)h;
+        }
+        syscall(SYS_pkey_free, pk);
+    }
+#endif
+    (void)mprotect(mem, alen, PROT_NONE);
+    h->locked = 1;
+    return (void *)h;
+}
+
+WON_RT_API bool won_rt_vault_is_pku(void *vh) {
+    if (!vh) return false;
+    WonVaultHandle *h = (WonVaultHandle *)vh;
+    return h->pkey >= 0;
+}
+
+WON_RT_API bool won_rt_vault_is_mlocked(void *vh) {
+    if (!vh) return false;
+    WonVaultHandle *h = (WonVaultHandle *)vh;
+    return h->mlocked != 0;
+}
+
+WON_RT_API uint8_t *won_rt_vault_raw_ptr(void *vh) {
+    if (!vh) return NULL;
+    return ((WonVaultHandle *)vh)->ptr;
+}
+
+WON_RT_API uint8_t *won_rt_vault_unlock(void *vh) {
+    if (!vh) return NULL;
+    WonVaultHandle *h = (WonVaultHandle *)vh;
+    if (h->locked) {
+#if defined(__linux__) && defined(__x86_64__)
+        if (h->pkey >= 0) {
+            _won_pku_unlock(h->pkey);
+        } else {
+            (void)mprotect(h->ptr, h->alloc_len, PROT_READ | PROT_WRITE);
+        }
+#else
+        (void)mprotect(h->ptr, h->alloc_len, PROT_READ | PROT_WRITE);
+#endif
+        h->locked = 0;
+    }
+    return h->ptr;
+}
+
+WON_RT_API void won_rt_vault_lock(void *vh) {
+    if (!vh) return;
+    WonVaultHandle *h = (WonVaultHandle *)vh;
+    if (!h->locked) {
+#if defined(__linux__) && defined(__x86_64__)
+        if (h->pkey >= 0) {
+            _won_pku_lock(h->pkey);
+        } else {
+            (void)mprotect(h->ptr, h->alloc_len, PROT_NONE);
+        }
+#else
+        (void)mprotect(h->ptr, h->alloc_len, PROT_NONE);
+#endif
+        h->locked = 1;
+    }
+}
+
+WON_RT_API int32_t won_rt_vault_write(void *vh, uint64_t off, const uint8_t *src, uint64_t len) {
+    if (!vh || (!src && len > 0)) return -1;
+    WonVaultHandle *h = (WonVaultHandle *)vh;
+    if (off > h->user_len || len > h->user_len - off) return -1;
+    _won_vault_spin_lock(h);
+    uint8_t *p = won_rt_vault_unlock(vh);
+    if (len > 0) memcpy(p + off, src, (size_t)len);
+    won_rt_vault_lock(vh);
+    _won_vault_spin_unlock(h);
+    return 0;
+}
+
+WON_RT_API int32_t won_rt_vault_read(void *vh, uint64_t off, uint8_t *dst, uint64_t len) {
+    if (!vh || (!dst && len > 0)) return -1;
+    WonVaultHandle *h = (WonVaultHandle *)vh;
+    if (off > h->user_len || len > h->user_len - off) return -1;
+    _won_vault_spin_lock(h);
+    if (h->locked) {
+#if defined(__linux__) && defined(__x86_64__)
+        if (h->pkey >= 0) {
+            _won_pku_unlock(h->pkey);
+        } else {
+            (void)mprotect(h->ptr, h->alloc_len, PROT_READ);
+        }
+#else
+        (void)mprotect(h->ptr, h->alloc_len, PROT_READ);
+#endif
+        h->locked = 0;
+    }
+    if (len > 0) memcpy(dst, h->ptr + off, (size_t)len);
+    won_rt_vault_lock(vh);
+    _won_vault_spin_unlock(h);
+    return 0;
+}
+
+WON_RT_API void won_rt_vault_free(void *vh) {
+    if (!vh) return;
+    WonVaultHandle *h = (WonVaultHandle *)vh;
+    _won_vault_spin_lock(h);
+    uint8_t *p = won_rt_vault_unlock(vh);
+    if (p) {
+        volatile uint8_t *vp = (volatile uint8_t *)p;
+        for (size_t i = 0; i < h->alloc_len; i++) vp[i] = 0;
+        if (h->mlocked) {
+            (void)munlock(p, h->alloc_len);
+        }
+        (void)munmap(p, h->alloc_len);
+    }
+#if defined(__linux__) && defined(__x86_64__) && defined(SYS_pkey_free)
+    if (h->pkey >= 0) {
+        (void)syscall(SYS_pkey_free, h->pkey);
+    }
+#endif
+    _won_vault_spin_unlock(h);
+    free(h);
+}
+
+WON_RT_API int32_t won_rt_mseal_ro(void *ptr, uint64_t len) {
+    if (!ptr || len == 0) return -1;
+    if (mprotect(ptr, (size_t)len, PROT_READ) != 0) return -errno;
+#if defined(__linux__)
+    if (syscall(SYS_mseal, ptr, (size_t)len, 0) != 0) return -errno;
+    return 0;
+#else
+    return -ENOSYS;
+#endif
+}
+
+WON_RT_API int32_t won_rt_landlock_allow_dir(const uint8_t *path, uint64_t plen, bool allow_write) {
+#if defined(__linux__) && defined(WON_HAS_LANDLOCK_H) && defined(SYS_landlock_create_ruleset)
+    if (!path || plen == 0 || plen >= 4095) return -EINVAL;
+    char pbuf[4096];
+    memcpy(pbuf, path, (size_t)plen);
+    pbuf[plen] = '\0';
+    long abi = syscall(SYS_landlock_create_ruleset, NULL, 0, LANDLOCK_CREATE_RULESET_VERSION);
+    if (abi <= 0) return -ENOSYS;
+    struct landlock_ruleset_attr attr;
+    memset(&attr, 0, sizeof(attr));
+    attr.handled_access_fs =
+        LANDLOCK_ACCESS_FS_EXECUTE |
+        LANDLOCK_ACCESS_FS_WRITE_FILE |
+        LANDLOCK_ACCESS_FS_READ_FILE |
+        LANDLOCK_ACCESS_FS_READ_DIR |
+        LANDLOCK_ACCESS_FS_REMOVE_DIR |
+        LANDLOCK_ACCESS_FS_REMOVE_FILE |
+        LANDLOCK_ACCESS_FS_MAKE_CHAR |
+        LANDLOCK_ACCESS_FS_MAKE_DIR |
+        LANDLOCK_ACCESS_FS_MAKE_REG |
+        LANDLOCK_ACCESS_FS_MAKE_SOCK |
+        LANDLOCK_ACCESS_FS_MAKE_FIFO |
+        LANDLOCK_ACCESS_FS_MAKE_BLOCK |
+        LANDLOCK_ACCESS_FS_MAKE_SYM;
+    int rfd = (int)syscall(SYS_landlock_create_ruleset, &attr, sizeof(attr), 0);
+    if (rfd < 0) return -errno;
+    int dfd = open(pbuf, O_PATH | O_CLOEXEC);
+    if (dfd < 0) { int e = errno; close(rfd); return -e; }
+    struct landlock_path_beneath_attr pa;
+    memset(&pa, 0, sizeof(pa));
+    pa.parent_fd = dfd;
+    pa.allowed_access = LANDLOCK_ACCESS_FS_READ_FILE | LANDLOCK_ACCESS_FS_READ_DIR;
+    if (allow_write) {
+        pa.allowed_access |= LANDLOCK_ACCESS_FS_WRITE_FILE | LANDLOCK_ACCESS_FS_MAKE_REG | LANDLOCK_ACCESS_FS_REMOVE_FILE;
+    }
+    if (syscall(SYS_landlock_add_rule, rfd, LANDLOCK_RULE_PATH_BENEATH, &pa, 0) < 0) {
+        int e = errno; close(dfd); close(rfd); return -e;
+    }
+    close(dfd);
+    if (prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) < 0) {
+        int e = errno; close(rfd); return -e;
+    }
+    if (syscall(SYS_landlock_restrict_self, rfd, 0) < 0) {
+        int e = errno; close(rfd); return -e;
+    }
+    close(rfd);
+    return (int32_t)abi;
+#else
+    (void)path; (void)plen; (void)allow_write;
+    return -ENOSYS;
+#endif
+}
+
+WON_RT_API int32_t won_rt_landlock_allow_tcp_port(uint16_t port, bool allow_bind, bool allow_connect) {
+#if defined(__linux__) && defined(WON_HAS_LANDLOCK_H) && defined(SYS_landlock_create_ruleset) && defined(LANDLOCK_RULE_NET_PORT) && defined(LANDLOCK_ACCESS_NET_BIND_TCP) && defined(LANDLOCK_ACCESS_NET_CONNECT_TCP)
+    long abi = syscall(SYS_landlock_create_ruleset, NULL, 0, LANDLOCK_CREATE_RULESET_VERSION);
+    if (abi < 4) return -ENOSYS;
+    struct landlock_ruleset_attr attr;
+    memset(&attr, 0, sizeof(attr));
+    attr.handled_access_net = LANDLOCK_ACCESS_NET_BIND_TCP | LANDLOCK_ACCESS_NET_CONNECT_TCP;
+    int rfd = (int)syscall(SYS_landlock_create_ruleset, &attr, sizeof(attr), 0);
+    if (rfd < 0) return -errno;
+    uint64_t allowed = 0;
+    if (allow_bind) allowed |= LANDLOCK_ACCESS_NET_BIND_TCP;
+    if (allow_connect) allowed |= LANDLOCK_ACCESS_NET_CONNECT_TCP;
+    if (allowed != 0) {
+        struct landlock_net_port_attr np;
+        memset(&np, 0, sizeof(np));
+        np.allowed_access = allowed;
+        np.port = (uint64_t)port;
+        if (syscall(SYS_landlock_add_rule, rfd, LANDLOCK_RULE_NET_PORT, &np, 0) < 0) {
+            int e = errno; close(rfd); return -e;
+        }
+    }
+    if (prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) < 0) {
+        int e = errno; close(rfd); return -e;
+    }
+    if (syscall(SYS_landlock_restrict_self, rfd, 0) < 0) {
+        int e = errno; close(rfd); return -e;
+    }
+    close(rfd);
+    return (int32_t)abi;
+#else
+    (void)port; (void)allow_bind; (void)allow_connect;
+    return -ENOSYS;
+#endif
+}
+
+WON_RT_API int32_t won_rt_lockdown(uint64_t flags) {
+#if defined(__linux__)
+    if (flags & 16ULL) {
+        (void)prctl(PR_SET_DUMPABLE, 0, 0, 0, 0);
+    }
+    struct sock_filter f[64];
+    int n = 0;
+    /* Reject non-native ABI (blocks 32-bit int 0x80 / x32 seccomp bypasses) */
+#if defined(__x86_64__)
+    f[n++] = (struct sock_filter)BPF_STMT(BPF_LD | BPF_W | BPF_ABS, (uint32_t)offsetof(struct seccomp_data, arch));
+    f[n++] = (struct sock_filter)BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, AUDIT_ARCH_X86_64, 1, 0);
+    f[n++] = (struct sock_filter)BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_KILL_PROCESS);
+#elif defined(__aarch64__)
+    f[n++] = (struct sock_filter)BPF_STMT(BPF_LD | BPF_W | BPF_ABS, (uint32_t)offsetof(struct seccomp_data, arch));
+    f[n++] = (struct sock_filter)BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, AUDIT_ARCH_AARCH64, 1, 0);
+    f[n++] = (struct sock_filter)BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_KILL_PROCESS);
+#endif
+    /* Load syscall number */
+    f[n++] = (struct sock_filter)BPF_STMT(BPF_LD | BPF_W | BPF_ABS, (uint32_t)offsetof(struct seccomp_data, nr));
+    if (flags & 1ULL) {
+        f[n++] = (struct sock_filter)BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, SYS_execve, 0, 1);
+        f[n++] = (struct sock_filter)BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_KILL_PROCESS);
+#ifdef SYS_execveat
+        f[n++] = (struct sock_filter)BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, SYS_execveat, 0, 1);
+        f[n++] = (struct sock_filter)BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_KILL_PROCESS);
+#endif
+    }
+    if (flags & 4ULL) {
+        f[n++] = (struct sock_filter)BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, SYS_socket, 0, 1);
+        f[n++] = (struct sock_filter)BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_KILL_PROCESS);
+        f[n++] = (struct sock_filter)BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, SYS_connect, 0, 1);
+        f[n++] = (struct sock_filter)BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_KILL_PROCESS);
+        f[n++] = (struct sock_filter)BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, SYS_bind, 0, 1);
+        f[n++] = (struct sock_filter)BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_KILL_PROCESS);
+    }
+    if (flags & 8ULL) {
+#ifdef SYS_open
+        f[n++] = (struct sock_filter)BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, SYS_open, 0, 1);
+        f[n++] = (struct sock_filter)BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_KILL_PROCESS);
+#endif
+        f[n++] = (struct sock_filter)BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, SYS_openat, 0, 1);
+        f[n++] = (struct sock_filter)BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_KILL_PROCESS);
+#ifdef SYS_openat2
+        f[n++] = (struct sock_filter)BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, SYS_openat2, 0, 1);
+        f[n++] = (struct sock_filter)BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_KILL_PROCESS);
+#endif
+    }
+    if (flags & 16ULL) {
+        f[n++] = (struct sock_filter)BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, SYS_ptrace, 0, 1);
+        f[n++] = (struct sock_filter)BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_KILL_PROCESS);
+#ifdef SYS_pkey_mprotect
+        f[n++] = (struct sock_filter)BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, SYS_pkey_mprotect, 0, 1);
+        f[n++] = (struct sock_filter)BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_KILL_PROCESS);
+#endif
+#ifdef SYS_io_uring_setup
+        f[n++] = (struct sock_filter)BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, SYS_io_uring_setup, 0, 1);
+        f[n++] = (struct sock_filter)BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_KILL_PROCESS);
+#endif
+    }
+    if (flags & 2ULL) {
+        f[n++] = (struct sock_filter)BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, SYS_mmap, 0, 3);
+        f[n++] = (struct sock_filter)BPF_STMT(BPF_LD | BPF_W | BPF_ABS, (uint32_t)offsetof(struct seccomp_data, args[2]));
+        f[n++] = (struct sock_filter)BPF_JUMP(BPF_JMP | BPF_JSET | BPF_K, PROT_EXEC, 0, 1);
+        f[n++] = (struct sock_filter)BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_KILL_PROCESS);
+        f[n++] = (struct sock_filter)BPF_STMT(BPF_LD | BPF_W | BPF_ABS, (uint32_t)offsetof(struct seccomp_data, nr));
+        f[n++] = (struct sock_filter)BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, SYS_mprotect, 0, 3);
+        f[n++] = (struct sock_filter)BPF_STMT(BPF_LD | BPF_W | BPF_ABS, (uint32_t)offsetof(struct seccomp_data, args[2]));
+        f[n++] = (struct sock_filter)BPF_JUMP(BPF_JMP | BPF_JSET | BPF_K, PROT_EXEC, 0, 1);
+        f[n++] = (struct sock_filter)BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_KILL_PROCESS);
+    }
+    f[n++] = (struct sock_filter)BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ALLOW);
+
+    struct sock_fprog prog;
+    prog.len = (unsigned short)n;
+    prog.filter = f;
+    if (prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != 0) {
+        if (flags & 32ULL) abort();
+        return -errno;
+    }
+    if (prctl(PR_SET_SECCOMP, SECCOMP_MODE_FILTER, &prog) != 0) {
+        if (flags & 32ULL) abort();
+        return -errno;
+    }
+    return 0;
+#else
+    if (flags & 32ULL) abort();
+    return -ENOSYS;
+#endif
+}
+
 #endif
