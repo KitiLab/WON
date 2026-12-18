@@ -554,6 +554,15 @@ fn check_func_borrow(src: *const u8, pc: &cfg::ProgramCFG, fidx: i64, summary: &
                                         emit_borrow_err(&mut (*rep), src, soff, "WON-MEM-006", "cannot assign to borrowed place while loan is active")
                                         break
                                 la = la + 1
+                            if stmp > 0 and cfg::place_proj_count(pc, pid) > 0:
+                                var ti_esc: i64 = temp_cnt - 1
+                                while ti_esc >= 0:
+                                    if vec::i64buf_get(&temps, (ti_esc * 4) as u64) == stmp:
+                                        if vec::i64buf_get(&temps, (ti_esc * 4 + 1) as u64) == origin_local():
+                                            if lidx >= 0 and vec::i64buf_get(&loc_orig, (lidx * 3) as u64) == origin_param():
+                                                emit_borrow_err(&mut (*rep), src, soff, "WON-MEM-003", "cannot store reference to local variable through parameter pointer")
+                                        break
+                                    ti_esc = ti_esc - 1
                         if lidx >= 0 and (sk != cfg::op_assign() or cfg::place_proj_count(pc, pid) == 0):
                             vec::i64buf_set(&mut cur, lidx as u64, state_init())
                             var cfi: u64 = 0

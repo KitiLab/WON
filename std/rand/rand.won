@@ -30,9 +30,14 @@ pub fn rng_next_i64(r: &mut Rng) -> i64:
 pub fn rng_range_i64(r: &mut Rng, low: i64, high: i64) -> i64:
     if high <= low:
         return low
-    let span = (high - low) as u64
-    let v = rng_next_u64(&mut (*r)) % span
-    return low + (v as i64)
+    let span: u64 = (high as u64) - (low as u64)
+    let zone: u64 = (0 as u64) - ((0 as u64) % span)
+    var raw: u64 = rng_next_u64(&mut (*r))
+    if zone != 0:
+        while raw >= zone:
+            raw = rng_next_u64(&mut (*r))
+    let v: u64 = raw % span
+    return ((low as u64) + v) as i64
 
 pub fn rng_next_bool(r: &mut Rng) -> bool:
     return (rng_next_u64(&mut (*r)) & 1) == 1

@@ -317,7 +317,7 @@ WON_RT_API int32_t won_rt_mkdir_p(const uint8_t *path, uint64_t path_len) {
 }
 
 WON_RT_API uint8_t *won_rt_file_read(const uint8_t *path, uint64_t path_len, uint64_t *out_len) {
-    *out_len = 0;
+    if (out_len) *out_len = 0;
     char *cpath = won_rt_cstr_dup(path, path_len);
     if (!cpath) {
         return NULL;
@@ -485,7 +485,11 @@ WON_RT_API uint8_t *won_rt_exec(
             buf = nb;
         }
         ssize_t n = read(pipefd[0], buf + total, cap - total - 1);
-        if (n <= 0) {
+        if (n < 0) {
+            if (errno == EINTR) continue;
+            break;
+        }
+        if (n == 0) {
             break;
         }
         total += (size_t)n;
@@ -494,10 +498,14 @@ WON_RT_API uint8_t *won_rt_exec(
     if (buf) {
         buf[total] = '\0';
     }
-    *out_len = (uint64_t)total;
+    if (out_len) *out_len = (uint64_t)total;
 
     int status = 0;
-    if (waitpid(pid, &status, 0) < 0) {
+    pid_t wr;
+    do {
+        wr = waitpid(pid, &status, 0);
+    } while (wr < 0 && errno == EINTR);
+    if (wr < 0) {
         *out_exit = UINT64_C(1);
     } else if (WIFEXITED(status)) {
         *out_exit = (uint64_t)WEXITSTATUS(status);
@@ -838,6 +846,10 @@ WON_RT_API bool won_rt_scope_spawn(void *raw, won_rt_worker_fn fn, int64_t arg) 
     won_rt_task_t *t = (won_rt_task_t *)won_rt_spawn(fn, arg);
     if (!t) return false;
     if (s->len == s->cap) {
+        if (s->cap > (uint64_t)(SIZE_MAX / sizeof(won_rt_task_t *) / 2u)) {
+            won_rt_join(t);
+            return false;
+        }
         uint64_t ncap = s->cap == 0 ? 8 : s->cap * 2;
         won_rt_task_t **nt = (won_rt_task_t **)realloc(s->tasks, (size_t)ncap * sizeof(won_rt_task_t *));
         if (!nt) {
@@ -857,6 +869,10 @@ WON_RT_API bool won_rt_scope_spawn_ptr(void *raw, won_rt_ptr_worker_fn fn, void 
     won_rt_task_t *t = (won_rt_task_t *)won_rt_spawn_ptr(fn, arg);
     if (!t) return false;
     if (s->len == s->cap) {
+        if (s->cap > (uint64_t)(SIZE_MAX / sizeof(won_rt_task_t *) / 2u)) {
+            won_rt_join(t);
+            return false;
+        }
         uint64_t ncap = s->cap == 0 ? 8 : s->cap * 2;
         won_rt_task_t **nt = (won_rt_task_t **)realloc(s->tasks, (size_t)ncap * sizeof(won_rt_task_t *));
         if (!nt) {
@@ -1054,6 +1070,7 @@ WON_RT_API uint8_t *won_rt_read_stdin_line(uint64_t *out_len) {
     while ((ch = fgetc(stdin)) != EOF) {
         if (ch == '\n') break;
         if (len + 1 >= cap) {
+            if (cap > (64u * 1024u * 1024u) / 2u) { free(buf); return NULL; }
             cap *= 2;
             uint8_t *nb = (uint8_t *)realloc(buf, cap);
             if (!nb) { free(buf); return NULL; }
@@ -2175,6 +2192,8 @@ WON_RT_API void won_rt_f64_axpy(double alpha, const double *x, double *y, uint64
 WON_RT_API void won_rt_f64_matmul(const double *a, const double *b, double *c, uint64_t m, uint64_t k, uint64_t n) {
     if (!a || !b || !c || m == 0 || k == 0 || n == 0) return;
     if (m > (uint64_t)SIZE_MAX / sizeof(double) / n) return;
+    if (m > (uint64_t)SIZE_MAX / sizeof(double) / k) return;
+    if (k > (uint64_t)SIZE_MAX / sizeof(double) / n) return;
     memset(c, 0, (size_t)m * (size_t)n * sizeof(double));
     const uint64_t TILE = 32;
     for (uint64_t ii = 0; ii < m; ii += TILE) {
@@ -2349,6 +2368,7 @@ WON_RT_API void won_rt_fd_close(int32_t fd) {
 
 
 WON_RT_API int64_t won_rt_parse_f64_bits(const uint8_t *p, uint64_t n) {
+    if (!p || n == 0) return 0;
     char tmp[128];
     uint64_t m = n < 127 ? n : 127;
     memcpy(tmp, p, (size_t)m);

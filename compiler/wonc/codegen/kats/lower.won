@@ -221,7 +221,7 @@ fn hash_lit(lit: &str) -> i64:
     return hash_sp(lit.as_bytes().as_ptr(), 0, lit.len() as u64)
 
 fn parse_int_lit(src: *const u8, off: u64, n: u64) -> i64:
-    var v: i64 = 0
+    var v: u64 = 0
     var i: u64 = 0
     if n >= 2:
         var b0: u8 = 0
@@ -238,17 +238,17 @@ fn parse_int_lit(src: *const u8, off: u64, n: u64) -> i64:
                 if ch == 95:
                     i = i + 1
                 elif ch >= 48 and ch <= 57:
-                    v = v * 16 + ((ch - 48) as i64)
+                    v = (v << 4) | ((ch - 48) as u64)
                     i = i + 1
                 elif ch >= 97 and ch <= 102:
-                    v = v * 16 + ((ch - 97 + 10) as i64)
+                    v = (v << 4) | ((ch - 97 + 10) as u64)
                     i = i + 1
                 elif ch >= 65 and ch <= 70:
-                    v = v * 16 + ((ch - 65 + 10) as i64)
+                    v = (v << 4) | ((ch - 65 + 10) as u64)
                     i = i + 1
                 else:
                     break
-            return v
+            return v as i64
         if b0 == 48 and (b1 == 98 or b1 == 66):
             i = 2
             while i < n:
@@ -258,11 +258,11 @@ fn parse_int_lit(src: *const u8, off: u64, n: u64) -> i64:
                 if ch == 95:
                     i = i + 1
                 elif ch == 48 or ch == 49:
-                    v = v * 2 + ((ch - 48) as i64)
+                    v = (v << 1) | ((ch - 48) as u64)
                     i = i + 1
                 else:
                     break
-            return v
+            return v as i64
     while i < n:
         var ch: u8 = 0
         unsafe:
@@ -270,11 +270,11 @@ fn parse_int_lit(src: *const u8, off: u64, n: u64) -> i64:
         if ch == 95:
             i = i + 1
         elif ch >= 48 and ch <= 57:
-            v = v * 10 + ((ch - 48) as i64)
+            v = v * 10 + ((ch - 48) as u64)
             i = i + 1
         else:
             break
-    return v
+    return v as i64
 
 fn unescape_str_literal(src: *const u8, off: u64, n: u64) -> vec::ByteBuf:
     var out = vec::bytebuf_new()

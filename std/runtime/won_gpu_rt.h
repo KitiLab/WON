@@ -171,7 +171,10 @@ WON_RT_API void won_gpu_dispatch_relu_f32(const float * restrict x, float * rest
 }
 
 WON_RT_API void won_gpu_dispatch_matmul_f32(const float * restrict a, const float * restrict b, float * restrict c, uint64_t m, uint64_t k, uint64_t n) {
-    if (!a || !b || !c) return;
+    if (!a || !b || !c || m == 0 || k == 0 || n == 0) return;
+    if (m > (uint64_t)SIZE_MAX / sizeof(float) / n) return;
+    if (m > (uint64_t)SIZE_MAX / sizeof(float) / k) return;
+    if (k > (uint64_t)SIZE_MAX / sizeof(float) / n) return;
     for (uint64_t i = 0; i < m * n; i++) c[i] = 0.0f;
     const uint64_t BSIZE = 32;
     for (uint64_t ii = 0; ii < m; ii += BSIZE) {

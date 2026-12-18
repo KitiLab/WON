@@ -107,6 +107,12 @@ WON_RT_API void *won_dlpack_export_1d(const void *src_data, uint64_t len, uint8_
             memset(ctx->owned_buf, 0, (size_t)total_bytes);
         }
     }
+    if (len > (uint64_t)INT64_MAX) {
+        free(ctx->owned_buf);
+        free(ctx);
+        free(mt);
+        return NULL;
+    }
     ctx->shape[0] = (int64_t)len;
     ctx->strides[0] = 1;
     mt->dl_tensor.data = ctx->owned_buf;
@@ -126,7 +132,7 @@ WON_RT_API void *won_dlpack_export_1d(const void *src_data, uint64_t len, uint8_
 
 /* True zero-copy DLPack v1.0 view export (wraps caller pointer with zero malloc/memcpy) */
 WON_RT_API void *won_dlpack_export_1d_view_v1(void *data_ptr, uint64_t len, uint8_t dtype_code, uint8_t bits) {
-    if (!data_ptr || bits == 0 || (bits % 8) != 0) return NULL;
+    if (!data_ptr || bits == 0 || (bits % 8) != 0 || len > (uint64_t)INT64_MAX) return NULL;
     won_dl_managed_tensor_versioned_t *mt =
         (won_dl_managed_tensor_versioned_t *)calloc(1, sizeof(won_dl_managed_tensor_versioned_t));
     won_dl_ctx_t *ctx = (won_dl_ctx_t *)calloc(1, sizeof(won_dl_ctx_t));

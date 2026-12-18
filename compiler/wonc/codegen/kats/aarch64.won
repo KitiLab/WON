@@ -1137,7 +1137,17 @@ pub fn emit_aarch64(t: driver::TargetID, src: *const u8, m: &ir::IrModule) -> ve
                     if ty != ir::ty_i64():
                         emit_narrow_wrap(&mut out, "x13", "w13", ty)
                         emit_narrow_wrap(&mut out, "x14", "w14", ty)
-                    emit_s(&mut out, "    sdiv x13, x13, x14\n")
+                    emit_s(&mut out, "    cbnz x14, L_dvok_")
+                    emit_i64(&mut out, iid)
+                    emit_s(&mut out, "\n    brk #1\nL_dvok_")
+                    emit_i64(&mut out, iid)
+                    emit_s(&mut out, ":\n    cmn x14, #1\n    b.ne L_dvn_")
+                    emit_i64(&mut out, iid)
+                    emit_s(&mut out, "\n    mov x15, #-9223372036854775808\n    cmp x13, x15\n    b.ne L_dvn_")
+                    emit_i64(&mut out, iid)
+                    emit_s(&mut out, "\n    brk #1\nL_dvn_")
+                    emit_i64(&mut out, iid)
+                    emit_s(&mut out, ":\n    sdiv x13, x13, x14\n")
                     if ty != ir::ty_i64():
                         emit_narrow_wrap(&mut out, "x13", "w13", ty)
                     emit_store_gpr(&mut out, &fa, v0, spill_base, res, "x13")
@@ -1147,7 +1157,11 @@ pub fn emit_aarch64(t: driver::TargetID, src: *const u8, m: &ir::IrModule) -> ve
                     if ty != ir::ty_u64():
                         emit_narrow_wrap(&mut out, "x13", "w13", ty)
                         emit_narrow_wrap(&mut out, "x14", "w14", ty)
-                    emit_s(&mut out, "    udiv x13, x13, x14\n")
+                    emit_s(&mut out, "    cbnz x14, L_dvok_")
+                    emit_i64(&mut out, iid)
+                    emit_s(&mut out, "\n    brk #1\nL_dvok_")
+                    emit_i64(&mut out, iid)
+                    emit_s(&mut out, ":\n    udiv x13, x13, x14\n")
                     emit_store_gpr(&mut out, &fa, v0, spill_base, res, "x13")
                 elif op == ir::op_srem():
                     emit_load_gpr(&mut out, &fa, v0, spill_base, a, "x13")
@@ -1155,7 +1169,17 @@ pub fn emit_aarch64(t: driver::TargetID, src: *const u8, m: &ir::IrModule) -> ve
                     if ty != ir::ty_i64():
                         emit_narrow_wrap(&mut out, "x13", "w13", ty)
                         emit_narrow_wrap(&mut out, "x14", "w14", ty)
-                    emit_s(&mut out, "    sdiv x15, x13, x14\n    msub x13, x15, x14, x13\n")
+                    emit_s(&mut out, "    cbnz x14, L_dvok_")
+                    emit_i64(&mut out, iid)
+                    emit_s(&mut out, "\n    brk #1\nL_dvok_")
+                    emit_i64(&mut out, iid)
+                    emit_s(&mut out, ":\n    cmn x14, #1\n    b.ne L_dvn_")
+                    emit_i64(&mut out, iid)
+                    emit_s(&mut out, "\n    mov x15, #-9223372036854775808\n    cmp x13, x15\n    b.ne L_dvn_")
+                    emit_i64(&mut out, iid)
+                    emit_s(&mut out, "\n    brk #1\nL_dvn_")
+                    emit_i64(&mut out, iid)
+                    emit_s(&mut out, ":\n    sdiv x15, x13, x14\n    msub x13, x15, x14, x13\n")
                     if ty != ir::ty_i64():
                         emit_narrow_wrap(&mut out, "x13", "w13", ty)
                     emit_store_gpr(&mut out, &fa, v0, spill_base, res, "x13")
@@ -1165,7 +1189,11 @@ pub fn emit_aarch64(t: driver::TargetID, src: *const u8, m: &ir::IrModule) -> ve
                     if ty != ir::ty_u64():
                         emit_narrow_wrap(&mut out, "x13", "w13", ty)
                         emit_narrow_wrap(&mut out, "x14", "w14", ty)
-                    emit_s(&mut out, "    udiv x15, x13, x14\n    msub x13, x15, x14, x13\n")
+                    emit_s(&mut out, "    cbnz x14, L_dvok_")
+                    emit_i64(&mut out, iid)
+                    emit_s(&mut out, "\n    brk #1\nL_dvok_")
+                    emit_i64(&mut out, iid)
+                    emit_s(&mut out, ":\n    udiv x15, x13, x14\n    msub x13, x15, x14, x13\n")
                     emit_store_gpr(&mut out, &fa, v0, spill_base, res, "x13")
                 elif op == ir::op_neg():
                     emit_load_gpr(&mut out, &fa, v0, spill_base, a, "x13")

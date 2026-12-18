@@ -123,7 +123,6 @@ def build_release_bundle(wonc_bin: Path, out_dir: Path, target: str, version: st
             "linux-arm64-gnu": "IMPLEMENTED",
             "macos-x86_64": "IMPLEMENTED",
             "macos-arm64": "IMPLEMENTED",
-            "windows-x86_64": "EXPERIMENTAL",
             "wasm32-wasi": "IMPLEMENTED",
         },
     }

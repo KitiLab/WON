@@ -175,7 +175,7 @@ pub fn http_read_request(fd: i32) -> HttpRequest:
     if clen < 0 or clen > 1048576:
         memory::free_bytes(tmp)
         return HttpRequest { method: string::string_new(), path: string::string_new(), body: string::string_new(), content_length: 0, valid: false }
-    while clen > 0 and (raw.len - body_start) < (clen as u64) and raw.len < 1048576:
+    while clen > 0 and (raw.len - body_start) < (clen as u64) and (raw.len - body_start) < 1048576:
         let n = tcp::tcp_recv(fd, tmp, 4096)
         if n <= 0:
             break

@@ -129,7 +129,7 @@ WON_RT_API double won_py_to_f64(void* obj, double fallback) {
 
 WON_RT_API void* won_py_from_str(const uint8_t* s, uint64_t len) {
     if (!Py_IsInitialized()) return NULL;
-    if (len > (uint64_t)PTRDIFF_MAX) return NULL;
+    if ((!s && len > 0) || len > (uint64_t)PTRDIFF_MAX) return NULL;
     PyGILState_STATE gstate = PyGILState_Ensure();
     void* out = (void*)PyUnicode_FromStringAndSize((const char*)s, (Py_ssize_t)len);
     PyGILState_Release(gstate);

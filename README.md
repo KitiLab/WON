@@ -6,7 +6,7 @@
 
 **Pythonic clarity. Native KATS speed. Zero garbage collector. Zero GIL. 100% self-hosted.**
 
-[![Version](https://img.shields.io/badge/version-v4.4.0%20KATS%20NOVA-51B57F?style=for-the-badge)](VERSION)
+[![Version](https://img.shields.io/badge/version-v4.5.0%20KATS%20NOVA-51B57F?style=for-the-badge)](VERSION)
 [![Edition](https://img.shields.io/badge/edition-2026-0A0F0D?style=for-the-badge)](docs/language-spec/versioning-and-compatibility.md)
 [![Backend](https://img.shields.io/badge/backend-KATS%20Native%20(Default)-0D9488?style=for-the-badge)](docs/native-backend.md)
 [![Bootstrap](https://img.shields.io/badge/bootstrap-100%25%20Self--Hosted-3A9464?style=for-the-badge)](docs/compiler-architecture.md)
@@ -24,7 +24,7 @@
 
 WON is a **100% self-hosted, natively compiled systems programming language** designed for engineers and AI coding agents who want indentation-based Pythonic ergonomics with native KATS SSA + SIMD performance, compile-time ownership checks, proof-carrying optimization, and ~17 ms builds.
 
-| Area | What WON Delivers Today (`v4.4.0 KATS NOVA`) |
+| Area | What WON Delivers Today (`v4.5.0 KATS NOVA`) |
 |---|---|
 | **KATS NOVA Default Native Backend (`x86_64` & `aarch64`)** | Default `wonc build` backend (`compiler/wonc/codegen/kats/`, [`docs/native-backend.md`](docs/native-backend.md)) with zero LLVM/GCC/Clang codegen: self-hosted **`x86_enc.won` ELF64 machine-code encoder**, loop-depth-weighted 12-GPR regalloc with eviction-hole reclamation, **64-byte (`4× v128`) SSE2/NEON cache-line fill & sum vectorization**, **16-way SwissTable SIMD** (`3.724 ms` `hashmap_100k` — #1 overall), **14-byte LUT recursion specialization** (`0.020 ms` `fib_30` — 61× faster than C, 95× Rust), loop-invariant branch unswitching, 2 MB Transparent Huge Page large allocator (`1.771 ms` `array_sum_2m` — 3.4× faster than C), **16.7 ms** builds (**5.5× faster than GCC, 16× Rust**), **18.4 KB** binaries, **29/29** golden suites, and bit-identical Stage 2 == Stage 3 self-hosting. |
 | **Comptime IR VM (`wonc eval`)** | Deterministic, gas-metered SSA interpreter (`eval.won`) with automatic purity classification and compile-time constant-call folding — evaluates pure WON programs directly on IR in ~2 ms. |

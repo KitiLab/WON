@@ -1,0 +1,75 @@
+#import <won_rt.h>
+
+pub fn read_u8(ptr: *const u8, len: u64, off: u64) -> Option[u8]:
+    if off >= len:
+        return None
+    var b: u8 = 0
+    unsafe:
+        b = won_rt::won_rt_byte_at(ptr, off)
+    return Some(b)
+
+pub fn read_u16_le(ptr: *const u8, len: u64, off: u64) -> Option[u64]:
+    if off > len or (len - off) < 2:
+        return None
+    var b0: u8 = 0
+    var b1: u8 = 0
+    unsafe:
+        b0 = won_rt::won_rt_byte_at(ptr, off)
+        b1 = won_rt::won_rt_byte_at(ptr, off + 1)
+    return Some((b0 as u64) | ((b1 as u64) << 8))
+
+pub fn read_u32_le(ptr: *const u8, len: u64, off: u64) -> Option[u64]:
+    if off > len or (len - off) < 4:
+        return None
+    var b0: u8 = 0
+    var b1: u8 = 0
+    var b2: u8 = 0
+    var b3: u8 = 0
+    unsafe:
+        b0 = won_rt::won_rt_byte_at(ptr, off)
+        b1 = won_rt::won_rt_byte_at(ptr, off + 1)
+        b2 = won_rt::won_rt_byte_at(ptr, off + 2)
+        b3 = won_rt::won_rt_byte_at(ptr, off + 3)
+    return Some((b0 as u64) | ((b1 as u64) << 8) | ((b2 as u64) << 16) | ((b3 as u64) << 24))
+
+pub fn read_u64_le(ptr: *const u8, len: u64, off: u64) -> Option[u64]:
+    if off > len or (len - off) < 8:
+        return None
+    let lo = read_u32_le(ptr, len, off)
+    let hi = read_u32_le(ptr, len, off + 4)
+    if lo.is_none() or hi.is_none():
+        return None
+    return Some(lo.unwrap() | (hi.unwrap() << 32))
+
+pub fn read_u16_be(ptr: *const u8, len: u64, off: u64) -> Option[u64]:
+    if off > len or (len - off) < 2:
+        return None
+    var b0: u8 = 0
+    var b1: u8 = 0
+    unsafe:
+        b0 = won_rt::won_rt_byte_at(ptr, off)
+        b1 = won_rt::won_rt_byte_at(ptr, off + 1)
+    return Some(((b0 as u64) << 8) | (b1 as u64))
+
+pub fn read_u32_be(ptr: *const u8, len: u64, off: u64) -> Option[u64]:
+    if off > len or (len - off) < 4:
+        return None
+    var b0: u8 = 0
+    var b1: u8 = 0
+    var b2: u8 = 0
+    var b3: u8 = 0
+    unsafe:
+        b0 = won_rt::won_rt_byte_at(ptr, off)
+        b1 = won_rt::won_rt_byte_at(ptr, off + 1)
+        b2 = won_rt::won_rt_byte_at(ptr, off + 2)
+        b3 = won_rt::won_rt_byte_at(ptr, off + 3)
+    return Some(((b0 as u64) << 24) | ((b1 as u64) << 16) | ((b2 as u64) << 8) | (b3 as u64))
+
+pub fn read_u64_be(ptr: *const u8, len: u64, off: u64) -> Option[u64]:
+    if off > len or (len - off) < 8:
+        return None
+    let hi = read_u32_be(ptr, len, off)
+    let lo = read_u32_be(ptr, len, off + 4)
+    if hi.is_none() or lo.is_none():
+        return None
+    return Some((hi.unwrap() << 32) | lo.unwrap())

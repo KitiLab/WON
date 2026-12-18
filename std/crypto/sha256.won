@@ -112,7 +112,9 @@ pub fn sha256_hex(ptr: *const u8, length: u64) -> vec::ByteBuf:
 
     var msg = vec::bytebuf_new()
     if length > 0:
-        let _ok = vec::bytebuf_append(&mut msg, ptr, length)
+        if not vec::bytebuf_append(&mut msg, ptr, length):
+            vec::bytebuf_free(&mut msg)
+            return vec::bytebuf_new()
     vec::bytebuf_push(&mut msg, 128 as u8)
     while (msg.len % 64) != 56:
         vec::bytebuf_push(&mut msg, 0 as u8)
