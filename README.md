@@ -39,9 +39,17 @@ WON is a **100% self-hosted, natively compiled systems programming language** de
 ## What's New in `v4.6.0`
 
 - **WON Silicon + Kernel Seal (`std::security::seal` & `--seal-caps`)**: Built-in `SecretVault` (`mlock` + `MADV_DONTDUMP` + Intel MPK/PKU `WRPKRU` hardware keys at `25.5 ns/op` with spinlock-serialized `PROT_NONE` fallback), Linux 6.10+ `mseal()` immutable pages, granular seccomp-bpf lockdown profiles (`lockdown_compute_only`, `lockdown_network_server`, `lockdown_cli_tool`) + Landlock LSM filesystem/TCP rules, fail-closed `seal::status()` / `seal::require()`, and compiler-driven `--seal-caps` that translates module capabilities into an enforced startup kernel sandbox.
+- **55 Core Standard Library Modules (`4.6.A` Expansion)**: Expanded `std/` from 34 to **55** zero-`unsafe`-callable modules (`DequeI64`, `MinHeapI64`, `HashSetI64`, `BitSet`, `std::algo::sort`, `BufWriter`, `std::cli::args`, `strutil`, `glob`, `fmt`, `hex`, `base64`, `url`, `ini`, `crc32`, `fnv`, OS CSPRNG + `uuid_v4`, `rle`, `stats`, `log`, `datetime`, plus ergonomic `impl String:` methods and JSON `query_path`/`pretty_print`).
 - **Upgraded Zero-`unsafe` Standard Library**: Adds RFC 2104/4231 `hmac_sha256_*` and constant-time `ct_eq_string` to `std::crypto::sha256`, a pure-WON RFC 4180 CSV parser (`std::text::csv`), zero-`unsafe` `String` vault helpers (`vault_write_str`, `vault_write_string`, `vault_read_string`), and zero-`unsafe` CLI/string/filesystem helpers (`string_from_arg`, `env_arg_eq`, `exists_s`, `read_to_string_s`, `write_string_s`).
-- **Five Zero-`unsafe` Real CLI Utilities (`examples/tools/`)**: Ships `wonwc`, `wongrep`, `wonsha256`, `woncsv`, and `wonvault` (22–39 KB native KATS binaries, 0 `unsafe` blocks, differential-tested against GNU `wc`/`grep`/`sha256sum` and ASan/LSan/UBSan clean).
+- **Seven Zero-`unsafe` Real CLI Utilities (`examples/tools/`)**: Ships `wonwc`, `wongrep`, `wonsha256`, `woncsv`, `wonvault`, `wonjq`, and `wonb64` (22–39 KB native KATS binaries, 0 `unsafe` blocks, differential-tested against GNU `wc`/`grep`/`sha256sum` and ASan/LSan/UBSan clean).
 - **Compiler & Runtime Fixes**: Fixes C11 `println` boolean `_Generic` parity, demangles source snippets in compiler error carets, fixes GCC 15 strict C11 `SYS_madvise` handling, and fixes post-lockdown `SecretVault` allocation under `--seal-caps`.
+
+## What's New in `v4.5.1`
+
+- **Memory safety & ownership**: Disarms moved-from owned locals in both method calls and `won_ptr_write` (fixing `HashMap[String, V]` rehash/insert UAF & double-free under ASan+UBSan+LSan) and adds automatic `&mut T` reborrowing on calls.
+- **KATS & C11 backend parity**: Fixes KATS `folded_uses` miscompilation on `std::core::bytes` / nested `Option[T]`, `Mutex[T].with_lock` trailing `return` / `unsafe: return` + `(*p).method()`, structs with generic fields, and user `fn bytes_equal` runtime name collisions.
+- **Language & ergonomics**: Adds top-level `[pub] const NAME[: Type] = Expr`, keeps `{` literal in plain `"..."` strings (interpolation strictly on `f"..."`), rewrites module aliases inside f-strings, preserves inner `T` on `Option[T]` / `Result[T, E]` `.unwrap()`/`.unwrap_or()`, and prints `(expected <E>, found <F>)` in `WON-TYP-001` diagnostics.
+- **Toolchain & releases**: Auto-cleans temporary `.s`/`.o` files after `wonc build`, adds `won ai guide`, adds HTTP `405`/`413` status reasons, supports `install.sh --prefix <dir>`, and builds `linux-x86_64-gnu` on `ubuntu-22.04` (glibc 2.35+ compatibility for Debian 12+).
 
 ## Quickstart
 

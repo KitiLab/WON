@@ -1,0 +1,53 @@
+// std/log/log.won — Levelled & structured JSON logger (writes to stderr)
+
+import std::strings::string
+import std::time::datetime
+
+pub fn level_debug() -> i32:
+    return 0
+
+pub fn level_info() -> i32:
+    return 1
+
+pub fn level_warn() -> i32:
+    return 2
+
+pub fn level_error() -> i32:
+    return 3
+
+fn emit_line(level: &str, msg: &str):
+    var ts = datetime::format_iso8601_utc(datetime::unix_now())
+    var out = string::string_from("[")
+    let _ = string::string_append(&mut out, &ts)
+    let _ = string::string_push_str(&mut out, "] ")
+    let _ = string::string_push_str(&mut out, level)
+    let _ = string::string_push_str(&mut out, ": ")
+    let _ = string::string_push_str(&mut out, msg)
+    string::string_eprintln(&out)
+    string::string_free(&mut out)
+    string::string_free(&mut ts)
+
+pub fn log_debug(msg: &str):
+    emit_line("DEBUG", msg)
+
+pub fn log_info(msg: &str):
+    emit_line("INFO", msg)
+
+pub fn log_warn(msg: &str):
+    emit_line("WARN", msg)
+
+pub fn log_error(msg: &str):
+    emit_line("ERROR", msg)
+
+pub fn log_json(level: &str, msg: &str):
+    var ts = datetime::format_iso8601_utc(datetime::unix_now())
+    var out = string::string_from("{\"ts\":\"")
+    let _ = string::string_append(&mut out, &ts)
+    let _ = string::string_push_str(&mut out, "\",\"level\":\"")
+    let _ = string::string_push_str(&mut out, level)
+    let _ = string::string_push_str(&mut out, "\",\"msg\":\"")
+    let _ = string::string_push_str(&mut out, msg)
+    let _ = string::string_push_str(&mut out, "\"}")
+    string::string_eprintln(&out)
+    string::string_free(&mut out)
+    string::string_free(&mut ts)

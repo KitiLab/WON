@@ -1,0 +1,57 @@
+// std/io/buf.won — Buffered stdout/file writer (BufWriter) & zero-unsafe stdin line reader
+
+import std::fs::fs
+import std::io::stdio
+import std::strings::string
+
+pub struct BufWriter:
+    pub var buf: string::String
+
+pub fn bufwriter_new(cap: u64) -> BufWriter:
+    var w = BufWriter { buf: string::string_new() }
+    if cap > (0 as u64):
+        let _ = string::string_reserve(&mut (w.buf), cap)
+    return w
+
+pub fn bufwriter_write_str(w: &mut BufWriter, text: &str):
+    let _ = string::string_push_str(&mut (w.buf), text)
+
+pub fn bufwriter_write_string(w: &mut BufWriter, s: &string::String):
+    let _ = string::string_append(&mut (w.buf), s)
+
+pub fn bufwriter_write_byte(w: &mut BufWriter, b: u8):
+    let _ = string::string_push_byte(&mut (w.buf), b)
+
+pub fn bufwriter_write_i64(w: &mut BufWriter, v: i64):
+    let _ = string::string_push_i64(&mut (w.buf), v)
+
+pub fn bufwriter_write_line(w: &mut BufWriter, text: &str):
+    let _ = string::string_push_str(&mut (w.buf), text)
+    let _ = string::string_push_byte(&mut (w.buf), 10 as u8)
+
+pub fn bufwriter_len(w: &BufWriter) -> u64:
+    return string::string_len(&(w.buf))
+
+pub fn bufwriter_flush_stdout(w: &mut BufWriter):
+    string::string_print(&(w.buf))
+    string::string_clear(&mut (w.buf))
+
+pub fn bufwriter_flush_stderr(w: &mut BufWriter):
+    string::string_eprint(&(w.buf))
+    string::string_clear(&mut (w.buf))
+
+pub fn bufwriter_flush_file(w: &mut BufWriter, path: &string::String) -> bool:
+    let ok = fs::write_string_s(path, &(w.buf))
+    string::string_clear(&mut (w.buf))
+    return ok
+
+pub fn bufwriter_free(w: &mut BufWriter):
+    string::string_free(&mut (w.buf))
+
+pub fn stdin_read_line() -> string::String:
+    var line = stdio::read_line()
+    if not line.ok:
+        return string::string_new()
+    var out = string::string_from_bytes(line.ptr as *const u8, line.len)
+    stdio::free_line(&mut line)
+    return out

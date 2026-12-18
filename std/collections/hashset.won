@@ -1,0 +1,40 @@
+// std/collections/hashset.won — O(1) HashSetI64 backed by HashMapI64
+
+import std::collections::hashmap
+
+pub struct HashSetI64:
+    pub var map: hashmap::HashMapI64
+    pub var count: u64
+
+pub fn hashset_new() -> HashSetI64:
+    return HashSetI64 { map: hashmap::hashmap_i64_new(), count: 0 as u64 }
+
+pub fn hashset_len(s: &HashSetI64) -> u64:
+    return s.count
+
+pub fn hashset_is_empty(s: &HashSetI64) -> bool:
+    return s.count == (0 as u64)
+
+pub fn hashset_contains(s: &HashSetI64, key: i64) -> bool:
+    let found = hashmap::hashmap_i64_get(&(s.map), key)
+    return found.is_some()
+
+pub fn hashset_insert(s: &mut HashSetI64, key: i64) -> bool:
+    if hashset_contains(s, key):
+        return false
+    let ok = hashmap::hashmap_i64_insert(&mut (s.map), key, 1)
+    if ok:
+        s.count = s.count + (1 as u64)
+    return ok
+
+pub fn hashset_remove(s: &mut HashSetI64, key: i64) -> bool:
+    let removed = hashmap::hashmap_i64_remove(&mut (s.map), key)
+    if removed.is_some():
+        if s.count > (0 as u64):
+            s.count = s.count - (1 as u64)
+        return true
+    return false
+
+pub fn hashset_free(s: &mut HashSetI64):
+    hashmap::hashmap_i64_free(&mut (s.map))
+    s.count = 0 as u64

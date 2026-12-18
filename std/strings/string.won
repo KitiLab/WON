@@ -249,3 +249,112 @@ pub fn string_println(s: &String):
     let nl = "\n"
     unsafe:
         won_rt::won_rt_write_stdout(nl.as_bytes().as_ptr(), 1)
+
+pub fn string_append(dst: &mut String, src: &String) -> bool:
+    if src.len == 0:
+        return true
+    return string_push_bytes(dst, src.ptr as *const u8, src.len)
+
+pub fn string_find(hay: &String, needle: &String) -> i64:
+    if needle.len == 0:
+        return 0
+    if hay.len < needle.len:
+        return -1
+    let limit = hay.len - needle.len
+    var i: u64 = 0
+    while i <= limit:
+        var j: u64 = 0
+        var ok = true
+        while j < needle.len:
+            if string_byte_at(hay, i + j) != string_byte_at(needle, j):
+                ok = false
+                break
+            j = j + 1
+        if ok:
+            return i as i64
+        i = i + 1
+    return -1
+
+pub fn string_to_lower(s: &String) -> String:
+    var out = string_new()
+    string_reserve(&mut out, s.len)
+    var i: u64 = 0
+    while i < s.len:
+        var b = string_byte_at(s, i)
+        if b >= (65 as u8) and b <= (90 as u8):
+            b = b + (32 as u8)
+        string_push_byte(&mut out, b)
+        i = i + 1
+    return out
+
+pub fn string_to_upper(s: &String) -> String:
+    var out = string_new()
+    string_reserve(&mut out, s.len)
+    var i: u64 = 0
+    while i < s.len:
+        var b = string_byte_at(s, i)
+        if b >= (97 as u8) and b <= (122 as u8):
+            b = b - (32 as u8)
+        string_push_byte(&mut out, b)
+        i = i + 1
+    return out
+
+pub fn string_eprint(s: &String):
+    if s.len > 0:
+        unsafe:
+            won_rt::won_rt_write_stderr(s.ptr as *const u8, s.len)
+
+pub fn string_eprintln(s: &String):
+    string_eprint(s)
+    let nl = "\n"
+    unsafe:
+        won_rt::won_rt_write_stderr(nl.as_bytes().as_ptr(), 1)
+
+impl String:
+    pub fn len(self: &String) -> u64:
+        return string_len(self)
+
+    pub fn is_empty(self: &String) -> bool:
+        return string_is_empty(self)
+
+    pub fn byte_at(self: &String, idx: u64) -> u8:
+        return string_byte_at(self, idx)
+
+    pub fn push_byte(self: &mut String, b: u8) -> bool:
+        return string_push_byte(self, b)
+
+    pub fn push_str(self: &mut String, text: &str) -> bool:
+        return string_push_str(self, text)
+
+    pub fn append(self: &mut String, other: &String) -> bool:
+        return string_append(self, other)
+
+    pub fn trim(self: &String) -> String:
+        return string_trim(self)
+
+    pub fn to_lower(self: &String) -> String:
+        return string_to_lower(self)
+
+    pub fn to_upper(self: &String) -> String:
+        return string_to_upper(self)
+
+    pub fn find(self: &String, needle: &String) -> i64:
+        return string_find(self, needle)
+
+    pub fn slice(self: &String, start: u64, end: u64) -> String:
+        return string_slice(self, start, end)
+
+    pub fn eq(self: &String, other: &String) -> bool:
+        return string_eq(self, other)
+
+    pub fn print(self: &String):
+        string_print(self)
+
+    pub fn println(self: &String):
+        string_println(self)
+
+    pub fn eprintln(self: &String):
+        string_eprintln(self)
+
+    pub fn release(self: &mut String):
+        string_free(self)

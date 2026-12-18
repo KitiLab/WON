@@ -1,0 +1,57 @@
+// std/encoding/hex.won — Hexadecimal encode, decode, and validation
+
+import std::strings::string
+
+fn nibble_to_hex(n: u8) -> u8:
+    if n < (10 as u8):
+        return (48 as u8) + n
+    return (97 as u8) + (n - (10 as u8))
+
+fn hex_to_nibble(b: u8) -> i32:
+    if b >= (48 as u8) and b <= (57 as u8):
+        return (b - (48 as u8)) as i32
+    if b >= (97 as u8) and b <= (102 as u8):
+        return ((b - (97 as u8)) as i32) + 10
+    if b >= (65 as u8) and b <= (70 as u8):
+        return ((b - (65 as u8)) as i32) + 10
+    return -1
+
+pub fn hex_is_valid(s: &string::String) -> bool:
+    let n = string::string_len(s)
+    if (n % (2 as u64)) != (0 as u64):
+        return false
+    var i: u64 = 0 as u64
+    while i < n:
+        if hex_to_nibble(string::string_byte_at(s, i)) < 0:
+            return false
+        i = i + (1 as u64)
+    return true
+
+pub fn hex_encode(s: &string::String) -> string::String:
+    let n = string::string_len(s)
+    var out = string::string_new()
+    let _ = string::string_reserve(&mut out, n * (2 as u64))
+    var i: u64 = 0 as u64
+    while i < n:
+        let b = string::string_byte_at(s, i)
+        let _ = string::string_push_byte(&mut out, nibble_to_hex((b >> (4 as u8)) & (15 as u8)))
+        let _ = string::string_push_byte(&mut out, nibble_to_hex(b & (15 as u8)))
+        i = i + (1 as u64)
+    return out
+
+pub fn hex_decode(s: &string::String) -> string::String:
+    let n = string::string_len(s)
+    if (n % (2 as u64)) != (0 as u64):
+        return string::string_new()
+    var out = string::string_new()
+    let _ = string::string_reserve(&mut out, n / (2 as u64))
+    var i: u64 = 0 as u64
+    while i < n:
+        let hi = hex_to_nibble(string::string_byte_at(s, i))
+        let lo = hex_to_nibble(string::string_byte_at(s, i + (1 as u64)))
+        if hi < 0 or lo < 0:
+            string::string_free(&mut out)
+            return string::string_new()
+        let _ = string::string_push_byte(&mut out, ((hi * 16) + lo) as u8)
+        i = i + (2 as u64)
+    return out

@@ -1,0 +1,74 @@
+// std/encoding/ini.won — .ini and .env configuration file parser
+
+import std::strings::string
+
+pub fn ini_get(data: &string::String, section: &str, key: &str) -> string::String:
+    let n = string::string_len(data)
+    var want_sec = string::string_from(section)
+    var want_key = string::string_from(key)
+    var cur_sec = string::string_new()
+    var pos: u64 = 0 as u64
+
+    while pos < n:
+        let start = pos
+        while pos < n and string::string_byte_at(data, pos) != (10 as u8):
+            pos = pos + (1 as u64)
+        var raw_line = string::string_slice(data, start, pos)
+        var line = string::string_trim(&raw_line)
+        string::string_free(&mut raw_line)
+        if pos < n and string::string_byte_at(data, pos) == (10 as u8):
+            pos = pos + (1 as u64)
+
+        let ln = string::string_len(&line)
+        if ln == (0 as u64):
+            string::string_free(&mut line)
+            continue
+        let first = string::string_byte_at(&line, 0 as u64)
+        if first == (35 as u8) or first == (59 as u8):
+            string::string_free(&mut line)
+            continue
+        if first == (91 as u8) and string::string_byte_at(&line, ln - (1 as u64)) == (93 as u8):
+            var inner = string::string_slice(&line, 1 as u64, ln - (1 as u64))
+            var trimmed_sec = string::string_trim(&inner)
+            string::string_free(&mut inner)
+            string::string_free(&mut cur_sec)
+            cur_sec = trimmed_sec
+            string::string_free(&mut line)
+            continue
+
+        var eq: u64 = 0 as u64
+        while eq < ln and string::string_byte_at(&line, eq) != (61 as u8):
+            eq = eq + (1 as u64)
+        if eq < ln:
+            var rk = string::string_slice(&line, 0 as u64, eq)
+            var tk = string::string_trim(&rk)
+            string::string_free(&mut rk)
+            let sec_ok = (string::string_len(&want_sec) == (0 as u64)) or string::string_eq(&cur_sec, &want_sec)
+            if sec_ok and string::string_eq(&tk, &want_key):
+                var rv = string::string_slice(&line, eq + (1 as u64), ln)
+                var tv = string::string_trim(&rv)
+                string::string_free(&mut rv)
+                let vn = string::string_len(&tv)
+                if vn >= (2 as u64):
+                    let q0 = string::string_byte_at(&tv, 0 as u64)
+                    let q1 = string::string_byte_at(&tv, vn - (1 as u64))
+                    if (q0 == (34 as u8) and q1 == (34 as u8)) or (q0 == (39 as u8) and q1 == (39 as u8)):
+                        var unq = string::string_slice(&tv, 1 as u64, vn - (1 as u64))
+                        string::string_free(&mut tv)
+                        tv = unq
+                string::string_free(&mut tk)
+                string::string_free(&mut line)
+                string::string_free(&mut cur_sec)
+                string::string_free(&mut want_sec)
+                string::string_free(&mut want_key)
+                return tv
+            string::string_free(&mut tk)
+        string::string_free(&mut line)
+
+    string::string_free(&mut cur_sec)
+    string::string_free(&mut want_sec)
+    string::string_free(&mut want_key)
+    return string::string_new()
+
+pub fn dotenv_get(data: &string::String, key: &str) -> string::String:
+    return ini_get(data, "", key)

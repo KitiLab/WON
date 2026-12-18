@@ -1,0 +1,75 @@
+// std/math/stats.won — Descriptive statistics on I64Buf
+
+import std::algo::sort
+import std::collections::vec
+
+pub fn sum_i64(b: &vec::I64Buf) -> i64:
+    var total: i64 = 0
+    var i: u64 = 0 as u64
+    while i < b.len:
+        total = total + vec::i64buf_get(b, i)
+        i = i + (1 as u64)
+    return total
+
+pub fn min_i64(b: &vec::I64Buf) -> Option[i64]:
+    if b.len == (0 as u64):
+        return Option::None
+    var m = vec::i64buf_get(b, 0 as u64)
+    var i: u64 = 1 as u64
+    while i < b.len:
+        let v = vec::i64buf_get(b, i)
+        if v < m:
+            m = v
+        i = i + (1 as u64)
+    return Option::Some(m)
+
+pub fn max_i64(b: &vec::I64Buf) -> Option[i64]:
+    if b.len == (0 as u64):
+        return Option::None
+    var m = vec::i64buf_get(b, 0 as u64)
+    var i: u64 = 1 as u64
+    while i < b.len:
+        let v = vec::i64buf_get(b, i)
+        if v > m:
+            m = v
+        i = i + (1 as u64)
+    return Option::Some(m)
+
+pub fn mean_f64(b: &vec::I64Buf) -> f64:
+    if b.len == (0 as u64):
+        return 0.0
+    return (sum_i64(b) as f64) / (b.len as f64)
+
+pub fn variance_f64(b: &vec::I64Buf) -> f64:
+    if b.len == (0 as u64):
+        return 0.0
+    let mu = mean_f64(b)
+    var acc: f64 = 0.0
+    var i: u64 = 0 as u64
+    while i < b.len:
+        let diff = (vec::i64buf_get(b, i) as f64) - mu
+        acc = acc + (diff * diff)
+        i = i + (1 as u64)
+    return acc / (b.len as f64)
+
+pub fn percentile_i64(b: &vec::I64Buf, pct: i64) -> Option[i64]:
+    if b.len == (0 as u64):
+        return Option::None
+    var copy = vec::i64buf_with_len(b.len)
+    var i: u64 = 0 as u64
+    while i < b.len:
+        vec::i64buf_set(&mut copy, i, vec::i64buf_get(b, i))
+        i = i + (1 as u64)
+    sort::sort_i64(&mut copy)
+    var p = pct
+    if p < 0:
+        p = 0
+    if p > 100:
+        p = 100
+    let idx = (((copy.len - (1 as u64)) as i64) * p) / 100
+    let res = vec::i64buf_get(&copy, idx as u64)
+    vec::i64buf_free(&mut copy)
+    return Option::Some(res)
+
+pub fn median_i64(b: &vec::I64Buf) -> Option[i64]:
+    return percentile_i64(b, 50)

@@ -1,0 +1,35 @@
+// std/crypto/fnv.won — Fast non-cryptographic hashes (FNV-1a 64-bit, DJB2, SplitMix64)
+
+import std::strings::string
+
+pub fn fnv1a_64(s: &string::String) -> u64:
+    let n = string::string_len(s)
+    var h: u64 = 14695981039346656037 as u64
+    let prime: u64 = 1099511628211 as u64
+    var i: u64 = 0 as u64
+    while i < n:
+        h = h ^ (string::string_byte_at(s, i) as u64)
+        h = h * prime
+        i = i + (1 as u64)
+    return h
+
+pub fn fnv1a_64_str(text: &str) -> u64:
+    var s = string::string_from(text)
+    let h = fnv1a_64(&s)
+    string::string_free(&mut s)
+    return h
+
+pub fn djb2_64(s: &string::String) -> u64:
+    let n = string::string_len(s)
+    var h: u64 = 5381 as u64
+    var i: u64 = 0 as u64
+    while i < n:
+        h = ((h << (5 as u64)) + h) + (string::string_byte_at(s, i) as u64)
+        i = i + (1 as u64)
+    return h
+
+pub fn splitmix64(x: u64) -> u64:
+    var z = x + (11400714819323198485 as u64)
+    z = (z ^ (z >> (30 as u64))) * (13787848793156543929 as u64)
+    z = (z ^ (z >> (27 as u64))) * (10723151780598845931 as u64)
+    return z ^ (z >> (31 as u64))

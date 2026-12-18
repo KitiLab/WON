@@ -41,3 +41,15 @@ pub fn free_line(line: &mut StdinLine):
         line.len = 0
         line.ok = false
     return
+
+pub fn eprint(s: &str):
+    unsafe:
+        won_rt::won_rt_write_stderr(s.as_bytes().as_ptr(), s.len() as u64)
+    return
+
+pub fn eprintln(s: &str):
+    let nl = "\n"
+    unsafe:
+        won_rt::won_rt_write_stderr(s.as_bytes().as_ptr(), s.len() as u64)
+        won_rt::won_rt_write_stderr(nl.as_bytes().as_ptr(), 1)
+    return

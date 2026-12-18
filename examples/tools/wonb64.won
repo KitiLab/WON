@@ -1,0 +1,90 @@
+// wonb64 — Zero-unsafe Base64, Hex, URL, CRC-32, and UUID v4 swiss-army CLI in WON
+// Usage:
+//   wonb64 b64enc <text> | b64dec <b64>
+//   wonb64 hexenc <text> | hexdec <hex>
+//   wonb64 urlenc <text> | urldec <text>
+//   wonb64 crc32 <text>
+//   wonb64 uuid
+
+import std::cli::args
+import std::crypto::crc32
+import std::crypto::uuid
+import std::encoding::base64
+import std::encoding::hex
+import std::encoding::url
+import std::env::env
+import std::strings::string
+import std::text::fmt
+
+fn main() -> i32:
+    if args::cli_wants_help() or env::env_argc() < 2:
+        println("usage: wonb64 b64enc|b64dec|hexenc|hexdec|urlenc|urldec|crc32 <text> | uuid")
+        if args::cli_wants_help():
+            return 0
+        return 2
+
+    if env::env_arg_eq(1, "uuid"):
+        var id = uuid::uuid_v4()
+        id.println()
+        id.release()
+        return 0
+
+    if env::env_argc() < 3:
+        println("wonb64: missing input text")
+        return 2
+
+    var input = string::string_from_arg(2)
+
+    if env::env_arg_eq(1, "b64enc"):
+        var out = base64::base64_encode(&input)
+        out.println()
+        out.release()
+        input.release()
+        return 0
+
+    if env::env_arg_eq(1, "b64dec"):
+        var out = base64::base64_decode(&input)
+        out.println()
+        out.release()
+        input.release()
+        return 0
+
+    if env::env_arg_eq(1, "hexenc"):
+        var out = hex::hex_encode(&input)
+        out.println()
+        out.release()
+        input.release()
+        return 0
+
+    if env::env_arg_eq(1, "hexdec"):
+        var out = hex::hex_decode(&input)
+        out.println()
+        out.release()
+        input.release()
+        return 0
+
+    if env::env_arg_eq(1, "urlenc"):
+        var out = url::url_encode(&input)
+        out.println()
+        out.release()
+        input.release()
+        return 0
+
+    if env::env_arg_eq(1, "urldec"):
+        var out = url::url_decode(&input)
+        out.println()
+        out.release()
+        input.release()
+        return 0
+
+    if env::env_arg_eq(1, "crc32"):
+        let c = crc32::crc32_string(&input)
+        var out = fmt::fmt_hex_u64(c as u64, false)
+        out.println()
+        out.release()
+        input.release()
+        return 0
+
+    input.release()
+    println("wonb64: unknown command")
+    return 2

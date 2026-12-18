@@ -1,0 +1,73 @@
+// std/text/glob.won — Wildcard glob matcher (*, ?, [a-z], [!a-z])
+
+import std::strings::string
+
+fn match_char_class(pat: &string::String, p_start: u64, plen: u64, ch: u8, next_p: &mut u64) -> bool:
+    var p = p_start + (1 as u64)
+    var negate = false
+    if p < plen and (string::string_byte_at(pat, p) == (33 as u8) or string::string_byte_at(pat, p) == (94 as u8)):
+        negate = true
+        p = p + (1 as u64)
+    var matched = false
+    while p < plen and string::string_byte_at(pat, p) != (93 as u8):
+        let lo = string::string_byte_at(pat, p)
+        if p + (2 as u64) < plen and string::string_byte_at(pat, p + (1 as u64)) == (45 as u8) and string::string_byte_at(pat, p + (2 as u64)) != (93 as u8):
+            let hi = string::string_byte_at(pat, p + (2 as u64))
+            if ch >= lo and ch <= hi:
+                matched = true
+            p = p + (3 as u64)
+        else:
+            if ch == lo:
+                matched = true
+            p = p + (1 as u64)
+    if p < plen and string::string_byte_at(pat, p) == (93 as u8):
+        *next_p = p + (1 as u64)
+        if negate:
+            return not matched
+        return matched
+    return false
+
+fn glob_rec(pat: &string::String, pi: u64, plen: u64, txt: &string::String, ti: u64, tlen: u64) -> bool:
+    var p = pi
+    var t = ti
+    while p < plen:
+        let pb = string::string_byte_at(pat, p)
+        if pb == (42 as u8):
+            while p < plen and string::string_byte_at(pat, p) == (42 as u8):
+                p = p + (1 as u64)
+            if p == plen:
+                return true
+            var k = t
+            while k <= tlen:
+                if glob_rec(pat, p, plen, txt, k, tlen):
+                    return true
+                k = k + (1 as u64)
+            return false
+        if t >= tlen:
+            return false
+        if pb == (63 as u8):
+            p = p + (1 as u64)
+            t = t + (1 as u64)
+        elif pb == (91 as u8):
+            var np: u64 = p
+            if not match_char_class(pat, p, plen, string::string_byte_at(txt, t), &mut np):
+                return false
+            p = np
+            t = t + (1 as u64)
+        else:
+            if pb != string::string_byte_at(txt, t):
+                return false
+            p = p + (1 as u64)
+            t = t + (1 as u64)
+    return t == tlen
+
+pub fn glob_match(pattern: &string::String, text: &string::String) -> bool:
+    return glob_rec(pattern, 0 as u64, string::string_len(pattern), text, 0 as u64, string::string_len(text))
+
+pub fn glob_match_str(pattern: &str, text: &str) -> bool:
+    var p = string::string_from(pattern)
+    var t = string::string_from(text)
+    let ok = glob_match(&p, &t)
+    string::string_free(&mut p)
+    string::string_free(&mut t)
+    return ok

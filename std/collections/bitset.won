@@ -1,0 +1,90 @@
+// std/collections/bitset.won — Compact dynamic BitSet
+
+import std::collections::vec
+
+pub struct BitSet:
+    pub var words: vec::I64Buf
+    pub var nbits: u64
+
+pub fn bitset_new(nbits: u64) -> BitSet:
+    var nwords: u64 = (nbits + (63 as u64)) / (64 as u64)
+    if nwords == (0 as u64):
+        nwords = 1 as u64
+    var w = vec::i64buf_with_len(nwords)
+    var i: u64 = 0 as u64
+    while i < nwords:
+        vec::i64buf_set(&mut w, i, 0)
+        i = i + (1 as u64)
+    return BitSet { words: w, nbits: nbits }
+
+pub fn bitset_set(bs: &mut BitSet, idx: u64):
+    if idx >= bs.nbits:
+        return
+    let wi = idx / (64 as u64)
+    let bi = (idx % (64 as u64)) as u64
+    let cur = vec::i64buf_get(&(bs.words), wi) as u64
+    let nxt = cur | ((1 as u64) << bi)
+    vec::i64buf_set(&mut (bs.words), wi, nxt as i64)
+
+pub fn bitset_clear(bs: &mut BitSet, idx: u64):
+    if idx >= bs.nbits:
+        return
+    let wi = idx / (64 as u64)
+    let bi = (idx % (64 as u64)) as u64
+    let cur = vec::i64buf_get(&(bs.words), wi) as u64
+    let mask = ((1 as u64) << bi) ^ (18446744073709551615 as u64)
+    vec::i64buf_set(&mut (bs.words), wi, (cur & mask) as i64)
+
+pub fn bitset_toggle(bs: &mut BitSet, idx: u64):
+    if idx >= bs.nbits:
+        return
+    let wi = idx / (64 as u64)
+    let bi = (idx % (64 as u64)) as u64
+    let cur = vec::i64buf_get(&(bs.words), wi) as u64
+    let nxt = cur ^ ((1 as u64) << bi)
+    vec::i64buf_set(&mut (bs.words), wi, nxt as i64)
+
+pub fn bitset_test(bs: &BitSet, idx: u64) -> bool:
+    if idx >= bs.nbits:
+        return false
+    let wi = idx / (64 as u64)
+    let bi = (idx % (64 as u64)) as u64
+    let cur = vec::i64buf_get(&(bs.words), wi) as u64
+    return ((cur >> bi) & (1 as u64)) != (0 as u64)
+
+pub fn bitset_popcount(bs: &BitSet) -> u64:
+    var total: u64 = 0 as u64
+    var i: u64 = 0 as u64
+    while i < bs.words.len:
+        var v = vec::i64buf_get(&(bs.words), i) as u64
+        while v != (0 as u64):
+            v = v & (v - (1 as u64))
+            total = total + (1 as u64)
+        i = i + (1 as u64)
+    return total
+
+pub fn bitset_or_with(dst: &mut BitSet, other: &BitSet):
+    var n = dst.words.len
+    if other.words.len < n:
+        n = other.words.len
+    var i: u64 = 0 as u64
+    while i < n:
+        let a = vec::i64buf_get(&(dst.words), i) as u64
+        let b = vec::i64buf_get(&(other.words), i) as u64
+        vec::i64buf_set(&mut (dst.words), i, (a | b) as i64)
+        i = i + (1 as u64)
+
+pub fn bitset_and_with(dst: &mut BitSet, other: &BitSet):
+    var n = dst.words.len
+    if other.words.len < n:
+        n = other.words.len
+    var i: u64 = 0 as u64
+    while i < n:
+        let a = vec::i64buf_get(&(dst.words), i) as u64
+        let b = vec::i64buf_get(&(other.words), i) as u64
+        vec::i64buf_set(&mut (dst.words), i, (a & b) as i64)
+        i = i + (1 as u64)
+
+pub fn bitset_free(bs: &mut BitSet):
+    vec::i64buf_free(&mut (bs.words))
+    bs.nbits = 0 as u64

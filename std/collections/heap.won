@@ -1,0 +1,64 @@
+// std/collections/heap.won — Binary Min-Heap priority queue (MinHeapI64)
+
+import std::collections::vec
+
+pub struct MinHeapI64:
+    pub var data: vec::I64Buf
+
+pub fn heap_new() -> MinHeapI64:
+    return MinHeapI64 { data: vec::i64buf_new() }
+
+pub fn heap_len(h: &MinHeapI64) -> u64:
+    return h.data.len
+
+pub fn heap_is_empty(h: &MinHeapI64) -> bool:
+    return h.data.len == (0 as u64)
+
+pub fn heap_peek(h: &MinHeapI64) -> Option[i64]:
+    if h.data.len == (0 as u64):
+        return Option::None
+    return Option::Some(vec::i64buf_get(&(h.data), 0 as u64))
+
+pub fn heap_push(h: &mut MinHeapI64, val: i64):
+    let _ = vec::i64buf_push(&mut (h.data), val)
+    var i = h.data.len - (1 as u64)
+    while i > (0 as u64):
+        let parent = (i - (1 as u64)) / (2 as u64)
+        let pv = vec::i64buf_get(&(h.data), parent)
+        let iv = vec::i64buf_get(&(h.data), i)
+        if iv < pv:
+            vec::i64buf_set(&mut (h.data), parent, iv)
+            vec::i64buf_set(&mut (h.data), i, pv)
+            i = parent
+        else:
+            break
+
+pub fn heap_pop(h: &mut MinHeapI64) -> Option[i64]:
+    if h.data.len == (0 as u64):
+        return Option::None
+    let top = vec::i64buf_get(&(h.data), 0 as u64)
+    let last_idx = h.data.len - (1 as u64)
+    let last_val = vec::i64buf_get(&(h.data), last_idx)
+    h.data.len = last_idx
+    if h.data.len > (0 as u64):
+        vec::i64buf_set(&mut (h.data), 0 as u64, last_val)
+        var i: u64 = 0 as u64
+        while true:
+            let left = i * (2 as u64) + (1 as u64)
+            let right = left + (1 as u64)
+            var smallest = i
+            if left < h.data.len and vec::i64buf_get(&(h.data), left) < vec::i64buf_get(&(h.data), smallest):
+                smallest = left
+            if right < h.data.len and vec::i64buf_get(&(h.data), right) < vec::i64buf_get(&(h.data), smallest):
+                smallest = right
+            if smallest == i:
+                break
+            let iv = vec::i64buf_get(&(h.data), i)
+            let sv = vec::i64buf_get(&(h.data), smallest)
+            vec::i64buf_set(&mut (h.data), i, sv)
+            vec::i64buf_set(&mut (h.data), smallest, iv)
+            i = smallest
+    return Option::Some(top)
+
+pub fn heap_free(h: &mut MinHeapI64):
+    vec::i64buf_free(&mut (h.data))

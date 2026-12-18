@@ -1,0 +1,69 @@
+// wonjq — Zero-unsafe JSON pretty-printer & dot-path query tool (jq clone) in WON
+// Usage:
+//   wonjq pretty <file.json>
+//   wonjq get <file.json> <dot.path>    (e.g. user.name or items.0.score)
+//   wonjq minify <file.json>
+
+import std::cli::args
+import std::env::env
+import std::fs::fs
+import std::json::json
+import std::strings::string
+
+fn main() -> i32:
+    if args::cli_wants_help() or env::env_argc() < 3:
+        println("usage: wonjq pretty <file.json> | minify <file.json> | get <file.json> <dot.path>")
+        if args::cli_wants_help():
+            return 0
+        return 2
+
+    var path = string::string_from_arg(2)
+    if not fs::exists_s(&path):
+        println("wonjq: file not found")
+        path.release()
+        return 1
+
+    var raw = fs::read_to_string_s(&path)
+    path.release()
+    var doc = json::parse_string(&raw)
+    raw.release()
+
+    if not json::doc_is_ok(&doc):
+        println("wonjq: invalid JSON syntax")
+        return 1
+
+    if env::env_arg_eq(1, "pretty"):
+        var out = json::pretty_print(&doc)
+        out.println()
+        out.release()
+        return 0
+
+    if env::env_arg_eq(1, "minify"):
+        var out = json::stringify(&doc)
+        out.println()
+        out.release()
+        return 0
+
+    if env::env_arg_eq(1, "get"):
+        if env::env_argc() < 4:
+            println("usage: wonjq get <file.json> <dot.path>")
+            return 2
+        var q = string::string_from_arg(3)
+        let nid = json::query_path(&doc, &q)
+        q.release()
+        if nid < 0:
+            println("null")
+            return 1
+        let k = json::node_kind(&doc, nid)
+        if k == json::kind_string():
+            var sv = json::as_string(&doc, nid)
+            sv.println()
+            sv.release()
+        else:
+            var out = json::stringify_node(&doc, nid)
+            out.println()
+            out.release()
+        return 0
+
+    println("wonjq: unknown command (expected pretty, minify, or get)")
+    return 2

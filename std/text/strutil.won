@@ -1,0 +1,155 @@
+// std/text/strutil.won — Zero-unsafe ergonomic string utilities
+
+import std::strings::string
+
+pub fn replace_all(s: &string::String, old: &string::String, to: &string::String) -> string::String:
+    let slen = string::string_len(s)
+    let flen = string::string_len(old)
+    if flen == (0 as u64) or slen < flen:
+        return string::string_slice(s, 0 as u64, slen)
+    var out = string::string_new()
+    var i: u64 = 0 as u64
+    while i < slen:
+        var matched = false
+        if i + flen <= slen:
+            matched = true
+            var j: u64 = 0 as u64
+            while j < flen:
+                if string::string_byte_at(s, i + j) != string::string_byte_at(old, j):
+                    matched = false
+                    break
+                j = j + (1 as u64)
+        if matched:
+            let _ = string::string_append(&mut out, to)
+            i = i + flen
+        else:
+            let _ = string::string_push_byte(&mut out, string::string_byte_at(s, i))
+            i = i + (1 as u64)
+    return out
+
+pub fn count_substr(s: &string::String, needle: &string::String) -> u64:
+    let slen = string::string_len(s)
+    let nlen = string::string_len(needle)
+    if nlen == (0 as u64) or slen < nlen:
+        return 0 as u64
+    var count: u64 = 0 as u64
+    var i: u64 = 0 as u64
+    while i + nlen <= slen:
+        var ok = true
+        var j: u64 = 0 as u64
+        while j < nlen:
+            if string::string_byte_at(s, i + j) != string::string_byte_at(needle, j):
+                ok = false
+                break
+            j = j + (1 as u64)
+        if ok:
+            count = count + (1 as u64)
+            i = i + nlen
+        else:
+            i = i + (1 as u64)
+    return count
+
+pub fn pad_left(s: &string::String, width: u64, fill: u8) -> string::String:
+    let n = string::string_len(s)
+    var out = string::string_new()
+    if n < width:
+        var k: u64 = 0 as u64
+        let pad = width - n
+        while k < pad:
+            let _ = string::string_push_byte(&mut out, fill)
+            k = k + (1 as u64)
+    let _ = string::string_append(&mut out, s)
+    return out
+
+pub fn pad_right(s: &string::String, width: u64, fill: u8) -> string::String:
+    let n = string::string_len(s)
+    var out = string::string_new()
+    let _ = string::string_append(&mut out, s)
+    if n < width:
+        var k: u64 = 0 as u64
+        let pad = width - n
+        while k < pad:
+            let _ = string::string_push_byte(&mut out, fill)
+            k = k + (1 as u64)
+    return out
+
+pub fn repeat_str(s: &string::String, times: u64) -> string::String:
+    var out = string::string_new()
+    var i: u64 = 0 as u64
+    while i < times:
+        let _ = string::string_append(&mut out, s)
+        i = i + (1 as u64)
+    return out
+
+pub fn reverse_string(s: &string::String) -> string::String:
+    let n = string::string_len(s)
+    var out = string::string_new()
+    if n == (0 as u64):
+        return out
+    var i = n
+    while i > (0 as u64):
+        i = i - (1 as u64)
+        let _ = string::string_push_byte(&mut out, string::string_byte_at(s, i))
+    return out
+
+pub fn split_count(s: &string::String, delim: u8) -> u64:
+    let n = string::string_len(s)
+    if n == (0 as u64):
+        return 0 as u64
+    var count: u64 = 1 as u64
+    var i: u64 = 0 as u64
+    while i < n:
+        if string::string_byte_at(s, i) == delim:
+            count = count + (1 as u64)
+        i = i + (1 as u64)
+    return count
+
+pub fn split_at(s: &string::String, delim: u8, idx: u64) -> string::String:
+    let n = string::string_len(s)
+    var cur: u64 = 0 as u64
+    var start: u64 = 0 as u64
+    var i: u64 = 0 as u64
+    while i <= n:
+        let at_end = (i == n)
+        var is_d = false
+        if not at_end:
+            is_d = (string::string_byte_at(s, i) == delim)
+        if at_end or is_d:
+            if cur == idx:
+                return string::string_slice(s, start, i)
+            cur = cur + (1 as u64)
+            start = i + (1 as u64)
+        i = i + (1 as u64)
+    return string::string_new()
+
+pub fn line_count(s: &string::String) -> u64:
+    let n = string::string_len(s)
+    if n == (0 as u64):
+        return 0 as u64
+    var lines: u64 = 0 as u64
+    var pos: u64 = 0 as u64
+    while pos < n:
+        lines = lines + (1 as u64)
+        while pos < n and string::string_byte_at(s, pos) != (10 as u8):
+            pos = pos + (1 as u64)
+        if pos < n and string::string_byte_at(s, pos) == (10 as u8):
+            pos = pos + (1 as u64)
+    return lines
+
+pub fn line_at(s: &string::String, idx: u64) -> string::String:
+    let n = string::string_len(s)
+    var cur: u64 = 0 as u64
+    var pos: u64 = 0 as u64
+    while pos < n:
+        let start = pos
+        while pos < n and string::string_byte_at(s, pos) != (10 as u8):
+            pos = pos + (1 as u64)
+        var end = pos
+        if end > start and string::string_byte_at(s, end - (1 as u64)) == (13 as u8):
+            end = end - (1 as u64)
+        if cur == idx:
+            return string::string_slice(s, start, end)
+        cur = cur + (1 as u64)
+        if pos < n and string::string_byte_at(s, pos) == (10 as u8):
+            pos = pos + (1 as u64)
+    return string::string_new()

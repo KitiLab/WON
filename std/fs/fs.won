@@ -123,3 +123,15 @@ pub fn write_string_s(path: &string::String, content: &string::String) -> bool:
     unsafe:
         rc = won_rt::won_rt_file_write(path.ptr as *const u8, path.len, content.ptr as *const u8, content.len)
     return rc == 0
+
+pub fn copy_file(src: &str, dst: &str) -> bool:
+    var rc: i32 = -1
+    unsafe:
+        rc = won_rt::won_rt_copy_file(src.as_bytes().as_ptr(), src.len() as u64, dst.as_bytes().as_ptr(), dst.len() as u64)
+    return rc == 0
+
+pub fn copy_file_s(src: &string::String, dst: &string::String) -> bool:
+    var rc: i32 = -1
+    unsafe:
+        rc = won_rt::won_rt_copy_file(src.ptr as *const u8, src.len, dst.ptr as *const u8, dst.len)
+    return rc == 0

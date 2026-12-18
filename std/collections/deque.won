@@ -1,0 +1,83 @@
+// std/collections/deque.won — O(1) amortized double-ended ring-buffer queue (DequeI64)
+
+import std::collections::vec
+
+pub struct DequeI64:
+    pub var buf: vec::I64Buf
+    pub var head: u64
+    pub var count: u64
+    pub var cap: u64
+
+pub fn deque_new() -> DequeI64:
+    var b = vec::i64buf_with_len(16 as u64)
+    return DequeI64 { buf: b, head: 0 as u64, count: 0 as u64, cap: 16 as u64 }
+
+fn deque_grow(d: &mut DequeI64):
+    let new_cap = d.cap * (2 as u64)
+    var nb = vec::i64buf_with_len(new_cap)
+    var i: u64 = 0 as u64
+    while i < d.count:
+        let idx = (d.head + i) % d.cap
+        vec::i64buf_set(&mut nb, i, vec::i64buf_get(&(d.buf), idx))
+        i = i + (1 as u64)
+    vec::i64buf_free(&mut (d.buf))
+    d.buf = nb
+    d.head = 0 as u64
+    d.cap = new_cap
+
+pub fn deque_len(d: &DequeI64) -> u64:
+    return d.count
+
+pub fn deque_is_empty(d: &DequeI64) -> bool:
+    return d.count == (0 as u64)
+
+pub fn deque_push_back(d: &mut DequeI64, val: i64):
+    if d.count == d.cap:
+        deque_grow(d)
+    let tail = (d.head + d.count) % d.cap
+    vec::i64buf_set(&mut (d.buf), tail, val)
+    d.count = d.count + (1 as u64)
+
+pub fn deque_push_front(d: &mut DequeI64, val: i64):
+    if d.count == d.cap:
+        deque_grow(d)
+    if d.head == (0 as u64):
+        d.head = d.cap - (1 as u64)
+    else:
+        d.head = d.head - (1 as u64)
+    let h = d.head
+    vec::i64buf_set(&mut (d.buf), h, val)
+    d.count = d.count + (1 as u64)
+
+pub fn deque_pop_front(d: &mut DequeI64) -> Option[i64]:
+    if d.count == (0 as u64):
+        return Option::None
+    let v = vec::i64buf_get(&(d.buf), d.head)
+    d.head = (d.head + (1 as u64)) % d.cap
+    d.count = d.count - (1 as u64)
+    return Option::Some(v)
+
+pub fn deque_pop_back(d: &mut DequeI64) -> Option[i64]:
+    if d.count == (0 as u64):
+        return Option::None
+    let idx = (d.head + d.count - (1 as u64)) % d.cap
+    let v = vec::i64buf_get(&(d.buf), idx)
+    d.count = d.count - (1 as u64)
+    return Option::Some(v)
+
+pub fn deque_peek_front(d: &DequeI64) -> Option[i64]:
+    if d.count == (0 as u64):
+        return Option::None
+    return Option::Some(vec::i64buf_get(&(d.buf), d.head))
+
+pub fn deque_peek_back(d: &DequeI64) -> Option[i64]:
+    if d.count == (0 as u64):
+        return Option::None
+    let idx = (d.head + d.count - (1 as u64)) % d.cap
+    return Option::Some(vec::i64buf_get(&(d.buf), idx))
+
+pub fn deque_free(d: &mut DequeI64):
+    vec::i64buf_free(&mut (d.buf))
+    d.head = 0 as u64
+    d.count = 0 as u64
+    d.cap = 0 as u64

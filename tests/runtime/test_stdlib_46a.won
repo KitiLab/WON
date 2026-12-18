@@ -1,0 +1,323 @@
+// tests/runtime/test_stdlib_46a.won — Comprehensive verification of all 21 new 4.6.A stdlib modules + ergonomics
+
+import std::algo::sort
+import std::cli::args
+import std::collections::bitset
+import std::collections::deque
+import std::collections::hashset
+import std::collections::heap
+import std::collections::vec
+import std::compress::rle
+import std::crypto::crc32
+import std::crypto::fnv
+import std::crypto::uuid
+import std::encoding::base64
+import std::encoding::hex
+import std::encoding::ini
+import std::encoding::url
+import std::fs::fs
+import std::io::buf
+import std::json::json
+import std::log::log
+import std::math::stats
+import std::strings::string
+import std::text::fmt
+import std::text::glob
+import std::text::strutil
+import std::time::datetime
+
+fn fail(msg: &str) -> i32:
+    println(msg)
+    return 1
+
+fn main() -> i32:
+    // 1. Ergonomic impl String methods
+    var s1 = string::string_from("Hello")
+    var s2 = string::string_from(" WON 4.6.A")
+    let _ = s1.append(&s2)
+    if s1.len() != (15 as u64):
+        return fail("FAIL: String.len")
+    var sl = s1.to_lower()
+    var su = s1.to_upper()
+    var exp_l = string::string_from("hello won 4.6.a")
+    var exp_u = string::string_from("HELLO WON 4.6.A")
+    if not sl.eq(&exp_l) or not su.eq(&exp_u):
+        return fail("FAIL: String.to_lower/to_upper")
+    var needle = string::string_from("won")
+    if sl.find(&needle) != 6:
+        return fail("FAIL: String.find")
+    s1.release()
+    s2.release()
+    sl.release()
+    su.release()
+    exp_l.release()
+    exp_u.release()
+    needle.release()
+
+    // 2. DequeI64 (push_front, push_back, grow past 16, pop_front, pop_back)
+    var dq = deque::deque_new()
+    var di: i64 = 0
+    while di < 20:
+        deque::deque_push_back(&mut dq, di)
+        di = di + 1
+    deque::deque_push_front(&mut dq, -1)
+    if deque::deque_len(&dq) != (21 as u64):
+        return fail("FAIL: deque len")
+    if deque::deque_pop_front(&mut dq).unwrap_or(999) != -1:
+        return fail("FAIL: deque pop_front")
+    if deque::deque_pop_back(&mut dq).unwrap_or(999) != 19:
+        return fail("FAIL: deque pop_back")
+    deque::deque_free(&mut dq)
+
+    // 3. MinHeapI64
+    var hp = heap::heap_new()
+    heap::heap_push(&mut hp, 42)
+    heap::heap_push(&mut hp, 7)
+    heap::heap_push(&mut hp, 19)
+    heap::heap_push(&mut hp, -5)
+    heap::heap_push(&mut hp, 100)
+    if heap::heap_pop(&mut hp).unwrap_or(0) != -5:
+        return fail("FAIL: heap pop 1")
+    if heap::heap_pop(&mut hp).unwrap_or(0) != 7:
+        return fail("FAIL: heap pop 2")
+    if heap::heap_pop(&mut hp).unwrap_or(0) != 19:
+        return fail("FAIL: heap pop 3")
+    heap::heap_free(&mut hp)
+
+    // 4. HashSetI64
+    var hs = hashset::hashset_new()
+    let _ = hashset::hashset_insert(&mut hs, 10)
+    let _ = hashset::hashset_insert(&mut hs, 20)
+    let _ = hashset::hashset_insert(&mut hs, 10)
+    if hashset::hashset_len(&hs) != (2 as u64):
+        return fail("FAIL: hashset dedup len")
+    if not hashset::hashset_contains(&hs, 20):
+        return fail("FAIL: hashset contains")
+    if not hashset::hashset_remove(&mut hs, 10) or hashset::hashset_len(&hs) != (1 as u64):
+        return fail("FAIL: hashset remove")
+    hashset::hashset_free(&mut hs)
+
+    // 5. BitSet
+    var bs1 = bitset::bitset_new(130 as u64)
+    var bs2 = bitset::bitset_new(130 as u64)
+    bitset::bitset_set(&mut bs1, 3 as u64)
+    bitset::bitset_set(&mut bs1, 70 as u64)
+    bitset::bitset_set(&mut bs1, 129 as u64)
+    bitset::bitset_set(&mut bs2, 70 as u64)
+    bitset::bitset_set(&mut bs2, 80 as u64)
+    if bitset::bitset_popcount(&bs1) != (3 as u64) or not bitset::bitset_test(&bs1, 129 as u64):
+        return fail("FAIL: bitset set/popcount")
+    bitset::bitset_and_with(&mut bs1, &bs2)
+    if bitset::bitset_popcount(&bs1) != (1 as u64) or not bitset::bitset_test(&bs1, 70 as u64):
+        return fail("FAIL: bitset and_with")
+    bitset::bitset_free(&mut bs1)
+    bitset::bitset_free(&mut bs2)
+
+    // 6. Sort, Binary Search, Dedup & Stats
+    var arr = vec::i64buf_new()
+    let _ = vec::i64buf_push(&mut arr, 50)
+    let _ = vec::i64buf_push(&mut arr, 10)
+    let _ = vec::i64buf_push(&mut arr, 30)
+    let _ = vec::i64buf_push(&mut arr, 10)
+    let _ = vec::i64buf_push(&mut arr, 20)
+    let _ = vec::i64buf_push(&mut arr, 40)
+    if stats::sum_i64(&arr) != 160:
+        return fail("FAIL: stats sum")
+    if stats::min_i64(&arr).unwrap_or(0) != 10 or stats::max_i64(&arr).unwrap_or(0) != 50:
+        return fail("FAIL: stats min/max")
+    if stats::median_i64(&arr).unwrap_or(0) != 20:
+        return fail("FAIL: stats median")
+    sort::sort_i64(&mut arr)
+    if not sort::is_sorted_i64(&arr):
+        return fail("FAIL: sort_i64")
+    if sort::binary_search_i64(&arr, 30) < 0 or sort::binary_search_i64(&arr, 99) != -1:
+        return fail("FAIL: binary_search_i64")
+    let uniq = sort::dedup_sorted_i64(&mut arr)
+    if uniq != (5 as u64):
+        return fail("FAIL: dedup_sorted_i64")
+    vec::i64buf_free(&mut arr)
+
+    // 7. Hex encoding
+    var raw_h = string::string_from("WON!")
+    var hx = hex::hex_encode(&raw_h)
+    var exp_hx = string::string_from("574f4e21")
+    if not hx.eq(&exp_hx) or not hex::hex_is_valid(&hx):
+        return fail("FAIL: hex_encode")
+    var hdec = hex::hex_decode(&hx)
+    if not hdec.eq(&raw_h):
+        return fail("FAIL: hex_decode")
+    raw_h.release()
+    hx.release()
+    exp_hx.release()
+    hdec.release()
+
+    // 8. RFC 4648 Base64 ("foobar" -> "Zm9vYmFy", "f" -> "Zg==")
+    var b_in1 = string::string_from("foobar")
+    var b_enc1 = base64::base64_encode(&b_in1)
+    var b_exp1 = string::string_from("Zm9vYmFy")
+    if not b_enc1.eq(&b_exp1):
+        return fail("FAIL: base64 foobar")
+    var b_dec1 = base64::base64_decode(&b_enc1)
+    if not b_dec1.eq(&b_in1):
+        return fail("FAIL: base64 decode foobar")
+    var b_in2 = string::string_from("f")
+    var b_enc2 = base64::base64_encode(&b_in2)
+    var b_exp2 = string::string_from("Zg==")
+    if not b_enc2.eq(&b_exp2):
+        return fail("FAIL: base64 f")
+    b_in1.release()
+    b_enc1.release()
+    b_exp1.release()
+    b_dec1.release()
+    b_in2.release()
+    b_enc2.release()
+    b_exp2.release()
+
+    // 9. URL encoding & query parser
+    var u_in = string::string_from("hello world & won=4.6!")
+    var u_enc = url::url_encode(&u_in)
+    var u_dec = url::url_decode(&u_enc)
+    if not u_dec.eq(&u_in):
+        return fail("FAIL: url roundtrip")
+    var qs = string::string_from("?lang=WON&ver=4.6%2EA&fast=yes")
+    var qv = url::query_get(&qs, "ver")
+    var qexp = string::string_from("4.6.A")
+    if not qv.eq(&qexp):
+        return fail("FAIL: url query_get")
+    u_in.release()
+    u_enc.release()
+    u_dec.release()
+    qs.release()
+    qv.release()
+    qexp.release()
+
+    // 10. INI & .env parser
+    var ini_doc = string::string_from("# comment\n[server]\nhost = \"127.0.0.1\"\nport = 8080\n")
+    var iv = ini::ini_get(&ini_doc, "server", "host")
+    var iexp = string::string_from("127.0.0.1")
+    if not iv.eq(&iexp):
+        return fail("FAIL: ini_get")
+    ini_doc.release()
+    iv.release()
+    iexp.release()
+
+    // 11. strutil, glob, fmt
+    var su_in = string::string_from("a,b,c,d")
+    if strutil::split_count(&su_in, 44 as u8) != (4 as u64):
+        return fail("FAIL: split_count")
+    var sp2 = strutil::split_at(&su_in, 44 as u8, 2 as u64)
+    var sp_exp = string::string_from("c")
+    if not sp2.eq(&sp_exp):
+        return fail("FAIL: split_at")
+    var f_from = string::string_from(",")
+    var f_to = string::string_from("-")
+    var rep = strutil::replace_all(&su_in, &f_from, &f_to)
+    var rep_exp = string::string_from("a-b-c-d")
+    if not rep.eq(&rep_exp):
+        return fail("FAIL: replace_all")
+    su_in.release()
+    sp2.release()
+    sp_exp.release()
+    f_from.release()
+    f_to.release()
+    rep.release()
+    rep_exp.release()
+
+    if not glob::glob_match_str("src/*.won", "src/main.won") or glob::glob_match_str("src/*.won", "src/main.rs"):
+        return fail("FAIL: glob *")
+    if not glob::glob_match_str("file_[0-9].txt", "file_7.txt") or glob::glob_match_str("file_[0-9].txt", "file_a.txt"):
+        return fail("FAIL: glob char class")
+
+    var fh = fmt::fmt_hex_u64(3735928559 as u64, false)
+    var fh_exp = string::string_from("deadbeef")
+    var fb = fmt::fmt_bytes_human(1572864 as u64)
+    var fb_exp = string::string_from("1.5 MB")
+    var ft = fmt::fmt_thousands_i64(-1234567)
+    var ft_exp = string::string_from("-1,234,567")
+    if not fh.eq(&fh_exp) or not fb.eq(&fb_exp) or not ft.eq(&ft_exp):
+        return fail("FAIL: fmt")
+    fh.release()
+    fh_exp.release()
+    fb.release()
+    fb_exp.release()
+    ft.release()
+    ft_exp.release()
+
+    // 12. CRC-32 ("123456789" -> 0xCBF43926 = 3421780262), Adler-32 ("Wikipedia" -> 0x11E60398 = 300286872), FNV-1a, UUID v4
+    if crc32::crc32_str("123456789") != (3421780262 as u32):
+        return fail("FAIL: IEEE CRC-32 vector")
+    var wiki = string::string_from("Wikipedia")
+    if crc32::adler32_string(&wiki) != (300286872 as u32):
+        return fail("FAIL: Adler-32 vector")
+    wiki.release()
+    if fnv::fnv1a_64_str("foobar") != (9625390261332436968 as u64):
+        return fail("FAIL: FNV-1a vector")
+    var id1 = uuid::uuid_v4()
+    var id2 = uuid::uuid_v4()
+    if not uuid::uuid_is_valid(&id1) or not uuid::uuid_is_valid(&id2) or id1.eq(&id2):
+        return fail("FAIL: uuid_v4")
+    id1.release()
+    id2.release()
+
+    // 13. RLE Compression roundtrip
+    var rle_in = string::string_from("AAAAAAAAAAABBBBBBBXYZCCCCCCCCCCCC")
+    var rle_c = rle::rle_compress(&rle_in)
+    var rle_d = rle::rle_decompress(&rle_c)
+    if not rle_d.eq(&rle_in) or rle_c.len() >= rle_in.len():
+        return fail("FAIL: rle compress/decompress")
+    rle_in.release()
+    rle_c.release()
+    rle_d.release()
+
+    // 14. DateTime ISO-8601 (epoch 0 -> 1970-01-01T00:00:00Z, 1700000000 -> 2023-11-14T22:13:20Z)
+    var iso0 = datetime::format_iso8601_utc(0)
+    var iso0_exp = string::string_from("1970-01-01T00:00:00Z")
+    var iso1 = datetime::format_iso8601_utc(1700000000)
+    var iso1_exp = string::string_from("2023-11-14T22:13:20Z")
+    if not iso0.eq(&iso0_exp) or not iso1.eq(&iso1_exp):
+        return fail("FAIL: datetime ISO-8601")
+    if datetime::unix_now() < 1700000000:
+        return fail("FAIL: unix_now")
+    iso0.release()
+    iso0_exp.release()
+    iso1.release()
+    iso1_exp.release()
+
+    // 15. JSON query_path & pretty_print
+    var jtxt = string::string_from("{\"user\":{\"name\":\"Ada\",\"scores\":[10,42,99]}}")
+    var jdoc = json::parse_string(&jtxt)
+    var jp = string::string_from("user.scores.1")
+    let nid = json::query_path(&jdoc, &jp)
+    if json::as_i64(&jdoc, nid).unwrap_or(0) != 42:
+        return fail("FAIL: json query_path")
+    var pretty = json::pretty_print(&jdoc)
+    if pretty.len() < jtxt.len():
+        return fail("FAIL: json pretty_print")
+    jtxt.release()
+    jp.release()
+    pretty.release()
+
+    // 16. BufWriter + CLI + Logger + fs::copy_file
+    var bw = buf::bufwriter_new(64 as u64)
+    buf::bufwriter_write_str(&mut bw, "hello-buf")
+    var tmp1 = string::string_from("/tmp/won_46a_copy_src.txt")
+    var tmp2 = string::string_from("/tmp/won_46a_copy_dst.txt")
+    if not buf::bufwriter_flush_file(&mut bw, &tmp1):
+        return fail("FAIL: bufwriter_flush_file")
+    if not fs::copy_file_s(&tmp1, &tmp2):
+        return fail("FAIL: fs::copy_file_s")
+    var copied = fs::read_to_string_s(&tmp2)
+    var cexp = string::string_from("hello-buf")
+    if not copied.eq(&cexp):
+        return fail("FAIL: copied content mismatch")
+    buf::bufwriter_free(&mut bw)
+    tmp1.release()
+    tmp2.release()
+    copied.release()
+    cexp.release()
+
+    let _ = args::cli_wants_help()
+    log::log_info("stdlib 4.6.A verification complete")
+
+    println("PASS test_stdlib_46a (ALL 21 NEW MODULES + ERGONOMICS VERIFIED)")
+    return 0

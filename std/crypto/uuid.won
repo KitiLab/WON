@@ -1,0 +1,80 @@
+// std/crypto/uuid.won — OS CSPRNG (getrandom/arc4random) and RFC 4122 UUID v4
+
+#import <won_rt.h>
+
+import std::strings::string
+
+fn hex_nib(n: u8) -> u8:
+    if n < (10 as u8):
+        return (48 as u8) + n
+    return (97 as u8) + (n - (10 as u8))
+
+fn is_hex_byte(b: u8) -> bool:
+    if b >= (48 as u8) and b <= (57 as u8):
+        return true
+    if b >= (97 as u8) and b <= (102 as u8):
+        return true
+    if b >= (65 as u8) and b <= (70 as u8):
+        return true
+    return false
+
+pub fn csprng_bytes(n: u64) -> string::String:
+    var out = string::string_new()
+    if n == (0 as u64):
+        return out
+    let _ = string::string_reserve(&mut out, n)
+    var rc: i32 = -1
+    unsafe:
+        rc = won_rt::won_rt_csprng_fill(out.ptr, n)
+    if rc == 0:
+        out.len = n
+    return out
+
+pub fn csprng_hex(nbytes: u64) -> string::String:
+    var raw = csprng_bytes(nbytes)
+    var out = string::string_new()
+    let n = string::string_len(&raw)
+    var i: u64 = 0 as u64
+    while i < n:
+        let b = string::string_byte_at(&raw, i)
+        let _ = string::string_push_byte(&mut out, hex_nib((b >> (4 as u8)) & (15 as u8)))
+        let _ = string::string_push_byte(&mut out, hex_nib(b & (15 as u8)))
+        i = i + (1 as u64)
+    string::string_free(&mut raw)
+    return out
+
+pub fn uuid_v4() -> string::String:
+    var raw = csprng_bytes(16 as u64)
+    var out = string::string_new()
+    if string::string_len(&raw) != (16 as u64):
+        string::string_free(&mut raw)
+        return out
+    var i: u64 = 0 as u64
+    while i < (16 as u64):
+        if i == (4 as u64) or i == (6 as u64) or i == (8 as u64) or i == (10 as u64):
+            let _ = string::string_push_byte(&mut out, 45 as u8)
+        var b = string::string_byte_at(&raw, i)
+        if i == (6 as u64):
+            b = (b & (15 as u8)) | (64 as u8)
+        elif i == (8 as u64):
+            b = (b & (63 as u8)) | (128 as u8)
+        let _ = string::string_push_byte(&mut out, hex_nib((b >> (4 as u8)) & (15 as u8)))
+        let _ = string::string_push_byte(&mut out, hex_nib(b & (15 as u8)))
+        i = i + (1 as u64)
+    string::string_free(&mut raw)
+    return out
+
+pub fn uuid_is_valid(s: &string::String) -> bool:
+    if string::string_len(s) != (36 as u64):
+        return false
+    var i: u64 = 0 as u64
+    while i < (36 as u64):
+        let b = string::string_byte_at(s, i)
+        if i == (8 as u64) or i == (13 as u64) or i == (18 as u64) or i == (23 as u64):
+            if b != (45 as u8):
+                return false
+        else:
+            if not is_hex_byte(b):
+                return false
+        i = i + (1 as u64)
+    return true

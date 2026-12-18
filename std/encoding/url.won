@@ -1,0 +1,98 @@
+// std/encoding/url.won — RFC 3986 URL percent-encoding, decoding, and query string parser
+
+import std::strings::string
+
+fn is_unreserved(b: u8) -> bool:
+    if b >= (65 as u8) and b <= (90 as u8):
+        return true
+    if b >= (97 as u8) and b <= (122 as u8):
+        return true
+    if b >= (48 as u8) and b <= (57 as u8):
+        return true
+    if b == (45 as u8) or b == (95 as u8) or b == (46 as u8) or b == (126 as u8):
+        return true
+    return false
+
+fn upper_hex(n: u8) -> u8:
+    if n < (10 as u8):
+        return (48 as u8) + n
+    return (65 as u8) + (n - (10 as u8))
+
+fn from_hex(b: u8) -> i32:
+    if b >= (48 as u8) and b <= (57 as u8):
+        return (b - (48 as u8)) as i32
+    if b >= (65 as u8) and b <= (70 as u8):
+        return ((b - (65 as u8)) as i32) + 10
+    if b >= (97 as u8) and b <= (102 as u8):
+        return ((b - (97 as u8)) as i32) + 10
+    return -1
+
+pub fn url_encode(s: &string::String) -> string::String:
+    let n = string::string_len(s)
+    var out = string::string_new()
+    var i: u64 = 0 as u64
+    while i < n:
+        let b = string::string_byte_at(s, i)
+        if is_unreserved(b):
+            let _ = string::string_push_byte(&mut out, b)
+        else:
+            let _ = string::string_push_byte(&mut out, 37 as u8)
+            let _ = string::string_push_byte(&mut out, upper_hex((b >> (4 as u8)) & (15 as u8)))
+            let _ = string::string_push_byte(&mut out, upper_hex(b & (15 as u8)))
+        i = i + (1 as u64)
+    return out
+
+pub fn url_decode(s: &string::String) -> string::String:
+    let n = string::string_len(s)
+    var out = string::string_new()
+    var i: u64 = 0 as u64
+    while i < n:
+        let b = string::string_byte_at(s, i)
+        if b == (43 as u8):
+            let _ = string::string_push_byte(&mut out, 32 as u8)
+            i = i + (1 as u64)
+        elif b == (37 as u8) and i + (2 as u64) < n:
+            let hi = from_hex(string::string_byte_at(s, i + (1 as u64)))
+            let lo = from_hex(string::string_byte_at(s, i + (2 as u64)))
+            if hi >= 0 and lo >= 0:
+                let _ = string::string_push_byte(&mut out, ((hi * 16) + lo) as u8)
+                i = i + (3 as u64)
+            else:
+                let _ = string::string_push_byte(&mut out, b)
+                i = i + (1 as u64)
+        else:
+            let _ = string::string_push_byte(&mut out, b)
+            i = i + (1 as u64)
+    return out
+
+pub fn query_get(query: &string::String, key: &str) -> string::String:
+    let n = string::string_len(query)
+    var kstr = string::string_from(key)
+    var pos: u64 = 0 as u64
+    if pos < n and string::string_byte_at(query, pos) == (63 as u8):
+        pos = pos + (1 as u64)
+    while pos < n:
+        var end = pos
+        while end < n and string::string_byte_at(query, end) != (38 as u8):
+            end = end + (1 as u64)
+        var eq = pos
+        while eq < end and string::string_byte_at(query, eq) != (61 as u8):
+            eq = eq + (1 as u64)
+        var raw_k = string::string_slice(query, pos, eq)
+        var dec_k = url_decode(&raw_k)
+        let matched = string::string_eq(&dec_k, &kstr)
+        string::string_free(&mut raw_k)
+        string::string_free(&mut dec_k)
+        if matched:
+            string::string_free(&mut kstr)
+            if eq < end:
+                var raw_v = string::string_slice(query, eq + (1 as u64), end)
+                let dec_v = url_decode(&raw_v)
+                string::string_free(&mut raw_v)
+                return dec_v
+            return string::string_new()
+        pos = end
+        if pos < n and string::string_byte_at(query, pos) == (38 as u8):
+            pos = pos + (1 as u64)
+    string::string_free(&mut kstr)
+    return string::string_new()

@@ -230,9 +230,11 @@ For full multi-file applications in the repository, explore [`examples/`](https:
 - `examples/phase6_embedded_python/` — In-process zero-copy CPython bridge
 - `examples/v1_5_showcases/` — HTTP + SQLite service, sandboxed AI tool runner, and zero-copy Python pipeline
 
-- `examples/tools/` — Five zero-`unsafe` real CLI utilities verified against GNU reference tools and ASan/UBSan:
+- `examples/tools/` — Seven zero-`unsafe` real CLI utilities verified against GNU reference tools and ASan/UBSan:
   - `wonwc.won` — Multi-file `wc` clone (`-l`, `-w`, `-c`, totals)
   - `wongrep.won` — `grep` clone (`-c`, `-n`, `-i`, `-v`, POSIX exit codes)
   - `wonsha256.won` — `sha256sum` clone + `-s <text>` + `--hmac <key> <file>`
   - `woncsv.won` — RFC 4180 CSV inspector (`summary`, `get`, numeric column `stats`)
   - `wonvault.won` — Silicon + Kernel Sealed HMAC-SHA256 signer & verifier (`--seal-caps`)
+  - `wonjq.won` — JSON pretty-printer, minifier, and dot-path query tool (`jq` clone)
+  - `wonb64.won` — Base64, Hex, URL, IEEE CRC-32, and CSPRNG UUID v4 swiss-army CLI

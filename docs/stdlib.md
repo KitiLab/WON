@@ -31,3 +31,18 @@
 ### Binary Endianness Readers (`std::core::bytes`)
 
 Bounds-checked little-endian and big-endian readers (`read_u8`, `read_u16_le`, `read_u32_le`, `read_u64_le`, `read_u16_be`, `read_u32_be`, `read_u64_be`) in `std/core/bytes.won` for zero-copy binary header parsing, network protocols, and systems runtimes.
+
+## 4.6.A Core Libraries Expansion (55 Total Modules in `std/`)
+
+- `std/collections/`: `deque.won` (O(1) circular `DequeI64`), `heap.won` (binary `MinHeapI64`), `hashset.won` (`HashSetI64`), `bitset.won` (compact dynamic `BitSet`)
+- `std/algo/`: `sort.won` (in-place quicksort/insertion sort `sort_i64`, `sort_i64_desc`, `is_sorted_i64`, `binary_search_i64`, `reverse_i64`, `dedup_sorted_i64`)
+- `std/io/`: `buf.won` (`BufWriter` + zero-`unsafe` `stdin_read_line`), `stdio.won` (`eprint`/`eprintln` stderr)
+- `std/cli/`: `args.won` (zero-`unsafe` CLI flag & positional parser `cli_wants_help`, `cli_has_flag`, `cli_flag_value`, `cli_pos_arg`)
+- `std/text/`: `strutil.won` (`replace_all`, `count_substr`, `pad_left`/`pad_right`, `repeat_str`, `reverse_string`, `split_count`/`split_at`, `line_count`/`line_at`), `glob.won` (`*`, `?`, `[a-z]`, `[!a-z]` wildcard matcher), `fmt.won` (`fmt_hex_u64`, `fmt_bin_u64`, `fmt_bytes_human`, `fmt_thousands_i64`), `csv.won` (RFC 4180 CSV parser)
+- `std/encoding/`: `hex.won` (`hex_encode`/`hex_decode`/`hex_is_valid`), `base64.won` (RFC 4648 standard + URL-safe Base64), `url.won` (RFC 3986 percent-encoding + `query_get`), `ini.won` (`.ini`/`.env` config parser)
+- `std/crypto/`: `crc32.won` (IEEE 802.3 CRC-32 & Adler-32), `fnv.won` (FNV-1a 64-bit, DJB2, SplitMix64), `uuid.won` (OS CSPRNG `getrandom`/`arc4random` + RFC 4122 UUID v4), `sha256.won` (SHA-256 + HMAC-SHA256 + `ct_eq_string`)
+- `std/compress/`: `rle.won` (binary-safe PackBits RLE lossless compression)
+- `std/math/`: `stats.won` (`sum_i64`, `min_i64`, `max_i64`, `mean_f64`, `variance_f64`, `median_i64`, `percentile_i64`)
+- `std/log/`: `log.won` (levelled & structured JSON logger to `stderr`)
+- `std/time/`: `datetime.won` (UTC Unix epoch, civil calendar ISO-8601 `format_iso8601_utc`, leap years, weekday, `format_duration_ms`)
+- Ergonomics upgrades: `impl String:` methods (`s.len()`, `s.append()`, `s.to_lower()`, `s.to_upper()`, `s.find()`, `s.slice()`, `s.eq()`, `s.println()`, `s.release()`), `std::json::json::parse_string`/`query_path`/`pretty_print`, and `std::fs::fs::copy_file`.

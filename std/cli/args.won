@@ -1,0 +1,63 @@
+// std/cli/args.won — Zero-unsafe CLI flag & positional argument parser
+
+import std::env::env
+import std::strings::string
+
+pub fn cli_argc() -> i32:
+    return env::env_argc()
+
+pub fn cli_has_flag(flag: &str) -> bool:
+    let argc = env::env_argc()
+    var i: i32 = 1
+    while i < argc:
+        if env::env_arg_eq(i, flag):
+            return true
+        i = i + 1
+    return false
+
+pub fn cli_wants_help() -> bool:
+    if cli_has_flag("-h") or cli_has_flag("--help"):
+        return true
+    return false
+
+pub fn cli_wants_version() -> bool:
+    if cli_has_flag("-V") or cli_has_flag("--version"):
+        return true
+    return false
+
+pub fn cli_flag_value(flag: &str) -> string::String:
+    let argc = env::env_argc()
+    var i: i32 = 1
+    while i + 1 < argc:
+        if env::env_arg_eq(i, flag):
+            return string::string_from_arg(i + 1)
+        i = i + 1
+    return string::string_new()
+
+pub fn cli_pos_count() -> i32:
+    let argc = env::env_argc()
+    var count: i32 = 0
+    var i: i32 = 1
+    while i < argc:
+        var a = string::string_from_arg(i)
+        let is_flag = string::string_len(&a) > (0 as u64) and string::string_byte_at(&a, 0 as u64) == (45 as u8)
+        string::string_free(&mut a)
+        if not is_flag:
+            count = count + 1
+        i = i + 1
+    return count
+
+pub fn cli_pos_arg(pos_idx: i32) -> string::String:
+    let argc = env::env_argc()
+    var seen: i32 = 0
+    var i: i32 = 1
+    while i < argc:
+        var a = string::string_from_arg(i)
+        let is_flag = string::string_len(&a) > (0 as u64) and string::string_byte_at(&a, 0 as u64) == (45 as u8)
+        if not is_flag:
+            if seen == pos_idx:
+                return a
+            seen = seen + 1
+        string::string_free(&mut a)
+        i = i + 1
+    return string::string_new()

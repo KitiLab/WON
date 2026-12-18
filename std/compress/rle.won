@@ -1,0 +1,66 @@
+// std/compress/rle.won — Binary-safe PackBits Run-Length Encoding (RLE) compression
+
+import std::strings::string
+
+pub fn rle_compress(src: &string::String) -> string::String:
+    let n = string::string_len(src)
+    var out = string::string_new()
+    var i: u64 = 0 as u64
+    while i < n:
+        let b = string::string_byte_at(src, i)
+        var run: u64 = 1 as u64
+        while i + run < n and run < (128 as u64) and string::string_byte_at(src, i + run) == b:
+            run = run + (1 as u64)
+        if run >= (3 as u64):
+            let header = (128 as u64) + (run - (1 as u64))
+            let _ = string::string_push_byte(&mut out, header as u8)
+            let _ = string::string_push_byte(&mut out, b)
+            i = i + run
+        else:
+            let lit_start = i
+            var lit_len: u64 = 0 as u64
+            while i < n and lit_len < (128 as u64):
+                let cur = string::string_byte_at(src, i)
+                var r2: u64 = 1 as u64
+                while i + r2 < n and r2 < (3 as u64) and string::string_byte_at(src, i + r2) == cur:
+                    r2 = r2 + (1 as u64)
+                if r2 >= (3 as u64):
+                    break
+                i = i + (1 as u64)
+                lit_len = lit_len + (1 as u64)
+            let _ = string::string_push_byte(&mut out, (lit_len - (1 as u64)) as u8)
+            var k: u64 = 0 as u64
+            while k < lit_len:
+                let _ = string::string_push_byte(&mut out, string::string_byte_at(src, lit_start + k))
+                k = k + (1 as u64)
+    return out
+
+pub fn rle_decompress(src: &string::String) -> string::String:
+    let n = string::string_len(src)
+    var out = string::string_new()
+    var i: u64 = 0 as u64
+    while i < n:
+        let hdr = string::string_byte_at(src, i) as u64
+        i = i + (1 as u64)
+        if hdr >= (128 as u64):
+            let count = (hdr - (128 as u64)) + (1 as u64)
+            if i >= n:
+                string::string_free(&mut out)
+                return string::string_new()
+            let b = string::string_byte_at(src, i)
+            i = i + (1 as u64)
+            var k: u64 = 0 as u64
+            while k < count:
+                let _ = string::string_push_byte(&mut out, b)
+                k = k + (1 as u64)
+        else:
+            let count = hdr + (1 as u64)
+            if i + count > n:
+                string::string_free(&mut out)
+                return string::string_new()
+            var k: u64 = 0 as u64
+            while k < count:
+                let _ = string::string_push_byte(&mut out, string::string_byte_at(src, i + k))
+                k = k + (1 as u64)
+            i = i + count
+    return out

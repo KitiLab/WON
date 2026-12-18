@@ -1,0 +1,97 @@
+// std/text/fmt.won — Hex, binary, human byte-size, and thousands formatting
+
+import std::strings::string
+
+fn hex_char(n: u8, upper: bool) -> u8:
+    if n < (10 as u8):
+        return (48 as u8) + n
+    if upper:
+        return (65 as u8) + (n - (10 as u8))
+    return (97 as u8) + (n - (10 as u8))
+
+pub fn fmt_hex_u64(v: u64, upper: bool) -> string::String:
+    if v == (0 as u64):
+        return string::string_from("0")
+    var rev = string::string_new()
+    var x = v
+    while x > (0 as u64):
+        let nib = (x & (15 as u64)) as u8
+        let _ = string::string_push_byte(&mut rev, hex_char(nib, upper))
+        x = x >> (4 as u64)
+    var out = string::string_new()
+    var i = string::string_len(&rev)
+    while i > (0 as u64):
+        i = i - (1 as u64)
+        let _ = string::string_push_byte(&mut out, string::string_byte_at(&rev, i))
+    string::string_free(&mut rev)
+    return out
+
+pub fn fmt_bin_u64(v: u64) -> string::String:
+    if v == (0 as u64):
+        return string::string_from("0")
+    var rev = string::string_new()
+    var x = v
+    while x > (0 as u64):
+        if (x & (1 as u64)) != (0 as u64):
+            let _ = string::string_push_byte(&mut rev, 49 as u8)
+        else:
+            let _ = string::string_push_byte(&mut rev, 48 as u8)
+        x = x >> (1 as u64)
+    var out = string::string_new()
+    var i = string::string_len(&rev)
+    while i > (0 as u64):
+        i = i - (1 as u64)
+        let _ = string::string_push_byte(&mut out, string::string_byte_at(&rev, i))
+    string::string_free(&mut rev)
+    return out
+
+pub fn fmt_bytes_human(bytes: u64) -> string::String:
+    var out = string::string_new()
+    let kb: u64 = 1024 as u64
+    let mb: u64 = 1048576 as u64
+    let gb: u64 = 1073741824 as u64
+    if bytes < kb:
+        let _ = string::string_push_i64(&mut out, bytes as i64)
+        let _ = string::string_push_str(&mut out, " B")
+        return out
+    if bytes < mb:
+        let whole = bytes / kb
+        let tenths = ((bytes % kb) * (10 as u64)) / kb
+        let _ = string::string_push_i64(&mut out, whole as i64)
+        let _ = string::string_push_byte(&mut out, 46 as u8)
+        let _ = string::string_push_i64(&mut out, tenths as i64)
+        let _ = string::string_push_str(&mut out, " KB")
+        return out
+    if bytes < gb:
+        let whole = bytes / mb
+        let tenths = ((bytes % mb) * (10 as u64)) / mb
+        let _ = string::string_push_i64(&mut out, whole as i64)
+        let _ = string::string_push_byte(&mut out, 46 as u8)
+        let _ = string::string_push_i64(&mut out, tenths as i64)
+        let _ = string::string_push_str(&mut out, " MB")
+        return out
+    let whole = bytes / gb
+    let tenths = ((bytes % gb) * (10 as u64)) / gb
+    let _ = string::string_push_i64(&mut out, whole as i64)
+    let _ = string::string_push_byte(&mut out, 46 as u8)
+    let _ = string::string_push_i64(&mut out, tenths as i64)
+    let _ = string::string_push_str(&mut out, " GB")
+    return out
+
+pub fn fmt_thousands_i64(v: i64) -> string::String:
+    var out = string::string_new()
+    var raw = string::string_from_i64(v)
+    var start: u64 = 0 as u64
+    let n = string::string_len(&raw)
+    if n > (0 as u64) and string::string_byte_at(&raw, 0 as u64) == (45 as u8):
+        let _ = string::string_push_byte(&mut out, 45 as u8)
+        start = 1 as u64
+    let digits = n - start
+    var i: u64 = 0 as u64
+    while i < digits:
+        if i > (0 as u64) and ((digits - i) % (3 as u64)) == (0 as u64):
+            let _ = string::string_push_byte(&mut out, 44 as u8)
+        let _ = string::string_push_byte(&mut out, string::string_byte_at(&raw, start + i))
+        i = i + (1 as u64)
+    string::string_free(&mut raw)
+    return out

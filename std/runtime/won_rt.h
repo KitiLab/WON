@@ -3175,4 +3175,85 @@ WON_RT_API int32_t won_rt_lockdown(uint64_t flags) {
 #endif
 }
 
+
+/* === WON 4.6.A Runtime Helpers: stderr, wall-clock UTC, CSPRNG, copy_file === */
+WON_RT_API int64_t won_rt_unix_epoch_secs(void) {
+#if defined(_WIN32)
+    return (int64_t)time(NULL);
+#else
+    struct timespec ts;
+    if (clock_gettime(CLOCK_REALTIME, &ts) == 0) {
+        return (int64_t)ts.tv_sec;
+    }
+    return (int64_t)time(NULL);
+#endif
+}
+
+WON_RT_API int64_t won_rt_unix_epoch_ms(void) {
+#if defined(_WIN32)
+    return (int64_t)time(NULL) * 1000LL;
+#else
+    struct timespec ts;
+    if (clock_gettime(CLOCK_REALTIME, &ts) == 0) {
+        return (int64_t)ts.tv_sec * 1000LL + (int64_t)(ts.tv_nsec / 1000000L);
+    }
+    return (int64_t)time(NULL) * 1000LL;
+#endif
+}
+
+WON_RT_API int32_t won_rt_csprng_fill(uint8_t *dst, uint64_t n) {
+    if (!dst || n == 0) return 0;
+#if defined(__APPLE__)
+    arc4random_buf(dst, (size_t)n);
+    return 0;
+#elif defined(__linux__) && defined(SYS_getrandom)
+    uint64_t off = 0;
+    while (off < n) {
+        long r = syscall(SYS_getrandom, dst + off, (size_t)(n - off), 0);
+        if (r > 0) {
+            off += (uint64_t)r;
+            continue;
+        }
+        if (r < 0 && errno == EINTR) continue;
+        break;
+    }
+    if (off == n) return 0;
+#endif
+    FILE *f = fopen("/dev/urandom", "rb");
+    if (!f) return -1;
+    size_t got = fread(dst, 1, (size_t)n, f);
+    fclose(f);
+    return (got == (size_t)n) ? 0 : -1;
+}
+
+WON_RT_API int32_t won_rt_copy_file(const uint8_t *src, uint64_t slen, const uint8_t *dst, uint64_t dlen) {
+    if (!src || !dst || slen == 0 || dlen == 0) return -1;
+    char *sp = (char *)malloc((size_t)slen + 1);
+    char *dp = (char *)malloc((size_t)dlen + 1);
+    if (!sp || !dp) { free(sp); free(dp); return -1; }
+    memcpy(sp, src, (size_t)slen); sp[slen] = '\0';
+    memcpy(dp, dst, (size_t)dlen); dp[dlen] = '\0';
+    FILE *fin = fopen(sp, "rb");
+    if (!fin) { free(sp); free(dp); return -1; }
+    FILE *fout = fopen(dp, "wb");
+    if (!fout) { fclose(fin); free(sp); free(dp); return -1; }
+    uint8_t buf[16384];
+    int32_t rc = 0;
+    for (;;) {
+        size_t r = fread(buf, 1, sizeof(buf), fin);
+        if (r > 0) {
+            if (fwrite(buf, 1, r, fout) != r) { rc = -1; break; }
+        }
+        if (r < sizeof(buf)) {
+            if (ferror(fin)) rc = -1;
+            break;
+        }
+    }
+    fclose(fin);
+    if (fclose(fout) != 0) rc = -1;
+    free(sp);
+    free(dp);
+    return rc;
+}
+
 #endif
