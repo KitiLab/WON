@@ -138,10 +138,10 @@ verify_tar_safe() {
         echo "install.sh error: unsafe path entry detected in archive ${tar_path}" >&2
         exit 1
     fi
-    if tar -tvzf "${tar_path}" | awk '/^[lh]/ { exit 1 }'; then
+    if tar -tvzf "${tar_path}" | awk '/^[lhcbp]/ { exit 1 }'; then
         :
     else
-        echo "install.sh error: symlink or hardlink entry refused in archive ${tar_path}" >&2
+        echo "install.sh error: symlink, hardlink, device, or FIFO entry refused in archive ${tar_path}" >&2
         exit 1
     fi
 }
@@ -253,7 +253,7 @@ try_install_prebuilt() {
     fi
 
     verify_tar_safe "${archive_path}"
-    tar -xzf "${archive_path}" -C "${TMP_DIR}"
+    tar --no-same-owner --no-same-permissions -xzf "${archive_path}" -C "${TMP_DIR}"
     extracted_dir="${TMP_DIR}/${archive_name%.tar.gz}"
     if [ ! -x "${extracted_dir}/bin/wonc" ] || [ ! -d "${extracted_dir}/std" ]; then
         echo "install.sh error: malformed release archive ${archive_name}" >&2

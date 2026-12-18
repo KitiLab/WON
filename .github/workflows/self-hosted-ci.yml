@@ -31,18 +31,20 @@ jobs:
           CC_BIN="${CC:-$(command -v clang || command -v gcc)}"
           LDFLAGS="-pthread"
           if [ "$(uname -s)" = "Linux" ]; then LDFLAGS="-pthread -ldl"; fi
-          "$CC_BIN" -std=c11 -O2 -w -Istd/runtime bootstrap/seed/wonc.won.c -o /tmp/wonc_seed $LDFLAGS
-          /tmp/wonc_seed build --backend-c -o /tmp/wonc2 compiler/wonc/main.won
-          /tmp/wonc2 build --backend-c -o /tmp/wonc3 compiler/wonc/main.won
-          cmp -s /tmp/wonc2.won.c /tmp/wonc3.won.c
-          /tmp/wonc2 build -o /tmp/wonc2_kats compiler/wonc/main.won
-          /tmp/wonc2_kats build -o /tmp/wonc3_kats compiler/wonc/main.won
-          cmp -s /tmp/wonc2_kats.s /tmp/wonc3_kats.s
-          /tmp/wonc2 version
+          BUILD_DIR="$(mktemp -d "${RUNNER_TEMP:-/tmp}/won_boot_XXXXXX")"
+          echo "WON_BUILD_DIR=${BUILD_DIR}" >> "$GITHUB_ENV"
+          "$CC_BIN" -std=c11 -O2 -Istd/runtime bootstrap/seed/wonc.won.c -o "${BUILD_DIR}/wonc_seed" $LDFLAGS
+          "${BUILD_DIR}/wonc_seed" build --backend-c -o "${BUILD_DIR}/wonc2" compiler/wonc/main.won
+          "${BUILD_DIR}/wonc2" build --backend-c -o "${BUILD_DIR}/wonc3" compiler/wonc/main.won
+          cmp -s "${BUILD_DIR}/wonc2.won.c" "${BUILD_DIR}/wonc3.won.c"
+          "${BUILD_DIR}/wonc2" build -o "${BUILD_DIR}/wonc2_kats" compiler/wonc/main.won
+          "${BUILD_DIR}/wonc2_kats" build -o "${BUILD_DIR}/wonc3_kats" compiler/wonc/main.won
+          cmp -s "${BUILD_DIR}/wonc2_kats.s" "${BUILD_DIR}/wonc3_kats.s"
+          "${BUILD_DIR}/wonc2" version
 
       - name: Run Phase 3 & Phase 6 Native Examples (No Go)
         run: |
-          WONC_BIN=/tmp/wonc2 python3 tools/won run examples/fast_cli/main.won
-          WONC_BIN=/tmp/wonc2 python3 tools/won run examples/json_pipeline/main.won
-          WONC_BIN=/tmp/wonc2 python3 tools/won run examples/ffi_buffer/main.won
-          WONC_BIN=/tmp/wonc2 python3 tools/won run examples/phase6_embedded_python/main.won
+          WONC_BIN="${WON_BUILD_DIR}/wonc2" python3 tools/won run examples/fast_cli/main.won
+          WONC_BIN="${WON_BUILD_DIR}/wonc2" python3 tools/won run examples/json_pipeline/main.won
+          WONC_BIN="${WON_BUILD_DIR}/wonc2" python3 tools/won run examples/ffi_buffer/main.won
+          WONC_BIN="${WON_BUILD_DIR}/wonc2" python3 tools/won run examples/phase6_embedded_python/main.won

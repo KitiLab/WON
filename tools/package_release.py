@@ -17,6 +17,7 @@ import argparse
 import hashlib
 import json
 import os
+import sys
 import platform
 import shutil
 import subprocess
@@ -122,7 +123,7 @@ def build_release_bundle(wonc_bin: Path, out_dir: Path, target: str, version: st
             "linux-arm64-gnu": "IMPLEMENTED",
             "macos-x86_64": "IMPLEMENTED",
             "macos-arm64": "IMPLEMENTED",
-            "windows-x86_64": "IMPLEMENTED",
+            "windows-x86_64": "EXPERIMENTAL",
             "wasm32-wasi": "IMPLEMENTED",
         },
     }
@@ -135,7 +136,10 @@ def verify_isolated_bundle(tar_path: Path, target: str, version: str) -> None:
     with tempfile.TemporaryDirectory(prefix="won_isolated_verify_") as td:
         root = Path(td)
         with tarfile.open(tar_path, "r:gz") as tf:
-            tf.extractall(root)
+            if sys.version_info >= (3, 12):
+                tf.extractall(root, filter="data")
+            else:
+                tf.extractall(root)
         dist = root / bundle_name
         wonc = dist / "bin" / "wonc"
         assert wonc.exists(), f"missing {wonc}"

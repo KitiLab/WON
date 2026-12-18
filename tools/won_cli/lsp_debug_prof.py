@@ -20,11 +20,55 @@ from .formatter import format_won_source
 from .manifest import SCHEMA_VERSION, TOOL_VERSION, find_wonc, host_target
 
 
+MAX_LSP_BYTES = 16 * 1024 * 1024
+
+
 def _uri_to_path(uri: str) -> Path:
     if uri.startswith("file://"):
         parsed = urlparse(uri)
         return Path(unquote(parsed.path))
     return Path(uri)
+
+
+def _confined_path(uri: str, workspace_roots: list[Path]) -> Path | None:
+    if not uri:
+        return None
+    try:
+        resolved = _uri_to_path(uri).resolve()
+    except (OSError, ValueError):
+        return None
+    for root in workspace_roots:
+        try:
+            if resolved.is_relative_to(root):
+                return resolved
+        except ValueError:
+            continue
+    return None
+
+
+def _safe_read_workspace_file(uri: str, docs: dict[str, str], workspace_roots: list[Path]) -> str:
+    if uri in docs:
+        return docs[uri]
+    path = _confined_path(uri, workspace_roots)
+    if path is None or not path.is_file():
+        return ""
+    try:
+        return path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return ""
+
+
+def _inspect_doc_or_confined(uri: str, docs: dict[str, str], workspace_roots: list[Path]) -> dict[str, Any]:
+    if uri in docs:
+        with tempfile.NamedTemporaryFile("w", suffix=".won", delete=False, encoding="utf-8") as tf:
+            tf.write(docs[uri])
+            tmp_p = Path(tf.name)
+        try:
+            return wonc_inspect_file(tmp_p)
+        finally:
+            tmp_p.unlink(missing_ok=True)
+    path = _confined_path(uri, workspace_roots)
+    return wonc_inspect_file(path) if (path is not None and path.is_file()) else {}
 
 
 def _send_lsp(msg: dict[str, Any]) -> None:
@@ -37,7 +81,7 @@ def _send_lsp(msg: dict[str, Any]) -> None:
 def _read_lsp() -> dict[str, Any] | None:
     headers: dict[str, str] = {}
     while True:
-        line = sys.stdin.buffer.readline()
+        line = sys.stdin.buffer.readline(8192)
         if not line:
             return None
         s = line.decode("ascii", errors="replace").strip()
@@ -46,13 +90,20 @@ def _read_lsp() -> dict[str, Any] | None:
         if ":" in s:
             k, v = s.split(":", 1)
             headers[k.strip().lower()] = v.strip()
-    length = int(headers.get("content-length", "0"))
-    if length <= 0:
+    try:
+        length = int(headers.get("content-length", "0"))
+    except ValueError:
+        return None
+    if length <= 0 or length > MAX_LSP_BYTES:
         return None
     payload = sys.stdin.buffer.read(length)
-    if not payload:
+    if not payload or len(payload) < length:
         return None
-    return json.loads(payload.decode("utf-8"))
+    try:
+        obj = json.loads(payload.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        return None
+    return obj if isinstance(obj, dict) else None
 
 
 def _publish_diag(uri: str, text: str) -> None:
@@ -88,6 +139,7 @@ def _publish_diag(uri: str, text: str) -> None:
 
 def run_lsp() -> int:
     docs: dict[str, str] = {}
+    workspace_roots: list[Path] = [Path.cwd().resolve()]
     shutdown_req = False
     while True:
         msg = _read_lsp()
@@ -98,6 +150,25 @@ def run_lsp() -> int:
         params = msg.get("params", {}) or {}
 
         if method == "initialize":
+            init_roots: list[Path] = []
+            for wf in params.get("workspaceFolders") or []:
+                if isinstance(wf, dict) and isinstance(wf.get("uri"), str):
+                    try:
+                        init_roots.append(_uri_to_path(wf["uri"]).resolve())
+                    except (OSError, ValueError):
+                        pass
+            if isinstance(params.get("rootUri"), str) and params["rootUri"]:
+                try:
+                    init_roots.append(_uri_to_path(params["rootUri"]).resolve())
+                except (OSError, ValueError):
+                    pass
+            elif isinstance(params.get("rootPath"), str) and params["rootPath"]:
+                try:
+                    init_roots.append(Path(params["rootPath"]).resolve())
+                except (OSError, ValueError):
+                    pass
+            if init_roots:
+                workspace_roots = init_roots
             _send_lsp({
                 "jsonrpc": "2.0",
                 "id": req_id,
@@ -129,8 +200,7 @@ def run_lsp() -> int:
             _publish_diag(uri, docs.get(uri, ""))
         elif method == "textDocument/documentSymbol":
             uri = (params.get("textDocument") or {}).get("uri", "")
-            path = _uri_to_path(uri)
-            insp = wonc_inspect_file(path) if path.exists() else {}
+            insp = _inspect_doc_or_confined(uri, docs, workspace_roots)
             syms = insp.get("facts", {}).get("symbols", [])
             out_syms = []
             for s in syms:
@@ -146,11 +216,11 @@ def run_lsp() -> int:
             _send_lsp({"jsonrpc": "2.0", "id": req_id, "result": out_syms})
         elif method == "textDocument/hover":
             uri = (params.get("textDocument") or {}).get("uri", "")
-            path = _uri_to_path(uri)
+            path = _confined_path(uri, workspace_roots)
             pos = params.get("position", {})
             ln = int(pos.get("line", 0))
             ch = int(pos.get("character", 0))
-            text = docs.get(uri, path.read_text(encoding="utf-8") if path.exists() else "")
+            text = _safe_read_workspace_file(uri, docs, workspace_roots)
             lines = text.splitlines()
             word = ""
             if 0 <= ln < len(lines):
@@ -161,7 +231,7 @@ def run_lsp() -> int:
                 while r_idx < len(row) and (row[r_idx].isalnum() or row[r_idx] == "_"):
                     r_idx += 1
                 word = row[l_idx:r_idx]
-            insp = wonc_inspect_file(path) if path.exists() else {}
+            insp = _inspect_doc_or_confined(uri, docs, workspace_roots)
             syms = {s.get("name"): s for s in insp.get("facts", {}).get("symbols", [])}
             info = syms.get(word)
             content = (
@@ -172,14 +242,12 @@ def run_lsp() -> int:
             _send_lsp({"jsonrpc": "2.0", "id": req_id, "result": {"contents": {"kind": "markdown", "value": content}}})
         elif method == "textDocument/definition":
             uri = (params.get("textDocument") or {}).get("uri", "")
-            path = _uri_to_path(uri)
-            text = docs.get(uri, path.read_text(encoding="utf-8") if path.exists() else "")
+            _ = _safe_read_workspace_file(uri, docs, workspace_roots)
             loc = {"uri": uri, "range": {"start": {"line": 0, "character": 0}, "end": {"line": 0, "character": 0}}}
             _send_lsp({"jsonrpc": "2.0", "id": req_id, "result": loc})
         elif method == "textDocument/formatting":
             uri = (params.get("textDocument") or {}).get("uri", "")
-            path = _uri_to_path(uri)
-            text = docs.get(uri, path.read_text(encoding="utf-8") if path.exists() else "")
+            text = _safe_read_workspace_file(uri, docs, workspace_roots)
             formatted = format_won_source(text)
             lines = text.splitlines(keepends=True)
             edits = []

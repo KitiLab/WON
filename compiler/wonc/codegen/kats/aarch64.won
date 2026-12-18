@@ -240,26 +240,34 @@ fn emit_extern_sym(out: &mut vec::ByteBuf, m: &ir::IrModule, eid: i64, macos: bo
         emit_s(&mut (*out), "_")
     emit_sp(&mut (*out), m.ext_bytes.ptr as *const u8, ir::ext_off(m, eid) as u64, ir::ext_len(m, eid) as u64)
 
-fn extern_is_printf(m: &ir::IrModule, eid: i64) -> bool:
+fn ext_name_eq(m: &ir::IrModule, eid: i64, name: &str) -> bool:
     let elen = ir::ext_len(m, eid) as u64
-    if elen != 6:
+    let nlen = name.len() as u64
+    if elen != nlen:
         return false
     let eoff = ir::ext_off(m, eid) as u64
     let ep = m.ext_bytes.ptr as *const u8
-    var b0: u8 = 0
-    var b1: u8 = 0
-    var b2: u8 = 0
-    var b3: u8 = 0
-    var b4: u8 = 0
-    var b5: u8 = 0
-    unsafe:
-        b0 = won_rt::won_rt_byte_at(ep, eoff)
-        b1 = won_rt::won_rt_byte_at(ep, eoff + 1)
-        b2 = won_rt::won_rt_byte_at(ep, eoff + 2)
-        b3 = won_rt::won_rt_byte_at(ep, eoff + 3)
-        b4 = won_rt::won_rt_byte_at(ep, eoff + 4)
-        b5 = won_rt::won_rt_byte_at(ep, eoff + 5)
-    return b0 == 112 and b1 == 114 and b2 == 105 and b3 == 110 and b4 == 116 and b5 == 102
+    let np = name.as_bytes().as_ptr()
+    var i: u64 = 0
+    while i < nlen:
+        var eb: u8 = 0
+        var nb: u8 = 0
+        unsafe:
+            eb = won_rt::won_rt_byte_at(ep, eoff + i)
+            nb = won_rt::won_rt_byte_at(np, i)
+        if eb != nb:
+            return false
+        i = i + 1
+    return true
+
+fn extern_varargs_fixed_count(m: &ir::IrModule, eid: i64) -> i64:
+    if ext_name_eq(m, eid, "printf") or ext_name_eq(m, eid, "scanf"):
+        return 1
+    if ext_name_eq(m, eid, "fprintf") or ext_name_eq(m, eid, "sprintf") or ext_name_eq(m, eid, "dprintf") or ext_name_eq(m, eid, "sscanf") or ext_name_eq(m, eid, "fscanf") or ext_name_eq(m, eid, "open") or ext_name_eq(m, eid, "fcntl") or ext_name_eq(m, eid, "ioctl") or ext_name_eq(m, eid, "syslog") or ext_name_eq(m, eid, "asprintf") or ext_name_eq(m, eid, "execl") or ext_name_eq(m, eid, "execlp") or ext_name_eq(m, eid, "execle"):
+        return 2
+    if ext_name_eq(m, eid, "snprintf") or ext_name_eq(m, eid, "openat") or ext_name_eq(m, eid, "curl_easy_setopt"):
+        return 3
+    return -1
 
 fn emit_bb_label(out: &mut vec::ByteBuf, fid: i64, bid: i64):
     emit_s(&mut (*out), "L_f")
@@ -1644,24 +1652,45 @@ pub fn emit_aarch64(t: driver::TargetID, src: *const u8, m: &ir::IrModule) -> ve
                     let is_ext = op == ir::op_call_extern()
                     let ex_st = ir::inst_extra_start(m, iid)
                     let ex_cnt = ir::inst_extra_count(m, iid)
-                    let macos_varargs = macos and is_ext and extern_is_printf(m, a) and ex_cnt > 1
+                    var varargs_fixed: i64 = -1
+                    if macos and is_ext:
+                        varargs_fixed = extern_varargs_fixed_count(m, a)
+                    let macos_varargs = varargs_fixed >= 0 and ex_cnt > varargs_fixed
                     var stk_bytes: i64 = 0
                     if macos_varargs:
-                        // Darwin AAPCS64 ABI: all variadic args (index >= 1) go on stack [sp, #(i-1)*8]
-                        stk_bytes = (((ex_cnt - 1) * 8 + 15) / 16) * 16
+                        // Darwin AAPCS64 ABI: all variadic args (index >= varargs_fixed) go on stack [sp, #(i - varargs_fixed)*8]
+                        stk_bytes = (((ex_cnt - varargs_fixed) * 8 + 15) / 16) * 16
                         emit_sub_sp(&mut out, stk_bytes)
-                        var vi: i64 = 1
+                        var vi: i64 = varargs_fixed
                         while vi < ex_cnt:
                             let sv = ir::call_arg_val(m, ex_st + vi)
                             if ir::ty_is_float(ir::val_ty(m, sv)):
                                 emit_load_fpr(&mut out, &fa, v0, spill_base, sv, "d0")
-                                emit_sp_st(&mut out, "d0", (vi - 1) * 8)
+                                emit_sp_st(&mut out, "d0", (vi - varargs_fixed) * 8)
                             else:
                                 emit_load_gpr(&mut out, &fa, v0, spill_base, sv, "x13")
-                                emit_sp_st(&mut out, "x13", (vi - 1) * 8)
+                                emit_sp_st(&mut out, "x13", (vi - varargs_fixed) * 8)
                             vi = vi + 1
-                        let fmt_v = ir::call_arg_val(m, ex_st)
-                        emit_load_gpr(&mut out, &fa, v0, spill_base, fmt_v, "x0")
+                        var vgi: i64 = 0
+                        var vfi: i64 = 0
+                        var vri: i64 = 0
+                        while vri < varargs_fixed:
+                            let rv = ir::call_arg_val(m, ex_st + vri)
+                            if ir::ty_is_float(ir::val_ty(m, rv)):
+                                if vfi < 8:
+                                    emit_load_fpr(&mut out, &fa, v0, spill_base, rv, arm_arg_d(vfi))
+                                    if ir::val_ty(m, rv) == ir::ty_f32():
+                                        emit_s(&mut out, "    fcvt ")
+                                        emit_s(&mut out, arm_arg_s(vfi))
+                                        emit_s(&mut out, ", ")
+                                        emit_s(&mut out, arm_arg_d(vfi))
+                                        emit_s(&mut out, "\n")
+                                    vfi = vfi + 1
+                            else:
+                                if vgi < 8:
+                                    emit_load_gpr(&mut out, &fa, v0, spill_base, rv, arm_arg_x(vgi))
+                                    vgi = vgi + 1
+                            vri = vri + 1
                     else:
                         var g_cnt: i64 = 0
                         var f_cnt: i64 = 0

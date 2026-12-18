@@ -75,10 +75,12 @@ static inline void won_rt_hp_release(void) {
 }
 static inline size_t won_rt_hp_round2m(size_t n) {
     const size_t hp = (size_t)(2u << 20);
+    if (n > SIZE_MAX - (hp - 1u)) return 0;
     return (n + hp - 1u) & ~(hp - 1u);
 }
 static inline void *won_rt_hp_mmap(size_t bytes) {
     size_t abytes = won_rt_hp_round2m(bytes);
+    if (abytes == 0) return NULL;
     void *p = mmap(NULL, abytes, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
     if (p == MAP_FAILED) return NULL;
     (void)madvise(p, abytes, MADV_HUGEPAGE);
@@ -144,6 +146,10 @@ WON_RT_API void *won_rt_realloc(void *ptr, uint64_t new_bytes) {
             if (won_rt_hp_tbl[i].ptr == ptr) {
                 size_t old_cap = won_rt_hp_tbl[i].cap;
                 size_t new_cap = won_rt_hp_round2m((size_t)new_bytes);
+                if (new_cap == 0) {
+                    won_rt_hp_release();
+                    return NULL;
+                }
                 if (new_cap <= old_cap) {
                     won_rt_hp_release();
                     return ptr;
@@ -196,6 +202,9 @@ WON_RT_API void won_rt_memcpy(void *dst, const void *src, uint64_t n) {
 WON_RT_API int32_t won_rt_memcmp(const void *a, const void *b, uint64_t n) {
     if (n == 0) {
         return 0;
+    }
+    if (!a || !b) {
+        return a == b ? 0 : (a ? 1 : -1);
     }
     int r = memcmp(a, b, (size_t)n);
     return r < 0 ? -1 : (r > 0 ? 1 : 0);
@@ -2460,18 +2469,31 @@ WON_RT_API uint8_t *won_rt_exe_path(uint64_t *out_len) {
 
 WON_RT_API int32_t won_rt_fs_chmod_0600(const uint8_t *path, uint64_t plen) {
     if (!path || plen == 0 || plen >= PATH_MAX) return -1;
+    if (memchr(path, '\0', (size_t)plen) != NULL) return -1;
     char pbuf[PATH_MAX];
     memcpy(pbuf, path, (size_t)plen);
     pbuf[plen] = '\0';
 #if defined(_WIN32)
     return 0;
 #else
-    return chmod(pbuf, 0600) == 0 ? 0 : -1;
+    int flags = O_RDONLY;
+#ifdef O_NOFOLLOW
+    flags |= O_NOFOLLOW;
+#endif
+#ifdef O_CLOEXEC
+    flags |= O_CLOEXEC;
+#endif
+    int fd = open(pbuf, flags);
+    if (fd < 0) return -1;
+    int rc = fchmod(fd, 0600);
+    close(fd);
+    return rc == 0 ? 0 : -1;
 #endif
 }
 
 WON_RT_API bool won_rt_is_safe_owned_file(const uint8_t *path, uint64_t plen) {
     if (!path || plen == 0 || plen >= PATH_MAX) return false;
+    if (memchr(path, '\0', (size_t)plen) != NULL) return false;
     char pbuf[PATH_MAX];
     memcpy(pbuf, path, (size_t)plen);
     pbuf[plen] = '\0';
@@ -2524,6 +2546,7 @@ WON_RT_API uint8_t *won_rt_cache_dir(uint64_t *out_len) {
 WON_RT_API uint8_t *won_rt_secure_file_read(const uint8_t *path, uint64_t plen, uint64_t *out_len) {
     if (out_len) *out_len = 0;
     if (!path || plen == 0 || plen >= PATH_MAX) return NULL;
+    if (memchr(path, '\0', (size_t)plen) != NULL) return NULL;
     char pbuf[PATH_MAX];
     memcpy(pbuf, path, (size_t)plen);
     pbuf[plen] = '\0';
@@ -2568,6 +2591,7 @@ WON_RT_API uint8_t *won_rt_secure_file_read(const uint8_t *path, uint64_t plen, 
 
 WON_RT_API int32_t won_rt_secure_file_write(const uint8_t *path, uint64_t plen, const uint8_t *data, uint64_t dlen) {
     if (!path || plen == 0 || plen + 64 >= PATH_MAX) return -1;
+    if (memchr(path, '\0', (size_t)plen) != NULL) return -1;
     if (!data && dlen > 0) return -1;
     char pbuf[PATH_MAX];
     memcpy(pbuf, path, (size_t)plen);
@@ -2595,6 +2619,11 @@ WON_RT_API int32_t won_rt_secure_file_write(const uint8_t *path, uint64_t plen, 
         ssize_t w = write(fd, data + written, (size_t)dlen - written);
         if (w < 0) {
             if (errno == EINTR) continue;
+            close(fd);
+            unlink(tmp);
+            return -1;
+        }
+        if (w == 0) {
             close(fd);
             unlink(tmp);
             return -1;

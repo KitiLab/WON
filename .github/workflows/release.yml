@@ -80,11 +80,13 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          cc -std=c11 -O2 -w -Istd/runtime bootstrap/seed/wonc.won.c -o /tmp/wonc_seed ${{ matrix.ldflags }}
-          /tmp/wonc_seed build --backend-c --release -o /tmp/wonc1 compiler/wonc/main.won
-          /tmp/wonc1 build --backend-c --release -o /tmp/wonc2 compiler/wonc/main.won
-          /tmp/wonc2 build --backend-c --release -o /tmp/wonc3 compiler/wonc/main.won
-          cmp -s /tmp/wonc2.won.c /tmp/wonc3.won.c
+          BUILD_DIR="$(mktemp -d "${RUNNER_TEMP:-/tmp}/won_rel_XXXXXX")"
+          echo "WON_BUILD_DIR=${BUILD_DIR}" >> "$GITHUB_ENV"
+          cc -std=c11 -O2 -Istd/runtime bootstrap/seed/wonc.won.c -o "${BUILD_DIR}/wonc_seed" ${{ matrix.ldflags }}
+          "${BUILD_DIR}/wonc_seed" build --backend-c --release -o "${BUILD_DIR}/wonc1" compiler/wonc/main.won
+          "${BUILD_DIR}/wonc1" build --backend-c --release -o "${BUILD_DIR}/wonc2" compiler/wonc/main.won
+          "${BUILD_DIR}/wonc2" build --backend-c --release -o "${BUILD_DIR}/wonc3" compiler/wonc/main.won
+          cmp -s "${BUILD_DIR}/wonc2.won.c" "${BUILD_DIR}/wonc3.won.c"
           echo "Stage 2 == Stage 3 converged cleanly."
 
       - name: Package & verify standalone release bundle
@@ -92,7 +94,7 @@ jobs:
         run: |
           set -euo pipefail
           python3 tools/package_release.py \
-            --wonc /tmp/wonc2 \
+            --wonc "${WON_BUILD_DIR}/wonc2" \
             --version "${{ steps.ver.outputs.version }}" \
             --target "${{ matrix.target }}" \
             --out-dir dist \
@@ -169,7 +171,7 @@ jobs:
           NOTES="Install WON ${TAG} in one command:
 
           \`\`\`sh
-          curl -fsSL https://raw.githubusercontent.com/KitiLab/WON/main/install.sh | sh
+          curl -fsSL https://raw.githubusercontent.com/KitiLab/WON/${TAG}/install.sh | sh
           \`\`\`
 
           Includes prebuilt standalone \`wonc\` + zero-Python \`won\` CLI + \`std/\` bundles verified off-repo with \`SHA256SUMS.txt\`."

@@ -88,7 +88,20 @@ pub fn target_from_code(code: i32) -> TargetID:
         return TargetID::Wasm32WASI
     return TargetID::LinuxX86_64GNU
 
+fn has_embedded_nul(p: *const u8, n: u64) -> bool:
+    var i: u64 = 0
+    while i < n:
+        var b: u8 = 0
+        unsafe:
+            b = won_rt::won_rt_byte_at(p, i)
+        if b == 0:
+            return true
+        i = i + 1
+    return false
+
 fn append_arg(buf: &mut vec::ByteBuf, s: *const u8, n: u64):
+    if has_embedded_nul(s, n):
+        return
     vec::bytebuf_append(&mut (*buf), s, n)
     vec::bytebuf_push(&mut (*buf), 0 as u8)
     return
@@ -96,10 +109,40 @@ fn append_arg(buf: &mut vec::ByteBuf, s: *const u8, n: u64):
 fn has_leading_dash(p: *const u8, n: u64) -> bool:
     if n == 0:
         return false
+    if has_embedded_nul(p, n):
+        return true
     var b0: u8 = 0
     unsafe:
         b0 = won_rt::won_rt_byte_at(p, 0)
-    return b0 == 45
+    return b0 == 45 or b0 == 64
+
+fn starts_with_bytes(p: *const u8, n: u64, pref: &str) -> bool:
+    let plen = pref.len() as u64
+    if n < plen:
+        return false
+    let pp = pref.as_bytes().as_ptr()
+    var i: u64 = 0
+    while i < plen:
+        var pb: u8 = 0
+        var rb: u8 = 0
+        unsafe:
+            pb = won_rt::won_rt_byte_at(p, i)
+            rb = won_rt::won_rt_byte_at(pp, i)
+        if pb != rb:
+            return false
+        i = i + 1
+    return true
+
+fn is_trusted_macos_cached_path(p: *const u8, n: u64) -> bool:
+    if n == 0 or has_embedded_nul(p, n):
+        return false
+    if starts_with_bytes(p, n, "/usr/bin/"):
+        return true
+    if starts_with_bytes(p, n, "/Library/Developer/CommandLineTools/"):
+        return true
+    if starts_with_bytes(p, n, "/Applications/Xcode"):
+        return true
+    return false
 
 fn push_hex_u64(buf: &mut vec::ByteBuf, v: u64):
     let hex = "0123456789abcdef"
@@ -114,6 +157,8 @@ fn push_hex_u64(buf: &mut vec::ByteBuf, v: u64):
     return
 
 pub fn compile_c_native(t: TargetID, c_path: *const u8, c_len: u64, out_path: *const u8, out_len: u64, rt_inc: *const u8, rt_inc_len: u64, link_zlib: bool, link_sqlite3: bool, opt_level: i32) -> i32:
+    if has_leading_dash(c_path, c_len) or has_leading_dash(out_path, out_len) or has_leading_dash(rt_inc, rt_inc_len):
+        return 1
     var args = vec::bytebuf_new()
     let f_std = "-std=c11"
     let f_o2 = "-O2"
@@ -385,7 +430,7 @@ fn resolve_macos_cached_tool(cache_name: &str, flag1: &str, flag2: &str, fallbac
             unsafe:
                 b0 = won_rt::won_rt_byte_at(rptr as *const u8, 0)
                 ex = won_rt::won_rt_file_exists(rptr as *const u8, rlen)
-            if b0 == 47 and ex:
+            if b0 == 47 and ex and is_trusted_macos_cached_path(rptr as *const u8, rlen):
                 vec::bytebuf_append(&mut out, rptr as *const u8, rlen)
             unsafe:
                 won_rt::won_rt_free(rptr as *mut unit)
@@ -481,8 +526,8 @@ pub fn compile_native_asm(t: TargetID, asm_path: *const u8, asm_len: u64, out_pa
                 let p = "/won_obj_linux_x86_64_"
                 vec::bytebuf_append(&mut obj_cache_path, p.as_bytes().as_ptr(), p.len() as u64)
             var atake: u64 = ahex.len
-            if atake > 16:
-                atake = 16
+            if atake > 64:
+                atake = 64
             if atake > 0:
                 vec::bytebuf_append(&mut obj_cache_path, ahex.ptr as *const u8, atake)
             vec::bytebuf_append(&mut obj_cache_path, o_ext.as_bytes().as_ptr(), 2)
