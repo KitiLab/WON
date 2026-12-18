@@ -2,7 +2,7 @@
 
 > **Document Status**: `IMPLEMENTED` (Phase 4 core security, capability audit, hardened builds & process hardening; Landlock/Seatbelt kernel profiles `PLANNED`)  
 > **Author**: KitiLab Engineering  
-> **Last Updated**: 2026-12-17 (v4.5.0 — 63/63 Audit Hardening Complete)
+> **Last Updated**: 2026-12-18 (v4.5.1 — 63/63 Audit Hardening Complete)
 
 ---
 

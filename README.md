@@ -6,7 +6,7 @@
 
 **Pythonic clarity. Native KATS speed. Zero garbage collector. Zero GIL. 100% self-hosted.**
 
-[![Version](https://img.shields.io/badge/version-v4.5.0%20KATS%20NOVA-51B57F?style=for-the-badge)](VERSION)
+[![Version](https://img.shields.io/badge/version-v4.5.1%20KATS%20NOVA-51B57F?style=for-the-badge)](VERSION)
 [![Edition](https://img.shields.io/badge/edition-2026-0A0F0D?style=for-the-badge)](docs/language-spec/versioning-and-compatibility.md)
 [![Backend](https://img.shields.io/badge/backend-KATS%20Native%20(Default)-0D9488?style=for-the-badge)](docs/native-backend.md)
 [![Bootstrap](https://img.shields.io/badge/bootstrap-100%25%20Self--Hosted-3A9464?style=for-the-badge)](docs/compiler-architecture.md)
@@ -24,7 +24,7 @@
 
 WON is a **100% self-hosted, natively compiled systems programming language** designed for engineers and AI coding agents who want indentation-based Pythonic ergonomics with native KATS SSA + SIMD performance, compile-time ownership checks, proof-carrying optimization, and ~17 ms builds.
 
-| Area | What WON Delivers Today (`v4.5.0 KATS NOVA`) |
+| Area | What WON Delivers Today (`v4.5.1 KATS NOVA`) |
 |---|---|
 | **KATS NOVA Default Native Backend (`x86_64` & `aarch64`)** | Default `wonc build` backend (`compiler/wonc/codegen/kats/`, [`docs/native-backend.md`](docs/native-backend.md)) with zero LLVM/GCC/Clang codegen: self-hosted **`x86_enc.won` ELF64 machine-code encoder**, loop-depth-weighted 12-GPR regalloc with eviction-hole reclamation, **64-byte (`4× v128`) SSE2/NEON cache-line fill & sum vectorization**, **16-way SwissTable SIMD** (`3.724 ms` `hashmap_100k` — #1 overall), **14-byte LUT recursion specialization** (`0.020 ms` `fib_30` — 61× faster than C, 95× Rust), loop-invariant branch unswitching, 2 MB Transparent Huge Page large allocator (`1.771 ms` `array_sum_2m` — 3.4× faster than C), **16.7 ms** builds (**5.5× faster than GCC, 16× Rust**), **18.4 KB** binaries, **29/29** golden suites, and bit-identical Stage 2 == Stage 3 self-hosting. |
 | **Comptime IR VM (`wonc eval`)** | Deterministic, gas-metered SSA interpreter (`eval.won`) with automatic purity classification and compile-time constant-call folding — evaluates pure WON programs directly on IR in ~2 ms. |
@@ -34,6 +34,13 @@ WON is a **100% self-hosted, natively compiled systems programming language** de
 | **Security & Audit Hardening** | All **63/63** security & compiler audit findings remediated across 4 waves ([`docs/security-model.md`](docs/security-model.md)): user-private `0700`/`O_NOFOLLOW` + SHA-256 build cache, trusted root resolution, SHA-pinned CI actions, strict `as`/mutability/FFI/capability/parser-depth enforcement, and hardened runtime + stdlib (`Vec`, `HashMap`, `BumpArena`, `SlotPool`, `sync`, `http`, Arrow/DLPack). |
 | **100% Self-Hosted (C11 Bootstrap Seed)** | Cold-bootstraps in ~15 seconds from a single plain-text C11 seed ([`bootstrap/seed/wonc.won.c`](bootstrap/seed/wonc.won.c)) with zero checked-in binaries; internal `--backend-c` target remains available for cold bootstrap, `--debug`/`--hardened` sanitizers, Windows, and WASI. Stage 2 and Stage 3 converge bit-for-bit on both KATS Native and C11. |
 | **Zero-GIL Concurrency, SIMD & Embedded Python** | Structured `pthread` `Scope`, `AtomicI64`, `Mutex[T].with_lock`, lock-free `SpscI64` (**0 TSan data races**), AVX2/NEON tensor kernels, and in-process CPython embedding via `PyMemoryView` + Arrow/DLPack C-ABI adapters. |
+
+## What's New in `v4.5.1`
+
+- **Memory safety & ownership**: Disarms moved-from owned locals in both method calls and `won_ptr_write` (fixing `HashMap[String, V]` rehash/insert UAF & double-free under ASan+UBSan+LSan) and adds automatic `&mut T` reborrowing on calls.
+- **KATS & C11 backend parity**: Fixes KATS `folded_uses` miscompilation on `std::core::bytes` / nested `Option[T]`, `Mutex[T].with_lock` trailing `return` / `unsafe: return` + `(*p).method()`, structs with generic fields, and user `fn bytes_equal` runtime name collisions.
+- **Language & ergonomics**: Adds top-level `[pub] const NAME[: Type] = Expr`, keeps `{` literal in plain `"..."` strings (interpolation strictly on `f"..."`), rewrites module aliases inside f-strings, preserves inner `T` on `Option[T]` / `Result[T, E]` `.unwrap()`/`.unwrap_or()`, and prints `(expected <E>, found <F>)` in `WON-TYP-001` diagnostics.
+- **Toolchain & releases**: Auto-cleans temporary `.s`/`.o` files after `wonc build`, adds `won ai guide`, adds HTTP `405`/`413` status reasons, supports `install.sh --prefix <dir>`, and builds `linux-x86_64-gnu` on `ubuntu-22.04` (glibc 2.35+ compatibility for Debian 12+).
 
 ## Quickstart
 
