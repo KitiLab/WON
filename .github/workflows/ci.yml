@@ -58,12 +58,12 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y shared-mime-info desktop-file-utils xdg-utils gtk-update-icon-cache
+          sudo apt-get install -y shared-mime-info desktop-file-utils xdg-utils
           TMP_XDG="$(mktemp -d)"
           XDG_DATA_HOME="$TMP_XDG" bash os-integration/linux/install-linux-mime.sh
           test -f "$TMP_XDG/mime/packages/won-language.xml"
           test -f "$TMP_XDG/icons/hicolor/scalable/mimetypes/text-x-won.svg"
-          touch "$TMP_XDG/sample.won"
+          printf 'fn main() -> i32:\n    return 0\n' > "$TMP_XDG/sample.won"
           MIME_OUT="$(XDG_DATA_HOME="$TMP_XDG" xdg-mime query filetype "$TMP_XDG/sample.won")"
           echo "Detected MIME: $MIME_OUT"
           test "$MIME_OUT" = "text/x-won"
@@ -77,8 +77,8 @@ jobs:
           APP="$HOME/Applications/WONFileHandler.app"
           test -d "$APP"
           plutil -lint "$APP/Contents/Info.plist"
-          test -f "$APP/Contents/Resources/won-file.icns"
-          file "$APP/Contents/Resources/won-file.icns" | grep -i "Mac OS X icon"
+          test -s "$APP/Contents/Resources/won-file.icns"
+          python3 -c 'import os, pathlib; p = pathlib.Path(os.environ["HOME"]) / "Applications/WONFileHandler.app/Contents/Resources/won-file.icns"; hdr = p.read_bytes()[:4]; assert hdr == b"icns", f"bad icns header: {hdr!r}"'
           LSREG="/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
           if [ -x "$LSREG" ]; then
             "$LSREG" -dump | grep -q "dev.kitilab.won-source"

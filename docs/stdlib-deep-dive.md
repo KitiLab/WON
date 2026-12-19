@@ -120,3 +120,34 @@ Bridges WON's native zero-GC performance directly into the Python ML ecosystem w
 - **`std::python::cpython`**: In-process CPython embedding exporting `I64Buf` directly as `PyMemoryView` (`bind_i64buf_zerocopy`). Always delete Python views (`del v, won_tensor`) and call `cpython::finalize()` before freeing the backing WON buffer.
 - **`std::python::arrow` & `dlpack`**: Zero-copy Apache Arrow C Data Interface and DLPack v1.0 `DLManagedTensor` adapters.
 - **`std::math::tensor` & `std::gpu::gpu`**: AVX2/NEON SIMD linear algebra (`dot_f64`, `cosine_sim_f64`, tiled `matmul_f64`, `bf16`/`f16`) and CUDA-free portable GPU compute emitting Apple Metal MSL and WebGPU WGSL kernels.
+
+---
+
+## 7. `std::text::regex`, `std::encoding::{toml,yaml}` & `std::net::ws` (`4.6.Z-nova`)
+
+### What They Do & Why They Exist
+Added in `4.6.Z-nova` (bringing the standard library to **59 zero-`unsafe`-callable modules** and **508 public functions**), these four pure-WON modules eliminate external C dependencies for pattern matching, configuration manifests, and RFC 6455 WebSocket framing — and directly power the `wonsandbox` and `wonlogd` flagship applications.
+
+### Verified Public APIs
+
+- **`std::text::regex`** — Lightweight pure-WON regular expression engine (literals, `.`, `^`, `$`, `*`, `+`, `?`, character classes):
+  - `regex::is_match(pat: &str, text: &str) -> bool`
+  - `regex::find_start(pat: &str, text: &str) -> i64` (returns starting byte index or `-1` on miss)
+- **`std::encoding::toml`** — Pure-WON TOML section/key reader (used by `won.toml` and `wonsandbox` capability manifests):
+  - `toml::toml_get_raw(doc: &str, target_section: &str, target_key: &str) -> string::String`
+  - `toml::toml_get_str(doc: &str, section: &str, key: &str) -> string::String`
+  - `toml::toml_get_i64(doc: &str, section: &str, key: &str, default_val: i64) -> i64`
+  - `toml::toml_get_bool(doc: &str, section: &str, key: &str, default_val: bool) -> bool`
+- **`std::encoding::yaml`** — Pure-WON YAML key/list reader for DevOps configs and pipeline manifests:
+  - `yaml::yaml_get_str(doc: &str, target_key: &str) -> string::String`
+  - `yaml::yaml_list_count(doc: &str) -> i64`
+- **`std::net::ws`** — RFC 6455 WebSocket handshake and frame codec:
+  - `ws::ws_handshake_response(accept_key: &str) -> string::String`
+  - `ws::ws_encode_text_frame(payload: &str) -> string::String`
+  - `ws::ws_frame_opcode(frame: &string::String) -> u8`
+  - `ws::ws_frame_is_fin(frame: &string::String) -> bool`
+  - `ws::ws_unmask(masked: &string::String, k0: u8, k1: u8, k2: u8, k3: u8) -> string::String`
+
+### Safety & Verification Notes
+- All four modules contain **zero `unsafe`** blocks in their public API surface and compile natively under KATS NOVA across Linux and macOS (`x86_64` and `aarch64`).
+- Continuously verified by `tests/test_4_6_z_swarm_suite.py` and indexed automatically in `docs/llms.txt` and `docs/llms-full.txt` via `python3 tools/gen_ai_specs.py --check`.

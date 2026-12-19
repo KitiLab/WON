@@ -1,16 +1,20 @@
-# Editors & IDEs (Universal `won lsp` Ecosystem)
+# Editors, IDEs & AI Agent Integration (`won lsp`, `won mcp`, `tree-sitter-won`)
 
-WON treats the native **`won lsp`** language server as the single shared intelligence engine across every editor — delivering live diagnostics, hover, go-to-definition, document symbols, completions, and build/run/seal commands across **7 major editor families**.
+WON ships three shared native developer-experience engines directly inside the `won` toolchain:
 
-## One-Command Auto-Setup (Detects Installed Editors)
+1. **`won lsp`** — Native Language Server Protocol engine delivering live diagnostics, hover, go-to-definition, document symbols, completions, and build/run/seal commands across **7 major editor families**.
+2. **`won mcp`** — Native stdio JSON-RPC 2.0 Model Context Protocol server giving AI coding agents (Claude, Gemini, Cursor, Zed) live compiler-backed tools (`won_stdlib_lookup`, `won_check`, `won_seal_audit`, `won_test_snippet`).
+3. **`editors/tree-sitter-won/`** — Standalone Tree-sitter grammar (`grammar.js`, `queries/highlights.scm`, `queries/indents.scm`) for Zed, Neovim, and Helix.
 
-Run `editors/install-editors.sh` to automatically detect installed editors (VS Code, VS Code Insiders, VSCodium, Cursor, Zed, Neovim, Helix, Emacs, Sublime Text, and JetBrains IDEs) and link/install WON support in one step:
+## Automatic Setup (`install.sh` & `install-editors.sh`)
+
+Running `install.sh` automatically detects and configures your installed editors. You can also run or re-run `editors/install-editors.sh` standalone at any time:
 
 ```bash
 bash editors/install-editors.sh
 ```
 
-Preview or remove cleanly at any time:
+Preview or remove cleanly:
 
 ```bash
 bash editors/install-editors.sh --dry-run
@@ -21,19 +25,42 @@ bash editors/install-editors.sh --uninstall
 
 ## Supported Editors Matrix
 
-| Editor | Directory | Syntax | Native `won lsp` | Build / Seal Workflows | `.won` Icons |
+| Editor | Directory | Syntax / Grammar | Native `won lsp` | Build / Seal Workflows | `.won` Icons |
 |---|---|---|---|---|---|
-| **VS Code / Cursor / VSCodium** | `editors/vscode/` | Full `4.6.A` TextMate | Zero-dep stdio client + auto toolchain detect | Build, Run, `--seal-caps`, Audit + Snippets | Built-in `.won` File Icon Theme + `.vsix` |
-| **Zed** | `editors/zed/` | Tree-sitter queries (`highlights`, `indents`, `outline`, `brackets`) | Rust WASM extension (`won lsp`) | `tasks.json` Build, Run, Seal, Audit | — |
-| **Neovim** | `editors/neovim/` | `syntax/won.vim` + `ftdetect` | Built-in `vim.lsp.start` | `:WonBuild`, `:WonRun`, `:WonSeal`, `:WonAudit` | — |
-| **Helix** | `editors/helix/` | `languages.toml` | Native `won-lsp` | External commands | — |
+| **VS Code / Cursor / VSCodium** | `editors/vscode/` | Full `4.6.Z` TextMate | Zero-dep stdio client + auto toolchain detect | Build, Run, `--seal-caps`, Audit + Snippets | Built-in `.won` File Icon Theme + `.vsix` |
+| **Zed** | `editors/zed/` + `editors/tree-sitter-won/` | Tree-sitter grammar & queries (`highlights`, `indents`, `outline`, `brackets`) | Rust WASM extension (`won lsp`) | `tasks.json` Build, Run, Seal, Audit | — |
+| **Neovim** | `editors/neovim/` + `editors/tree-sitter-won/` | `syntax/won.vim` + `tree-sitter-won` | Built-in `vim.lsp.start` | `:WonBuild`, `:WonRun`, `:WonSeal`, `:WonAudit` | — |
+| **Helix** | `editors/helix/` + `editors/tree-sitter-won/` | `languages.toml` + `tree-sitter-won` | Native `won-lsp` | External commands | — |
 | **Emacs** | `editors/emacs/` | `won-mode.el` font-lock | Automatic `eglot` registration | `M-x won-build-current-file`, `won-run-current-file` | — |
 | **Sublime Text** | `editors/sublime/` | `WON.sublime-syntax` | `LSP-won.sublime-settings` | `WON.sublime-build` (Build, Run, Seal, Audit) | — |
 | **JetBrains IDEs** | `editors/jetbrains/` | Custom `WON.xml` + TextMate bundle | LSP4IJ (`won lsp`) | External tools | 16×16 light/dark SVGs + `JetBrains Mono` `.icls` |
 
 ---
 
-## Visual Studio Code (Packaged `.vsix`)
+## Connecting AI Agents via Native `won mcp`
+
+Register `won mcp` in Cursor, Claude Desktop, Claude Code, Gemini CLI, or Zed MCP settings:
+
+```json
+{
+  "mcpServers": {
+    "won": {
+      "command": "won",
+      "args": ["mcp"]
+    }
+  }
+}
+```
+
+Exposed MCP tools:
+- `won_stdlib_lookup`: Query any of the 59 standard library modules and 508 public functions directly from the installed `WON_HOME/std`.
+- `won_check`: Run the real `wonc` typechecker and NLL borrow checker on a file or snippet and return structured diagnostics.
+- `won_seal_audit`: Run `wonc audit` to inspect required OS capabilities (`fs_read`, `net`, `crypto`, `process`, etc.) before `--seal-caps`.
+- `won_test_snippet`: Compile and run an isolated WON snippet with a 5-second timeout and automatic temp-file cleanup.
+
+---
+
+## Visual Studio Code / Cursor / VSCodium (Packaged `.vsix`)
 
 Install the pre-packaged `.vsix` directly:
 
@@ -51,9 +78,13 @@ Enable the `.won` file icon theme via **Command Palette → Preferences: File Ic
 
 ---
 
-## Zed
+## Zed & `tree-sitter-won`
 
-Open Zed → Command Palette → **zed: install dev extension** → select `editors/zed/`. See `editors/zed/README.md` for `tasks.json` build/run/seal workflows.
+`install-editors.sh` links `editors/zed/` into Zed's installed extensions directory automatically. To load it as a live dev extension with full `tree-sitter-won` syntax highlighting:
+
+1. Open Zed → Command Palette → **zed: install dev extension** → select `editors/zed/`.
+2. See `editors/zed/README.md` for `tasks.json` Build, Run, `--seal-caps`, and Audit workflows.
+3. The standalone Tree-sitter grammar lives in `editors/tree-sitter-won/` (`package.json`, `grammar.js`, `queries/highlights.scm`, `queries/indents.scm`).
 
 ---
 
