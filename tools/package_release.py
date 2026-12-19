@@ -97,6 +97,9 @@ def build_release_bundle(wonc_bin: Path, out_dir: Path, target: str, version: st
 
         shutil.copytree(REPO_ROOT / "std", stage / "std")
 
+        vsix_builder = REPO_ROOT / "editors" / "vscode" / "build_vsix.py"
+        if vsix_builder.is_file():
+            subprocess.run([sys.executable, str(vsix_builder)], cwd=str(REPO_ROOT), check=True)
         share_won = stage / "share" / "won"
         share_won.mkdir(parents=True, exist_ok=True)
         for subdir in ("editors", "os-integration"):

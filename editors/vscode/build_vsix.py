@@ -4,7 +4,6 @@
 import json
 import zipfile
 from pathlib import Path
-from PIL import Image, ImageDraw
 
 EXT_DIR = Path(__file__).resolve().parent
 DIST_DIR = EXT_DIR / "dist"
@@ -13,6 +12,9 @@ ICON_PNG = EXT_DIR / "icons" / "won-extension-icon.png"
 
 def generate_extension_icon(out_path: Path) -> None:
     """Render a crisp 128x128 obsidian+emerald WON icon PNG for VSIX metadata."""
+    if out_path.is_file():
+        return
+    from PIL import Image, ImageDraw
     size = 128
     img = Image.new("RGBA", (size, size), (0, 0, 0, 0))
     draw = ImageDraw.Draw(img)
