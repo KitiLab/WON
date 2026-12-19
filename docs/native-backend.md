@@ -7,7 +7,7 @@ It does **not** use LLVM, Clang, GCC, or QBE to generate code. It emits native *
 ## Pipeline Overview
 
 <div class="won-arch">
-  <div class="won-arch-eyebrow">KATS v4.6.0 KATS NOVA — SSA Pipeline</div>
+  <div class="won-arch-eyebrow">KATS v4.7.0 KATS NOVA — SSA Pipeline</div>
   <div class="won-arch-flow">
     <div class="won-arch-node">
       <div class="won-arch-step">1 · LOWER</div>

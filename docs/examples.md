@@ -1,6 +1,6 @@
 # Examples & Cookbook
 
-Complete, idiomatic **WON `v4.6.0` (`4.6.A`)** programs you can copy, compile, and run immediately with `wonc build`.
+Complete, idiomatic **WON `v4.7.0`** programs you can copy, compile, and run immediately with `wonc build`.
 
 ## 1. Fast CLI & Math Utility
 

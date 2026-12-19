@@ -14,7 +14,7 @@
 [![Stdlib](https://img.shields.io/badge/stdlib-59%20Core%20Modules-0EA5E9?style=for-the-badge)](docs/stdlib.md)
 [![License](https://img.shields.io/badge/license-Apache--2.0%20%2F%20MIT-64748B?style=for-the-badge)](LICENSE)
 
-[Quickstart](#quickstart) · [Benchmarks](#verified-benchmarks) · [AI-Native Core](#ai-native-core-46z-nova) · [Silicon Seal](#silicon--kernel-seal) · [Architecture](#compiler-architecture) · [59-Module Stdlib](#standard-library-59-modules) · [Apps & CLI Tools](#flagship-applications--native-cli-tools) · [Editors & OS](#editor-ide--os-file-system-integration) · [Docs Site](https://kitilab.github.io/WON/)
+[Quickstart](#quickstart) · [Changelog](docs/changelog.md) · [Benchmarks](#verified-benchmarks) · [AI-Native Core](#ai-native-core-46z-nova) · [Silicon Seal](#silicon--kernel-seal) · [Architecture](#compiler-architecture) · [59-Module Stdlib](#standard-library-59-modules) · [Apps & CLI Tools](#flagship-applications--native-cli-tools) · [Editors & OS](#editor-ide--os-file-system-integration) · [Docs Site](https://kitilab.github.io/WON/)
 
 </div>
 

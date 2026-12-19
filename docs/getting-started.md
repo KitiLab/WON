@@ -5,7 +5,7 @@
   <p><strong>Welcome to WON!</strong> Meet <strong>Wontis</strong> — fast, surgical, and zero-overhead. Follow the 5-minute guide below, or try the <a href="../playground/">Interactive CLI Demos</a> right in your browser.</p>
 </div>
 
-Get from zero to compiling native, hardware-sealed binaries with **WON `v4.6.0` (`4.6.C` KATS NOVA)** in under 5 minutes.
+Get from zero to compiling native, hardware-sealed binaries with **WON `v4.7.0` (KATS NOVA)** in under 5 minutes. See the [Changelog](changelog.md) and [4.7.0 Engineering & Security Report](RELEASE-4.7.0-ENGINEERING-REPORT.md) for what is new.
 
 ## 1. Install WON
 
@@ -20,7 +20,7 @@ wonc version
 Expected output:
 
 ```text
-wonc version 4.6.0-nova (WON Stage 1/2)
+wonc version 4.7.0 (WON Stage 1/2)
 linux-x86_64-gnu
 ELF64
 ```

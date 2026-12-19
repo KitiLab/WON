@@ -7,7 +7,7 @@ hide:
 <div class="won-hero">
   <div class="won-hero-split">
     <div>
-      <div class="won-hero-badge">v4.6.0 / 4.6.Z-nova KATS NOVA · Edition 2026 · 100% Self-Hosted</div>
+      <div class="won-hero-badge">v4.7.0 KATS NOVA · Edition 2026 · 15/15 Z+ Hardened · 100% Self-Hosted</div>
       <h1>Pythonic clarity.<br/>Native KATS speed.<br/>Hardware-sealed security.</h1>
       <p class="won-hero-sub">
         WON is a statically typed, natively compiled systems programming language with indentation-based syntax, compile-time ownership &amp; NLL borrow checking, built-in <strong>Silicon + Kernel Seal</strong> isolation, a <strong>59-module zero-<code>unsafe</code> standard library</strong>, universal editor/OS integrations, and the <strong>KATS NOVA</strong> SSA + SIMD native backend.
@@ -104,7 +104,7 @@ hide:
 
     fn main() -> i32:
         let res: Option[i64] = Option::Some(area(Shape::Rect(6, 7)))
-        var label = string::string_from("WON 4.6.Z-nova")
+        var label = string::string_from("WON 4.7.0")
         println(f"{label.as_str()} area = {res.unwrap()}")
         label.release()
         return 0
@@ -190,7 +190,7 @@ hide:
   </a>
 </div>
 
-## 15-Trial Fair Benchmarks (`v4.6.0 KATS NOVA`)
+## 15-Trial Fair Benchmarks (`v4.7.0 KATS NOVA`)
 
 Measured on `Linux x86_64` (15-trial median, default `wonc build` vs `-O3` + symbol stripping across compiled languages, identical checksums). See full methodology and results on the [Benchmarks page](benchmarks-latest.md).
 

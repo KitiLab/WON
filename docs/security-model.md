@@ -1,6 +1,6 @@
 # WON Security Model & Silicon + Kernel Seal
 
-> **Status**: `IMPLEMENTED` (`v4.6.0` / `4.6.A` KATS NOVA, Edition 2026)  
+> **Status**: `IMPLEMENTED` (`v4.7.0` KATS NOVA — 15/15 Z+ Hardened, Edition 2026)  
 > **Scope**: Linux (`x86_64`, `aarch64`) & macOS (`x86_64`, `aarch64`) · **63/63** Security & Soundness Audit Findings Remediated
 
 WON treats security as a **layered, compiler-verified architecture** spanning compile-time memory safety, static capability auditing, hardware-isolated secret storage, immutable memory pages, and kernel-enforced syscall/filesystem lockdown.

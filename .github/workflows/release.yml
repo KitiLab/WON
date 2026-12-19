@@ -13,7 +13,7 @@ on:
       tag:
         description: "Release tag to build & publish (e.g. v4.0.0)"
         required: true
-        default: "v4.6.0"
+        default: "v4.7.0"
 
 permissions:
   contents: read
@@ -174,7 +174,7 @@ jobs:
           curl -fsSL https://raw.githubusercontent.com/KitiLab/WON/${TAG}/install.sh | sh
           \`\`\`
 
-          Includes prebuilt standalone \`wonc\` + zero-Python \`won\` CLI + \`std/\` bundles (with Silicon + Kernel Seal \`std::security::seal\`, \`--seal-caps\`, HMAC-SHA256, RFC 4180 CSV, and zero-unsafe CLI utilities) verified off-repo with \`SHA256SUMS.txt\`."
+          Includes prebuilt standalone \`wonc\` + zero-Python \`won\` CLI + \`std/\` bundles (with 15/15 Z+ security hardening, default-deny seccomp-BPF & \`MADV_WIPEONFORK\` Silicon Seal, ~37x linear O(N) frontend scaling, plug-and-play OpenCode \`won mcp\`, and 1,000/1,000 KATS vs C11 parity) verified off-repo with \`SHA256SUMS.txt\`."
           if gh release view "${TAG}" >/dev/null 2>&1; then
             IS_DRAFT="$(gh release view "${TAG}" --json isDraft -q '.isDraft')"
             if [ "${IS_DRAFT}" = "true" ]; then

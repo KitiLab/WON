@@ -1,4 +1,4 @@
-# WON AI Agent & Developer Cookbook (`v4.6.0` / `4.6.A`)
+# WON AI Agent & Developer Cookbook (`v4.7.0`)
 
 This guide is the canonical reference for **human developers and AI coding agents** building production, zero-`unsafe` WON programs with the **55-module standard library**, **Silicon + Kernel Seal**, and machine-readable compiler tooling.
 
@@ -188,7 +188,7 @@ wonc build --seal-caps signer.won -o signer
 ./signer
 ```
 
-## Native `won mcp` Server, `won.gbnf`, `llms.txt` & `won lib-verify` (`4.6.Z-nova`)
+## Native `won mcp` Server, `won.gbnf`, `llms.txt` & `won lib-verify` (`v4.7.0`)
 
 Connect Claude Desktop, Cursor, Zed, or any MCP-compatible agent directly to the compiled `won` binary over stdio:
 
