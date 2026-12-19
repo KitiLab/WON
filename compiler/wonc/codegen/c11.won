@@ -1557,6 +1557,50 @@ fn emit_expr(out: &mut vec::ByteBuf, src: *const u8, ar: &ast::AstArena, prog_id
                     op_k = lk
                 elif lc == 0 and rk > 0:
                     op_k = rk
+        if op_k >= 5 and op_k <= 8 and (bop == lexer::tok_slash() or bop == lexer::tok_percent() or bop == lexer::tok_shl() or bop == lexer::tok_shr()):
+            if bop == lexer::tok_slash():
+                if op_k == 5:
+                    emit_str(&mut (*out), "won_rt_div_i32((int32_t)(")
+                elif op_k == 6:
+                    emit_str(&mut (*out), "won_rt_div_u32((uint32_t)(")
+                elif op_k == 7:
+                    emit_str(&mut (*out), "won_rt_div_i64((int64_t)(")
+                else:
+                    emit_str(&mut (*out), "won_rt_div_u64((uint64_t)(")
+            elif bop == lexer::tok_percent():
+                if op_k == 5:
+                    emit_str(&mut (*out), "won_rt_rem_i32((int32_t)(")
+                elif op_k == 6:
+                    emit_str(&mut (*out), "won_rt_rem_u32((uint32_t)(")
+                elif op_k == 7:
+                    emit_str(&mut (*out), "won_rt_rem_i64((int64_t)(")
+                else:
+                    emit_str(&mut (*out), "won_rt_rem_u64((uint64_t)(")
+            elif bop == lexer::tok_shl():
+                if op_k == 5:
+                    emit_str(&mut (*out), "won_rt_shl_i32((int32_t)(")
+                elif op_k == 6:
+                    emit_str(&mut (*out), "won_rt_shl_u32((uint32_t)(")
+                elif op_k == 7:
+                    emit_str(&mut (*out), "won_rt_shl_i64((int64_t)(")
+                else:
+                    emit_str(&mut (*out), "won_rt_shl_u64((uint64_t)(")
+            else:
+                if op_k == 5:
+                    emit_str(&mut (*out), "won_rt_shr_i32((int32_t)(")
+                elif op_k == 6:
+                    emit_str(&mut (*out), "won_rt_shr_u32((uint32_t)(")
+                elif op_k == 7:
+                    emit_str(&mut (*out), "won_rt_shr_i64((int64_t)(")
+                else:
+                    emit_str(&mut (*out), "won_rt_shr_u64((uint64_t)(")
+            emit_expr(&mut (*out), src, ar, prog_id, lhs_n, ret_ty, ptr_vars, &mut (*ctx))
+            emit_str(&mut (*out), "), (")
+            emit_int_c_ty(&mut (*out), op_k)
+            emit_str(&mut (*out), ")(")
+            emit_expr(&mut (*out), src, ar, prog_id, rhs_n, ret_ty, ptr_vars, &mut (*ctx))
+            emit_str(&mut (*out), "))")
+            return
         if op_k >= 1 and op_k <= 8:
             let use_uns = bop == lexer::tok_plus() or bop == lexer::tok_minus() or bop == lexer::tok_star() or bop == lexer::tok_shl()
             emit_str(&mut (*out), "((")
@@ -4291,6 +4335,24 @@ pub fn emit_c11_sealed(tgt: driver::TargetID, src: *const u8, ar: &ast::AstArena
     emit_str(&mut out, " const uint8_t* ptr; size_t len; ")
     vec::bytebuf_push(&mut out, 125 as u8)
     emit_str(&mut out, " _won_str_t;\n")
+    emit_str(&mut out, "#ifndef WON_C11_SAFE_ARITH\n#define WON_C11_SAFE_ARITH\n#include <signal.h>\n#include <unistd.h>\n")
+    emit_str(&mut out, "static inline int64_t won_rt_div_i64(int64_t a, int64_t b) { if (b == 0 || (a == INT64_MIN && b == -1)) { raise(SIGFPE); _exit(136); } return a / b; }\n")
+    emit_str(&mut out, "static inline int64_t won_rt_rem_i64(int64_t a, int64_t b) { if (b == 0 || (a == INT64_MIN && b == -1)) { raise(SIGFPE); _exit(136); } return a % b; }\n")
+    emit_str(&mut out, "static inline uint64_t won_rt_div_u64(uint64_t a, uint64_t b) { if (b == 0) { raise(SIGFPE); _exit(136); } return a / b; }\n")
+    emit_str(&mut out, "static inline uint64_t won_rt_rem_u64(uint64_t a, uint64_t b) { if (b == 0) { raise(SIGFPE); _exit(136); } return a % b; }\n")
+    emit_str(&mut out, "static inline int32_t won_rt_div_i32(int32_t a, int32_t b) { if (b == 0 || (a == INT32_MIN && b == -1)) { raise(SIGFPE); _exit(136); } return a / b; }\n")
+    emit_str(&mut out, "static inline int32_t won_rt_rem_i32(int32_t a, int32_t b) { if (b == 0 || (a == INT32_MIN && b == -1)) { raise(SIGFPE); _exit(136); } return a % b; }\n")
+    emit_str(&mut out, "static inline uint32_t won_rt_div_u32(uint32_t a, uint32_t b) { if (b == 0) { raise(SIGFPE); _exit(136); } return a / b; }\n")
+    emit_str(&mut out, "static inline uint32_t won_rt_rem_u32(uint32_t a, uint32_t b) { if (b == 0) { raise(SIGFPE); _exit(136); } return a % b; }\n")
+    emit_str(&mut out, "static inline int64_t won_rt_shl_i64(int64_t a, int64_t b) { return (int64_t)(((uint64_t)a) << (((uint64_t)b) & 63u)); }\n")
+    emit_str(&mut out, "static inline uint64_t won_rt_shl_u64(uint64_t a, uint64_t b) { return a << (b & 63u); }\n")
+    emit_str(&mut out, "static inline int64_t won_rt_shr_i64(int64_t a, int64_t b) { return a >> (((uint64_t)b) & 63u); }\n")
+    emit_str(&mut out, "static inline uint64_t won_rt_shr_u64(uint64_t a, uint64_t b) { return a >> (b & 63u); }\n")
+    emit_str(&mut out, "static inline int32_t won_rt_shl_i32(int32_t a, int32_t b) { return (int32_t)(((uint32_t)a) << (((uint32_t)b) & 31u)); }\n")
+    emit_str(&mut out, "static inline uint32_t won_rt_shl_u32(uint32_t a, uint32_t b) { return a << (b & 31u); }\n")
+    emit_str(&mut out, "static inline int32_t won_rt_shr_i32(int32_t a, int32_t b) { return a >> (((uint32_t)b) & 31u); }\n")
+    emit_str(&mut out, "static inline uint32_t won_rt_shr_u32(uint32_t a, uint32_t b) { return a >> (b & 31u); }\n")
+    emit_str(&mut out, "#endif\n")
     emit_str(&mut out, "typedef struct ")
     vec::bytebuf_push(&mut out, 123 as u8)
     emit_str(&mut out, " bool is_some; int64_t val; ")

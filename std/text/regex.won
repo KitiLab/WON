@@ -1,4 +1,5 @@
-// std/text/regex.won — 100% Zero-unsafe bounded backtracking regex engine with ReDoS protection.
+// std/text/regex.won — 100% Zero-unsafe bounded backtracking regex engine with ReDoS protection
+// and fast first-byte literal prefilter.
 // Supports: literals, '.', '^', '$', '*', '+', '?', '[abc]', '[a-z]', '[^...]', '\d', '\w', '\s'.
 
 import std::strings::string
@@ -53,7 +54,8 @@ fn atom_end(pat: &string::String, pi: i64, plen: i64) -> i64:
             if byte_at(pat, j) == 93:
                 return j + 1
             j = j + 1
-        return plen
+        // Unclosed '[' is treated as a literal '[' byte rather than slicing the pattern.
+        return pi + 1
     return pi + 1
 
 fn atom_matches(pat: &string::String, pi: i64, aend: i64, ch: i64) -> bool:
@@ -71,7 +73,7 @@ fn atom_matches(pat: &string::String, pi: i64, aend: i64, ch: i64) -> bool:
         if esc == 115:
             return is_space(ch)
         return ch == esc
-    if c == 91 and aend > pi + 1:
+    if c == 91 and aend > pi + 1 and byte_at(pat, aend - 1) == 93:
         return match_char_class(pat, pi + 1, aend - 1, ch)
     return ch == c
 
@@ -116,37 +118,42 @@ fn match_here(pat: &string::String, pi: i64, plen: i64, text: &string::String, t
         return match_here(pat, aend, plen, text, ti + 1, tlen, steps)
     return false
 
+fn literal_first_byte(pat: &string::String, plen: i64) -> i64:
+    if plen <= 0:
+        return -1
+    let c0 = byte_at(pat, 0)
+    if c0 == 94 or c0 == 36 or c0 == 46 or c0 == 91 or c0 == 92:
+        return -1
+    if plen >= 2:
+        let c1 = byte_at(pat, 1)
+        if c1 == 42 or c1 == 63:
+            return -1
+    return c0
+
 pub fn is_match(pat: &str, text: &str) -> bool:
-    let ps = string::string_from(pat)
-    let ts = string::string_from(text)
-    let plen = ps.len as i64
-    let tlen = ts.len as i64
-    var steps: i64 = 0
-    if plen == 0:
-        return true
-    if byte_at(&ps, 0) == 94:
-        return match_here(&ps, 1, plen, &ts, 0, tlen, &mut steps)
-    var pos: i64 = 0
-    while pos <= tlen:
-        if match_here(&ps, 0, plen, &ts, pos, tlen, &mut steps):
-            return true
-        pos = pos + 1
-    return false
+    return find_start(pat, text) >= 0
 
 pub fn find_start(pat: &str, text: &str) -> i64:
     let ps = string::string_from(pat)
     let ts = string::string_from(text)
     let plen = ps.len as i64
     let tlen = ts.len as i64
-    var steps: i64 = 0
     if plen == 0:
         return 0
     if byte_at(&ps, 0) == 94:
+        var steps: i64 = 0
         if match_here(&ps, 1, plen, &ts, 0, tlen, &mut steps):
             return 0
         return -1
+    let first_lit = literal_first_byte(&ps, plen)
     var pos: i64 = 0
     while pos <= tlen:
+        if first_lit >= 0:
+            while pos < tlen and byte_at(&ts, pos) != first_lit:
+                pos = pos + 1
+            if pos >= tlen:
+                return -1
+        var steps: i64 = 0
         if match_here(&ps, 0, plen, &ts, pos, tlen, &mut steps):
             return pos
         pos = pos + 1

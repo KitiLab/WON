@@ -802,10 +802,21 @@ fn json_extract_str(json: &string::String, key: &str) -> string::String:
                 i = i + 1
                 continue
             pos = pos + 1
+            var esc = false
             while pos < json.len:
                 var ch: u8 = 0
                 unsafe:
                     ch = won_rt::won_rt_byte_at(json.ptr as *const u8, pos)
+                if esc:
+                    string::string_push_byte(&mut res, ch)
+                    esc = false
+                    pos = pos + 1
+                    continue
+                if ch == 92:
+                    string::string_push_byte(&mut res, ch)
+                    esc = true
+                    pos = pos + 1
+                    continue
                 if ch == 34:
                     break
                 string::string_push_byte(&mut res, ch)
@@ -2388,6 +2399,79 @@ fn mcp_unescape_json_str(s: &string::String) -> string::String:
         i = i + 1
     return out
 
+fn mcp_mkdtemp() -> string::String:
+    var buf = string::string_new()
+    var i: u64 = 0
+    while i < 512:
+        string::string_push_byte(&mut buf, 0 as u8)
+        i = i + 1
+    var n: i64 = -1
+    unsafe:
+        n = won_rt::won_rt_mkdtemp_0700(buf.ptr, 512 as u64)
+    if n <= 0:
+        return string::string_new()
+    return string::string_from_bytes(buf.ptr as *const u8, n as u64)
+
+fn mcp_rmdir(dir: &string::String):
+    if dir.len == 0:
+        return
+    unsafe:
+        let _r = won_rt::won_rt_rmdir_path(dir.ptr as *const u8, dir.len)
+
+fn mcp_is_safe_workspace_path(p: &string::String) -> bool:
+    if p.len == 0:
+        return false
+    if unsafe_byte_at_str(p, 0) == 47:
+        return false
+    if has_path_traversal(p):
+        return false
+    return true
+
+fn mcp_is_valid_json_obj(s: &string::String) -> bool:
+    if s.len < 2:
+        return false
+    if unsafe_byte_at_str(s, 0) != 123 or unsafe_byte_at_str(s, s.len - 1) != 125:
+        return false
+    var depth: i64 = 0
+    var in_str = false
+    var esc = false
+    var i: u64 = 0
+    while i < s.len:
+        let b = unsafe_byte_at_str(s, i)
+        if in_str:
+            if esc:
+                esc = false
+            elif b == 92:
+                esc = true
+            elif b == 34:
+                in_str = false
+        else:
+            if b == 34:
+                in_str = true
+            elif b == 123:
+                depth = depth + 1
+            elif b == 125:
+                depth = depth - 1
+                if depth < 0:
+                    return false
+        i = i + 1
+    return (not in_str) and depth == 0
+
+fn mcp_exec_timeout(bin_path: &string::String, secs: i64) -> ExecRes:
+    var out_buf = string::string_new()
+    var i: u64 = 0
+    while i < 65536:
+        string::string_push_byte(&mut out_buf, 0 as u8)
+        i = i + 1
+    var out_len: u64 = 0
+    var rc: i32 = -1
+    unsafe:
+        rc = won_rt::won_rt_exec_bin_timeout(bin_path.ptr as *const u8, bin_path.len, secs, out_buf.ptr, 65536 as u64, &mut out_len)
+    var out_s = string::string_from_bytes(out_buf.ptr as *const u8, out_len)
+    if rc == 124 and out_s.len == 0:
+        out_s = string::string_from("Execution timed out after 5s")
+    return ExecRes { exit_code: rc as i64, out: out_s }
+
 fn cmd_mcp() -> i64:
     let wonc = resolve_wonc()
     while true:
@@ -2399,10 +2483,13 @@ fn cmd_mcp() -> i64:
         let body = string::string_trim(&raw)
         if body.len == 0:
             continue
-        if unsafe_byte_at_str(&body, 0) != 123:
-            println("{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32700,\"message\":\"Parse error: expected JSON object\"}}")
+        if not mcp_is_valid_json_obj(&body):
+            println("{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32700,\"message\":\"Parse error: invalid JSON object\"}}")
             continue
         let method = json_extract_str(&body, "method")
+        if method.len == 0:
+            println("{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32700,\"message\":\"Parse error: missing method\"}}")
+            continue
         let id_num = json_extract_i64(&body, "id")
         if string::string_eq_str(&method, "initialize"):
             var r = string::string_new()
@@ -2431,7 +2518,7 @@ fn cmd_mcp() -> i64:
             string::string_push_str(&mut r, "{\"name\":\"won_stdlib_lookup\",\"description\":\"Search WON std/ modules for public functions, structs, and signatures\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"query\":{\"type\":\"string\"}},\"required\":[\"query\"]}},")
             string::string_push_str(&mut r, "{\"name\":\"won_check\",\"description\":\"Validate WON source code using the real wonc compiler and return structured JSON diagnostics\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"source\":{\"type\":\"string\"},\"path\":{\"type\":\"string\"}}}},")
             string::string_push_str(&mut r, "{\"name\":\"won_seal_audit\",\"description\":\"Audit capabilities, unsafe blocks, and --seal-caps requirements for WON source or file\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"source\":{\"type\":\"string\"},\"path\":{\"type\":\"string\"}}}},")
-            string::string_push_str(&mut r, "{\"name\":\"won_test_snippet\",\"description\":\"Compile and execute a WON snippet in a temporary sandbox with a 5s timeout\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"source\":{\"type\":\"string\"}},\"required\":[\"source\"]}}")
+            string::string_push_str(&mut r, "{\"name\":\"won_test_snippet\",\"description\":\"Compile and execute a capability-sealed WON snippet (--allow-caps=none --seal-caps) in a private 0700 sandbox with a 5s timeout\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"source\":{\"type\":\"string\"}},\"required\":[\"source\"]}}")
             string::string_push_str(&mut r, "]}")
             string::string_push_byte(&mut r, 125 as u8)
             println(r.as_str())
@@ -2439,80 +2526,120 @@ fn cmd_mcp() -> i64:
             let tname = json_extract_str(&body, "name")
             if string::string_eq_str(&tname, "won_stdlib_lookup"):
                 let q = json_extract_str(&body, "query")
-                var gargs = string::string_new()
-                push_arg(&mut gargs, "-rn")
-                push_arg(&mut gargs, "-m")
-                push_arg(&mut gargs, "25")
-                push_arg_s(&mut gargs, &q)
-                push_arg(&mut gargs, "std/")
-                let gres = exec_cmd("grep", &gargs)
-                if gres.out.len > 0:
-                    mcp_reply_text(id_num, &gres.out, false)
+                if q.len == 0 or q.len > 256:
+                    let qerr = string::string_from("Invalid query: must be 1..256 bytes")
+                    mcp_reply_text(id_num, &qerr, true)
                 else:
-                    let nf = string::string_from("No std/ symbols matched query.")
-                    mcp_reply_text(id_num, &nf, false)
+                    var gargs = string::string_new()
+                    push_arg(&mut gargs, "-rn")
+                    push_arg(&mut gargs, "-F")
+                    push_arg(&mut gargs, "-m")
+                    push_arg(&mut gargs, "25")
+                    push_arg(&mut gargs, "--")
+                    push_arg_s(&mut gargs, &q)
+                    push_arg(&mut gargs, "std/")
+                    let gres = exec_cmd("grep", &gargs)
+                    if gres.out.len > 0:
+                        mcp_reply_text(id_num, &gres.out, false)
+                    else:
+                        let nf = string::string_from("No std/ symbols matched query.")
+                        mcp_reply_text(id_num, &nf, false)
             elif string::string_eq_str(&tname, "won_check"):
                 let raw_src = json_extract_str(&body, "source")
                 let fpath = json_extract_str(&body, "path")
-                var target = string::string_from("/tmp/won_mcp_check.won")
-                var created_tmp = false
-                if fpath.len > 0 and not has_path_traversal(&fpath):
-                    target = fpath
+                if fpath.len > 0 and not mcp_is_safe_workspace_path(&fpath):
+                    let perr = string::string_from("Invalid path: must be a relative workspace path without '..' or leading '/'")
+                    mcp_reply_text(id_num, &perr, true)
                 else:
-                    let dec = mcp_unescape_json_str(&raw_src)
-                    let _w = fs::write_string(target.as_str(), dec.as_str())
-                    created_tmp = true
-                var cargs = string::string_new()
-                push_arg(&mut cargs, "check")
-                push_arg(&mut cargs, "--format=json")
-                push_arg_s(&mut cargs, &target)
-                let cres = exec_cmd(wonc.as_str(), &cargs)
-                if created_tmp:
-                    let _rm = fs::remove(target.as_str())
-                mcp_reply_text(id_num, &cres.out, cres.exit_code != 0)
+                    var tmp_dir = string::string_new()
+                    var target = string::string_new()
+                    var created_tmp = false
+                    if fpath.len > 0:
+                        target = fpath
+                    else:
+                        tmp_dir = mcp_mkdtemp()
+                        if tmp_dir.len == 0:
+                            let derr = string::string_from("Failed to create private 0700 temp directory")
+                            mcp_reply_text(id_num, &derr, true)
+                            continue
+                        target = string::string_from(tmp_dir.as_str())
+                        string::string_push_str(&mut target, "/check.won")
+                        let dec = mcp_unescape_json_str(&raw_src)
+                        let _w = fs::write_string(target.as_str(), dec.as_str())
+                        created_tmp = true
+                    var cargs = string::string_new()
+                    push_arg(&mut cargs, "check")
+                    push_arg(&mut cargs, "--format=json")
+                    push_arg_s(&mut cargs, &target)
+                    let cres = exec_cmd(wonc.as_str(), &cargs)
+                    if created_tmp:
+                        let _rm = fs::remove(target.as_str())
+                        mcp_rmdir(&tmp_dir)
+                    mcp_reply_text(id_num, &cres.out, cres.exit_code != 0)
             elif string::string_eq_str(&tname, "won_seal_audit"):
                 let raw_src = json_extract_str(&body, "source")
                 let fpath = json_extract_str(&body, "path")
-                var target = string::string_from("/tmp/won_mcp_audit.won")
-                var created_tmp = false
-                if fpath.len > 0 and not has_path_traversal(&fpath):
-                    target = fpath
+                if fpath.len > 0 and not mcp_is_safe_workspace_path(&fpath):
+                    let perr = string::string_from("Invalid path: must be a relative workspace path without '..' or leading '/'")
+                    mcp_reply_text(id_num, &perr, true)
                 else:
-                    let dec = mcp_unescape_json_str(&raw_src)
-                    let _w = fs::write_string(target.as_str(), dec.as_str())
-                    created_tmp = true
-                var aargs = string::string_new()
-                push_arg(&mut aargs, "audit")
-                push_arg(&mut aargs, "--format=json")
-                push_arg_s(&mut aargs, &target)
-                let ares = exec_cmd(wonc.as_str(), &aargs)
-                if created_tmp:
-                    let _rm = fs::remove(target.as_str())
-                mcp_reply_text(id_num, &ares.out, ares.exit_code != 0)
+                    var tmp_dir = string::string_new()
+                    var target = string::string_new()
+                    var created_tmp = false
+                    if fpath.len > 0:
+                        target = fpath
+                    else:
+                        tmp_dir = mcp_mkdtemp()
+                        if tmp_dir.len == 0:
+                            let derr = string::string_from("Failed to create private 0700 temp directory")
+                            mcp_reply_text(id_num, &derr, true)
+                            continue
+                        target = string::string_from(tmp_dir.as_str())
+                        string::string_push_str(&mut target, "/audit.won")
+                        let dec = mcp_unescape_json_str(&raw_src)
+                        let _w = fs::write_string(target.as_str(), dec.as_str())
+                        created_tmp = true
+                    var aargs = string::string_new()
+                    push_arg(&mut aargs, "audit")
+                    push_arg(&mut aargs, "--format=json")
+                    push_arg_s(&mut aargs, &target)
+                    let ares = exec_cmd(wonc.as_str(), &aargs)
+                    if created_tmp:
+                        let _rm = fs::remove(target.as_str())
+                        mcp_rmdir(&tmp_dir)
+                    mcp_reply_text(id_num, &ares.out, ares.exit_code != 0)
             elif string::string_eq_str(&tname, "won_test_snippet"):
                 let raw_src = json_extract_str(&body, "source")
                 let dec = mcp_unescape_json_str(&raw_src)
-                let src_path = "/tmp/won_mcp_snip.won"
-                let bin_path = "/tmp/won_mcp_snip_bin"
-                let _w = fs::write_string(src_path, dec.as_str())
-                var bargs = string::string_new()
-                push_arg(&mut bargs, "build")
-                push_arg(&mut bargs, "--release")
-                push_arg(&mut bargs, "-o")
-                push_arg(&mut bargs, bin_path)
-                push_arg(&mut bargs, src_path)
-                let bres = exec_cmd(wonc.as_str(), &bargs)
-                if bres.exit_code != 0:
-                    let _rm1 = fs::remove(src_path)
-                    mcp_reply_text(id_num, &bres.out, true)
+                let tmp_dir = mcp_mkdtemp()
+                if tmp_dir.len == 0:
+                    let derr = string::string_from("Failed to create private 0700 temp directory")
+                    mcp_reply_text(id_num, &derr, true)
                 else:
-                    var rargs = string::string_new()
-                    push_arg(&mut rargs, "5")
-                    push_arg(&mut rargs, bin_path)
-                    let rres = exec_cmd("timeout", &rargs)
-                    let _rm1 = fs::remove(src_path)
-                    let _rm2 = fs::remove(bin_path)
-                    mcp_reply_text(id_num, &rres.out, rres.exit_code != 0)
+                    var src_path = string::string_from(tmp_dir.as_str())
+                    string::string_push_str(&mut src_path, "/snip.won")
+                    var bin_path = string::string_from(tmp_dir.as_str())
+                    string::string_push_str(&mut bin_path, "/snip_bin")
+                    let _w = fs::write_string(src_path.as_str(), dec.as_str())
+                    var bargs = string::string_new()
+                    push_arg(&mut bargs, "build")
+                    push_arg(&mut bargs, "--release")
+                    push_arg(&mut bargs, "--allow-caps=none")
+                    push_arg(&mut bargs, "--seal-caps")
+                    push_arg(&mut bargs, "-o")
+                    push_arg_s(&mut bargs, &bin_path)
+                    push_arg_s(&mut bargs, &src_path)
+                    let bres = exec_cmd(wonc.as_str(), &bargs)
+                    if bres.exit_code != 0:
+                        let _rm1 = fs::remove(src_path.as_str())
+                        mcp_rmdir(&tmp_dir)
+                        mcp_reply_text(id_num, &bres.out, true)
+                    else:
+                        let rres = mcp_exec_timeout(&bin_path, 5)
+                        let _rm1 = fs::remove(src_path.as_str())
+                        let _rm2 = fs::remove(bin_path.as_str())
+                        mcp_rmdir(&tmp_dir)
+                        mcp_reply_text(id_num, &rres.out, rres.exit_code != 0)
             else:
                 let uerr = string::string_from("Unknown MCP tool")
                 mcp_reply_text(id_num, &uerr, true)
@@ -2534,6 +2661,53 @@ fn cmd_mcp() -> i64:
             println(r.as_str())
     return 0
 
+fn validate_toml_manifest(doc: &string::String) -> bool:
+    var i: u64 = 0
+    while i < doc.len:
+        var line_end = i
+        while line_end < doc.len and unsafe_byte_at_str(doc, line_end) != 10:
+            line_end = line_end + 1
+        var ls = i
+        var le = line_end
+        while ls < le and (unsafe_byte_at_str(doc, ls) == 32 or unsafe_byte_at_str(doc, ls) == 9 or unsafe_byte_at_str(doc, ls) == 13):
+            ls = ls + 1
+        while le > ls and (unsafe_byte_at_str(doc, le - 1) == 32 or unsafe_byte_at_str(doc, le - 1) == 9 or unsafe_byte_at_str(doc, le - 1) == 13):
+            le = le - 1
+        if ls < le:
+            let first = unsafe_byte_at_str(doc, ls)
+            if first == 35:
+                i = line_end + 1
+                continue
+            elif first == 91:
+                if unsafe_byte_at_str(doc, le - 1) != 93 or le - ls < 3:
+                    return false
+            else:
+                var has_eq = false
+                var in_q = false
+                var esc = false
+                var j = ls
+                while j < le:
+                    let b = unsafe_byte_at_str(doc, j)
+                    if in_q:
+                        if esc:
+                            esc = false
+                        elif b == 92:
+                            esc = true
+                        elif b == 34:
+                            in_q = false
+                    else:
+                        if b == 34:
+                            in_q = true
+                        elif b == 61:
+                            has_eq = true
+                        elif b == 35:
+                            break
+                    j = j + 1
+                if (not has_eq) or in_q:
+                    return false
+        i = line_end + 1
+    return true
+
 fn cmd_pkg(argc: i32) -> i64:
     if argc < 3:
         println("usage: won pkg <init|add|list|update|audit|verify|publish> [args...]")
@@ -2553,18 +2727,25 @@ fn cmd_pkg(argc: i32) -> i64:
     if string::string_eq_str(&sub, "publish"):
         return cmd_publish(argc)
     if string::string_eq_str(&sub, "list"):
+        if fs::is_file("won.toml"):
+            let tc = fs::read_to_string("won.toml")
+            if not validate_toml_manifest(&tc):
+                println("won pkg list error: malformed won.toml manifest")
+                return 1
+            if fs::is_file("won.lock"):
+                let lc = fs::read_to_string("won.lock")
+                println(lc.as_str())
+                return 0
+            println(tc.as_str())
+            return 0
         if fs::is_file("won.lock"):
             let lc = fs::read_to_string("won.lock")
             println(lc.as_str())
             return 0
-        if fs::is_file("won.toml"):
-            let tc = fs::read_to_string("won.toml")
-            println(tc.as_str())
-            return 0
         println("won pkg list: no won.toml or won.lock found")
         return 1
-    println("won pkg: use `won add <name> <version>` or `won pkg <init|list|update|verify|publish>`")
-    return 0
+    println(f"won pkg error: unknown subcommand '{sub.as_str()}' (expected init, list, update, verify, audit, or publish)")
+    return 1
 
 fn cmd_lib_verify(argc: i32) -> i64:
     if argc < 3:

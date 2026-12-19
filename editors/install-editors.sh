@@ -92,7 +92,7 @@ if [ -n "$ZED_EXT_DIR" ]; then
     echo "[WON] Zed detected: open Extensions (Ctrl+Shift+X) -> Install Dev Extension -> $SCRIPT_DIR/zed"
     INSTALLED_COUNT=$((INSTALLED_COUNT + 1))
   else
-    [ -e "$ZED_EXT_DIR" ] && run_cmd rm -rf "$ZED_EXT_DIR" && echo "[WON] Removed Zed extension -> $ZED_EXT_DIR"
+    { [ -L "$ZED_EXT_DIR" ] || [ -e "$ZED_EXT_DIR" ]; } && run_cmd rm -rf "$ZED_EXT_DIR" && echo "[WON] Removed Zed extension -> $ZED_EXT_DIR"
   fi
 fi
 
@@ -105,7 +105,7 @@ if command -v nvim >/dev/null 2>&1 || [ -d "${XDG_CONFIG_HOME:-$HOME/.config}/nv
     echo "[WON] Linked Neovim plugin -> $NVIM_PACK_DIR"
     INSTALLED_COUNT=$((INSTALLED_COUNT + 1))
   else
-    [ -e "$NVIM_PACK_DIR" ] && run_cmd rm -rf "$NVIM_PACK_DIR" && echo "[WON] Removed Neovim plugin -> $NVIM_PACK_DIR"
+    { [ -L "$NVIM_PACK_DIR" ] || [ -e "$NVIM_PACK_DIR" ]; } && run_cmd rm -rf "$NVIM_PACK_DIR" && echo "[WON] Removed Neovim plugin -> $NVIM_PACK_DIR"
   fi
 fi
 

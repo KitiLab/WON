@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """WON C Header -> WON FFI Binding Generator (`won bindgen`).
 
-Deterministically parses C headers (.h) for #define constants, simple structs,
-enums, and function prototypes, emitting clean WON FFI bindings with a SHA-256
-header fingerprint and explicit warnings for unsupported C constructs (variadics,
-unions, bitfields).
+Deterministically parses C headers (.h) for #define integer constants and
+function prototypes, emitting clean WON FFI bindings with a SHA-256 header
+fingerprint and explicit file:line warnings for any unsupported or skipped C
+constructs (structs, typedefs, enums, unions, function pointers, variadics,
+non-integer macros).
 """
 
 from __future__ import annotations
@@ -46,9 +47,19 @@ C_TYPE_MAP = {
 }
 
 DEFINE_INT_RE = re.compile(r"^\s*#\s*define\s+([A-Za-z_][A-Za-z0-9_]*)\s+(-?(?:0x[0-9A-Fa-f]+|[0-9]+))\s*$")
+DEFINE_ANY_RE = re.compile(r"^\s*#\s*define\s+([A-Za-z_][A-Za-z0-9_]*)\b(.*)$")
+FN_PTR_RE = re.compile(r"\(\s*\*\s*[A-Za-z_][A-Za-z0-9_]*\s*\)\s*\(")
 FN_PROTO_RE = re.compile(
     r"^\s*(?:extern\s+)?([A-Za-z_][A-Za-z0-9_\s\*]*?)\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(([^)]*)\)\s*;"
 )
+
+
+def _strip_comments_preserve_lines(text: str) -> str:
+    def _repl(m: re.Match[str]) -> str:
+        return "\n" * m.group(0).count("\n")
+    text = re.sub(r"/\*.*?\*/", _repl, text, flags=re.S)
+    text = re.sub(r"//[^\n]*", "", text)
+    return text
 
 
 def map_c_type(raw: str) -> str:
@@ -65,28 +76,62 @@ def map_c_type(raw: str) -> str:
 def generate_bindings(header_path: Path) -> tuple[str, list[str]]:
     raw = header_path.read_bytes()
     sha = hashlib.sha256(raw).hexdigest()
-    text = raw.decode("utf-8", errors="replace")
-    # Strip /* ... */ comments
-    text = re.sub(r"/\*.*?\*/", "", text, flags=re.S)
-    text = re.sub(r"//[^\n]*", "", text)
+    text = _strip_comments_preserve_lines(raw.decode("utf-8", errors="replace"))
 
     consts: list[tuple[str, str]] = []
     funcs: list[tuple[str, list[tuple[str, str]], str]] = []
     warnings: list[str] = []
+    brace_depth = 0
 
-    for line in text.splitlines():
-        if "union " in line:
-            warnings.append(f"unsupported C union skipped: {line.strip()[:80]}")
+    for lineno, line in enumerate(text.splitlines(), start=1):
+        stripped = line.strip()
+        if not stripped:
             continue
+        loc = f"{header_path.name}:{lineno}"
+
+        if brace_depth > 0:
+            brace_depth += stripped.count("{") - stripped.count("}")
+            if brace_depth < 0:
+                brace_depth = 0
+            continue
+
+        if re.match(r"^\s*(?:typedef\s+)?union\b", line):
+            warnings.append(f"{loc}: unsupported C union skipped: {stripped[:80]}")
+            brace_depth += stripped.count("{") - stripped.count("}")
+            continue
+        if re.match(r"^\s*(?:typedef\s+)?struct\b", line) and not FN_PROTO_RE.match(line):
+            warnings.append(f"{loc}: unsupported C struct declaration skipped: {stripped[:80]}")
+            brace_depth += stripped.count("{") - stripped.count("}")
+            continue
+        if re.match(r"^\s*(?:typedef\s+)?enum\b", line):
+            warnings.append(f"{loc}: unsupported C enum declaration skipped: {stripped[:80]}")
+            brace_depth += stripped.count("{") - stripped.count("}")
+            continue
+        if re.match(r"^\s*typedef\b", line):
+            warnings.append(f"{loc}: unsupported C typedef skipped: {stripped[:80]}")
+            brace_depth += stripped.count("{") - stripped.count("}")
+            continue
+        if FN_PTR_RE.search(line):
+            warnings.append(f"{loc}: unsupported C function pointer skipped: {stripped[:80]}")
+            continue
+
         m = DEFINE_INT_RE.match(line)
         if m:
             consts.append((m.group(1), m.group(2)))
             continue
+        dm = DEFINE_ANY_RE.match(line)
+        if dm:
+            rest = dm.group(2).strip()
+            # Header guard `#define FOO_H` has empty body; skip silently
+            if rest:
+                warnings.append(f"{loc}: non-integer #define macro skipped: {stripped[:80]}")
+            continue
+
         fm = FN_PROTO_RE.match(line)
         if fm:
             ret_raw, name, params_raw = fm.group(1), fm.group(2), fm.group(3).strip()
             if "..." in params_raw:
-                warnings.append(f"variadic C function skipped: {name}(...)")
+                warnings.append(f"{loc}: variadic C function skipped: {name}(...)")
                 continue
             params: list[tuple[str, str]] = []
             if params_raw and params_raw != "void":
@@ -103,6 +148,15 @@ def generate_bindings(header_path: Path) -> tuple[str, list[str]]:
                         pname = f"arg{idx}"
                     params.append((pname, ptype))
             funcs.append((name, params, map_c_type(ret_raw)))
+            continue
+
+        if stripped.startswith("#"):
+            continue
+        if "{" in stripped:
+            brace_depth += stripped.count("{") - stripped.count("}")
+            warnings.append(f"{loc}: unsupported C block declaration skipped: {stripped[:80]}")
+        elif ";" in stripped:
+            warnings.append(f"{loc}: unrecognized C declaration skipped: {stripped[:80]}")
 
     out = [
         f"// Auto-generated by `won bindgen` (4.6.Z-nova)",

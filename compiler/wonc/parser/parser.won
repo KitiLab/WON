@@ -188,6 +188,7 @@ fn parse_gen_args(p: &mut Parser, rep: &mut diag::DiagReport) -> i64:
 
 fn parse_type_node(p: &mut Parser, rep: &mut diag::DiagReport) -> i64:
     if !enter_depth(&mut (*p), &mut (*rep)):
+        advance(&mut (*p))
         return -1
     let r = parse_type_node_inner(&mut (*p), &mut (*rep))
     leave_depth(&mut (*p))
@@ -656,6 +657,7 @@ fn parse_postfix(p: &mut Parser, rep: &mut diag::DiagReport) -> i64:
 
 fn parse_unary(p: &mut Parser, rep: &mut diag::DiagReport) -> i64:
     if !enter_depth(&mut (*p), &mut (*rep)):
+        advance(&mut (*p))
         return -1
     let r = parse_unary_inner(&mut (*p), &mut (*rep))
     leave_depth(&mut (*p))
@@ -706,6 +708,7 @@ fn bin_prec(k: i64) -> i64:
 
 fn parse_expr(p: &mut Parser, rep: &mut diag::DiagReport, min_prec: i64) -> i64:
     if !enter_depth(&mut (*p), &mut (*rep)):
+        advance(&mut (*p))
         return -1
     var left = parse_unary(&mut (*p), &mut (*rep))
     while !p.depth_err:
@@ -738,6 +741,7 @@ fn parse_expr(p: &mut Parser, rep: &mut diag::DiagReport, min_prec: i64) -> i64:
 
 fn parse_block(p: &mut Parser, rep: &mut diag::DiagReport) -> i64:
     if !enter_depth(&mut (*p), &mut (*rep)):
+        advance(&mut (*p))
         return -1
     let r = parse_block_inner(&mut (*p), &mut (*rep))
     leave_depth(&mut (*p))
@@ -757,11 +761,14 @@ fn parse_block_inner(p: &mut Parser, rep: &mut diag::DiagReport) -> i64:
     elif cur_kind(&mut (*p)) == lexer::tok_indent():
         advance(&mut (*p))
         skip_newlines(&mut (*p))
-        while cur_kind(&mut (*p)) != lexer::tok_dedent() and cur_kind(&mut (*p)) != lexer::tok_eof():
+        while !p.depth_err and cur_kind(&mut (*p)) != lexer::tok_dedent() and cur_kind(&mut (*p)) != lexer::tok_eof():
+            let prev_blk_pos = p.pos
             let st = parse_stmt(&mut (*p), &mut (*rep))
             if st >= 0:
                 vec::i64buf_push(&mut stmts, st)
             skip_newlines(&mut (*p))
+            if p.pos == prev_blk_pos:
+                advance(&mut (*p))
         if cur_kind(&mut (*p)) == lexer::tok_dedent():
             advance(&mut (*p))
     elif p.in_paren_closure > 0 and cur_kind(&mut (*p)) != lexer::tok_rparen() and cur_kind(&mut (*p)) != lexer::tok_comma() and cur_kind(&mut (*p)) != lexer::tok_eof():
@@ -794,6 +801,7 @@ fn parse_block_inner(p: &mut Parser, rep: &mut diag::DiagReport) -> i64:
 
 fn parse_if_stmt(p: &mut Parser, rep: &mut diag::DiagReport) -> i64:
     if !enter_depth(&mut (*p), &mut (*rep)):
+        advance(&mut (*p))
         return -1
     let ioff = lexer::ts_off(&(p.ts), p.pos)
     let ilen = lexer::ts_len(&(p.ts), p.pos)
@@ -828,9 +836,12 @@ fn parse_stmt_inner(p: &mut Parser, rep: &mut diag::DiagReport) -> i64:
         diag::report_add_error(&mut (*rep), icode.as_bytes().as_ptr(), icode.len() as u64, imsg.as_bytes().as_ptr(), imsg.len() as u64, iline, icol)
         advance(&mut (*p))
         skip_newlines(&mut (*p))
-        while cur_kind(&mut (*p)) != lexer::tok_dedent() and cur_kind(&mut (*p)) != lexer::tok_eof():
+        while !p.depth_err and cur_kind(&mut (*p)) != lexer::tok_dedent() and cur_kind(&mut (*p)) != lexer::tok_eof():
+            let prev_ind_pos = p.pos
             let _sk = parse_stmt(&mut (*p), &mut (*rep))
             skip_newlines(&mut (*p))
+            if p.pos == prev_ind_pos:
+                advance(&mut (*p))
         if cur_kind(&mut (*p)) == lexer::tok_dedent():
             advance(&mut (*p))
         return -1

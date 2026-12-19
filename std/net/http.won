@@ -44,8 +44,6 @@ fn status_reason(status: i32) -> &str:
         return "Method Not Allowed"
     if status == 413:
         return "Payload Too Large"
-    if status == 405:
-        return "Method Not Allowed"
     if status == 500:
         return "Internal Server Error"
     return "OK"

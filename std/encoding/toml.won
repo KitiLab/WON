@@ -18,16 +18,33 @@ fn toml_strip_comment(line: &string::String) -> string::String:
     var out = string::string_new()
     var in_dq = false
     var in_sq = false
+    var esc = false
     var i: u64 = 0
     while i < line.len:
         let b = string::string_byte_at(line, i)
-        if b == 34 and not in_sq:
-            in_dq = not in_dq
-        elif b == 39 and not in_dq:
-            in_sq = not in_sq
-        elif b == 35 and not in_dq and not in_sq:
-            break
-        string::string_push_byte(&mut out, b)
+        if in_dq:
+            if esc:
+                esc = false
+            elif b == 92:
+                esc = true
+            elif b == 34:
+                in_dq = false
+            string::string_push_byte(&mut out, b)
+        elif in_sq:
+            if b == 39:
+                in_sq = false
+            string::string_push_byte(&mut out, b)
+        else:
+            if b == 34:
+                in_dq = true
+                string::string_push_byte(&mut out, b)
+            elif b == 39:
+                in_sq = true
+                string::string_push_byte(&mut out, b)
+            elif b == 35:
+                break
+            else:
+                string::string_push_byte(&mut out, b)
         i = i + 1
     return out
 

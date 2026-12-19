@@ -102,6 +102,9 @@ fn find_local_idx(pc: &cfg::ProgramCFG, loc_start: i64, loc_cnt: i64, sym_id: i6
 fn local_is_param(pc: &cfg::ProgramCFG, loc_start: i64, lidx: i64) -> bool:
     return vec::i64buf_get(&(pc.locals), ((loc_start + lidx) * 6 + 2) as u64) != 0
 
+fn local_scope_id(pc: &cfg::ProgramCFG, loc_start: i64, lidx: i64) -> i64:
+    return vec::i64buf_get(&(pc.locals), ((loc_start + lidx) * 6 + 4) as u64)
+
 // ============================================================
 
 fn check_func_borrow(src: *const u8, pc: &cfg::ProgramCFG, fidx: i64, summary: &mut BorrowSummary, rep: &mut diag::DiagReport):
@@ -579,6 +582,13 @@ fn check_func_borrow(src: *const u8, pc: &cfg::ProgramCFG, fidx: i64, summary: &
                                     let okind = vec::i64buf_get(&temps, (ti * 4 + 1) as u64)
                                     let osym = vec::i64buf_get(&temps, (ti * 4 + 2) as u64)
                                     let olid = vec::i64buf_get(&temps, (ti * 4 + 3) as u64)
+                                    if okind == origin_local():
+                                        let oidx_chk = find_local_idx(pc, lst, lcnt, osym)
+                                        if oidx_chk >= 0:
+                                            let dst_sc = local_scope_id(pc, lst, lidx)
+                                            let orig_sc = local_scope_id(pc, lst, oidx_chk)
+                                            if local_is_param(pc, lst, lidx) or dst_sc < orig_sc:
+                                                emit_borrow_err(&mut (*rep), src, soff, "WON-MEM-003", "borrowed value does not live long enough; cannot assign inner-scope reference to outer binding")
                                     vec::i64buf_set(&mut loc_orig, (lidx * 3) as u64, okind)
                                     vec::i64buf_set(&mut loc_orig, (lidx * 3 + 1) as u64, osym)
                                     vec::i64buf_set(&mut loc_orig, (lidx * 3 + 2) as u64, olid)
@@ -640,8 +650,42 @@ fn check_func_borrow(src: *const u8, pc: &cfg::ProgramCFG, fidx: i64, summary: &
                             vec::i64buf_set(&mut loans, (lc_i * 6 + 5) as u64, 0)
                         lc_i = lc_i + 1
 
+                elif sk == cfg::op_storage_dead():
+                    if pid >= 0:
+                        let dsym = cfg::place_root_sym(pc, pid)
+                        let didx = find_local_idx(pc, lst, lcnt, dsym)
+                        if didx >= 0:
+                            let d_sc = local_scope_id(pc, lst, didx)
+                            var li_sd: i64 = 0
+                            while li_sd < lcnt:
+                                if li_sd != didx:
+                                    let l_ok = vec::i64buf_get(&loc_orig, (li_sd * 3) as u64)
+                                    let l_os = vec::i64buf_get(&loc_orig, (li_sd * 3 + 1) as u64)
+                                    if l_ok == origin_local() and l_os == dsym:
+                                        let h_sc = local_scope_id(pc, lst, li_sd)
+                                        let h_later = vec::i64buf_get(&used_in_later_block, li_sd as u64)
+                                        let h_lu = vec::i64buf_get(&last_use, li_sd as u64)
+                                        if (local_is_param(pc, lst, li_sd) or h_sc < d_sc) and (h_later != 0 or h_lu > ord):
+                                            emit_borrow_err(&mut (*rep), src, soff, "WON-MEM-003", "borrowed value dropped while still referenced by outer-scope binding")
+                                            vec::i64buf_set(&mut loc_orig, (li_sd * 3) as u64, origin_none())
+                                li_sd = li_sd + 1
+
                 elif sk == cfg::op_scope_exit():
                     let exit_sc = cfg::stmt_scope(pc, sid)
+                    var li_se: i64 = 0
+                    while li_se < lcnt:
+                        let l_ok = vec::i64buf_get(&loc_orig, (li_se * 3) as u64)
+                        if l_ok == origin_local():
+                            let l_os = vec::i64buf_get(&loc_orig, (li_se * 3 + 1) as u64)
+                            let oidx_se = find_local_idx(pc, lst, lcnt, l_os)
+                            if oidx_se >= 0 and local_scope_id(pc, lst, oidx_se) == exit_sc:
+                                let h_sc = local_scope_id(pc, lst, li_se)
+                                let h_later = vec::i64buf_get(&used_in_later_block, li_se as u64)
+                                let h_lu = vec::i64buf_get(&last_use, li_se as u64)
+                                if (local_is_param(pc, lst, li_se) or h_sc < exit_sc) and (h_later != 0 or h_lu > ord):
+                                    emit_borrow_err(&mut (*rep), src, soff, "WON-MEM-003", "borrowed value does not live long enough; reference escapes exiting scope")
+                                    vec::i64buf_set(&mut loc_orig, (li_se * 3) as u64, origin_none())
+                        li_se = li_se + 1
                     var ls_i: i64 = 0
                     while ls_i < loan_cnt:
                         if vec::i64buf_get(&loans, (ls_i * 6 + 4) as u64) == exit_sc:

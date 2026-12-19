@@ -20,7 +20,7 @@
 - `won pkg <init|add|list|lock|verify>` — Native package manager with SHA-256 `won.lock`.
 - `won bindgen <header.h>` — C header to WON FFI binding generator.
 
-## Standard Library Overview (59 modules, 508 public functions, 40 structs, 25 zero-unsafe modules)
+## Standard Library Overview (59 modules, 509 public functions, 40 structs, 25 zero-unsafe modules)
 
 - `std::algo::sort` (alias `sort`): 6 fns, 0 structs, 0 unsafe blocks — `std/algo/sort.won`
 - `std::cli::args` (alias `args`): 7 fns, 0 structs, 0 unsafe blocks — `std/cli/args.won`
@@ -59,7 +59,7 @@
 - `std::net::http` (alias `http`): 6 fns, 2 structs, 9 unsafe blocks — `std/net/http.won`
 - `std::net::poller` (alias `poller`): 11 fns, 1 structs, 11 unsafe blocks — `std/net/poller.won`
 - `std::net::tcp` (alias `tcp`): 17 fns, 2 structs, 15 unsafe blocks — `std/net/tcp.won`
-- `std::net::ws` (alias `ws`): 5 fns, 0 structs, 0 unsafe blocks — `std/net/ws.won`
+- `std::net::ws` (alias `ws`): 6 fns, 0 structs, 0 unsafe blocks — `std/net/ws.won`
 - `std::path::path` (alias `path`): 3 fns, 0 structs, 3 unsafe blocks — `std/path/path.won`
 - `std::process::process` (alias `process`): 2 fns, 1 structs, 2 unsafe blocks — `std/process/process.won`
 - `std::python::arrow` (alias `arrow`): 8 fns, 1 structs, 8 unsafe blocks — `std/python/arrow.won`

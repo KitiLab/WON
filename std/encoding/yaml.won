@@ -1,4 +1,4 @@
-// std/encoding/yaml.won — Zero-unsafe YAML subset parser (key-value maps, comments, sequences).
+// std/encoding/yaml.won — Zero-unsafe YAML subset parser (indentation-aware maps, inline comments, sequences).
 
 import std::strings::string
 
@@ -11,6 +11,40 @@ fn yaml_strip_quotes(s: &string::String) -> string::String:
             return string::string_slice(&t, 1, t.len - 1)
     return t
 
+fn yaml_strip_comment(line: &string::String) -> string::String:
+    var out = string::string_new()
+    var in_dq = false
+    var in_sq = false
+    var esc = false
+    var i: u64 = 0
+    while i < line.len:
+        let b = string::string_byte_at(line, i)
+        if in_dq:
+            if esc:
+                esc = false
+            elif b == 92:
+                esc = true
+            elif b == 34:
+                in_dq = false
+            string::string_push_byte(&mut out, b)
+        elif in_sq:
+            if b == 39:
+                in_sq = false
+            string::string_push_byte(&mut out, b)
+        else:
+            if b == 34:
+                in_dq = true
+                string::string_push_byte(&mut out, b)
+            elif b == 39:
+                in_sq = true
+                string::string_push_byte(&mut out, b)
+            elif b == 35 and (i == 0 or string::string_byte_at(line, i - 1) == 32 or string::string_byte_at(line, i - 1) == 9):
+                break
+            else:
+                string::string_push_byte(&mut out, b)
+        i = i + 1
+    return out
+
 pub fn yaml_get_str(doc: &str, target_key: &str) -> string::String:
     let full = string::string_from(doc)
     var pos: u64 = 0
@@ -19,21 +53,26 @@ pub fn yaml_get_str(doc: &str, target_key: &str) -> string::String:
         while end < full.len and string::string_byte_at(&full, end) != 10:
             end = end + 1
         let raw_line = string::string_slice(&full, pos, end)
-        let line = string::string_trim(&raw_line)
-        if line.len > 0 and string::string_byte_at(&line, 0) != 35 and string::string_byte_at(&line, 0) != 45:
-            var col: i64 = -1
-            var j: u64 = 0
-            while j < line.len:
-                if string::string_byte_at(&line, j) == 58:
-                    col = j as i64
-                    break
-                j = j + 1
-            if col > 0:
-                let kr = string::string_slice(&line, 0, col as u64)
-                let k = string::string_trim(&kr)
-                if string::string_eq_str(&k, target_key):
-                    let vr = string::string_slice(&line, (col + 1) as u64, line.len)
-                    return yaml_strip_quotes(&vr)
+        var indent: u64 = 0
+        while indent < raw_line.len and (string::string_byte_at(&raw_line, indent) == 32 or string::string_byte_at(&raw_line, indent) == 9):
+            indent = indent + 1
+        if indent == 0:
+            let no_comment = yaml_strip_comment(&raw_line)
+            let line = string::string_trim(&no_comment)
+            if line.len > 0 and string::string_byte_at(&line, 0) != 35 and string::string_byte_at(&line, 0) != 45:
+                var col: i64 = -1
+                var j: u64 = 0
+                while j < line.len:
+                    if string::string_byte_at(&line, j) == 58:
+                        col = j as i64
+                        break
+                    j = j + 1
+                if col > 0:
+                    let kr = string::string_slice(&line, 0, col as u64)
+                    let k = string::string_trim(&kr)
+                    if string::string_eq_str(&k, target_key):
+                        let vr = string::string_slice(&line, (col + 1) as u64, line.len)
+                        return yaml_strip_quotes(&vr)
         pos = end + 1
     return string::string_new()
 

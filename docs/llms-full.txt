@@ -235,7 +235,7 @@
   - `pub fn dotenv_get(data: &string::String, key: &str) -> string`
 
 ### `std::encoding::toml` (`std/encoding/toml.won`)
-- Alias: `toml` | Lines: 84 | Unsafe blocks: 0
+- Alias: `toml` | Lines: 101 | Unsafe blocks: 0
 - Public functions:
   - `pub fn toml_get_raw(doc: &str, target_section: &str, target_key: &str) -> string`
   - `pub fn toml_get_str(doc: &str, section: &str, key: &str) -> string`
@@ -250,7 +250,7 @@
   - `pub fn query_get(query: &string::String, key: &str) -> string`
 
 ### `std::encoding::yaml` (`std/encoding/yaml.won`)
-- Alias: `yaml` | Lines: 53 | Unsafe blocks: 0
+- Alias: `yaml` | Lines: 92 | Unsafe blocks: 0
 - Public functions:
   - `pub fn yaml_get_str(doc: &str, target_key: &str) -> string`
   - `pub fn yaml_list_count(doc: &str) -> i64`
@@ -440,7 +440,7 @@
   - `pub fn arena_free(a: &mut Arena)`
 
 ### `std::net::http` (`std/net/http.won`)
-- Alias: `http` | Lines: 292 | Unsafe blocks: 9
+- Alias: `http` | Lines: 290 | Unsafe blocks: 9
 - Structs: `HttpRequest`, `HttpResponse`
 - Public functions:
   - `pub fn http_read_request(fd: i32) -> HttpRequest`
@@ -489,9 +489,10 @@
   - `pub fn udp_close(sock: &mut UdpSocket)`
 
 ### `std::net::ws` (`std/net/ws.won`)
-- Alias: `ws` | Lines: 64 | Unsafe blocks: 0
+- Alias: `ws` | Lines: 82 | Unsafe blocks: 0
 - Constants: `WS_OPCODE_TEXT: u8`, `WS_OPCODE_BINARY: u8`, `WS_OPCODE_CLOSE: u8`, `WS_OPCODE_PING: u8`, `WS_OPCODE_PONG: u8`
 - Public functions:
+  - `pub fn ws_is_valid_accept_key(accept_key: &str) -> bool`
   - `pub fn ws_handshake_response(accept_key: &str) -> string`
   - `pub fn ws_encode_text_frame(payload: &str) -> string`
   - `pub fn ws_frame_opcode(frame: &string::String) -> u8`
@@ -736,7 +737,7 @@
   - `pub fn glob_match_str(pattern: &str, text: &str) -> bool`
 
 ### `std::text::regex` (`std/text/regex.won`)
-- Alias: `regex` | Lines: 153 | Unsafe blocks: 0
+- Alias: `regex` | Lines: 160 | Unsafe blocks: 0
 - Constants: `REGEX_MAX_STEPS: i64`
 - Public functions:
   - `pub fn is_match(pat: &str, text: &str) -> bool`

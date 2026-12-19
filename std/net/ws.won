@@ -10,7 +10,25 @@ pub const WS_OPCODE_CLOSE: u8 = 8
 pub const WS_OPCODE_PING: u8 = 9
 pub const WS_OPCODE_PONG: u8 = 10
 
+pub fn ws_is_valid_accept_key(accept_key: &str) -> bool:
+    let ks = string::string_from(accept_key)
+    if ks.len == 0 or ks.len > 64:
+        return false
+    var i: u64 = 0
+    while i < ks.len:
+        let b = string::string_byte_at(&ks, i)
+        let is_upper = b >= 65 and b <= 90
+        let is_lower = b >= 97 and b <= 122
+        let is_digit = b >= 48 and b <= 57
+        let is_b64sym = b == 43 or b == 47 or b == 61
+        if not (is_upper or is_lower or is_digit or is_b64sym):
+            return false
+        i = i + 1
+    return true
+
 pub fn ws_handshake_response(accept_key: &str) -> string::String:
+    if not ws_is_valid_accept_key(accept_key):
+        return string::string_new()
     var resp = string::string_from("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ")
     string::string_push_str(&mut resp, accept_key)
     string::string_push_str(&mut resp, "\r\n\r\n")

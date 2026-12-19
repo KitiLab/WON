@@ -3,15 +3,17 @@
 # Edition 2026 | Version 4.6.Z-nova
 
 root          ::= item*
-item          ::= (c-import | import-stmt | pub-opt (fn-def | struct-def | enum-def | impl-block | const-def) | comment | nl)
+item          ::= (c-import | import-stmt | attr-line? pub-opt (fn-def | struct-def | enum-def | trait-def | impl-block | const-def) | comment | nl)
+attr-line     ::= "@" ident ("(" ident (ws? "," ws? ident)* ")")? nl
 pub-opt       ::= ("pub" ws)?
 c-import      ::= "#import" ws ("<" [^">\n]+ ">" | "\"" [^"\n]+ "\"") nl
-import-stmt   ::= "import" ws mod-path (ws "as" ws ident)? nl
+import-stmt   ::= "import" ws mod-path nl
 mod-path      ::= ident ("::" ident)*
 const-def     ::= "const" ws ident ws? ":" ws? type-expr ws? "=" ws? expr nl
 struct-def    ::= "struct" ws ident gen-params? ":" nl indent-block
 enum-def      ::= "enum" ws ident gen-params? ":" nl indent-block
-impl-block    ::= "impl" ws type-expr ":" nl indent-block
+trait-def     ::= "trait" ws ident gen-params? ":" nl indent-block
+impl-block    ::= "impl" ws (type-expr ws "for" ws)? type-expr ":" nl indent-block
 fn-def        ::= "fn" ws ident gen-params? "(" param-list? ")" (ws? "->" ws? type-expr)? ":" nl indent-block
 gen-params    ::= "[" ident (ws? "," ws? ident)* "]"
 param-list    ::= param (ws? "," ws? param)*
@@ -21,10 +23,11 @@ stmt          ::= let-stmt | var-stmt | return-stmt | if-stmt | while-stmt | for
 let-stmt      ::= "let" ws ident (ws? ":" ws? type-expr)? ws? "=" ws? expr nl
 var-stmt      ::= "var" ws ident (ws? ":" ws? type-expr)? (ws? "=" ws? expr)? nl
 return-stmt   ::= "return" (ws expr)? nl
-if-stmt       ::= "if" ws expr ":" nl ("        " stmt)+
+if-stmt       ::= "if" ws expr ":" nl ("        " stmt)+ ("    elif" ws expr ":" nl ("        " stmt)+)* ("    else:" nl ("        " stmt)+)?
 while-stmt    ::= "while" ws expr ":" nl ("        " stmt)+
 for-stmt      ::= "for" ws ident ws "in" ws expr ":" nl ("        " stmt)+
-match-stmt    ::= "match" ws expr ":" nl ("        " expr ":" nl)+
+match-stmt    ::= "match" ws expr ":" nl ("        " match-arm)+
+match-arm     ::= expr ws? "=>" ws? (expr nl | nl ("            " stmt)+)
 unsafe-stmt   ::= "unsafe:" nl ("        " stmt)+
 type-expr     ::= ("&mut" ws | "&" ws | "*mut" ws | "*const" ws)? ident ("::" ident)* gen-args?
 gen-args      ::= "[" type-expr (ws? "," ws? type-expr)* "]"
@@ -39,5 +42,5 @@ number        ::= "0x" [0-9a-fA-F_]+ | [0-9] [0-9_]* ("." [0-9_]+)?
 string-lit    ::= "\"" ([^"\\\n] | "\\" .)* "\""
 fstring       ::= "f\"" ([^"\\\n] | "\\" .)* "\""
 comment       ::= "//" [^\n]* nl
-ws            ::= [ \t]+
+ws            ::= [ ]+
 nl            ::= "\n"

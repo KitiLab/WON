@@ -1343,15 +1343,24 @@ pub fn check_program(src: *const u8, ar: &ast::AstArena, prog_id: i64, rep: &mut
     var rci: u64 = 0
     while rci < cnt:
         let rdecl = vec::i64buf_get(&(ar.extra), st + rci)
-        if ast::node_kind(ar, rdecl) == ast::nk_struct_decl():
+        let rdk = ast::node_kind(ar, rdecl)
+        if rdk == ast::nk_struct_decl() or rdk == ast::nk_enum_decl():
             let roff = ast::node_off(ar, rdecl)
             let rlen = ast::node_len(ar, rdecl)
             let rsid = symbols::scope_lookup(&(res.symtab), symbols::hash_span(src, roff, rlen))
             var cyc_vis = vec::i64buf_new()
-            let has_cyc = rsid > 0 and struct_has_value_cycle(&res, rsid, rsid, &mut cyc_vis, 0)
+            var has_cyc = false
+            if rsid > 0:
+                if rdk == ast::nk_struct_decl():
+                    has_cyc = struct_has_value_cycle(src, ar, &mut res, &mut (*rep), rsid, rsid, &mut cyc_vis, 0)
+                else:
+                    has_cyc = enum_has_value_cycle(src, ar, &mut res, &mut (*rep), rsid, rsid, &mut cyc_vis, 0)
             vec::i64buf_free(&mut cyc_vis)
             if has_cyc:
-                emit_err(&mut (*rep), src, roff, "WON-TYP-005", "recursive struct has infinite size; use a reference or pointer")
+                if rdk == ast::nk_struct_decl():
+                    emit_err(&mut (*rep), src, roff, "WON-TYP-005", "recursive struct has infinite size; use a reference or pointer")
+                else:
+                    emit_err(&mut (*rep), src, roff, "WON-TYP-005", "recursive enum has infinite size; use a reference or pointer")
         rci = rci + 1
 
     var j: u64 = 0
@@ -1507,13 +1516,13 @@ fn type_implements_trait(src: *const u8, ar: &ast::AstArena, prog_id: i64, tr_of
         i = i + 1
     return false
 
-fn type_contains_struct_cycle(res: &SemanticResult, target_sid: i64, fty: i64, visited: &mut vec::I64Buf, depth: i64) -> bool:
+fn type_contains_struct_cycle(src: *const u8, ar: &ast::AstArena, res: &mut SemanticResult, rep: &mut diag::DiagReport, target_sid: i64, fty: i64, visited: &mut vec::I64Buf, depth: i64) -> bool:
     if fty == types::ty_invalid():
         return false
     if depth > 128:
         return true
     let fk = types::type_kind(&(res.tctx), fty)
-    if fk == types::kind_struct():
+    if fk == types::kind_struct() or fk == types::kind_enum():
         let fsid = types::type_sym_id(&(res.tctx), fty)
         if fsid == target_sid:
             return true
@@ -1524,20 +1533,47 @@ fn type_contains_struct_cycle(res: &SemanticResult, target_sid: i64, fty: i64, v
                     return false
                 vi = vi + 1
             vec::i64buf_push(&mut (*visited), fsid)
-            return struct_has_value_cycle(res, target_sid, fsid, &mut (*visited), depth + 1)
+            if fk == types::kind_struct():
+                return struct_has_value_cycle(src, ar, &mut (*res), &mut (*rep), target_sid, fsid, &mut (*visited), depth + 1)
+            return enum_has_value_cycle(src, ar, &mut (*res), &mut (*rep), target_sid, fsid, &mut (*visited), depth + 1)
     elif fk == types::kind_array():
-        return type_contains_struct_cycle(res, target_sid, types::type_elem(&(res.tctx), fty), &mut (*visited), depth + 1)
+        let elem_ty = types::type_elem(&(res.tctx), fty)
+        return type_contains_struct_cycle(src, ar, &mut (*res), &mut (*rep), target_sid, elem_ty, &mut (*visited), depth + 1)
     elif fk == types::kind_tuple():
         let st = types::type_extra_start(&(res.tctx), fty) as u64
         let cnt = types::type_extra_count(&(res.tctx), fty) as u64
         var ti: u64 = 0
         while ti < cnt:
-            if type_contains_struct_cycle(res, target_sid, vec::i64buf_get(&(res.tctx.extra), st + ti), &mut (*visited), depth + 1):
+            let tup_ty = vec::i64buf_get(&(res.tctx.extra), st + ti)
+            if type_contains_struct_cycle(src, ar, &mut (*res), &mut (*rep), target_sid, tup_ty, &mut (*visited), depth + 1):
                 return true
             ti = ti + 1
     return false
 
-fn struct_has_value_cycle(res: &SemanticResult, target_sid: i64, cur_sid: i64, visited: &mut vec::I64Buf, depth: i64) -> bool:
+fn enum_has_value_cycle(src: *const u8, ar: &ast::AstArena, res: &mut SemanticResult, rep: &mut diag::DiagReport, target_sid: i64, cur_sid: i64, visited: &mut vec::I64Buf, depth: i64) -> bool:
+    if depth > 128:
+        return true
+    let ed = symbols::sym_decl(&(res.symtab), cur_sid)
+    if ed < 0 or ast::node_kind(ar, ed) != ast::nk_enum_decl():
+        return false
+    let vst = ast::node_a(ar, ed) as u64
+    let vcnt = ast::node_b(ar, ed) as u64
+    var vi: u64 = 0
+    while vi < vcnt:
+        let vn = vec::i64buf_get(&(ar.extra), vst + vi)
+        let vpst = ast::node_a(ar, vn) as u64
+        let vpcnt = ast::node_b(ar, vn) as u64
+        var pi: u64 = 0
+        while pi < vpcnt:
+            let ptn = vec::i64buf_get(&(ar.extra), vpst + pi)
+            let pty = resolve_type_node(src, ar, ptn, &mut (*res), &mut (*rep))
+            if type_contains_struct_cycle(src, ar, &mut (*res), &mut (*rep), target_sid, pty, &mut (*visited), depth):
+                return true
+            pi = pi + 1
+        vi = vi + 1
+    return false
+
+fn struct_has_value_cycle(src: *const u8, ar: &ast::AstArena, res: &mut SemanticResult, rep: &mut diag::DiagReport, target_sid: i64, cur_sid: i64, visited: &mut vec::I64Buf, depth: i64) -> bool:
     if depth > 128:
         return true
     let mcnt = symbols::sym_member_count(&(res.symtab), cur_sid)
@@ -1547,7 +1583,7 @@ fn struct_has_value_cycle(res: &SemanticResult, target_sid: i64, cur_sid: i64, v
         let midx = symbols::sym_find_member(&(res.symtab), cur_sid, fh)
         if midx >= 0:
             let fty = symbols::sym_member_type(&(res.symtab), midx)
-            if type_contains_struct_cycle(res, target_sid, fty, &mut (*visited), depth):
+            if type_contains_struct_cycle(src, ar, &mut (*res), &mut (*rep), target_sid, fty, &mut (*visited), depth):
                 return true
         i = i + 1
     return false

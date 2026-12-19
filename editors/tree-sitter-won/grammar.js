@@ -14,6 +14,7 @@ module.exports = grammar({
       $.const_declaration,
       $.struct_declaration,
       $.enum_declaration,
+      $.trait_declaration,
       $.impl_block,
       $.function_declaration,
       $._statement,
@@ -32,8 +33,7 @@ module.exports = grammar({
 
     import_statement: $ => seq(
       'import',
-      $.module_path,
-      optional(seq('as', $.identifier))
+      $.module_path
     ),
 
     module_path: $ => seq(
@@ -69,8 +69,17 @@ module.exports = grammar({
       ':'
     ),
 
+    trait_declaration: $ => seq(
+      optional($.visibility),
+      'trait',
+      field('name', $.identifier),
+      optional($.generic_parameters),
+      ':'
+    ),
+
     impl_block: $ => seq(
       'impl',
+      optional(seq(field('trait', $.type_expression), 'for')),
       field('type', $.type_expression),
       ':'
     ),
@@ -120,6 +129,7 @@ module.exports = grammar({
       $.while_statement,
       $.for_statement,
       $.match_statement,
+      $.match_arm,
       $.unsafe_block,
       $.break_statement,
       $.continue_statement,
@@ -148,6 +158,7 @@ module.exports = grammar({
     while_statement: $ => seq('while', $._expression, ':'),
     for_statement: $ => seq('for', $.identifier, 'in', $._expression, ':'),
     match_statement: $ => seq('match', $._expression, ':'),
+    match_arm: $ => prec.right(seq(field('pattern', $._expression), '=>', optional($._expression))),
     unsafe_block: $ => seq('unsafe', ':'),
     break_statement: $ => 'break',
     continue_statement: $ => 'continue',
