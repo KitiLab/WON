@@ -278,11 +278,13 @@ try_install_prebuilt() {
     fi
 
     mkdir -p "${PREFIX}/bin" "${PREFIX}/std"
-    cp "${extracted_dir}/bin/wonc" "${PREFIX}/bin/wonc"
-    chmod 755 "${PREFIX}/bin/wonc"
+    cp "${extracted_dir}/bin/wonc" "${PREFIX}/bin/wonc.tmp.$$"
+    chmod 755 "${PREFIX}/bin/wonc.tmp.$$"
+    mv -f "${PREFIX}/bin/wonc.tmp.$$" "${PREFIX}/bin/wonc"
     if [ -f "${extracted_dir}/bin/won" ]; then
-        cp "${extracted_dir}/bin/won" "${PREFIX}/bin/won"
-        chmod 755 "${PREFIX}/bin/won"
+        cp "${extracted_dir}/bin/won" "${PREFIX}/bin/won.tmp.$$"
+        chmod 755 "${PREFIX}/bin/won.tmp.$$"
+        mv -f "${PREFIX}/bin/won.tmp.$$" "${PREFIX}/bin/won"
     fi
     cp -R "${extracted_dir}/std/." "${PREFIX}/std/"
     if [ -d "${extracted_dir}/share/won" ]; then
