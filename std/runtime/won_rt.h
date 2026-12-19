@@ -3545,9 +3545,7 @@ static inline uint32_t won_rt_shr_u32(uint32_t a, uint32_t b) {
 #include <sys/resource.h>
 #include <fcntl.h>
 #include <limits.h>
-#if !defined(_GNU_SOURCE) && !defined(_XOPEN_SOURCE) && !defined(__APPLE__)
 extern char *realpath(const char *path, char *resolved_path);
-#endif
 #endif
 
 WON_RT_API int64_t won_rt_monotonic_ms(void) {

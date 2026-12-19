@@ -188,8 +188,8 @@ install_from_source() {
 
     mkdir -p "${PREFIX}/bin" "${PREFIX}/std"
     echo "==> [2/3] Building Stage-2 native wonc & zero-Python won CLI into ${PREFIX}/bin..."
-    (cd "${repo_dir}" && "${TMP_DIR}/wonc_seed" build -o "${PREFIX}/bin/wonc" compiler/wonc/main.won)
-    (cd "${repo_dir}" && "${PREFIX}/bin/wonc" build --release -o "${PREFIX}/bin/won" compiler/won/main.won)
+    (cd "${repo_dir}" && WON_HOME="${repo_dir}" "${TMP_DIR}/wonc_seed" build -o "${PREFIX}/bin/wonc" compiler/wonc/main.won)
+    (cd "${repo_dir}" && WON_HOME="${repo_dir}" "${PREFIX}/bin/wonc" build --release -o "${PREFIX}/bin/won" compiler/won/main.won)
     cp -R "${repo_dir}/std/." "${PREFIX}/std/"
     mkdir -p "${PREFIX}/share/won"
     if [ -d "${repo_dir}/editors" ]; then
