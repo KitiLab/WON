@@ -1,9 +1,9 @@
 # Interactive CLI Demonstrations
 
-Explore **WON `v4.6.0` (`4.6.A` KATS NOVA)** across 10 guided scenarios — from creating a project and compiling ~17 ms native binaries to capability auditing, Silicon + Kernel Seal, and `won.graph/v1` semantic graphs.
+Explore **WON `v4.7.0` (KATS NOVA)** across 10 guided scenarios — from creating a project and compiling ~17 ms native binaries to capability auditing, Silicon + Kernel Seal, and `won.graph/v1` semantic graphs.
 
 !!! info "Transparent Simulation Notice"
-    Because native ELF64/Mach-O binaries, `seccomp-bpf`, and Intel MPK/PKU hardware keys cannot execute inside a browser tab, the terminal below is an **interactive client-side simulation** whose outputs are grounded in real `wonc` / `won` v4.6.0 KATS NOVA runs. To execute natively on Linux or macOS, install WON in one command from the [Quickstart](getting-started.md).
+    Because native ELF64/Mach-O binaries, `seccomp-bpf`, and Intel MPK/PKU hardware keys cannot execute inside a browser tab, the terminal below is an **interactive client-side simulation** whose outputs are grounded in real `wonc` / `won` v4.7.0 KATS NOVA runs. To execute natively on Linux or macOS, install WON in one command from the [Quickstart](getting-started.md).
 
 <div class="won-pg" data-won-playground>
   <div class="won-pg-header">
@@ -11,7 +11,7 @@ Explore **WON `v4.6.0` (`4.6.A` KATS NOVA)** across 10 guided scenarios — from
       <img src="../assets/wontis-avatar.png" alt="Wontis — WON Mascot" class="won-pg-avatar" />
       <div>
         <div class="won-pg-title">WON Interactive CLI Sandbox</div>
-        <div class="won-pg-sub">Interactive Simulation · Verified against <code>wonc</code> v4.6.0 KATS NOVA</div>
+        <div class="won-pg-sub">Interactive Simulation · Verified against <code>wonc</code> v4.7.0 KATS NOVA</div>
       </div>
     </div>
     <div class="won-pg-actions">
