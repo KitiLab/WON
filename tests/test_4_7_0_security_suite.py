@@ -23,6 +23,7 @@ Covers all 15 Z+ audit findings plus OpenCode plug-and-play MCP integration:
 import json
 import os
 import re
+import shutil
 import socket
 import subprocess
 import sys
@@ -32,8 +33,8 @@ import time
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
-WONC = os.environ.get("WONC_BIN", str(REPO / "wonc"))
-WON = os.environ.get("WON_BIN", str(REPO / "won"))
+WONC = os.environ.get("WONC_BIN") or shutil.which("wonc") or str(REPO / "wonc")
+WON = os.environ.get("WON_BIN") or shutil.which("won") or str(REPO / "won")
 
 
 def env_with_won():
