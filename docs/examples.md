@@ -317,3 +317,40 @@ All seven utilities in [`examples/tools/`](https://github.com/KitiLab/WON/tree/m
 - **`wonvault.won`** — Silicon + Kernel Sealed HMAC-SHA256 signer & verifier (`--seal-caps`)
 - **`wonjq.won`** — JSON pretty-printer, minifier, and dot-path query tool (`jq` clone)
 - **`wonb64.won`** — Base64, Hex, URL, IEEE CRC-32, and CSPRNG UUID v4 swiss-army CLI
+
+## Pure-Stdlib Capability-Sealed Snippet (`4.7.A`)
+
+Run vetted pure-compute standard library modules (`vec`, `hashmap`, `string`, `sha256`, `json`, `regex`, `toml`) under strict default-deny `seccomp-BPF` isolation (`--allow-caps=stdlib --seal-caps`), with zero filesystem, network, process, or environment access:
+
+```won
+import std::collections::vec
+import std::collections::hashmap
+import std::strings::string
+import std::crypto::sha256
+
+fn main() -> i64:
+    var nums = vec::i64buf_new()
+    let _p1 = vec::i64buf_push(&mut nums, 10)
+    let _p2 = vec::i64buf_push(&mut nums, 20)
+    let _p3 = vec::i64buf_push(&mut nums, 12)
+    let total = vec::i64buf_sum(&nums)
+
+    var scores = hashmap::hashmap_i64_new()
+    let _ins = hashmap::hashmap_i64_insert(&mut scores, 1, total)
+
+    let msg = string::string_from("WON 4.7.A sealed stdlib")
+    let digest = sha256::sha256_hex(msg.ptr as *const u8, msg.len)
+
+    println(total)
+    println(scores.len)
+    println(digest.len)
+    vec::i64buf_free(&mut nums)
+    return 0
+```
+
+```bash
+wonc build --release --allow-caps=stdlib --seal-caps -o sealed_stdlib_demo examples/v4_7_a_mcp_and_stdlib/sealed_stdlib_demo.won
+./sealed_stdlib_demo
+```
+
+See also [Native MCP Server (`2026-07-28`)](mcp.md) and [Formal Verification Architecture](architecture/formal-verification/OVERVIEW.md).

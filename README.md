@@ -6,10 +6,10 @@
 
 **Pythonic clarity. Native KATS speed. Hardware-sealed security. AI-native compiler. 100% self-hosted.**
 
-[![Release](https://img.shields.io/badge/release-v4.7.0-10B981?style=for-the-badge)](VERSION)
+[![Release](https://img.shields.io/badge/release-v4.7.A-10B981?style=for-the-badge)](docs/RELEASE-4.7.A-REPORT.md)
 [![Edition](https://img.shields.io/badge/edition-2026-0B1218?style=for-the-badge)](docs/language-spec/versioning-and-compatibility.md)
 [![Backend](https://img.shields.io/badge/backend-KATS%20NOVA%20Native-0D9488?style=for-the-badge)](docs/native-backend.md)
-[![AI Native](https://img.shields.io/badge/AI--Native-won%20mcp%20%2B%20GBNF-8B5CF6?style=for-the-badge)](docs/RELEASE-4.7.0-ENGINEERING-REPORT.md)
+[![AI Native](https://img.shields.io/badge/AI--Native-MCP%202026--07--28%20%2B%20GBNF-8B5CF6?style=for-the-badge)](docs/mcp.md)
 [![Security](https://img.shields.io/badge/security-Silicon%20%2B%20Kernel%20Seal-F59E0B?style=for-the-badge)](docs/security-model.md)
 [![Stdlib](https://img.shields.io/badge/stdlib-59%20Core%20Modules-0EA5E9?style=for-the-badge)](docs/stdlib.md)
 [![License](https://img.shields.io/badge/license-Apache--2.0%20%2F%20MIT-64748B?style=for-the-badge)](LICENSE)
@@ -24,11 +24,11 @@
 
 WON is a **100% self-hosted, natively compiled systems programming language** engineered for both human systems developers and AI coding agents. It combines indentation-based Pythonic ergonomics with the native **KATS NOVA** SSA + SIMD backend, compile-time ownership & NLL borrow checking, **Silicon + Kernel Seal** runtime isolation, zero garbage collection, zero GIL, and **~10–17 ms** native builds — with zero LLVM, GCC, or Go in the default build path.
 
-| Pillar | What WON `v4.7.0` Delivers |
+| Pillar | What WON `v4.7.0` (`4.7.A`) Delivers |
 |---|---|
 | **KATS NOVA Native Backend** | Default `wonc build` backend for **Linux & macOS (`x86_64` & `aarch64`)**: self-hosted `x86_enc.won` ELF64 encoder, 4-target native cross-assembly, DWARF `--debug` sections, loop-depth-weighted 12-GPR regalloc, 64-byte (`4× v128`) SSE2/NEON vectorization, 16-way SwissTable SIMD, and 2 MB THP allocator. **9.9 ms** builds, **10.0 KB** binaries, and **Stage 1 == Stage 2 == Stage 3** bit-identical ELF64 convergence. |
-| **AI-Native Compiler & MCP** | Native stdio **`won mcp`** JSON-RPC 2.0 server (`won_stdlib_lookup`, `won_check`, `won_seal_audit`, `won_test_snippet`), CI-verified zero-drift [`ai/won.gbnf`](ai/won.gbnf) + [`docs/llms.txt`](docs/llms.txt) + [`docs/llms-full.txt`](docs/llms-full.txt) (29 keywords, 59 modules, 510 public functions), 4-gate **`won lib-verify`**, `won.graph/v1` semantic JSON, and machine-readable `--format=json` diagnostics. |
-| **Silicon + Kernel Seal** | Built-in layered isolation via [`std::security::seal`](docs/security-model.md) & `--seal-caps`: `SecretVault` (`mlock` + `MADV_DONTDUMP` + Intel MPK/PKU `WRPKRU` at `25.5 ns/op` or spinlock-serialized `PROT_NONE` fallback), Linux 6.10+ `mseal()` immutable pages, granular `seccomp-bpf` + Landlock LSM profiles, and the `wonsandbox` runner. |
+| **AI-Native Compiler & MCP (`4.7.A`)** | Native stdio [**`won mcp`**](docs/mcp.md) implementing **MCP `2026-07-28`** (`server/discover`, stateless `_meta`, `structuredContent`, `-32022`, zero-legacy OpenCode config) + legacy `2025-03-26`/`2024-11-05`, native C11 `won_stdlib_lookup` (zero `grep`), structured JSON results, pure-stdlib sealed snippets (`--allow-caps=stdlib --seal-caps`), CI-verified [`ai/won.gbnf`](ai/won.gbnf) + [`docs/llms.txt`](docs/llms.txt), and 4-gate **`won lib-verify`**. |
+| **Silicon + Kernel Seal & Formal Verification** | Built-in layered isolation via [`std::security::seal`](docs/security-model.md) & `--seal-caps` (`--allow-caps=stdlib` pure-stdlib sandbox, `SecretVault` with `mlock` + `MADV_DONTDUMP` + Intel MPK/PKU `WRPKRU` at `25.5 ns/op`, Linux 6.10+ `mseal()`, strict `seccomp-bpf` + Landlock), plus the [`4.7.A` Formal Verification Architecture](docs/architecture/formal-verification/OVERVIEW.md) and isolated `won.proof/v1` checker prototype ([`experimental/formal_verify/`](experimental/formal_verify/README.md)). |
 | **Ownership & NLL Safety** | Affine move semantics, backward-CFG fixed-point NLL borrow checking (`WON-MEM-001`..`006`), deterministic `Drop`, exhaustive payload-enum `match`, trait-bounded generics, inner-scope reference-escape blocking (`WON-MEM-003`), recursive payload-enum rejection (`WON-TYP-005`), **all 15 Z+ security & soundness findings remediated**, **~37× linear $O(N)$ frontend scaling** (`31.2 ms` on 10.8k lines), and **1,000/1,000 KATS vs C11 differential fuzz parity** ([4.7.0 Engineering & Security Report](docs/RELEASE-4.7.0-ENGINEERING-REPORT.md)). |
 | **59-Module Standard Library** | Zero-`unsafe`-callable API across 59 core modules including `std::text::regex`, `std::encoding::{toml,yaml}`, `std::net::ws`, `collections::{vec,hashmap,deque,heap,hashset,bitset}`, `json`, `csv`, `sha256`/HMAC, OS CSPRNG + `uuid_v4`, zero-GIL `sync`, `http`, `gpu`, and zero-copy `cpython`/`arrow`/`dlpack`. |
 | **Packages, C FFI & Ecosystems** | `won pkg` (`won.toml` / `won.lock`), `won bindgen` for deterministic C-to-WON FFI bindings, `won lsp` + `tree-sitter-won` across 7 editors, and automatic Linux XDG MIME + macOS Finder UTI integration built into `install.sh`. |

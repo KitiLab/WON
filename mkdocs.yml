@@ -86,7 +86,9 @@ nav:
       - Examples & Cookbook: examples.md
       - AI Agent & Dev Cookbook: ai-agent-cookbook.md
       - AI Index (llms.txt): llms.txt
+      - Native MCP Server (2026-07-28): mcp.md
       - Changelog: changelog.md
+      - 4.7.A Release Report: RELEASE-4.7.A-REPORT.md
       - 4.7.0 Engineering & Security Report: RELEASE-4.7.0-ENGINEERING-REPORT.md
       - 4.6.Z Remediation Release Notes: RELEASE-4.6.Z-REMEDIATION.md
       - 4.6.Z Security & Soundness Audit: REMEDIATION-4.6.Z-SECURITY-REPORT.md
@@ -121,6 +123,15 @@ nav:
       - Compiler Architecture: compiler-architecture.md
       - AI-Native Design: ai-native-design.md
       - Performance Principles: performance-principles.md
+      - Formal Verification:
+          - Overview: architecture/formal-verification/OVERVIEW.md
+          - TIR Semantics: architecture/formal-verification/TIR-SEMANTICS.md
+          - Function Contracts: architecture/formal-verification/FUNCTION-CONTRACTS.md
+          - Proof Checker Design: architecture/formal-verification/PROOF-CHECKER.md
+          - KATS Refinement: architecture/formal-verification/KATS-REFINEMENT.md
+          - Trusted Computing Base: architecture/formal-verification/TRUSTED-BASE.md
+          - Prior Art Research: architecture/formal-verification/RATTLE-RESEARCH.md
+          - Roadmap: architecture/formal-verification/ROADMAP.md
   - Benchmarks:
       - Benchmarks (v4.7.0): benchmarks-latest.md
       - Benchmark Methodology: benchmarking.md

@@ -1,0 +1,29 @@
+// WON 4.7.A Pure-Stdlib Capability-Sealed Example
+// Build & run with strict seccomp-BPF isolation (zero fs/net/process/env access):
+//   wonc build --release --allow-caps=stdlib --seal-caps -o sealed_stdlib_demo examples/v4_7_a_mcp_and_stdlib/sealed_stdlib_demo.won
+//   ./sealed_stdlib_demo
+
+import std::collections::vec
+import std::collections::hashmap
+import std::strings::string
+import std::crypto::sha256
+
+fn main() -> i64:
+    var nums = vec::i64buf_new()
+    let _p1 = vec::i64buf_push(&mut nums, 10)
+    let _p2 = vec::i64buf_push(&mut nums, 20)
+    let _p3 = vec::i64buf_push(&mut nums, 12)
+    let total = vec::i64buf_sum(&nums)
+
+    var scores = hashmap::hashmap_i64_new()
+    let _ins = hashmap::hashmap_i64_insert(&mut scores, 1, total)
+
+    let msg = string::string_from("WON 4.7.A sealed stdlib")
+    let digest = sha256::sha256_hex(msg.ptr as *const u8, msg.len)
+
+    println(total)
+    println(scores.len)
+    println(digest.len)
+
+    vec::i64buf_free(&mut nums)
+    return 0

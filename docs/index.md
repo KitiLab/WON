@@ -7,7 +7,7 @@ hide:
 <div class="won-hero">
   <div class="won-hero-split">
     <div>
-      <div class="won-hero-badge">v4.7.0 KATS NOVA · Edition 2026 · 15/15 Z+ Hardened · 100% Self-Hosted</div>
+      <div class="won-hero-badge">v4.7.0 (`4.7.A`) KATS NOVA · Edition 2026 · 15/15 Z+ Hardened · 100% Self-Hosted</div>
       <h1>Pythonic clarity.<br/>Native KATS speed.<br/>Hardware-sealed security.</h1>
       <p class="won-hero-sub">
         WON is a statically typed, natively compiled systems programming language with indentation-based syntax, compile-time ownership &amp; NLL borrow checking, built-in <strong>Silicon + Kernel Seal</strong> isolation, a <strong>59-module zero-<code>unsafe</code> standard library</strong>, universal editor/OS integrations, and the <strong>KATS NOVA</strong> SSA + SIMD native backend.
@@ -226,3 +226,11 @@ Measured on `Linux x86_64` (15-trial median, default `wonc build` vs `-O3` + sym
     <div class="won-bar-row"><span class="won-bar-lbl">C++17</span><div class="won-bar-track"><div class="won-bar-fill" style="width:100%"></div></div><span class="won-bar-val">505.9</span></div>
   </div>
 </div>
+
+
+## What's New in `4.7.A`
+
+- **Native MCP `2026-07-28`**: `server/discover`, stateless `_meta`, `structuredContent`, `-32022`, and zero-legacy OpenCode setup ([docs/mcp.md](mcp.md)).
+- **Pure-Stdlib Sealed Execution (`--allow-caps=stdlib`)**: Safe compute stdlib inside `won_test_snippet` and `--seal-caps` binaries ([4.7.A Release Report](RELEASE-4.7.A-REPORT.md)).
+- **Native `won_stdlib_lookup`**: Pure C11 recursive `*.won` declaration search with tokenized ranking and zero `README.md` noise.
+- **Formal Verification Foundation**: 8-doc architecture spec ([Overview](architecture/formal-verification/OVERVIEW.md)) and isolated `won.proof/v1` checker prototype.
