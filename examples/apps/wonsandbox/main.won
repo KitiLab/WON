@@ -1,0 +1,82 @@
+// examples/apps/wonsandbox/main.won — Flagship App 1: Hardware-Sealed AI Agent Sandbox Runner
+// Uses std::security::seal (MPK/PKU, mseal, seccomp, Landlock, SecretVault) + std::encoding::toml
+// to load an explicit capability manifest, seal the process, isolate secrets in SecretVault,
+// and emit a structured JSON security audit report.
+
+import std::security::seal
+import std::strings::string
+import std::encoding::toml
+import std::fs::fs
+import std::env::env
+
+fn arg_s(idx: i32) -> string::String:
+    var s = string::string_new()
+    if idx < 0 or idx >= env::env_argc():
+        return s
+    let p = env::env_arg_ptr(idx)
+    let n = env::env_arg_len(idx)
+    string::string_push_bytes(&mut s, p, n)
+    return s
+
+fn main() -> i64:
+    let argc = env::env_argc()
+    var profile = string::string_from("compute-only")
+    var manifest_path = string::string_new()
+    var secret_test = false
+
+    var i: i32 = 1
+    while i < argc:
+        let a = arg_s(i)
+        if string::string_eq_str(&a, "--manifest") and i + 1 < argc:
+            i = i + 1
+            manifest_path = arg_s(i)
+        elif string::string_eq_str(&a, "--profile") and i + 1 < argc:
+            i = i + 1
+            profile = arg_s(i)
+        elif string::string_eq_str(&a, "--test-vault"):
+            secret_test = true
+        elif string::string_eq_str(&a, "--help") or string::string_eq_str(&a, "-h"):
+            println("wonsandbox (WON 4.6.Z-nova) — Hardware-Sealed AI Agent Sandbox Runner")
+            println("Usage: wonsandbox [--manifest sandbox.toml] [--profile compute-only|cli-tool] [--test-vault]")
+            return 0
+        i = i + 1
+
+    var allow_net = false
+    var allow_fs = false
+    if manifest_path.len > 0:
+        if not fs::is_file(manifest_path.as_str()):
+            println(f"wonsandbox error: manifest not found: {manifest_path.as_str()}")
+            return 1
+        let mdoc = fs::read_to_string(manifest_path.as_str())
+        let mprof = toml::toml_get_str(mdoc.as_str(), "sandbox", "profile")
+        if mprof.len > 0:
+            profile = mprof
+        allow_net = toml::toml_get_bool(mdoc.as_str(), "capabilities", "network", false)
+        allow_fs = toml::toml_get_bool(mdoc.as_str(), "capabilities", "filesystem", false)
+
+    let caps_mask = seal::probe()
+    let ll_abi = seal::landlock_abi()
+    let has_pku = (caps_mask & seal::cap_pku()) != 0
+    let has_mseal = (caps_mask & seal::cap_mseal()) != 0
+    let has_seccomp = (caps_mask & seal::cap_seccomp()) != 0
+    let has_landlock = (caps_mask & seal::cap_landlock()) != 0
+
+    var vault_ok = false
+    var vault_pku = false
+    if secret_test:
+        var v = seal::vault_new(4096)
+        vault_pku = seal::vault_is_hardware_pku(&v)
+        let wrc = seal::vault_write_str(&v, 0, "WON_AGENT_TOKEN_SEALED")
+        let rd = seal::vault_read_string(&v, 0, 22)
+        vault_ok = (wrc == 0) and string::string_eq_str(&rd, "WON_AGENT_TOKEN_SEALED")
+        seal::vault_destroy(&mut v)
+
+    var lock_rc: i32 = 0
+    if string::string_eq_str(&profile, "cli-tool") or allow_fs:
+        lock_rc = seal::lockdown_cli_tool()
+    else:
+        lock_rc = seal::lockdown_compute_only()
+
+    let locked = seal::is_locked_down()
+    println(f"{{\"app\":\"wonsandbox\",\"version\":\"4.6.Z-nova\",\"profile\":\"{profile.as_str()}\",\"allow_net\":{allow_net},\"allow_fs\":{allow_fs},\"caps_mask\":{caps_mask},\"landlock_abi\":{ll_abi},\"hw_pku\":{has_pku},\"kernel_mseal\":{has_mseal},\"seccomp\":{has_seccomp},\"landlock\":{has_landlock},\"vault_tested\":{secret_test},\"vault_ok\":{vault_ok},\"vault_hw_pku\":{vault_pku},\"lockdown_rc\":{lock_rc},\"locked_down\":{locked}}}")
+    return 0

@@ -86,9 +86,10 @@ fi
 
 if [ -n "$ZED_EXT_DIR" ]; then
   if [ "$MODE" = "install" ]; then
-    run_cmd mkdir -p "$(dirname "$ZED_EXT_DIR")"
-    run_cmd ln -sfn "$SCRIPT_DIR/zed" "$ZED_EXT_DIR"
-    echo "[WON] Linked Zed extension -> $ZED_EXT_DIR"
+    if [ -L "$ZED_EXT_DIR" ]; then
+      run_cmd rm -f "$ZED_EXT_DIR"
+    fi
+    echo "[WON] Zed detected: open Extensions (Ctrl+Shift+X) -> Install Dev Extension -> $SCRIPT_DIR/zed"
     INSTALLED_COUNT=$((INSTALLED_COUNT + 1))
   else
     [ -e "$ZED_EXT_DIR" ] && run_cmd rm -rf "$ZED_EXT_DIR" && echo "[WON] Removed Zed extension -> $ZED_EXT_DIR"

@@ -1,0 +1,153 @@
+// std/text/regex.won — 100% Zero-unsafe bounded backtracking regex engine with ReDoS protection.
+// Supports: literals, '.', '^', '$', '*', '+', '?', '[abc]', '[a-z]', '[^...]', '\d', '\w', '\s'.
+
+import std::strings::string
+
+pub const REGEX_MAX_STEPS: i64 = 100000
+
+fn byte_at(s: &string::String, idx: i64) -> i64:
+    if idx < 0 or (idx as u64) >= s.len:
+        return -1
+    return string::string_byte_at(s, idx as u64) as i64
+
+fn is_digit(c: i64) -> bool:
+    return c >= 48 and c <= 57
+
+fn is_word(c: i64) -> bool:
+    return (c >= 48 and c <= 57) or (c >= 65 and c <= 90) or (c >= 97 and c <= 122) or c == 95
+
+fn is_space(c: i64) -> bool:
+    return c == 32 or c == 9 or c == 10 or c == 13
+
+fn match_char_class(pat: &string::String, pstart: i64, pend: i64, ch: i64) -> bool:
+    if ch < 0:
+        return false
+    var i = pstart
+    var negate = false
+    if i < pend and byte_at(pat, i) == 94:
+        negate = true
+        i = i + 1
+    var matched = false
+    while i < pend:
+        let c1 = byte_at(pat, i)
+        if i + 2 < pend and byte_at(pat, i + 1) == 45:
+            let c2 = byte_at(pat, i + 2)
+            if ch >= c1 and ch <= c2:
+                matched = true
+            i = i + 3
+        else:
+            if ch == c1:
+                matched = true
+            i = i + 1
+    if negate:
+        return not matched
+    return matched
+
+fn atom_end(pat: &string::String, pi: i64, plen: i64) -> i64:
+    let c = byte_at(pat, pi)
+    if c == 92 and pi + 1 < plen:
+        return pi + 2
+    if c == 91:
+        var j = pi + 1
+        while j < plen:
+            if byte_at(pat, j) == 93:
+                return j + 1
+            j = j + 1
+        return plen
+    return pi + 1
+
+fn atom_matches(pat: &string::String, pi: i64, aend: i64, ch: i64) -> bool:
+    if ch < 0:
+        return false
+    let c = byte_at(pat, pi)
+    if c == 46:
+        return ch != 10
+    if c == 92 and pi + 1 < aend:
+        let esc = byte_at(pat, pi + 1)
+        if esc == 100:
+            return is_digit(ch)
+        if esc == 119:
+            return is_word(ch)
+        if esc == 115:
+            return is_space(ch)
+        return ch == esc
+    if c == 91 and aend > pi + 1:
+        return match_char_class(pat, pi + 1, aend - 1, ch)
+    return ch == c
+
+fn match_here(pat: &string::String, pi: i64, plen: i64, text: &string::String, ti: i64, tlen: i64, steps: &mut i64) -> bool:
+    if *steps >= REGEX_MAX_STEPS:
+        return false
+    *steps = *steps + 1
+    if pi >= plen:
+        return true
+    if byte_at(pat, pi) == 36 and pi + 1 == plen:
+        return ti == tlen
+    let aend = atom_end(pat, pi, plen)
+    var quant: i64 = 0
+    if aend < plen:
+        let q = byte_at(pat, aend)
+        if q == 42 or q == 43 or q == 63:
+            quant = q
+    if quant == 42:
+        var k = ti
+        while k < tlen and atom_matches(pat, pi, aend, byte_at(text, k)):
+            k = k + 1
+        while k >= ti:
+            if match_here(pat, aend + 1, plen, text, k, tlen, steps):
+                return true
+            k = k - 1
+        return false
+    if quant == 43:
+        var k = ti
+        while k < tlen and atom_matches(pat, pi, aend, byte_at(text, k)):
+            k = k + 1
+        while k > ti:
+            if match_here(pat, aend + 1, plen, text, k, tlen, steps):
+                return true
+            k = k - 1
+        return false
+    if quant == 63:
+        if ti < tlen and atom_matches(pat, pi, aend, byte_at(text, ti)):
+            if match_here(pat, aend + 1, plen, text, ti + 1, tlen, steps):
+                return true
+        return match_here(pat, aend + 1, plen, text, ti, tlen, steps)
+    if ti < tlen and atom_matches(pat, pi, aend, byte_at(text, ti)):
+        return match_here(pat, aend, plen, text, ti + 1, tlen, steps)
+    return false
+
+pub fn is_match(pat: &str, text: &str) -> bool:
+    let ps = string::string_from(pat)
+    let ts = string::string_from(text)
+    let plen = ps.len as i64
+    let tlen = ts.len as i64
+    var steps: i64 = 0
+    if plen == 0:
+        return true
+    if byte_at(&ps, 0) == 94:
+        return match_here(&ps, 1, plen, &ts, 0, tlen, &mut steps)
+    var pos: i64 = 0
+    while pos <= tlen:
+        if match_here(&ps, 0, plen, &ts, pos, tlen, &mut steps):
+            return true
+        pos = pos + 1
+    return false
+
+pub fn find_start(pat: &str, text: &str) -> i64:
+    let ps = string::string_from(pat)
+    let ts = string::string_from(text)
+    let plen = ps.len as i64
+    let tlen = ts.len as i64
+    var steps: i64 = 0
+    if plen == 0:
+        return 0
+    if byte_at(&ps, 0) == 94:
+        if match_here(&ps, 1, plen, &ts, 0, tlen, &mut steps):
+            return 0
+        return -1
+    var pos: i64 = 0
+    while pos <= tlen:
+        if match_here(&ps, 0, plen, &ts, pos, tlen, &mut steps):
+            return pos
+        pos = pos + 1
+    return -1

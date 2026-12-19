@@ -15,7 +15,7 @@ concurrency:
 
 jobs:
   validate-documentation:
-    name: Documentation Integrity & Governance
+    name: Documentation Integrity, AI Specs & Governance
     runs-on: ubuntu-latest
     steps:
       - name: Check out repository
@@ -38,6 +38,53 @@ jobs:
       - name: Verify Relative Markdown Links
         run: |
           python3 tools/check_markdown_links.py --root .
+
+      - name: Verify AI Specifications (won.gbnf & llms.txt) Drift Check
+        run: |
+          python3 tools/gen_ai_specs.py --check
+
+  verify-os-integrations:
+    name: Native OS File Integration (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ ubuntu-latest, macos-15 ]
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Verify Linux MIME, Icon Cache & Desktop Association
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y shared-mime-info desktop-file-utils xdg-utils gtk-update-icon-cache
+          TMP_XDG="$(mktemp -d)"
+          XDG_DATA_HOME="$TMP_XDG" bash os-integration/linux/install-linux-mime.sh
+          test -f "$TMP_XDG/mime/packages/won-language.xml"
+          test -f "$TMP_XDG/icons/hicolor/scalable/mimetypes/text-x-won.svg"
+          touch "$TMP_XDG/sample.won"
+          MIME_OUT="$(XDG_DATA_HOME="$TMP_XDG" xdg-mime query filetype "$TMP_XDG/sample.won")"
+          echo "Detected MIME: $MIME_OUT"
+          test "$MIME_OUT" = "text/x-won"
+          XDG_DATA_HOME="$TMP_XDG" bash os-integration/linux/install-linux-mime.sh --uninstall
+          rm -rf "$TMP_XDG"
+
+      - name: Verify macOS Finder UTI, plutil, .icns & Launch Services
+        if: runner.os == 'macOS'
+        run: |
+          bash os-integration/macos/install-macos-finder.sh
+          APP="$HOME/Applications/WONFileHandler.app"
+          test -d "$APP"
+          plutil -lint "$APP/Contents/Info.plist"
+          test -f "$APP/Contents/Resources/won-file.icns"
+          file "$APP/Contents/Resources/won-file.icns" | grep -i "Mac OS X icon"
+          LSREG="/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
+          if [ -x "$LSREG" ]; then
+            "$LSREG" -dump | grep -q "dev.kitilab.won-source"
+          fi
+          bash os-integration/macos/install-macos-finder.sh --uninstall
+          test ! -d "$APP"
 
   verify-all:
     name: Full Go-Free Verification (${{ matrix.os }})

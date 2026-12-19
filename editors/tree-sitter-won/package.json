@@ -1,0 +1,15 @@
+{
+  "name": "tree-sitter-won",
+  "version": "4.6.0",
+  "description": "Tree-sitter grammar for the WON Programming Language (Edition 2026 / 4.6.Z-nova)",
+  "license": "Apache-2.0",
+  "main": "bindings/node",
+  "tree-sitter": [
+    {
+      "scope": "source.won",
+      "file-types": ["won"],
+      "highlights": "queries/highlights.scm",
+      "indents": "queries/indents.scm"
+    }
+  ]
+}

@@ -1,0 +1,84 @@
+// std/encoding/toml.won — Zero-unsafe TOML configuration parser for won.toml and app configs.
+
+import std::strings::string
+
+fn toml_trim(s: &string::String) -> string::String:
+    return string::string_trim(s)
+
+fn toml_strip_quotes(s: &string::String) -> string::String:
+    let t = toml_trim(s)
+    if t.len >= 2:
+        let first = string::string_byte_at(&t, 0)
+        let last = string::string_byte_at(&t, t.len - 1)
+        if (first == 34 and last == 34) or (first == 39 and last == 39):
+            return string::string_slice(&t, 1, t.len - 1)
+    return t
+
+fn toml_strip_comment(line: &string::String) -> string::String:
+    var out = string::string_new()
+    var in_dq = false
+    var in_sq = false
+    var i: u64 = 0
+    while i < line.len:
+        let b = string::string_byte_at(line, i)
+        if b == 34 and not in_sq:
+            in_dq = not in_dq
+        elif b == 39 and not in_dq:
+            in_sq = not in_sq
+        elif b == 35 and not in_dq and not in_sq:
+            break
+        string::string_push_byte(&mut out, b)
+        i = i + 1
+    return out
+
+pub fn toml_get_raw(doc: &str, target_section: &str, target_key: &str) -> string::String:
+    let full = string::string_from(doc)
+    var cur_sec = string::string_new()
+    var pos: u64 = 0
+    while pos < full.len:
+        var end = pos
+        while end < full.len and string::string_byte_at(&full, end) != 10:
+            end = end + 1
+        let raw_line = string::string_slice(&full, pos, end)
+        let clean = toml_strip_comment(&raw_line)
+        let line = toml_trim(&clean)
+        if line.len >= 2 and string::string_byte_at(&line, 0) == 91 and string::string_byte_at(&line, line.len - 1) == 93:
+            let inner = string::string_slice(&line, 1, line.len - 1)
+            cur_sec = toml_trim(&inner)
+        elif line.len > 0:
+            var eq: i64 = -1
+            var j: u64 = 0
+            while j < line.len:
+                if string::string_byte_at(&line, j) == 61:
+                    eq = j as i64
+                    break
+                j = j + 1
+            if eq > 0:
+                let k_raw = string::string_slice(&line, 0, eq as u64)
+                let k = toml_trim(&k_raw)
+                let v_raw = string::string_slice(&line, (eq + 1) as u64, line.len)
+                let v = toml_trim(&v_raw)
+                let sec_ok = (target_section.len() == 0 and cur_sec.len == 0) or string::string_eq_str(&cur_sec, target_section)
+                if sec_ok and string::string_eq_str(&k, target_key):
+                    return v
+        pos = end + 1
+    return string::string_new()
+
+pub fn toml_get_str(doc: &str, section: &str, key: &str) -> string::String:
+    let raw = toml_get_raw(doc, section, key)
+    return toml_strip_quotes(&raw)
+
+pub fn toml_get_i64(doc: &str, section: &str, key: &str, default_val: i64) -> i64:
+    let raw = toml_get_raw(doc, section, key)
+    if raw.len == 0:
+        return default_val
+    let p = string::string_parse_i64(&raw)
+    return p.unwrap_or(default_val)
+
+pub fn toml_get_bool(doc: &str, section: &str, key: &str, default_val: bool) -> bool:
+    let raw = toml_get_raw(doc, section, key)
+    if string::string_eq_str(&raw, "true"):
+        return true
+    if string::string_eq_str(&raw, "false"):
+        return false
+    return default_val

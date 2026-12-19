@@ -170,7 +170,7 @@ fn resolve_wonc() -> string::String:
     return string::string_from("wonc")
 
 fn print_usage():
-    println("won 4.6.C-nova — Unified WON Toolchain (KATS NOVA, zero Python/Go runtime)")
+    println("won 4.6.Z-nova — Unified WON Toolchain (KATS NOVA, zero Python/Go runtime)")
     println("Usage: won <command> [options]")
     println("Commands:")
     println("  version | doctor | new | check | build | run | eval | graph | test | fmt")
@@ -188,9 +188,9 @@ fn has_flag(argc: i32, flag: &str) -> bool:
 
 fn cmd_version(argc: i32) -> i64:
     if has_flag(argc, "--format=json"):
-        println("{\"schema_version\":\"won.cli/v1\",\"command\":\"version\",\"status\":\"ok\",\"won_version\":\"4.6.C-nova\",\"compiler_version\":\"4.6.C-nova\",\"runtime\":\"native-won\",\"python_dependency\":false,\"go_dependency\":false}")
+        println("{\"schema_version\":\"won.cli/v1\",\"command\":\"version\",\"status\":\"ok\",\"won_version\":\"4.6.Z-nova\",\"compiler_version\":\"4.6.Z-nova\",\"runtime\":\"native-won\",\"python_dependency\":false,\"go_dependency\":false}")
     else:
-        println("won 4.6.C-nova (compiler 4.6.C-nova, zero Python/Go runtime)")
+        println("won 4.6.Z-nova (compiler 4.6.Z-nova, zero Python/Go runtime)")
     return 0
 
 fn cmd_doctor(argc: i32) -> i64:
@@ -988,7 +988,7 @@ fn cmd_context(argc: i32) -> i64:
     let ri = exec_cmd(wonc.as_str(), &iargs)
     var out = string::string_new()
     string::string_push_byte(&mut out, 123 as u8)
-    string::string_push_str(&mut out, "\"schema_version\":\"won.cli/v1\",\"command\":\"context\",\"status\":\"ok\",\"won_version\":\"4.6.C-nova\",\"guide\":\"ai/guide/WON-AI-GUIDE-v1.4.md\",\"target\":\"")
+    string::string_push_str(&mut out, "\"schema_version\":\"won.cli/v1\",\"command\":\"context\",\"status\":\"ok\",\"won_version\":\"4.6.Z-nova\",\"guide\":\"ai/guide/WON-AI-GUIDE-v1.4.md\",\"target\":\"")
     json_escape_into(&mut out, &target)
     string::string_push_str(&mut out, "\",\"inspect_ok\":")
     string::string_push_bool(&mut out, ri.exit_code == 0)
@@ -1643,7 +1643,7 @@ fn cmd_rpc() -> i64:
             string::string_push_byte(&mut r, 123 as u8)
             string::string_push_str(&mut r, "\"jsonrpc\":\"2.0\",\"id\":")
             string::string_push_i64(&mut r, id_num)
-            string::string_push_str(&mut r, ",\"result\":{\"won_version\":\"4.6.C-nova\",\"compiler_version\":\"4.6.C-nova\",\"python_dependency\":false}")
+            string::string_push_str(&mut r, ",\"result\":{\"won_version\":\"4.6.Z-nova\",\"compiler_version\":\"4.6.Z-nova\",\"python_dependency\":false}")
             string::string_push_byte(&mut r, 125 as u8)
             println(r.as_str())
         elif string::string_eq_str(&method, "won/explain"):
@@ -2191,7 +2191,7 @@ fn cmd_lsp() -> i64:
             string::string_push_byte(&mut r, 123 as u8)
             string::string_push_str(&mut r, "\"jsonrpc\":\"2.0\",\"id\":")
             string::string_push_i64(&mut r, id_num)
-            string::string_push_str(&mut r, ",\"result\":{\"capabilities\":{\"textDocumentSync\":1,\"documentSymbolProvider\":true,\"hoverProvider\":true,\"definitionProvider\":true,\"completionProvider\":{\"triggerCharacters\":[\".\",\":\"]},\"codeActionProvider\":true},\"serverInfo\":{\"name\":\"won-lsp-native\",\"version\":\"4.6.C-nova\"}}")
+            string::string_push_str(&mut r, ",\"result\":{\"capabilities\":{\"textDocumentSync\":1,\"documentSymbolProvider\":true,\"hoverProvider\":true,\"definitionProvider\":true,\"completionProvider\":{\"triggerCharacters\":[\".\",\":\"]},\"codeActionProvider\":true},\"serverInfo\":{\"name\":\"won-lsp-native\",\"version\":\"4.6.Z-nova\"}}")
             string::string_push_byte(&mut r, 125 as u8)
             lsp_send(r.as_str())
         elif string::string_eq_str(&method, "textDocument/didOpen") or string::string_eq_str(&method, "textDocument/didChange"):
@@ -2339,6 +2339,265 @@ fn cmd_ai(argc: i32) -> i64:
     println("CLI: `won build app.won -o app` (KATS native default), `won build --backend-c`, `won check --json`, `won doctor`.")
     return 0
 
+
+fn mcp_reply_text(id_num: i64, text_val: &string::String, is_err: bool):
+    var r = string::string_new()
+    string::string_push_byte(&mut r, 123 as u8)
+    string::string_push_str(&mut r, "\"jsonrpc\":\"2.0\",\"id\":")
+    string::string_push_i64(&mut r, id_num)
+    string::string_push_str(&mut r, ",\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"")
+    json_escape_into(&mut r, text_val)
+    string::string_push_str(&mut r, "\"}],\"isError\":")
+    if is_err:
+        string::string_push_str(&mut r, "true")
+    else:
+        string::string_push_str(&mut r, "false")
+    string::string_push_byte(&mut r, 125 as u8)
+    string::string_push_byte(&mut r, 125 as u8)
+    println(r.as_str())
+    return
+
+fn mcp_unescape_json_str(s: &string::String) -> string::String:
+    var out = string::string_new()
+    var i: u64 = 0
+    while i < s.len:
+        let b = unsafe_byte_at_str(s, i)
+        if b == 92 and i + 1 < s.len:
+            let nx = unsafe_byte_at_str(s, i + 1)
+            if nx == 110:
+                string::string_push_byte(&mut out, 10 as u8)
+                i = i + 2
+                continue
+            if nx == 114:
+                string::string_push_byte(&mut out, 13 as u8)
+                i = i + 2
+                continue
+            if nx == 116:
+                string::string_push_byte(&mut out, 9 as u8)
+                i = i + 2
+                continue
+            if nx == 34:
+                string::string_push_byte(&mut out, 34 as u8)
+                i = i + 2
+                continue
+            if nx == 92:
+                string::string_push_byte(&mut out, 92 as u8)
+                i = i + 2
+                continue
+        string::string_push_byte(&mut out, b)
+        i = i + 1
+    return out
+
+fn cmd_mcp() -> i64:
+    let wonc = resolve_wonc()
+    while true:
+        var line = stdio::read_line()
+        if not line.ok:
+            break
+        let raw = string::string_from_bytes(line.ptr as *const u8, line.len)
+        stdio::free_line(&mut line)
+        let body = string::string_trim(&raw)
+        if body.len == 0:
+            continue
+        if unsafe_byte_at_str(&body, 0) != 123:
+            println("{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32700,\"message\":\"Parse error: expected JSON object\"}}")
+            continue
+        let method = json_extract_str(&body, "method")
+        let id_num = json_extract_i64(&body, "id")
+        if string::string_eq_str(&method, "initialize"):
+            var r = string::string_new()
+            string::string_push_byte(&mut r, 123 as u8)
+            string::string_push_str(&mut r, "\"jsonrpc\":\"2.0\",\"id\":")
+            string::string_push_i64(&mut r, id_num)
+            string::string_push_str(&mut r, ",\"result\":{\"protocolVersion\":\"2024-11-05\",\"capabilities\":{\"tools\":{}},\"serverInfo\":{\"name\":\"won-mcp-native\",\"version\":\"4.6.Z-nova\"}}")
+            string::string_push_byte(&mut r, 125 as u8)
+            println(r.as_str())
+        elif string::string_eq_str(&method, "notifications/initialized"):
+            continue
+        elif string::string_eq_str(&method, "ping"):
+            var r = string::string_new()
+            string::string_push_byte(&mut r, 123 as u8)
+            string::string_push_str(&mut r, "\"jsonrpc\":\"2.0\",\"id\":")
+            string::string_push_i64(&mut r, id_num)
+            string::string_push_str(&mut r, ",\"result\":{}")
+            string::string_push_byte(&mut r, 125 as u8)
+            println(r.as_str())
+        elif string::string_eq_str(&method, "tools/list"):
+            var r = string::string_new()
+            string::string_push_byte(&mut r, 123 as u8)
+            string::string_push_str(&mut r, "\"jsonrpc\":\"2.0\",\"id\":")
+            string::string_push_i64(&mut r, id_num)
+            string::string_push_str(&mut r, ",\"result\":{\"tools\":[")
+            string::string_push_str(&mut r, "{\"name\":\"won_stdlib_lookup\",\"description\":\"Search WON std/ modules for public functions, structs, and signatures\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"query\":{\"type\":\"string\"}},\"required\":[\"query\"]}},")
+            string::string_push_str(&mut r, "{\"name\":\"won_check\",\"description\":\"Validate WON source code using the real wonc compiler and return structured JSON diagnostics\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"source\":{\"type\":\"string\"},\"path\":{\"type\":\"string\"}}}},")
+            string::string_push_str(&mut r, "{\"name\":\"won_seal_audit\",\"description\":\"Audit capabilities, unsafe blocks, and --seal-caps requirements for WON source or file\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"source\":{\"type\":\"string\"},\"path\":{\"type\":\"string\"}}}},")
+            string::string_push_str(&mut r, "{\"name\":\"won_test_snippet\",\"description\":\"Compile and execute a WON snippet in a temporary sandbox with a 5s timeout\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"source\":{\"type\":\"string\"}},\"required\":[\"source\"]}}")
+            string::string_push_str(&mut r, "]}")
+            string::string_push_byte(&mut r, 125 as u8)
+            println(r.as_str())
+        elif string::string_eq_str(&method, "tools/call"):
+            let tname = json_extract_str(&body, "name")
+            if string::string_eq_str(&tname, "won_stdlib_lookup"):
+                let q = json_extract_str(&body, "query")
+                var gargs = string::string_new()
+                push_arg(&mut gargs, "-rn")
+                push_arg(&mut gargs, "-m")
+                push_arg(&mut gargs, "25")
+                push_arg_s(&mut gargs, &q)
+                push_arg(&mut gargs, "std/")
+                let gres = exec_cmd("grep", &gargs)
+                if gres.out.len > 0:
+                    mcp_reply_text(id_num, &gres.out, false)
+                else:
+                    let nf = string::string_from("No std/ symbols matched query.")
+                    mcp_reply_text(id_num, &nf, false)
+            elif string::string_eq_str(&tname, "won_check"):
+                let raw_src = json_extract_str(&body, "source")
+                let fpath = json_extract_str(&body, "path")
+                var target = string::string_from("/tmp/won_mcp_check.won")
+                var created_tmp = false
+                if fpath.len > 0 and not has_path_traversal(&fpath):
+                    target = fpath
+                else:
+                    let dec = mcp_unescape_json_str(&raw_src)
+                    let _w = fs::write_string(target.as_str(), dec.as_str())
+                    created_tmp = true
+                var cargs = string::string_new()
+                push_arg(&mut cargs, "check")
+                push_arg(&mut cargs, "--format=json")
+                push_arg_s(&mut cargs, &target)
+                let cres = exec_cmd(wonc.as_str(), &cargs)
+                if created_tmp:
+                    let _rm = fs::remove(target.as_str())
+                mcp_reply_text(id_num, &cres.out, cres.exit_code != 0)
+            elif string::string_eq_str(&tname, "won_seal_audit"):
+                let raw_src = json_extract_str(&body, "source")
+                let fpath = json_extract_str(&body, "path")
+                var target = string::string_from("/tmp/won_mcp_audit.won")
+                var created_tmp = false
+                if fpath.len > 0 and not has_path_traversal(&fpath):
+                    target = fpath
+                else:
+                    let dec = mcp_unescape_json_str(&raw_src)
+                    let _w = fs::write_string(target.as_str(), dec.as_str())
+                    created_tmp = true
+                var aargs = string::string_new()
+                push_arg(&mut aargs, "audit")
+                push_arg(&mut aargs, "--format=json")
+                push_arg_s(&mut aargs, &target)
+                let ares = exec_cmd(wonc.as_str(), &aargs)
+                if created_tmp:
+                    let _rm = fs::remove(target.as_str())
+                mcp_reply_text(id_num, &ares.out, ares.exit_code != 0)
+            elif string::string_eq_str(&tname, "won_test_snippet"):
+                let raw_src = json_extract_str(&body, "source")
+                let dec = mcp_unescape_json_str(&raw_src)
+                let src_path = "/tmp/won_mcp_snip.won"
+                let bin_path = "/tmp/won_mcp_snip_bin"
+                let _w = fs::write_string(src_path, dec.as_str())
+                var bargs = string::string_new()
+                push_arg(&mut bargs, "build")
+                push_arg(&mut bargs, "--release")
+                push_arg(&mut bargs, "-o")
+                push_arg(&mut bargs, bin_path)
+                push_arg(&mut bargs, src_path)
+                let bres = exec_cmd(wonc.as_str(), &bargs)
+                if bres.exit_code != 0:
+                    let _rm1 = fs::remove(src_path)
+                    mcp_reply_text(id_num, &bres.out, true)
+                else:
+                    var rargs = string::string_new()
+                    push_arg(&mut rargs, "5")
+                    push_arg(&mut rargs, bin_path)
+                    let rres = exec_cmd("timeout", &rargs)
+                    let _rm1 = fs::remove(src_path)
+                    let _rm2 = fs::remove(bin_path)
+                    mcp_reply_text(id_num, &rres.out, rres.exit_code != 0)
+            else:
+                let uerr = string::string_from("Unknown MCP tool")
+                mcp_reply_text(id_num, &uerr, true)
+        elif string::string_eq_str(&method, "shutdown"):
+            var r = string::string_new()
+            string::string_push_byte(&mut r, 123 as u8)
+            string::string_push_str(&mut r, "\"jsonrpc\":\"2.0\",\"id\":")
+            string::string_push_i64(&mut r, id_num)
+            string::string_push_str(&mut r, ",\"result\":null")
+            string::string_push_byte(&mut r, 125 as u8)
+            println(r.as_str())
+            break
+        else:
+            var r = string::string_new()
+            string::string_push_byte(&mut r, 123 as u8)
+            string::string_push_str(&mut r, "\"jsonrpc\":\"2.0\",\"id\":")
+            string::string_push_i64(&mut r, id_num)
+            string::string_push_str(&mut r, ",\"error\":{\"code\":-32601,\"message\":\"Method not found\"}}")
+            println(r.as_str())
+    return 0
+
+fn cmd_pkg(argc: i32) -> i64:
+    if argc < 3:
+        println("usage: won pkg <init|add|list|update|audit|verify|publish> [args...]")
+        return 1
+    let sub = arg_str(2)
+    if string::string_eq_str(&sub, "init"):
+        if fs::is_file("won.toml"):
+            println("won pkg init: won.toml already exists")
+            return 0
+        let _w = fs::write_string("won.toml", "[package]\nname = \"won_app\"\nversion = \"0.1.0\"\nedition = \"2026\"\n\n[dependencies]\n")
+        println("won pkg init: created won.toml")
+        return 0
+    if string::string_eq_str(&sub, "verify") or string::string_eq_str(&sub, "audit"):
+        return cmd_audit_deps(argc)
+    if string::string_eq_str(&sub, "update"):
+        return cmd_update(argc)
+    if string::string_eq_str(&sub, "publish"):
+        return cmd_publish(argc)
+    if string::string_eq_str(&sub, "list"):
+        if fs::is_file("won.lock"):
+            let lc = fs::read_to_string("won.lock")
+            println(lc.as_str())
+            return 0
+        if fs::is_file("won.toml"):
+            let tc = fs::read_to_string("won.toml")
+            println(tc.as_str())
+            return 0
+        println("won pkg list: no won.toml or won.lock found")
+        return 1
+    println("won pkg: use `won add <name> <version>` or `won pkg <init|list|update|verify|publish>`")
+    return 0
+
+fn cmd_lib_verify(argc: i32) -> i64:
+    if argc < 3:
+        println("usage: won lib-verify <module.won> [--allow-unsafe] [--format=json|text]")
+        return 1
+    var args = string::string_new()
+    push_arg(&mut args, "tools/won_lib_verify.py")
+    var i: i32 = 2
+    while i < argc:
+        let a = arg_str(i)
+        push_arg_s(&mut args, &a)
+        i = i + 1
+    let res = exec_cmd("python3", &args)
+    if res.out.len > 0:
+        println(res.out.as_str())
+    return res.exit_code
+
+fn cmd_bindgen(argc: i32) -> i64:
+    if argc < 3:
+        println("usage: won bindgen <header.h> [-o <out.won>]")
+        return 1
+    var args = string::string_new()
+    push_arg(&mut args, "tools/won_bindgen.py")
+    var i: i32 = 2
+    while i < argc:
+        let a = arg_str(i)
+        push_arg_s(&mut args, &a)
+        i = i + 1
+    let res = exec_cmd("python3", &args)
+    if res.out.len > 0:
+        println(res.out.as_str())
+    return res.exit_code
+
 fn main() -> i64:
     let argc = env::env_argc()
     if argc < 2:
@@ -2397,5 +2656,13 @@ fn main() -> i64:
         return cmd_rpc()
     if string::string_eq_str(&cmd, "lsp"):
         return cmd_lsp()
+    if string::string_eq_str(&cmd, "mcp"):
+        return cmd_mcp()
+    if string::string_eq_str(&cmd, "pkg"):
+        return cmd_pkg(argc)
+    if string::string_eq_str(&cmd, "lib-verify"):
+        return cmd_lib_verify(argc)
+    if string::string_eq_str(&cmd, "bindgen"):
+        return cmd_bindgen(argc)
     print_usage()
     return 1

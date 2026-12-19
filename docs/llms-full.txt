@@ -1,0 +1,780 @@
+# WON Programming Language — Full AI Specification (`llms-full.txt`)
+
+> Auto-generated from `compiler/wonc/lexer/lexer.won` and `std/**/*.won` by `tools/gen_ai_specs.py`.
+> Version: `4.6.Z-nova` (Edition 2026).
+
+## Lexer Keywords (29)
+`and`, `as`, `break`, `continue`, `elif`, `else`, `enum`, `false`, `fn`, `for`, `from`, `if`, `impl`, `import`, `in`, `isize`, `let`, `match`, `mut`, `not`, `or`, `pub`, `return`, `struct`, `true`, `unsafe`, `usize`, `var`, `while`
+
+## Standard Library Reference (59 modules)
+
+### `std::algo::sort` (`std/algo/sort.won`)
+- Alias: `sort` | Lines: 105 | Unsafe blocks: 0
+- Public functions:
+  - `pub fn sort_i64(b: &mut vec::I64Buf)`
+  - `pub fn reverse_i64(b: &mut vec::I64Buf)`
+  - `pub fn sort_i64_desc(b: &mut vec::I64Buf)`
+  - `pub fn is_sorted_i64(b: &vec::I64Buf) -> bool`
+  - `pub fn binary_search_i64(b: &vec::I64Buf, target: i64) -> i64`
+  - `pub fn dedup_sorted_i64(b: &mut vec::I64Buf) -> u64`
+
+### `std::cli::args` (`std/cli/args.won`)
+- Alias: `args` | Lines: 63 | Unsafe blocks: 0
+- Public functions:
+  - `pub fn cli_argc() -> i32`
+  - `pub fn cli_has_flag(flag: &str) -> bool`
+  - `pub fn cli_wants_help() -> bool`
+  - `pub fn cli_wants_version() -> bool`
+  - `pub fn cli_flag_value(flag: &str) -> string`
+  - `pub fn cli_pos_count() -> i32`
+  - `pub fn cli_pos_arg(pos_idx: i32) -> string`
+
+### `std::collections::arena` (`std/collections/arena.won`)
+- Alias: `arena` | Lines: 179 | Unsafe blocks: 13
+- Structs: `BumpArena`, `SlotPool`
+- Public functions:
+  - `pub fn arena_new(cap_bytes: u64) -> BumpArena`
+  - `pub fn arena_alloc(a: &mut BumpArena, size: u64) -> *mut u8`
+  - `pub fn arena_reset(a: &mut BumpArena)`
+  - `pub fn arena_used(a: &BumpArena) -> u64`
+  - `pub fn arena_remaining(a: &BumpArena) -> u64`
+  - `pub fn arena_push_i64(a: &mut BumpArena, val: i64) -> i64`
+  - `pub fn arena_get_i64(a: &BumpArena, idx: i64) -> i64`
+  - `pub fn arena_set_i64(a: &mut BumpArena, idx: i64, val: i64) -> bool`
+  - `pub fn arena_free(a: &mut BumpArena)`
+  - `pub fn pool_new(init_cap: u64) -> SlotPool`
+  - `pub fn pool_alloc(p: &mut SlotPool, val: i64) -> i64`
+  - `pub fn pool_is_alive(p: &SlotPool, handle: i64) -> bool`
+  - `pub fn pool_get(p: &SlotPool, handle: i64) -> i64`
+  - `pub fn pool_set(p: &mut SlotPool, handle: i64, val: i64) -> bool`
+  - `pub fn pool_free_slot(p: &mut SlotPool, handle: i64) -> bool`
+  - `pub fn pool_len(p: &SlotPool) -> u64`
+  - `pub fn pool_destroy(p: &mut SlotPool)`
+
+### `std::collections::bitset` (`std/collections/bitset.won`)
+- Alias: `bitset` | Lines: 90 | Unsafe blocks: 0
+- Structs: `BitSet`
+- Public functions:
+  - `pub fn bitset_new(nbits: u64) -> BitSet`
+  - `pub fn bitset_set(bs: &mut BitSet, idx: u64)`
+  - `pub fn bitset_clear(bs: &mut BitSet, idx: u64)`
+  - `pub fn bitset_toggle(bs: &mut BitSet, idx: u64)`
+  - `pub fn bitset_test(bs: &BitSet, idx: u64) -> bool`
+  - `pub fn bitset_popcount(bs: &BitSet) -> u64`
+  - `pub fn bitset_or_with(dst: &mut BitSet, other: &BitSet)`
+  - `pub fn bitset_and_with(dst: &mut BitSet, other: &BitSet)`
+  - `pub fn bitset_free(bs: &mut BitSet)`
+
+### `std::collections::deque` (`std/collections/deque.won`)
+- Alias: `deque` | Lines: 83 | Unsafe blocks: 0
+- Structs: `DequeI64`
+- Public functions:
+  - `pub fn deque_new() -> DequeI64`
+  - `pub fn deque_len(d: &DequeI64) -> u64`
+  - `pub fn deque_is_empty(d: &DequeI64) -> bool`
+  - `pub fn deque_push_back(d: &mut DequeI64, val: i64)`
+  - `pub fn deque_push_front(d: &mut DequeI64, val: i64)`
+  - `pub fn deque_pop_front(d: &mut DequeI64) -> Option[i64]`
+  - `pub fn deque_pop_back(d: &mut DequeI64) -> Option[i64]`
+  - `pub fn deque_peek_front(d: &DequeI64) -> Option[i64]`
+  - `pub fn deque_peek_back(d: &DequeI64) -> Option[i64]`
+  - `pub fn deque_free(d: &mut DequeI64)`
+
+### `std::collections::hashmap` (`std/collections/hashmap.won`)
+- Alias: `hashmap` | Lines: 533 | Unsafe blocks: 59
+- Structs: `HashMapI64`, `HashMap[K, V]`
+- Public functions:
+  - `pub fn hashmap_i64_new() -> HashMapI64`
+  - `pub fn hashmap_i64_insert(m: &mut HashMapI64, key: i64, val: i64) -> bool`
+  - `pub fn hashmap_i64_get(m: &HashMapI64, key: i64) -> Option[i64]`
+  - `pub fn hashmap_i64_remove(m: &mut HashMapI64, key: i64) -> Option[i64]`
+  - `pub fn hashmap_i64_free(m: &mut HashMapI64)`
+
+### `std::collections::hashset` (`std/collections/hashset.won`)
+- Alias: `hashset` | Lines: 40 | Unsafe blocks: 0
+- Structs: `HashSetI64`
+- Public functions:
+  - `pub fn hashset_new() -> HashSetI64`
+  - `pub fn hashset_len(s: &HashSetI64) -> u64`
+  - `pub fn hashset_is_empty(s: &HashSetI64) -> bool`
+  - `pub fn hashset_contains(s: &HashSetI64, key: i64) -> bool`
+  - `pub fn hashset_insert(s: &mut HashSetI64, key: i64) -> bool`
+  - `pub fn hashset_remove(s: &mut HashSetI64, key: i64) -> bool`
+  - `pub fn hashset_free(s: &mut HashSetI64)`
+
+### `std::collections::heap` (`std/collections/heap.won`)
+- Alias: `heap` | Lines: 64 | Unsafe blocks: 0
+- Structs: `MinHeapI64`
+- Public functions:
+  - `pub fn heap_new() -> MinHeapI64`
+  - `pub fn heap_len(h: &MinHeapI64) -> u64`
+  - `pub fn heap_is_empty(h: &MinHeapI64) -> bool`
+  - `pub fn heap_peek(h: &MinHeapI64) -> Option[i64]`
+  - `pub fn heap_push(h: &mut MinHeapI64, val: i64)`
+  - `pub fn heap_pop(h: &mut MinHeapI64) -> Option[i64]`
+  - `pub fn heap_free(h: &mut MinHeapI64)`
+
+### `std::collections::vec` (`std/collections/vec.won`)
+- Alias: `vec` | Lines: 258 | Unsafe blocks: 24
+- Structs: `ByteBuf`, `VecHeader[T]`, `I64Buf`, `Vec[T]`
+- Public functions:
+  - `pub fn bytebuf_new() -> ByteBuf`
+  - `pub fn bytebuf_reserve(buf: &mut ByteBuf, extra: u64) -> bool`
+  - `pub fn bytebuf_push(buf: &mut ByteBuf, b: u8) -> bool`
+  - `pub fn bytebuf_append(buf: &mut ByteBuf, src: *const u8, n: u64) -> bool`
+  - `pub fn bytebuf_get(buf: &ByteBuf, idx: u64) -> Option[u8]`
+  - `pub fn bytebuf_pop(buf: &mut ByteBuf) -> Option[u8]`
+  - `pub fn bytebuf_free(buf: &mut ByteBuf)`
+  - `pub fn vec_header_new[T](elem_size: u64) -> VecHeader[T]`
+  - `pub fn i64buf_new() -> I64Buf`
+  - `pub fn i64buf_push(b: &mut I64Buf, val: i64) -> bool`
+  - `pub fn i64buf_get(b: &I64Buf, idx: u64) -> i64`
+  - `pub fn i64buf_set(b: &mut I64Buf, idx: u64, val: i64)`
+  - `pub fn i64buf_with_len(n: u64) -> I64Buf`
+  - `pub fn i64buf_set_unchecked(b: &mut I64Buf, idx: u64, val: i64)`
+  - `pub fn i64buf_get_unchecked(b: &I64Buf, idx: u64) -> i64`
+  - `pub fn i64buf_fill_iota(b: &mut I64Buf)`
+  - `pub fn i64buf_sum(b: &I64Buf) -> i64`
+  - `pub fn i64buf_dot(a: &I64Buf, b: &I64Buf) -> i64`
+  - `pub fn i64buf_free(b: &mut I64Buf)`
+
+### `std::compress::rle` (`std/compress/rle.won`)
+- Alias: `rle` | Lines: 66 | Unsafe blocks: 0
+- Public functions:
+  - `pub fn rle_compress(src: &string::String) -> string`
+  - `pub fn rle_decompress(src: &string::String) -> string`
+
+### `std::core::bytes` (`std/core/bytes.won`)
+- Alias: `bytes` | Lines: 75 | Unsafe blocks: 5
+- Public functions:
+  - `pub fn read_u8(ptr: *const u8, len: u64, off: u64) -> Option[u8]`
+  - `pub fn read_u16_le(ptr: *const u8, len: u64, off: u64) -> Option[u64]`
+  - `pub fn read_u32_le(ptr: *const u8, len: u64, off: u64) -> Option[u64]`
+  - `pub fn read_u64_le(ptr: *const u8, len: u64, off: u64) -> Option[u64]`
+  - `pub fn read_u16_be(ptr: *const u8, len: u64, off: u64) -> Option[u64]`
+  - `pub fn read_u32_be(ptr: *const u8, len: u64, off: u64) -> Option[u64]`
+  - `pub fn read_u64_be(ptr: *const u8, len: u64, off: u64) -> Option[u64]`
+
+### `std::core::math` (`std/core/math.won`)
+- Alias: `math` | Lines: 50 | Unsafe blocks: 0
+- Public functions:
+  - `pub fn min_i64(a: i64, b: i64) -> i64`
+  - `pub fn max_i64(a: i64, b: i64) -> i64`
+  - `pub fn clamp_i64(v: i64, lo: i64, hi: i64) -> i64`
+  - `pub fn abs_i64(v: i64) -> i64`
+  - `pub fn gcd_u64(a: u64, b: u64) -> u64`
+  - `pub fn pow_u64(base: u64, exp: u64) -> u64`
+  - `pub fn popcount_u64(v: u64) -> i64`
+
+### `std::core::memory` (`std/core/memory.won`)
+- Alias: `memory` | Lines: 33 | Unsafe blocks: 8
+- Public functions:
+  - `pub fn alloc_bytes(n: u64) -> *mut u8`
+  - `pub fn realloc_bytes(ptr: *mut u8, new_n: u64) -> *mut u8`
+  - `pub fn free_bytes(ptr: *mut u8)`
+  - `pub fn copy_bytes(dst: *mut u8, src: *const u8, n: u64)`
+  - `pub fn cmp_bytes(a: *const u8, b: *const u8, n: u64) -> i32`
+  - `pub fn read_byte(p: *const u8, idx: u64) -> u8`
+  - `pub fn write_byte(p: *mut u8, idx: u64, v: u8)`
+  - `pub fn is_null_ptr(p: *const u8) -> bool`
+
+### `std::crypto::crc32` (`std/crypto/crc32.won`)
+- Alias: `crc32` | Lines: 38 | Unsafe blocks: 0
+- Public functions:
+  - `pub fn crc32_string(s: &string::String) -> u32`
+  - `pub fn crc32_str(text: &str) -> u32`
+  - `pub fn adler32_string(s: &string::String) -> u32`
+
+### `std::crypto::fnv` (`std/crypto/fnv.won`)
+- Alias: `fnv` | Lines: 35 | Unsafe blocks: 0
+- Public functions:
+  - `pub fn fnv1a_64(s: &string::String) -> u64`
+  - `pub fn fnv1a_64_str(text: &str) -> u64`
+  - `pub fn djb2_64(s: &string::String) -> u64`
+  - `pub fn splitmix64(x: u64) -> u64`
+
+### `std::crypto::sha256` (`std/crypto/sha256.won`)
+- Alias: `sha256` | Lines: 306 | Unsafe blocks: 2
+- Public functions:
+  - `pub fn sha256_raw(ptr: *const u8, length: u64) -> vec`
+  - `pub fn sha256_hex(ptr: *const u8, length: u64) -> vec`
+  - `pub fn sha256_str(s: &str) -> string`
+  - `pub fn sha256_string(s: &string::String) -> string`
+  - `pub fn hmac_sha256_raw(key_ptr: *const u8, key_len: u64, msg_ptr: *const u8, msg_len: u64) -> vec`
+  - `pub fn hmac_sha256_hex(key_ptr: *const u8, key_len: u64, msg_ptr: *const u8, msg_len: u64) -> string`
+  - `pub fn hmac_sha256_str(key: &str, msg: &str) -> string`
+  - `pub fn hmac_sha256_string(key: &string::String, msg: &string::String) -> string`
+  - `pub fn ct_eq_string(a: &string::String, b: &string::String) -> bool`
+
+### `std::crypto::uuid` (`std/crypto/uuid.won`)
+- Alias: `uuid` | Lines: 80 | Unsafe blocks: 1
+- Public functions:
+  - `pub fn csprng_bytes(n: u64) -> string`
+  - `pub fn csprng_hex(nbytes: u64) -> string`
+  - `pub fn uuid_v4() -> string`
+  - `pub fn uuid_is_valid(s: &string::String) -> bool`
+
+### `std::encoding::base64` (`std/encoding/base64.won`)
+- Alias: `base64` | Lines: 89 | Unsafe blocks: 0
+- Public functions:
+  - `pub fn base64_encode(s: &string::String) -> string`
+  - `pub fn base64url_encode(s: &string::String) -> string`
+  - `pub fn base64_decode(s: &string::String) -> string`
+
+### `std::encoding::hex` (`std/encoding/hex.won`)
+- Alias: `hex` | Lines: 57 | Unsafe blocks: 0
+- Public functions:
+  - `pub fn hex_is_valid(s: &string::String) -> bool`
+  - `pub fn hex_encode(s: &string::String) -> string`
+  - `pub fn hex_decode(s: &string::String) -> string`
+
+### `std::encoding::ini` (`std/encoding/ini.won`)
+- Alias: `ini` | Lines: 74 | Unsafe blocks: 0
+- Public functions:
+  - `pub fn ini_get(data: &string::String, section: &str, key: &str) -> string`
+  - `pub fn dotenv_get(data: &string::String, key: &str) -> string`
+
+### `std::encoding::toml` (`std/encoding/toml.won`)
+- Alias: `toml` | Lines: 84 | Unsafe blocks: 0
+- Public functions:
+  - `pub fn toml_get_raw(doc: &str, target_section: &str, target_key: &str) -> string`
+  - `pub fn toml_get_str(doc: &str, section: &str, key: &str) -> string`
+  - `pub fn toml_get_i64(doc: &str, section: &str, key: &str, default_val: i64) -> i64`
+  - `pub fn toml_get_bool(doc: &str, section: &str, key: &str, default_val: bool) -> bool`
+
+### `std::encoding::url` (`std/encoding/url.won`)
+- Alias: `url` | Lines: 98 | Unsafe blocks: 0
+- Public functions:
+  - `pub fn url_encode(s: &string::String) -> string`
+  - `pub fn url_decode(s: &string::String) -> string`
+  - `pub fn query_get(query: &string::String, key: &str) -> string`
+
+### `std::encoding::yaml` (`std/encoding/yaml.won`)
+- Alias: `yaml` | Lines: 53 | Unsafe blocks: 0
+- Public functions:
+  - `pub fn yaml_get_str(doc: &str, target_key: &str) -> string`
+  - `pub fn yaml_list_count(doc: &str) -> i64`
+
+### `std::env::env` (`std/env/env.won`)
+- Alias: `env` | Lines: 67 | Unsafe blocks: 9
+- Structs: `EnvValue`
+- Public functions:
+  - `pub fn env_get(name: *const u8, name_len: u64) -> EnvValue`
+  - `pub fn env_cwd() -> EnvValue`
+  - `pub fn env_free(v: &mut EnvValue)`
+  - `pub fn env_argc() -> i32`
+  - `pub fn env_arg_ptr(idx: i32) -> *const u8`
+  - `pub fn env_arg_len(idx: i32) -> u64`
+  - `pub fn env_arg_eq(idx: i32, lit: &str) -> bool`
+
+### `std::fs::fs` (`std/fs/fs.won`)
+- Alias: `fs` | Lines: 137 | Unsafe blocks: 21
+- Public functions:
+  - `pub fn exists(path: &str) -> bool`
+  - `pub fn is_file(path: &str) -> bool`
+  - `pub fn is_dir(path: &str) -> bool`
+  - `pub fn file_size(path: &str) -> i64`
+  - `pub fn mkdir_all(path: &str) -> bool`
+  - `pub fn remove(path: &str) -> bool`
+  - `pub fn rename_path(old_path: &str, new_path: &str) -> bool`
+  - `pub fn write_string(path: &str, content: &str) -> bool`
+  - `pub fn append_string(path: &str, content: &str) -> bool`
+  - `pub fn read_to_string(path: &str) -> string`
+  - `pub fn list_dir_text(path: &str) -> string`
+  - `pub fn temp_path(prefix: &str) -> string`
+  - `pub fn exists_s(path: &string::String) -> bool`
+  - `pub fn read_to_string_s(path: &string::String) -> string`
+  - `pub fn write_string_s(path: &string::String, content: &string::String) -> bool`
+  - `pub fn copy_file(src: &str, dst: &str) -> bool`
+  - `pub fn copy_file_s(src: &string::String, dst: &string::String) -> bool`
+
+### `std::gpu::gpu` (`std/gpu/gpu.won`)
+- Alias: `gpu` | Lines: 65 | Unsafe blocks: 8
+- Public functions:
+  - `pub fn kernel_vec_add() -> i32`
+  - `pub fn kernel_saxpy() -> i32`
+  - `pub fn kernel_relu() -> i32`
+  - `pub fn kernel_matmul() -> i32`
+  - `pub fn backend_code() -> i32`
+  - `pub fn backend_name() -> string`
+  - `pub fn compile_msl(kernel_kind: i32) -> string`
+  - `pub fn compile_wgsl(kernel_kind: i32) -> string`
+  - `pub fn vec_add_f32(a: *const f32, b: *const f32, out: *mut f32, n: u64)`
+  - `pub fn saxpy_f32(alpha: f32, x: *const f32, y: *mut f32, n: u64)`
+  - `pub fn relu_f32(x: *const f32, out: *mut f32, n: u64)`
+  - `pub fn matmul_f32(a: *const f32, b: *const f32, c: *mut f32, m: u64, k: u64, n: u64)`
+
+### `std::io::buf` (`std/io/buf.won`)
+- Alias: `buf` | Lines: 57 | Unsafe blocks: 0
+- Structs: `BufWriter`
+- Public functions:
+  - `pub fn bufwriter_new(cap: u64) -> BufWriter`
+  - `pub fn bufwriter_write_str(w: &mut BufWriter, text: &str)`
+  - `pub fn bufwriter_write_string(w: &mut BufWriter, s: &string::String)`
+  - `pub fn bufwriter_write_byte(w: &mut BufWriter, b: u8)`
+  - `pub fn bufwriter_write_i64(w: &mut BufWriter, v: i64)`
+  - `pub fn bufwriter_write_line(w: &mut BufWriter, text: &str)`
+  - `pub fn bufwriter_len(w: &BufWriter) -> u64`
+  - `pub fn bufwriter_flush_stdout(w: &mut BufWriter)`
+  - `pub fn bufwriter_flush_stderr(w: &mut BufWriter)`
+  - `pub fn bufwriter_flush_file(w: &mut BufWriter, path: &string::String) -> bool`
+  - `pub fn bufwriter_free(w: &mut BufWriter)`
+  - `pub fn stdin_read_line() -> string`
+
+### `std::io::files` (`std/io/files.won`)
+- Alias: `files` | Lines: 46 | Unsafe blocks: 6
+- Structs: `FileData`
+- Public functions:
+  - `pub fn file_exists(path: *const u8, path_len: u64) -> bool`
+  - `pub fn mkdir_p(path: *const u8, path_len: u64) -> i32`
+  - `pub fn read_file_bytes(path: *const u8, path_len: u64) -> FileData`
+  - `pub fn write_file_bytes(path: *const u8, path_len: u64, data: *const u8, data_len: u64) -> i32`
+  - `pub fn free_file_data(fd: FileData)`
+  - `pub fn byte_at(fd: &FileData, idx: u64) -> u8`
+
+### `std::io::stdio` (`std/io/stdio.won`)
+- Alias: `stdio` | Lines: 55 | Unsafe blocks: 8
+- Structs: `StdinLine`
+- Public functions:
+  - `pub fn write_bytes(p: *const u8, n: u64)`
+  - `pub fn write_str(s: &str)`
+  - `pub fn write_line(s: &str)`
+  - `pub fn read_line() -> StdinLine`
+  - `pub fn free_line(line: &mut StdinLine)`
+  - `pub fn eprint(s: &str)`
+  - `pub fn eprintln(s: &str)`
+
+### `std::json::json` (`std/json/json.won`)
+- Alias: `json` | Lines: 810 | Unsafe blocks: 13
+- Structs: `JsonDoc`
+- Public functions:
+  - `pub fn kind_null() -> i64`
+  - `pub fn kind_bool() -> i64`
+  - `pub fn kind_int() -> i64`
+  - `pub fn kind_float() -> i64`
+  - `pub fn kind_string() -> i64`
+  - `pub fn kind_array() -> i64`
+  - `pub fn kind_object() -> i64`
+  - `pub fn needs_json_escape(b: u8) -> bool`
+  - `pub fn escaped_len(ptr: *const u8, len: u64) -> u64`
+  - `pub fn doc_new() -> JsonDoc`
+  - `pub fn doc_is_ok(doc: &JsonDoc) -> bool`
+  - `pub fn doc_root(doc: &JsonDoc) -> i64`
+  - `pub fn doc_err_code(doc: &JsonDoc) -> i32`
+  - `pub fn doc_err_pos(doc: &JsonDoc) -> u64`
+  - `pub fn doc_set_root(doc: &mut JsonDoc, id: i64)`
+  - `pub fn new_null(doc: &mut JsonDoc) -> i64`
+  - `pub fn new_bool(doc: &mut JsonDoc, v: bool) -> i64`
+  - `pub fn new_int(doc: &mut JsonDoc, v: i64) -> i64`
+  - `pub fn new_float_text(doc: &mut JsonDoc, text: &str) -> i64`
+  - `pub fn new_str(doc: &mut JsonDoc, text: &str) -> i64`
+  - `pub fn new_array(doc: &mut JsonDoc) -> i64`
+  - `pub fn new_object(doc: &mut JsonDoc) -> i64`
+  - `pub fn array_push(doc: &mut JsonDoc, arr_id: i64, child_id: i64) -> bool`
+  - `pub fn object_set(doc: &mut JsonDoc, obj_id: i64, key: &str, val_id: i64) -> bool`
+  - `pub fn node_kind(doc: &JsonDoc, id: i64) -> i64`
+  - `pub fn as_bool(doc: &JsonDoc, id: i64) -> Option[bool]`
+  - `pub fn as_i64(doc: &JsonDoc, id: i64) -> Option[i64]`
+  - `pub fn as_f64(doc: &JsonDoc, id: i64) -> Option[f64]`
+  - `pub fn as_string(doc: &JsonDoc, id: i64) -> string`
+  - `pub fn array_len(doc: &JsonDoc, arr_id: i64) -> i64`
+  - `pub fn array_get(doc: &JsonDoc, arr_id: i64, idx: i64) -> i64`
+  - `pub fn object_len(doc: &JsonDoc, obj_id: i64) -> i64`
+  - `pub fn object_get(doc: &JsonDoc, obj_id: i64, key: &str) -> i64`
+  - `pub fn parse_bytes(ptr: *const u8, len: u64) -> JsonDoc`
+  - `pub fn parse(text: &str) -> JsonDoc`
+  - `pub fn stringify_node(doc: &JsonDoc, id: i64) -> string`
+  - `pub fn stringify(doc: &JsonDoc) -> string`
+  - `pub fn parse_string(s: &string::String) -> JsonDoc`
+  - `pub fn object_get_s(doc: &JsonDoc, obj_id: i64, key: &string::String) -> i64`
+  - `pub fn query_path(doc: &JsonDoc, path: &string::String) -> i64`
+  - `pub fn pretty_print(doc: &JsonDoc) -> string`
+
+### `std::log::log` (`std/log/log.won`)
+- Alias: `log` | Lines: 53 | Unsafe blocks: 0
+- Public functions:
+  - `pub fn level_debug() -> i32`
+  - `pub fn level_info() -> i32`
+  - `pub fn level_warn() -> i32`
+  - `pub fn level_error() -> i32`
+  - `pub fn log_debug(msg: &str)`
+  - `pub fn log_info(msg: &str)`
+  - `pub fn log_warn(msg: &str)`
+  - `pub fn log_error(msg: &str)`
+  - `pub fn log_json(level: &str, msg: &str)`
+
+### `std::math::stats` (`std/math/stats.won`)
+- Alias: `stats` | Lines: 75 | Unsafe blocks: 0
+- Public functions:
+  - `pub fn sum_i64(b: &vec::I64Buf) -> i64`
+  - `pub fn min_i64(b: &vec::I64Buf) -> Option[i64]`
+  - `pub fn max_i64(b: &vec::I64Buf) -> Option[i64]`
+  - `pub fn mean_f64(b: &vec::I64Buf) -> f64`
+  - `pub fn variance_f64(b: &vec::I64Buf) -> f64`
+  - `pub fn percentile_i64(b: &vec::I64Buf, pct: i64) -> Option[i64]`
+  - `pub fn median_i64(b: &vec::I64Buf) -> Option[i64]`
+
+### `std::math::tensor` (`std/math/tensor.won`)
+- Alias: `tensor` | Lines: 54 | Unsafe blocks: 9
+- Public functions:
+  - `pub fn f32_to_bf16(v: f32) -> u16`
+  - `pub fn bf16_to_f32(h: u16) -> f32`
+  - `pub fn f32_to_f16(v: f32) -> u16`
+  - `pub fn f16_to_f32(h: u16) -> f32`
+  - `pub fn dot_f64(a: *const f64, b: *const f64, n: u64) -> f64`
+  - `pub fn cosine_sim_f64(a: *const f64, b: *const f64, n: u64) -> f64`
+  - `pub fn dot_f32(a: *const f32, b: *const f32, n: u64) -> f32`
+  - `pub fn axpy_f64(alpha: f64, x: *const f64, y: *mut f64, n: u64)`
+  - `pub fn matmul_f64(a: *const f64, b: *const f64, c: *mut f64, m: u64, k: u64, n: u64)`
+
+### `std::mem::arena` (`std/mem/arena.won`)
+- Alias: `arena` | Lines: 48 | Unsafe blocks: 7
+- Structs: `Arena`
+- Public functions:
+  - `pub fn arena_new(cap: u64) -> Arena`
+  - `pub fn arena_alloc(a: &mut Arena, size: u64, align: u64) -> *mut unit`
+  - `pub fn arena_alloc_i64(a: &mut Arena, count: u64) -> *mut i64`
+  - `pub fn arena_used(a: &Arena) -> u64`
+  - `pub fn arena_cap(a: &Arena) -> u64`
+  - `pub fn arena_reset(a: &mut Arena)`
+  - `pub fn arena_free(a: &mut Arena)`
+
+### `std::net::http` (`std/net/http.won`)
+- Alias: `http` | Lines: 292 | Unsafe blocks: 9
+- Structs: `HttpRequest`, `HttpResponse`
+- Public functions:
+  - `pub fn http_read_request(fd: i32) -> HttpRequest`
+  - `pub fn http_write_response(fd: i32, status: i32, content_type: &str, body: &str) -> bool`
+  - `pub fn http_write_json(fd: i32, status: i32, json_body: &str) -> bool`
+  - `pub fn http_request(method: &str, host: &str, port: i32, path: &str, content_type: &str, body: &str, timeout_ms: i32) -> HttpResponse`
+  - `pub fn http_get(host: &str, port: i32, path: &str) -> HttpResponse`
+  - `pub fn http_post_json(host: &str, port: i32, path: &str, json_body: &str) -> HttpResponse`
+
+### `std::net::poller` (`std/net/poller.won`)
+- Alias: `poller` | Lines: 70 | Unsafe blocks: 11
+- Structs: `Poller`
+- Public functions:
+  - `pub fn poller_new(init_cap: u64) -> Poller`
+  - `pub fn poller_add(p: &Poller, fd: i32, events: i32) -> bool`
+  - `pub fn poller_remove(p: &Poller, fd: i32) -> bool`
+  - `pub fn poller_wait(p: &Poller, timeout_ms: i32) -> i64`
+  - `pub fn poller_ready_fd(p: &Poller, idx: u64) -> i32`
+  - `pub fn poller_ready_events(p: &Poller, idx: u64) -> i32`
+  - `pub fn poller_free(p: &mut Poller)`
+  - `pub fn pipe_pair(rfd: &mut i32, wfd: &mut i32) -> bool`
+  - `pub fn fd_write_u8(fd: i32, b: u8) -> i64`
+  - `pub fn fd_read_u8(fd: i32) -> i32`
+  - `pub fn fd_close(fd: i32)`
+
+### `std::net::tcp` (`std/net/tcp.won`)
+- Alias: `tcp` | Lines: 145 | Unsafe blocks: 15
+- Structs: `TcpListener`, `UdpSocket`
+- Public functions:
+  - `pub fn dns_resolve(host: &str) -> string`
+  - `pub fn tcp_listen(port: i32) -> TcpListener`
+  - `pub fn tcp_listen_host(host: &str, port: i32) -> TcpListener`
+  - `pub fn tcp_accept(l: &TcpListener) -> i32`
+  - `pub fn tcp_connect(port: i32) -> i32`
+  - `pub fn tcp_connect_host(host: &str, port: i32, timeout_ms: i32) -> i32`
+  - `pub fn tcp_set_timeout(fd: i32, read_ms: i32, write_ms: i32) -> bool`
+  - `pub fn tcp_send(fd: i32, buf: *const u8, len: u64) -> i64`
+  - `pub fn tcp_send_all(fd: i32, buf: *const u8, len: u64) -> bool`
+  - `pub fn tcp_send_str(fd: i32, text: &str) -> bool`
+  - `pub fn tcp_recv(fd: i32, buf: *mut u8, cap: u64) -> i64`
+  - `pub fn tcp_recv_all(fd: i32, max_bytes: u64) -> string`
+  - `pub fn tcp_close(fd: i32)`
+  - `pub fn udp_bind(host: &str, port: i32) -> UdpSocket`
+  - `pub fn udp_send_to(sock: &UdpSocket, host: &str, port: i32, text: &str) -> i64`
+  - `pub fn udp_recv_from(sock: &UdpSocket, max_bytes: u64, out_port: &mut i32) -> string`
+  - `pub fn udp_close(sock: &mut UdpSocket)`
+
+### `std::net::ws` (`std/net/ws.won`)
+- Alias: `ws` | Lines: 64 | Unsafe blocks: 0
+- Constants: `WS_OPCODE_TEXT: u8`, `WS_OPCODE_BINARY: u8`, `WS_OPCODE_CLOSE: u8`, `WS_OPCODE_PING: u8`, `WS_OPCODE_PONG: u8`
+- Public functions:
+  - `pub fn ws_handshake_response(accept_key: &str) -> string`
+  - `pub fn ws_encode_text_frame(payload: &str) -> string`
+  - `pub fn ws_frame_opcode(frame: &string::String) -> u8`
+  - `pub fn ws_frame_is_fin(frame: &string::String) -> bool`
+  - `pub fn ws_unmask(masked: &string::String, k0: u8, k1: u8, k2: u8, k3: u8) -> string`
+
+### `std::path::path` (`std/path/path.won`)
+- Alias: `path` | Lines: 43 | Unsafe blocks: 3
+- Public functions:
+  - `pub fn path_join(a: *const u8, a_len: u64, b: *const u8, b_len: u64) -> vec`
+  - `pub fn path_basename_offset(p: *const u8, n: u64) -> u64`
+  - `pub fn path_has_ext(p: *const u8, n: u64, ext: *const u8, ext_len: u64) -> bool`
+
+### `std::process::process` (`std/process/process.won`)
+- Alias: `process` | Lines: 18 | Unsafe blocks: 2
+- Structs: `ExecOutput`
+- Public functions:
+  - `pub fn run_exec(prog: *const u8, prog_len: u64, args_nul: *const u8, args_len: u64) -> ExecOutput`
+  - `pub fn free_exec_output(eo: ExecOutput)`
+
+### `std::python::arrow` (`std/python/arrow.won`)
+- Alias: `arrow` | Lines: 77 | Unsafe blocks: 8
+- Structs: `ArrowI64Batch`
+- Public functions:
+  - `pub fn export_i64buf(buf: &vec::I64Buf) -> ArrowI64Batch`
+  - `pub fn export_i64buf_view(buf: &vec::I64Buf) -> ArrowI64Batch`
+  - `pub fn data_ptr_addr(b: &ArrowI64Batch) -> i64`
+  - `pub fn len(b: &ArrowI64Batch) -> i64`
+  - `pub fn schema_ptr_addr(b: &ArrowI64Batch) -> i64`
+  - `pub fn array_ptr_addr(b: &ArrowI64Batch) -> i64`
+  - `pub fn sum_i64(b: &ArrowI64Batch) -> i64`
+  - `pub fn release(b: &mut ArrowI64Batch)`
+
+### `std::python::cpython` (`std/python/cpython.won`)
+- Alias: `cpython` | Lines: 101 | Unsafe blocks: 13
+- Public functions:
+  - `pub fn init() -> bool`
+  - `pub fn is_initialized() -> bool`
+  - `pub fn finalize() -> bool`
+  - `pub fn run(code: &str) -> bool`
+  - `pub fn eval_i64(expr: &str, fallback: i64) -> i64`
+  - `pub fn eval_f64(expr: &str, fallback: f64) -> f64`
+  - `pub fn bind_i64(name: &str, val: i64) -> bool`
+  - `pub fn bind_f64(name: &str, val: f64) -> bool`
+  - `pub fn bind_str(name: &str, val: &str) -> bool`
+  - `pub fn roundtrip_i64(val: i64, fallback: i64) -> i64`
+  - `pub fn roundtrip_f64(val: f64, fallback: f64) -> f64`
+  - `pub fn bind_i64buf_zerocopy(name: &str, buf: &mut vec::I64Buf, writable: bool) -> bool`
+  - `pub fn has_module(name: &str) -> bool`
+
+### `std::python::dlpack` (`std/python/dlpack.won`)
+- Alias: `dlpack` | Lines: 94 | Unsafe blocks: 11
+- Structs: `DlTensorHandle`
+- Public functions:
+  - `pub fn export_i64_1d(data: *const i64, len: u64) -> DlTensorHandle`
+  - `pub fn export_bf16_1d(data: *const u16, len: u64) -> DlTensorHandle`
+  - `pub fn export_i64_1d_view(data: *mut i64, len: u64) -> DlTensorHandle`
+  - `pub fn export_f32_1d_view(data: *mut f32, len: u64) -> DlTensorHandle`
+  - `pub fn export_f64_1d_view(data: *mut f64, len: u64) -> DlTensorHandle`
+  - `pub fn version_major(h: &DlTensorHandle) -> i32`
+  - `pub fn shape0(h: &DlTensorHandle) -> i64`
+  - `pub fn dtype_code(h: &DlTensorHandle) -> i32`
+  - `pub fn dtype_bits(h: &DlTensorHandle) -> i32`
+  - `pub fn data_ptr(h: &DlTensorHandle) -> *mut unit`
+  - `pub fn release(h: &mut DlTensorHandle)`
+
+### `std::rand::rand` (`std/rand/rand.won`)
+- Alias: `rand` | Lines: 58 | Unsafe blocks: 4
+- Structs: `Rng`
+- Public functions:
+  - `pub fn rng_seeded(seed: u64) -> Rng`
+  - `pub fn rng_from_os() -> Rng`
+  - `pub fn rng_next_u64(r: &mut Rng) -> u64`
+  - `pub fn rng_next_i64(r: &mut Rng) -> i64`
+  - `pub fn rng_range_i64(r: &mut Rng, low: i64, high: i64) -> i64`
+  - `pub fn rng_next_bool(r: &mut Rng) -> bool`
+  - `pub fn os_random_u64() -> Option[u64]`
+  - `pub fn os_random_bytes(buf: *mut u8, len: u64) -> bool`
+
+### `std::security::sandbox` (`std/security/sandbox.won`)
+- Alias: `sandbox` | Lines: 34 | Unsafe blocks: 4
+- Public functions:
+  - `pub fn restrict_no_new_privs() -> bool`
+  - `pub fn harden_process() -> bool`
+  - `pub fn is_hardened() -> bool`
+  - `pub fn backend_code() -> i32`
+  - `pub fn backend_name() -> &str`
+
+### `std::security::seal` (`std/security/seal.won`)
+- Alias: `seal` | Lines: 192 | Unsafe blocks: 15
+- Structs: `SealStatus`, `SecretVault`
+- Public functions:
+  - `pub fn cap_pku() -> u64`
+  - `pub fn cap_mseal() -> u64`
+  - `pub fn cap_seccomp() -> u64`
+  - `pub fn cap_landlock() -> u64`
+  - `pub fn cap_dumpable() -> u64`
+  - `pub fn lock_no_exec() -> u64`
+  - `pub fn lock_wx() -> u64`
+  - `pub fn lock_no_net() -> u64`
+  - `pub fn lock_no_fs() -> u64`
+  - `pub fn lock_no_ptrace() -> u64`
+  - `pub fn lock_strict() -> u64`
+  - `pub fn probe() -> u64`
+  - `pub fn landlock_abi() -> i32`
+  - `pub fn status() -> SealStatus`
+  - `pub fn is_locked_down() -> bool`
+  - `pub fn require(required_caps: u64) -> i32`
+  - `pub fn require_or_abort(required_caps: u64)`
+  - `pub fn lockdown(flags: u64) -> i32`
+  - `pub fn lockdown_compute_only() -> i32`
+  - `pub fn lockdown_network_server() -> i32`
+  - `pub fn lockdown_cli_tool() -> i32`
+  - `pub fn landlock_allow_dir(path: &str, allow_write: bool) -> i32`
+  - `pub fn landlock_allow_tcp_port(port: u16, allow_bind: bool, allow_connect: bool) -> i32`
+  - `pub fn mseal_ro(ptr: *mut unit, len: u64) -> i32`
+  - `pub fn vault_new(size: u64) -> SecretVault`
+  - `pub fn vault_is_hardware_pku(v: &SecretVault) -> bool`
+  - `pub fn vault_is_mlocked(v: &SecretVault) -> bool`
+  - `pub fn vault_write(v: &SecretVault, off: u64, src: *const u8, len: u64) -> i32`
+  - `pub fn vault_read(v: &SecretVault, off: u64, dst: *mut u8, len: u64) -> i32`
+  - `pub fn vault_write_str(v: &SecretVault, off: u64, s: &str) -> i32`
+  - `pub fn vault_write_string(v: &SecretVault, off: u64, s: &string::String) -> i32`
+  - `pub fn vault_read_string(v: &SecretVault, off: u64, len: u64) -> string`
+  - `pub fn vault_destroy(v: &mut SecretVault)`
+
+### `std::strings::string` (`std/strings/string.won`)
+- Alias: `string` | Lines: 360 | Unsafe blocks: 14
+- Structs: `String`
+- Public functions:
+  - `pub fn string_new() -> String`
+  - `pub fn string_reserve(s: &mut String, extra: u64) -> bool`
+  - `pub fn string_push_bytes(s: &mut String, src: *const u8, n: u64) -> bool`
+  - `pub fn string_push_str(s: &mut String, text: &str) -> bool`
+  - `pub fn string_push_byte(s: &mut String, b: u8) -> bool`
+  - `pub fn string_from_bytes(src: *const u8, n: u64) -> String`
+  - `pub fn string_from(text: &str) -> String`
+  - `pub fn string_push_i64(s: &mut String, v: i64) -> bool`
+  - `pub fn string_push_f64(s: &mut String, v: f64) -> bool`
+  - `pub fn string_push_bool(s: &mut String, b: bool) -> bool`
+  - `pub fn string_from_i64(v: i64) -> String`
+  - `pub fn string_from_f64(v: f64) -> String`
+  - `pub fn string_from_bool(b: bool) -> String`
+  - `pub fn string_concat(a: &String, b: &String) -> String`
+  - `pub fn string_clear(s: &mut String)`
+  - `pub fn string_is_empty(s: &String) -> bool`
+  - `pub fn string_eq_str(s: &String, other: &str) -> bool`
+  - `pub fn string_starts_with(s: &String, prefix: &str) -> bool`
+  - `pub fn string_ends_with(s: &String, suffix: &str) -> bool`
+  - `pub fn string_contains(s: &String, needle: &str) -> bool`
+  - `pub fn string_trim(s: &String) -> String`
+  - `pub fn string_parse_i64(s: &String) -> Option[i64]`
+  - `pub fn string_free(s: &mut String)`
+  - `pub fn string_len(s: &String) -> u64`
+  - `pub fn string_byte_at(s: &String, idx: u64) -> u8`
+  - `pub fn string_slice(s: &String, start: u64, end: u64) -> String`
+  - `pub fn string_from_arg(idx: i32) -> String`
+  - `pub fn string_eq(a: &String, b: &String) -> bool`
+  - `pub fn string_print(s: &String)`
+  - `pub fn string_println(s: &String)`
+  - `pub fn string_append(dst: &mut String, src: &String) -> bool`
+  - `pub fn string_find(hay: &String, needle: &String) -> i64`
+  - `pub fn string_to_lower(s: &String) -> String`
+  - `pub fn string_to_upper(s: &String) -> String`
+  - `pub fn string_eprint(s: &String)`
+  - `pub fn string_eprintln(s: &String)`
+
+### `std::strings::utf8` (`std/strings/utf8.won`)
+- Alias: `utf8` | Lines: 85 | Unsafe blocks: 7
+- Public functions:
+  - `pub fn fnv1a_64(ptr: *const u8, len: u64) -> u64`
+  - `pub fn is_valid_utf8(ptr: *const u8, len: u64) -> bool`
+  - `pub fn is_char_boundary(ptr: *const u8, len: u64, idx: u64) -> bool`
+  - `pub fn bytes_equal(a: *const u8, a_len: u64, b: *const u8, b_len: u64) -> bool`
+
+### `std::sync::par` (`std/sync/par.won`)
+- Alias: `par` | Lines: 30 | Unsafe blocks: 4
+- Public functions:
+  - `pub fn cpu_count() -> u64`
+  - `pub fn par_sum_i64(b: &vec::I64Buf, threads: u64) -> i64`
+  - `pub fn par_dot_i64(a: &vec::I64Buf, b: &vec::I64Buf, threads: u64) -> i64`
+  - `pub fn par_fnv1a(total_iters: u64, threads: u64) -> u64`
+
+### `std::sync::spsc` (`std/sync/spsc.won`)
+- Alias: `spsc` | Lines: 35 | Unsafe blocks: 5
+- Structs: `SpscI64`
+- Public functions:
+  - `pub fn spsc_new(min_cap: u64) -> SpscI64`
+  - `pub fn spsc_try_push(q: &SpscI64, val: i64) -> bool`
+  - `pub fn spsc_try_pop(q: &SpscI64, out_val: &mut i64) -> bool`
+  - `pub fn spsc_len(q: &SpscI64) -> u64`
+  - `pub fn spsc_free(q: &mut SpscI64)`
+
+### `std::sync::sync` (`std/sync/sync.won`)
+- Alias: `sync` | Lines: 387 | Unsafe blocks: 40
+- Structs: `AtomicI64`, `MutexI64`, `ChannelI64`, `Scope`, `Mutex[T]`, `Shared[T]`, `Arc[T]`, `Channel[T]`
+- Public functions:
+  - `pub fn atomic_new(init: i64) -> AtomicI64`
+  - `pub fn atomic_load(a: &AtomicI64) -> i64`
+  - `pub fn atomic_store(a: &mut AtomicI64, v: i64)`
+  - `pub fn atomic_fetch_add(a: &AtomicI64, delta: i64) -> i64`
+  - `pub fn atomic_free(a: &mut AtomicI64)`
+  - `pub fn mutex_new(init: i64) -> MutexI64`
+  - `pub fn mutex_get(m: &MutexI64) -> i64`
+  - `pub fn mutex_add(m: &MutexI64, delta: i64) -> i64`
+  - `pub fn mutex_free(m: &mut MutexI64)`
+  - `pub fn chan_new(cap: u64) -> ChannelI64`
+  - `pub fn chan_send(c: &ChannelI64, v: i64) -> bool`
+  - `pub fn chan_recv(c: &ChannelI64, out: &mut i64) -> bool`
+  - `pub fn chan_close(c: &ChannelI64)`
+  - `pub fn chan_free(c: &mut ChannelI64)`
+  - `pub fn scope_new() -> Scope`
+  - `pub fn scope_join_all(s: &mut Scope) -> i64`
+
+### `std::test::assert` (`std/test/assert.won`)
+- Alias: `assert` | Lines: 26 | Unsafe blocks: 1
+- Public functions:
+  - `pub fn assert_true(cond: bool, label: &str) -> i32`
+  - `pub fn assert_eq_i64(actual: i64, expected: i64, label: &str) -> i32`
+  - `pub fn assert_bytes_eq(a: *const u8, a_len: u64, b: *const u8, b_len: u64, label: &str) -> i32`
+
+### `std::text::csv` (`std/text/csv.won`)
+- Alias: `csv` | Lines: 149 | Unsafe blocks: 0
+- Public functions:
+  - `pub fn csv_row_count(data: &string::String) -> u64`
+  - `pub fn csv_col_count(data: &string::String, row_idx: u64) -> u64`
+  - `pub fn csv_field_at(data: &string::String, row_idx: u64, col_idx: u64) -> string`
+  - `pub fn csv_parse_i64(s: &string::String) -> i64`
+
+### `std::text::fmt` (`std/text/fmt.won`)
+- Alias: `fmt` | Lines: 97 | Unsafe blocks: 0
+- Public functions:
+  - `pub fn fmt_hex_u64(v: u64, upper: bool) -> string`
+  - `pub fn fmt_bin_u64(v: u64) -> string`
+  - `pub fn fmt_bytes_human(bytes: u64) -> string`
+  - `pub fn fmt_thousands_i64(v: i64) -> string`
+
+### `std::text::glob` (`std/text/glob.won`)
+- Alias: `glob` | Lines: 73 | Unsafe blocks: 0
+- Public functions:
+  - `pub fn glob_match(pattern: &string::String, text: &string::String) -> bool`
+  - `pub fn glob_match_str(pattern: &str, text: &str) -> bool`
+
+### `std::text::regex` (`std/text/regex.won`)
+- Alias: `regex` | Lines: 153 | Unsafe blocks: 0
+- Constants: `REGEX_MAX_STEPS: i64`
+- Public functions:
+  - `pub fn is_match(pat: &str, text: &str) -> bool`
+  - `pub fn find_start(pat: &str, text: &str) -> i64`
+
+### `std::text::strutil` (`std/text/strutil.won`)
+- Alias: `strutil` | Lines: 155 | Unsafe blocks: 0
+- Public functions:
+  - `pub fn replace_all(s: &string::String, old: &string::String, to: &string::String) -> string`
+  - `pub fn count_substr(s: &string::String, needle: &string::String) -> u64`
+  - `pub fn pad_left(s: &string::String, width: u64, fill: u8) -> string`
+  - `pub fn pad_right(s: &string::String, width: u64, fill: u8) -> string`
+  - `pub fn repeat_str(s: &string::String, times: u64) -> string`
+  - `pub fn reverse_string(s: &string::String) -> string`
+  - `pub fn split_count(s: &string::String, delim: u8) -> u64`
+  - `pub fn split_at(s: &string::String, delim: u8, idx: u64) -> string`
+  - `pub fn line_count(s: &string::String) -> u64`
+  - `pub fn line_at(s: &string::String, idx: u64) -> string`
+
+### `std::time::datetime` (`std/time/datetime.won`)
+- Alias: `datetime` | Lines: 125 | Unsafe blocks: 2
+- Public functions:
+  - `pub fn unix_now() -> i64`
+  - `pub fn unix_now_ms() -> i64`
+  - `pub fn is_leap_year(year: i64) -> bool`
+  - `pub fn days_in_month(year: i64, month: i64) -> i64`
+  - `pub fn day_of_week(epoch_secs: i64) -> i64`
+  - `pub fn format_iso8601_utc(epoch_secs: i64) -> string`
+  - `pub fn format_duration_ms(ms: i64) -> string`
+
+### `std::time::time` (`std/time/time.won`)
+- Alias: `time` | Lines: 40 | Unsafe blocks: 4
+- Structs: `Instant`
+- Public functions:
+  - `pub fn now_unix_ms() -> i64`
+  - `pub fn now_unix_ns() -> i64`
+  - `pub fn monotonic_ns() -> i64`
+  - `pub fn instant_now() -> Instant`
+  - `pub fn elapsed_ns(start: &Instant) -> i64`
+  - `pub fn elapsed_ms(start: &Instant) -> i64`
+  - `pub fn sleep_ms(ms: u64)`

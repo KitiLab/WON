@@ -1,0 +1,87 @@
+// examples/apps/wonlogd/main.won — Flagship App 2: Native Structured Log Ingestion & Query Engine
+// 100% zero-unsafe WON: reads log lines from a file or stdin, filters by level or regex,
+// computes structured counts, and emits JSONL or summary reports.
+
+import std::strings::string
+import std::fs::fs
+import std::env::env
+import std::text::regex
+
+fn arg_s(idx: i32) -> string::String:
+    var s = string::string_new()
+    if idx < 0 or idx >= env::env_argc():
+        return s
+    let p = env::env_arg_ptr(idx)
+    let n = env::env_arg_len(idx)
+    string::string_push_bytes(&mut s, p, n)
+    return s
+
+fn main() -> i64:
+    let argc = env::env_argc()
+    if argc < 2:
+        println("wonlogd (WON 4.6.Z-nova) — Native Structured Log Engine")
+        println("Usage: wonlogd <logfile> [--filter <regex>] [--level <INFO|WARN|ERROR>] [--json]")
+        return 0
+
+    let log_path = arg_s(1)
+    var filter_pat = string::string_new()
+    var level_pat = string::string_new()
+    var json_mode = false
+
+    var i: i32 = 2
+    while i < argc:
+        let a = arg_s(i)
+        if string::string_eq_str(&a, "--json"):
+            json_mode = true
+        elif string::string_eq_str(&a, "--filter") and i + 1 < argc:
+            i = i + 1
+            filter_pat = arg_s(i)
+        elif string::string_eq_str(&a, "--level") and i + 1 < argc:
+            i = i + 1
+            level_pat = arg_s(i)
+        i = i + 1
+
+    if not fs::is_file(log_path.as_str()):
+        println(f"wonlogd error: file not found: {log_path.as_str()}")
+        return 1
+
+    let content = fs::read_to_string(log_path.as_str())
+    var total_lines: i64 = 0
+    var matched_lines: i64 = 0
+    var err_count: i64 = 0
+    var warn_count: i64 = 0
+    var info_count: i64 = 0
+
+    var pos: u64 = 0
+    while pos < content.len:
+        var end = pos
+        while end < content.len and string::string_byte_at(&content, end) != 10:
+            end = end + 1
+        let line = string::string_slice(&content, pos, end)
+        if line.len > 0:
+            total_lines = total_lines + 1
+            if regex::is_match("ERROR", line.as_str()):
+                err_count = err_count + 1
+            elif regex::is_match("WARN", line.as_str()):
+                warn_count = warn_count + 1
+            elif regex::is_match("INFO", line.as_str()):
+                info_count = info_count + 1
+
+            var ok = true
+            if level_pat.len > 0:
+                if not regex::is_match(level_pat.as_str(), line.as_str()):
+                    ok = false
+            if ok and filter_pat.len > 0:
+                if not regex::is_match(filter_pat.as_str(), line.as_str()):
+                    ok = false
+            if ok:
+                matched_lines = matched_lines + 1
+                if not json_mode:
+                    println(line.as_str())
+        pos = end + 1
+
+    if json_mode:
+        println(f"{{\"engine\":\"wonlogd\",\"version\":\"4.6.Z-nova\",\"total_lines\":{total_lines},\"matched_lines\":{matched_lines},\"errors\":{err_count},\"warnings\":{warn_count},\"info\":{info_count}}}")
+    else:
+        println(f"[wonlogd] total={total_lines} matched={matched_lines} errors={err_count} warnings={warn_count} info={info_count}")
+    return 0

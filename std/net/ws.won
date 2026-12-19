@@ -1,0 +1,64 @@
+// std/net/ws.won — Zero-unsafe RFC 6455 WebSocket handshake & frame codec.
+
+import std::strings::string
+import std::crypto::sha256
+import std::encoding::base64
+
+pub const WS_OPCODE_TEXT: u8 = 1
+pub const WS_OPCODE_BINARY: u8 = 2
+pub const WS_OPCODE_CLOSE: u8 = 8
+pub const WS_OPCODE_PING: u8 = 9
+pub const WS_OPCODE_PONG: u8 = 10
+
+pub fn ws_handshake_response(accept_key: &str) -> string::String:
+    var resp = string::string_from("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ")
+    string::string_push_str(&mut resp, accept_key)
+    string::string_push_str(&mut resp, "\r\n\r\n")
+    return resp
+
+pub fn ws_encode_text_frame(payload: &str) -> string::String:
+    var out = string::string_new()
+    let fin_text: u8 = 129
+    string::string_push_byte(&mut out, fin_text)
+    let plen = payload.len() as u64
+    if plen < 126:
+        string::string_push_byte(&mut out, plen as u8)
+    elif plen < 65536:
+        string::string_push_byte(&mut out, 126 as u8)
+        string::string_push_byte(&mut out, ((plen >> 8) & 255) as u8)
+        string::string_push_byte(&mut out, (plen & 255) as u8)
+    else:
+        string::string_push_byte(&mut out, 127 as u8)
+        var shift: i64 = 56
+        while shift >= 0:
+            string::string_push_byte(&mut out, ((plen >> (shift as u64)) & 255) as u8)
+            shift = shift - 8
+    string::string_push_str(&mut out, payload)
+    return out
+
+pub fn ws_frame_opcode(frame: &string::String) -> u8:
+    if frame.len == 0:
+        return 0
+    return string::string_byte_at(frame, 0) & 15
+
+pub fn ws_frame_is_fin(frame: &string::String) -> bool:
+    if frame.len == 0:
+        return false
+    return (string::string_byte_at(frame, 0) & 128) != 0
+
+pub fn ws_unmask(masked: &string::String, k0: u8, k1: u8, k2: u8, k3: u8) -> string::String:
+    var out = string::string_new()
+    var i: u64 = 0
+    while i < masked.len:
+        let b = string::string_byte_at(masked, i)
+        let m = i % 4
+        var kb: u8 = k0
+        if m == 1:
+            kb = k1
+        elif m == 2:
+            kb = k2
+        elif m == 3:
+            kb = k3
+        string::string_push_byte(&mut out, b ^ kb)
+        i = i + 1
+    return out

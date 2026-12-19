@@ -1,0 +1,25 @@
+{
+  "host": "Linux-6.12.105+-x86_64-with-glibc2.36",
+  "machine": "x86_64",
+  "workload": "FNV-1a 64-bit streaming hash over 50,000,000 bytes (bit-exact checksum verified)",
+  "compilers": {
+    "won_kats_4_6_Z": {
+      "compile_ms": 9.875,
+      "run_ms": 66.21,
+      "binary_bytes": 10024,
+      "checksum": "5161970922139477157"
+    },
+    "gcc_O3": {
+      "compile_ms": 37.217,
+      "run_ms": 67.469,
+      "binary_bytes": 15960,
+      "checksum": "5161970922139477157"
+    },
+    "rustc_O": {
+      "compile_ms": 66.339,
+      "run_ms": 68.321,
+      "binary_bytes": 4492552,
+      "checksum": "5161970922139477157"
+    }
+  }
+}

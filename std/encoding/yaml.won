@@ -1,0 +1,53 @@
+// std/encoding/yaml.won — Zero-unsafe YAML subset parser (key-value maps, comments, sequences).
+
+import std::strings::string
+
+fn yaml_strip_quotes(s: &string::String) -> string::String:
+    let t = string::string_trim(s)
+    if t.len >= 2:
+        let first = string::string_byte_at(&t, 0)
+        let last = string::string_byte_at(&t, t.len - 1)
+        if (first == 34 and last == 34) or (first == 39 and last == 39):
+            return string::string_slice(&t, 1, t.len - 1)
+    return t
+
+pub fn yaml_get_str(doc: &str, target_key: &str) -> string::String:
+    let full = string::string_from(doc)
+    var pos: u64 = 0
+    while pos < full.len:
+        var end = pos
+        while end < full.len and string::string_byte_at(&full, end) != 10:
+            end = end + 1
+        let raw_line = string::string_slice(&full, pos, end)
+        let line = string::string_trim(&raw_line)
+        if line.len > 0 and string::string_byte_at(&line, 0) != 35 and string::string_byte_at(&line, 0) != 45:
+            var col: i64 = -1
+            var j: u64 = 0
+            while j < line.len:
+                if string::string_byte_at(&line, j) == 58:
+                    col = j as i64
+                    break
+                j = j + 1
+            if col > 0:
+                let kr = string::string_slice(&line, 0, col as u64)
+                let k = string::string_trim(&kr)
+                if string::string_eq_str(&k, target_key):
+                    let vr = string::string_slice(&line, (col + 1) as u64, line.len)
+                    return yaml_strip_quotes(&vr)
+        pos = end + 1
+    return string::string_new()
+
+pub fn yaml_list_count(doc: &str) -> i64:
+    let full = string::string_from(doc)
+    var cnt: i64 = 0
+    var pos: u64 = 0
+    while pos < full.len:
+        var end = pos
+        while end < full.len and string::string_byte_at(&full, end) != 10:
+            end = end + 1
+        let raw_line = string::string_slice(&full, pos, end)
+        let line = string::string_trim(&raw_line)
+        if line.len >= 2 and string::string_byte_at(&line, 0) == 45 and string::string_byte_at(&line, 1) == 32:
+            cnt = cnt + 1
+        pos = end + 1
+    return cnt
