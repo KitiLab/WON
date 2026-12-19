@@ -1,5 +1,5 @@
 site_name: WON Language
-site_description: Official documentation for the WON Programming Language (v4.6.0 / 4.6.C KATS NOVA, Edition 2026) — Pythonic clarity, native KATS SSA + SIMD speed, Silicon + Kernel Seal security, 55-module stdlib, universal editor/OS integrations, and 100% self-hosted builds.
+site_description: Official documentation for the WON Programming Language (v4.6.0 / 4.6.Z-nova KATS NOVA, Edition 2026) — Pythonic clarity, native KATS SSA + SIMD speed, Silicon + Kernel Seal security, 59-module stdlib, native won mcp, universal editor/OS integrations, and 100% self-hosted builds.
 site_url: https://kitilab.github.io/WON/
 repo_url: https://github.com/KitiLab/WON
 repo_name: KitiLab/WON
@@ -85,6 +85,8 @@ nav:
       - Interactive CLI Demos: playground.md
       - Examples & Cookbook: examples.md
       - AI Agent & Dev Cookbook: ai-agent-cookbook.md
+      - AI Index (llms.txt): llms.txt
+      - 4.6.Z Engineering & Audit Report: RELEASE-4.6.Z-REPORT.md
       - Editors & IDEs (All 7): editors.md
       - OS File Integration (Linux & macOS): os-integration.md
       - CLI & Toolchain: toolchain/CLI-AND-TOOLCHAIN.md
@@ -104,7 +106,7 @@ nav:
       - Safety & Security: language-spec/safety-and-security-semantics.md
       - Versioning & Compatibility: language-spec/versioning-and-compatibility.md
   - Standard Library:
-      - 55-Module Reference (std/): stdlib.md
+      - 59-Module Reference (std/): stdlib.md
       - Library Architecture & Deep Dive: stdlib-deep-dive.md
       - Embedded Python & Interop: embedded-python.md
       - C FFI & Polyglot Bridges: interoperability.md

@@ -187,3 +187,29 @@ Build with compiler-enforced capability sealing:
 wonc build --seal-caps signer.won -o signer
 ./signer
 ```
+
+## Native `won mcp` Server, `won.gbnf`, `llms.txt` & `won lib-verify` (`4.6.Z-nova`)
+
+Connect Claude Desktop, Cursor, Zed, or any MCP-compatible agent directly to the compiled `won` binary over stdio:
+
+```json
+{
+  "mcpServers": {
+    "won": {
+      "command": "won",
+      "args": ["mcp"]
+    }
+  }
+}
+```
+
+### Built-in MCP Tools
+- **`won_stdlib_lookup`**: Searches all 59 `std/` modules for real `pub fn` and `pub struct` declarations.
+- **`won_check`**: Runs `wonc check --format=json` on submitted source or file paths and returns exact diagnostics.
+- **`won_seal_audit`**: Runs `wonc audit --format=json` to report capabilities, `unsafe:` blocks, and `--seal-caps` requirements.
+- **`won_test_snippet`**: Compiles and executes snippets natively with a 5-second `timeout` and automatic temp cleanup.
+
+### Zero-Drift AI Specs & 4-Gate Library Verification
+- **Formal Grammar**: `ai/won.gbnf` (for grammar-constrained decoding in local/open-weights agents).
+- **Machine-Readable Docs**: [`llms.txt`](llms.txt) and [`llms-full.txt`](llms-full.txt) — verified in CI via `python3 tools/gen_ai_specs.py --check`.
+- **4-Gate Verification**: `won lib-verify <module.won>` runs spec/compile/run, adversarial fuzzing, security/capability audit, and latency checks, outputting JSON.

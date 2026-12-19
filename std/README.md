@@ -1,4 +1,4 @@
-# WON Standard Library Reference (`std/` — 55 Core Modules)
+# WON Standard Library Reference (`std/` — 59 Core Modules)
 
 > **Release**: `v4.6.0` / `4.6.A` (`Edition 2026`, 100% Go-Free Self-Hosted)  
 > **Design Guarantee**: Every high-level module exposes a **zero-`unsafe`-callable API** verified on both **KATS NOVA Native** and **`--backend-c`** under AddressSanitizer, LeakSanitizer, and UndefinedBehaviorSanitizer.
@@ -59,7 +59,7 @@ fn main() -> i32:
 
 ---
 
-## Strings, Text & CLI (7 modules)
+## Strings, Text & CLI (8 modules)
 
 | Module | Import | Key Types & Functions |
 |---|---|---|
@@ -73,7 +73,7 @@ fn main() -> i32:
 
 ---
 
-## Encoding, Serialization & Compression (6 modules)
+## Encoding, Serialization & Compression (8 modules)
 
 | Module | Import | Key Types & Functions |
 |---|---|---|
@@ -130,7 +130,7 @@ fn main() -> i32:
 
 ---
 
-## Security, Concurrency & Networking (8 modules)
+## Security, Concurrency & Networking (9 modules)
 
 | Module | Import | Key Types & Functions |
 |---|---|---|

@@ -7,15 +7,15 @@ hide:
 <div class="won-hero">
   <div class="won-hero-split">
     <div>
-      <div class="won-hero-badge">v4.6.0 / 4.6.C KATS NOVA · Edition 2026 · 100% Self-Hosted</div>
+      <div class="won-hero-badge">v4.6.0 / 4.6.Z-nova KATS NOVA · Edition 2026 · 100% Self-Hosted</div>
       <h1>Pythonic clarity.<br/>Native KATS speed.<br/>Hardware-sealed security.</h1>
       <p class="won-hero-sub">
-        WON is a statically typed, natively compiled systems programming language with indentation-based syntax, compile-time ownership &amp; NLL borrow checking, built-in <strong>Silicon + Kernel Seal</strong> isolation, a <strong>55-module zero-<code>unsafe</code> standard library</strong>, universal editor/OS integrations, and the <strong>KATS NOVA</strong> SSA + SIMD native backend.
+        WON is a statically typed, natively compiled systems programming language with indentation-based syntax, compile-time ownership &amp; NLL borrow checking, built-in <strong>Silicon + Kernel Seal</strong> isolation, a <strong>59-module zero-<code>unsafe</code> standard library</strong>, universal editor/OS integrations, and the <strong>KATS NOVA</strong> SSA + SIMD native backend.
       </p>
       <div class="won-hero-actions">
         <a class="won-btn won-btn-primary" href="getting-started/">Get Started in 5 Minutes</a>
         <a class="won-btn won-btn-secondary" href="playground/">Interactive CLI Demos</a>
-        <a class="won-btn won-btn-secondary" href="stdlib/">55-Module Stdlib</a>
+        <a class="won-btn won-btn-secondary" href="stdlib/">59-Module Stdlib</a>
         <a class="won-btn won-btn-secondary" href="security-model/">Silicon + Kernel Seal</a>
         <a class="won-btn won-btn-secondary" href="editors/">All 7 Editors &amp; OS</a>
       </div>
@@ -51,7 +51,7 @@ hide:
   </div>
   <div class="won-kpi-card">
     <div class="won-kpi-label">Core Stdlib</div>
-    <div class="won-kpi-value">55 mods</div>
+    <div class="won-kpi-value">59 mods</div>
     <div class="won-kpi-note">Zero-unsafe API · 7 native CLI utilities</div>
   </div>
 </div>
@@ -104,7 +104,7 @@ hide:
 
     fn main() -> i32:
         let res: Option[i64] = Option::Some(area(Shape::Rect(6, 7)))
-        var label = string::string_from("WON 4.6.C")
+        var label = string::string_from("WON 4.6.Z-nova")
         println(f"{label.as_str()} area = {res.unwrap()}")
         label.release()
         return 0
@@ -169,9 +169,9 @@ hide:
     <p>Hardware MPK/PKU <code>SecretVault</code>, Linux 6.10+ <code>mseal()</code>, granular seccomp + Landlock profiles, and compiler-driven <code>--seal-caps</code>.</p>
   </a>
   <a class="won-card" href="stdlib-deep-dive/">
-    <span class="won-card-tag">55 Core Modules</span>
+    <span class="won-card-tag">59 Core Modules</span>
     <div class="won-card-title">Stdlib Reference &amp; Deep Dive</div>
-    <p>Architecture, contracts, error semantics, and performance notes for all 55 zero-<code>unsafe</code> standard library modules.</p>
+    <p>Architecture, contracts, error semantics, and performance notes for all 59 zero-<code>unsafe</code> standard library modules.</p>
   </a>
   <a class="won-card" href="editors/">
     <span class="won-card-tag">7 Code Editors</span>
@@ -186,7 +186,7 @@ hide:
   <a class="won-card" href="ai-agent-cookbook/">
     <span class="won-card-tag">Developers &amp; Agents</span>
     <div class="won-card-title">AI Agent &amp; Dev Cookbook</div>
-    <p>Syntax cheat sheet, <code>--format=json</code> compiler loops, <code>wonc graph</code>, 55-module quick lookup, and complete zero-<code>unsafe</code> blueprints.</p>
+    <p>Syntax cheat sheet, <code>--format=json</code> compiler loops, <code>wonc graph</code>, 59-module quick lookup, native <code>won mcp</code> server, <code>won lib-verify</code>, and complete zero-<code>unsafe</code> blueprints.</p>
   </a>
 </div>
 
