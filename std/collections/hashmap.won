@@ -1,5 +1,17 @@
 #import <won_rt.h>
 
+fn won_map_seed() -> u64:
+    var s: u64 = 0
+    unsafe:
+        s = won_rt::won_rt_csprng_u64()
+    return s
+
+fn won_mix_hash(h: u64, seed: u64) -> u64:
+    var x: u64 = h ^ seed
+    x = (x ^ (x >> 30)) * 13787848793156543929
+    x = (x ^ (x >> 27)) * 10723151780598845931
+    return x ^ (x >> 31)
+
 pub struct HashMapI64:
     pub var keys_ptr: *mut u8
     pub var vals_ptr: *mut u8
@@ -7,6 +19,13 @@ pub struct HashMapI64:
     pub var len: u64
     pub var cap: u64
     pub var tombstones: u64
+    pub var seed: u64
+
+fn hash_i64_seeded(k: i64, seed: u64) -> u64:
+    var x: u64 = (k as u64) ^ seed
+    x = (x ^ (x >> 30)) * 13787848793156543929
+    x = (x ^ (x >> 27)) * 10723151780598845931
+    return x ^ (x >> 31)
 
 fn hash_i64(k: i64) -> u64:
     var x: u64 = k as u64
@@ -35,6 +54,7 @@ pub fn hashmap_i64_new() -> HashMapI64:
         len: 0,
         cap: 0,
         tombstones: 0,
+        seed: won_map_seed(),
     }
 
 fn hashmap_i64_rehash(m: &mut HashMapI64, new_cap: u64) -> bool:
@@ -62,7 +82,7 @@ fn hashmap_i64_rehash(m: &mut HashMapI64, new_cap: u64) -> bool:
         if st == 1:
             let k = read_i64_slot(m.keys_ptr as *const u8, i)
             let v = read_i64_slot(m.vals_ptr as *const u8, i)
-            var idx = hash_i64(k) & mask
+            var idx = hash_i64_seeded(k, m.seed) & mask
             while true:
                 var dst_st: u8 = 0
                 unsafe:
@@ -94,7 +114,7 @@ pub fn hashmap_i64_insert(m: &mut HashMapI64, key: i64, val: i64) -> bool:
         if !hashmap_i64_rehash(&mut (*m), next_cap):
             return false
     let mask = m.cap - 1
-    var idx = hash_i64(key) & mask
+    var idx = hash_i64_seeded(key, m.seed) & mask
     var first_tomb: u64 = m.cap
     while true:
         var st: u8 = 0
@@ -124,7 +144,7 @@ pub fn hashmap_i64_get(m: &HashMapI64, key: i64) -> Option[i64]:
     if m.cap == 0 or m.len == 0:
         return None
     let mask = m.cap - 1
-    var idx = hash_i64(key) & mask
+    var idx = hash_i64_seeded(key, m.seed) & mask
     var probes: u64 = 0
     while probes < m.cap:
         var st: u8 = 0
@@ -142,7 +162,7 @@ pub fn hashmap_i64_remove(m: &mut HashMapI64, key: i64) -> Option[i64]:
     if m.cap == 0 or m.len == 0:
         return None
     let mask = m.cap - 1
-    var idx = hash_i64(key) & mask
+    var idx = hash_i64_seeded(key, m.seed) & mask
     var probes: u64 = 0
     while probes < m.cap:
         var st: u8 = 0
@@ -183,6 +203,7 @@ pub struct HashMap[K, V]:
     pub var len: u64
     pub var cap: u64
     pub var tombstones: u64
+    pub var seed: u64
 
 impl[K, V] HashMap[K, V]:
     pub fn new() -> HashMap[K, V]:
@@ -235,7 +256,7 @@ impl[K, V] HashMap[K, V]:
             if st >= (128 as u8):
                 unsafe:
                     let k = won_ptr_read[K](self.keys, i)
-                    let h = won_hash_val[K](k)
+                    let h = won_mix_hash(won_hash_val[K](k), self.seed)
                     var g = h & gmask
                     var probes: u64 = 0
                     while probes < new_cap:
@@ -282,7 +303,7 @@ impl[K, V] HashMap[K, V]:
         let vals: *mut unit = self.vals
         var h: u64 = 0
         unsafe:
-            h = won_hash_val[K](key)
+            h = won_mix_hash(won_hash_val[K](key), self.seed)
         let tag: u8 = ((h >> 57) | (128 as u64)) as u8
         var g: u64 = h & gmask
         var first_tomb: u64 = cap
@@ -342,7 +363,7 @@ impl[K, V] HashMap[K, V]:
         let vals: *mut unit = self.vals
         var h: u64 = 0
         unsafe:
-            h = won_hash_val[K](key)
+            h = won_mix_hash(won_hash_val[K](key), self.seed)
         let tag: u8 = ((h >> 57) | (128 as u64)) as u8
         var g: u64 = h & gmask
         var probes: u64 = 0
@@ -381,7 +402,7 @@ impl[K, V] HashMap[K, V]:
         let vals: *mut unit = self.vals
         var h: u64 = 0
         unsafe:
-            h = won_hash_val[K](key)
+            h = won_mix_hash(won_hash_val[K](key), self.seed)
         let tag: u8 = ((h >> 57) | (128 as u64)) as u8
         var g: u64 = h & gmask
         var probes: u64 = 0
@@ -419,7 +440,7 @@ impl[K, V] HashMap[K, V]:
         let keys: *mut unit = self.keys
         var h: u64 = 0
         unsafe:
-            h = won_hash_val[K](key)
+            h = won_mix_hash(won_hash_val[K](key), self.seed)
         let tag: u8 = ((h >> 57) | (128 as u64)) as u8
         var g: u64 = h & gmask
         var probes: u64 = 0
@@ -457,7 +478,7 @@ impl[K, V] HashMap[K, V]:
         let vals: *mut unit = self.vals
         var h: u64 = 0
         unsafe:
-            h = won_hash_val[K](key)
+            h = won_mix_hash(won_hash_val[K](key), self.seed)
         let tag: u8 = ((h >> 57) | (128 as u64)) as u8
         var g: u64 = h & gmask
         var probes: u64 = 0

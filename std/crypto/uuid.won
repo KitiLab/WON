@@ -3,6 +3,7 @@
 #import <won_rt.h>
 
 import std::strings::string
+import std::core::memory
 
 fn hex_nib(n: u8) -> u8:
     if n < (10 as u8):
@@ -22,12 +23,14 @@ pub fn csprng_bytes(n: u64) -> string::String:
     var out = string::string_new()
     if n == (0 as u64):
         return out
-    let _ = string::string_reserve(&mut out, n)
+    if not string::string_reserve(&mut out, n):
+        return out
     var rc: i32 = -1
     unsafe:
         rc = won_rt::won_rt_csprng_fill(out.ptr, n)
     if rc == 0:
         out.len = n
+        memory::write_byte(out.ptr, n, 0 as u8)
     return out
 
 pub fn csprng_hex(nbytes: u64) -> string::String:

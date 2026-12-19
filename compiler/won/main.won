@@ -170,7 +170,7 @@ fn resolve_wonc() -> string::String:
     return string::string_from("wonc")
 
 fn print_usage():
-    println("won 4.6.Z-nova — Unified WON Toolchain (KATS NOVA, zero Python/Go runtime)")
+    println("won 4.7.0 — Unified WON Toolchain (KATS NOVA, zero Python/Go runtime)")
     println("Usage: won <command> [options]")
     println("Commands:")
     println("  version | doctor | new | check | build | run | eval | graph | test | fmt")
@@ -188,9 +188,9 @@ fn has_flag(argc: i32, flag: &str) -> bool:
 
 fn cmd_version(argc: i32) -> i64:
     if has_flag(argc, "--format=json"):
-        println("{\"schema_version\":\"won.cli/v1\",\"command\":\"version\",\"status\":\"ok\",\"won_version\":\"4.6.Z-nova\",\"compiler_version\":\"4.6.Z-nova\",\"runtime\":\"native-won\",\"python_dependency\":false,\"go_dependency\":false}")
+        println("{\"schema_version\":\"won.cli/v1\",\"command\":\"version\",\"status\":\"ok\",\"won_version\":\"4.7.0\",\"compiler_version\":\"4.7.0\",\"runtime\":\"native-won\",\"python_dependency\":false,\"go_dependency\":false}")
     else:
-        println("won 4.6.Z-nova (compiler 4.6.Z-nova, zero Python/Go runtime)")
+        println("won 4.7.0 (compiler 4.7.0, zero Python/Go runtime)")
     return 0
 
 fn cmd_doctor(argc: i32) -> i64:
@@ -353,7 +353,7 @@ fn cmd_new(argc: i32) -> i64:
     elif string::string_eq_str(&tmpl, "lib"):
         string::string_push_str(&mut code, "pub fn double_val(x: i64) -> i64:\n    return x * 2\n\nfn main() -> i64:\n    println(double_val(21))\n    return 0\n")
     else:
-        string::string_push_str(&mut code, "fn main() -> i64:\n    println(\"Hello from WON v4.6.0!\")\n    return 0\n")
+        string::string_push_str(&mut code, "fn main() -> i64:\n    println(\"Hello from WON v4.7.0!\")\n    return 0\n")
     let _ = fs::write_string(main_path.as_str(), code.as_str())
 
     var rules_path = string::string_from(name.as_str())
@@ -999,7 +999,7 @@ fn cmd_context(argc: i32) -> i64:
     let ri = exec_cmd(wonc.as_str(), &iargs)
     var out = string::string_new()
     string::string_push_byte(&mut out, 123 as u8)
-    string::string_push_str(&mut out, "\"schema_version\":\"won.cli/v1\",\"command\":\"context\",\"status\":\"ok\",\"won_version\":\"4.6.Z-nova\",\"guide\":\"ai/guide/WON-AI-GUIDE-v1.4.md\",\"target\":\"")
+    string::string_push_str(&mut out, "\"schema_version\":\"won.cli/v1\",\"command\":\"context\",\"status\":\"ok\",\"won_version\":\"4.7.0\",\"guide\":\"ai/guide/WON-AI-GUIDE-v1.4.md\",\"target\":\"")
     json_escape_into(&mut out, &target)
     string::string_push_str(&mut out, "\",\"inspect_ok\":")
     string::string_push_bool(&mut out, ri.exit_code == 0)
@@ -1654,7 +1654,7 @@ fn cmd_rpc() -> i64:
             string::string_push_byte(&mut r, 123 as u8)
             string::string_push_str(&mut r, "\"jsonrpc\":\"2.0\",\"id\":")
             string::string_push_i64(&mut r, id_num)
-            string::string_push_str(&mut r, ",\"result\":{\"won_version\":\"4.6.Z-nova\",\"compiler_version\":\"4.6.Z-nova\",\"python_dependency\":false}")
+            string::string_push_str(&mut r, ",\"result\":{\"won_version\":\"4.7.0\",\"compiler_version\":\"4.7.0\",\"python_dependency\":false}")
             string::string_push_byte(&mut r, 125 as u8)
             println(r.as_str())
         elif string::string_eq_str(&method, "won/explain"):
@@ -2202,7 +2202,7 @@ fn cmd_lsp() -> i64:
             string::string_push_byte(&mut r, 123 as u8)
             string::string_push_str(&mut r, "\"jsonrpc\":\"2.0\",\"id\":")
             string::string_push_i64(&mut r, id_num)
-            string::string_push_str(&mut r, ",\"result\":{\"capabilities\":{\"textDocumentSync\":1,\"documentSymbolProvider\":true,\"hoverProvider\":true,\"definitionProvider\":true,\"completionProvider\":{\"triggerCharacters\":[\".\",\":\"]},\"codeActionProvider\":true},\"serverInfo\":{\"name\":\"won-lsp-native\",\"version\":\"4.6.Z-nova\"}}")
+            string::string_push_str(&mut r, ",\"result\":{\"capabilities\":{\"textDocumentSync\":1,\"documentSymbolProvider\":true,\"hoverProvider\":true,\"definitionProvider\":true,\"completionProvider\":{\"triggerCharacters\":[\".\",\":\"]},\"codeActionProvider\":true},\"serverInfo\":{\"name\":\"won-lsp-native\",\"version\":\"4.7.0\"}}")
             string::string_push_byte(&mut r, 125 as u8)
             lsp_send(r.as_str())
         elif string::string_eq_str(&method, "textDocument/didOpen") or string::string_eq_str(&method, "textDocument/didChange"):
@@ -2341,7 +2341,7 @@ fn cmd_ai(argc: i32) -> i64:
         if content.len > 0:
             println(content.as_str())
             return 0
-    println("# WON v4.6.0 AI Quick Reference")
+    println("# WON v4.7.0 AI Quick Reference")
     println("Syntax: 4-space indent, `:` blocks, `let` (immutable) / `var` (mutable), `const NAME: T = V`.")
     println("Imports: `import std::io::fs`, `import std::collections::hashmap`, `import std::core::bytes` (last segment is alias).")
     println("Collections: `vec::Vec[T]::new()`, `hashmap::HashMap[K, V]::new()`, `string::string_from(\"...\")`.")
@@ -2366,6 +2366,8 @@ fn mcp_reply_text(id_num: i64, text_val: &string::String, is_err: bool):
     string::string_push_byte(&mut r, 125 as u8)
     string::string_push_byte(&mut r, 125 as u8)
     println(r.as_str())
+    unsafe:
+        won_rt::won_rt_stdout_flush()
     return
 
 fn mcp_unescape_json_str(s: &string::String) -> string::String:
@@ -2425,6 +2427,41 @@ fn mcp_is_safe_workspace_path(p: &string::String) -> bool:
         return false
     if has_path_traversal(p):
         return false
+    var ok_ws: i32 = 0
+    unsafe:
+        ok_ws = won_rt::won_rt_realpath_in_workspace(p.ptr as *const u8, p.len)
+    return ok_ws == 1
+
+fn mcp_resolve_std_dir() -> string::String:
+    let wh = env::env_get("WON_HOME".as_bytes().as_ptr(), 8 as u64)
+    if wh.len > 0:
+        var cand = string::string_from(wh.as_str())
+        string::string_push_str(&mut cand, "/std")
+        var probe = string::string_from(cand.as_str())
+        string::string_push_str(&mut probe, "/crypto/sha256.won")
+        if fs::exists(probe.as_str()):
+            return cand
+    let hm = env::env_get("HOME".as_bytes().as_ptr(), 4 as u64)
+    if hm.len > 0:
+        var cand2 = string::string_from(hm.as_str())
+        string::string_push_str(&mut cand2, "/.won/std")
+        var probe2 = string::string_from(cand2.as_str())
+        string::string_push_str(&mut probe2, "/crypto/sha256.won")
+        if fs::exists(probe2.as_str()):
+            return cand2
+    if fs::exists("std/crypto/sha256.won"):
+        return string::string_from("std")
+    return string::string_from("std")
+
+fn mcp_is_valid_proto_ver(v: &string::String) -> bool:
+    if v.len < 4 or v.len > 32:
+        return false
+    var i: u64 = 0
+    while i < v.len:
+        let b = unsafe_byte_at_str(v, i)
+        if not ((b >= 48 and b <= 57) or b == 45):
+            return false
+        i = i + 1
     return true
 
 fn mcp_is_valid_json_obj(s: &string::String) -> bool:
@@ -2473,6 +2510,8 @@ fn mcp_exec_timeout(bin_path: &string::String, secs: i64) -> ExecRes:
     return ExecRes { exit_code: rc as i64, out: out_s }
 
 fn cmd_mcp() -> i64:
+    unsafe:
+        won_rt::won_rt_stdout_unbuf()
     let wonc = resolve_wonc()
     while true:
         var line = stdio::read_line()
@@ -2485,20 +2524,32 @@ fn cmd_mcp() -> i64:
             continue
         if not mcp_is_valid_json_obj(&body):
             println("{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32700,\"message\":\"Parse error: invalid JSON object\"}}")
+            unsafe:
+                won_rt::won_rt_stdout_flush()
             continue
         let method = json_extract_str(&body, "method")
         if method.len == 0:
             println("{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32700,\"message\":\"Parse error: missing method\"}}")
+            unsafe:
+                won_rt::won_rt_stdout_flush()
             continue
         let id_num = json_extract_i64(&body, "id")
         if string::string_eq_str(&method, "initialize"):
+            let req_pv = json_extract_str(&body, "protocolVersion")
+            var pv = string::string_from("2024-11-05")
+            if mcp_is_valid_proto_ver(&req_pv):
+                pv = req_pv
             var r = string::string_new()
             string::string_push_byte(&mut r, 123 as u8)
             string::string_push_str(&mut r, "\"jsonrpc\":\"2.0\",\"id\":")
             string::string_push_i64(&mut r, id_num)
-            string::string_push_str(&mut r, ",\"result\":{\"protocolVersion\":\"2024-11-05\",\"capabilities\":{\"tools\":{}},\"serverInfo\":{\"name\":\"won-mcp-native\",\"version\":\"4.6.Z-nova\"}}")
+            string::string_push_str(&mut r, ",\"result\":{\"protocolVersion\":\"")
+            string::string_push_str(&mut r, pv.as_str())
+            string::string_push_str(&mut r, "\",\"capabilities\":{\"tools\":{}},\"serverInfo\":{\"name\":\"won-mcp-native\",\"version\":\"4.7.0\"}}")
             string::string_push_byte(&mut r, 125 as u8)
             println(r.as_str())
+            unsafe:
+                won_rt::won_rt_stdout_flush()
         elif string::string_eq_str(&method, "notifications/initialized"):
             continue
         elif string::string_eq_str(&method, "ping"):
@@ -2537,7 +2588,8 @@ fn cmd_mcp() -> i64:
                     push_arg(&mut gargs, "25")
                     push_arg(&mut gargs, "--")
                     push_arg_s(&mut gargs, &q)
-                    push_arg(&mut gargs, "std/")
+                    let std_dir = mcp_resolve_std_dir()
+                    push_arg_s(&mut gargs, &std_dir)
                     let gres = exec_cmd("grep", &gargs)
                     if gres.out.len > 0:
                         mcp_reply_text(id_num, &gres.out, false)

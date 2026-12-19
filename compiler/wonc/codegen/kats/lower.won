@@ -2862,11 +2862,46 @@ fn lower_expr(m: &mut ir::IrModule, src: *const u8, ar: &ast::AstArena, eid: i64
                 set_err(&mut (*ctx), "WON-NAT-001: unsupported binary operator")
                 return ValRef { vid: emit_const(&mut (*m), &mut (*ctx), ir::ty_i64(), 0), tag: ir::ty_i64() }
 
+        var lhs_eff = lhs
+        var rhs_eff = rhs
+        if not is_flt and (op == lexer::tok_shl() or op == lexer::tok_shr()):
+            if narrow_ty == ir::ty_i32() or narrow_ty == ir::ty_u32():
+                let m31 = emit_const(&mut (*m), &mut (*ctx), work_ty, 31)
+                let rm = ir::add_val(&mut (*m), ctx.fid, work_ty, ctx.cur_bb)
+                let _im = ir::add_inst(&mut (*m), ir::op_bit_and(), rm, work_ty, rhs_eff, m31, 0, 0)
+                rhs_eff = rm
+            elif narrow_ty == ir::ty_i16() or narrow_ty == ir::ty_u16():
+                let m15 = emit_const(&mut (*m), &mut (*ctx), work_ty, 15)
+                let rm = ir::add_val(&mut (*m), ctx.fid, work_ty, ctx.cur_bb)
+                let _im = ir::add_inst(&mut (*m), ir::op_bit_and(), rm, work_ty, rhs_eff, m15, 0, 0)
+                rhs_eff = rm
+            elif narrow_ty == ir::ty_i8() or narrow_ty == ir::ty_u8():
+                let m7 = emit_const(&mut (*m), &mut (*ctx), work_ty, 7)
+                let rm = ir::add_val(&mut (*m), ctx.fid, work_ty, ctx.cur_bb)
+                let _im = ir::add_inst(&mut (*m), ir::op_bit_and(), rm, work_ty, rhs_eff, m7, 0, 0)
+                rhs_eff = rm
+        elif not is_flt and not is_uns and narrow_ty == ir::ty_i32() and (op == lexer::tok_slash() or op == lexer::tok_percent()):
+            let c_min32 = emit_const(&mut (*m), &mut (*ctx), work_ty, -2147483648)
+            let c_neg1 = emit_const(&mut (*m), &mut (*ctx), work_ty, -1)
+            let is_min = ir::add_val(&mut (*m), ctx.fid, ir::ty_i1(), ctx.cur_bb)
+            let _i1 = ir::add_inst(&mut (*m), ir::op_icmp_eq(), is_min, ir::ty_i1(), lhs_eff, c_min32, 0, 0)
+            let is_n1 = ir::add_val(&mut (*m), ctx.fid, ir::ty_i1(), ctx.cur_bb)
+            let _i2 = ir::add_inst(&mut (*m), ir::op_icmp_eq(), is_n1, ir::ty_i1(), rhs_eff, c_neg1, 0, 0)
+            let is_min_w = ir::add_val(&mut (*m), ctx.fid, work_ty, ctx.cur_bb)
+            let _i3 = ir::add_inst(&mut (*m), ir::op_zext(), is_min_w, work_ty, is_min, 0, 0, 0)
+            let is_n1_w = ir::add_val(&mut (*m), ctx.fid, work_ty, ctx.cur_bb)
+            let _i4 = ir::add_inst(&mut (*m), ir::op_zext(), is_n1_w, work_ty, is_n1, 0, 0, 0)
+            let is_ovf = ir::add_val(&mut (*m), ctx.fid, work_ty, ctx.cur_bb)
+            let _i5 = ir::add_inst(&mut (*m), ir::op_bit_and(), is_ovf, work_ty, is_min_w, is_n1_w, 0, 0)
+            let r_adj = ir::add_val(&mut (*m), ctx.fid, work_ty, ctx.cur_bb)
+            let _i6 = ir::add_inst(&mut (*m), ir::op_add(), r_adj, work_ty, rhs_eff, is_ovf, 0, 0)
+            rhs_eff = r_adj
+
         var rty = work_ty
         if is_cmp:
             rty = ir::ty_i1()
         let r = ir::add_val(&mut (*m), ctx.fid, rty, ctx.cur_bb)
-        let _i = ir::add_inst(&mut (*m), iop, r, rty, lhs, rhs, 0, 0)
+        let _i = ir::add_inst(&mut (*m), iop, r, rty, lhs_eff, rhs_eff, 0, 0)
         if not is_cmp and not is_flt and (narrow_ty == ir::ty_i8() or narrow_ty == ir::ty_u8() or narrow_ty == ir::ty_i16() or narrow_ty == ir::ty_u16() or narrow_ty == ir::ty_i32() or narrow_ty == ir::ty_u32()):
             let w = ir::add_val(&mut (*m), ctx.fid, narrow_ty, ctx.cur_bb)
             let _tr = ir::add_inst(&mut (*m), ir::op_trunc(), w, narrow_ty, r, 0, 0, 0)

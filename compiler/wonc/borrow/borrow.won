@@ -105,9 +105,12 @@ fn local_is_param(pc: &cfg::ProgramCFG, loc_start: i64, lidx: i64) -> bool:
 fn local_scope_id(pc: &cfg::ProgramCFG, loc_start: i64, lidx: i64) -> i64:
     return vec::i64buf_get(&(pc.locals), ((loc_start + lidx) * 6 + 4) as u64)
 
+fn local_span_off(pc: &cfg::ProgramCFG, loc_start: i64, lidx: i64) -> u64:
+    return vec::i64buf_get(&(pc.locals), ((loc_start + lidx) * 6 + 5) as u64) as u64
+
 // ============================================================
 
-fn check_func_borrow(src: *const u8, pc: &cfg::ProgramCFG, fidx: i64, summary: &mut BorrowSummary, rep: &mut diag::DiagReport):
+fn check_func_borrow(src: *const u8, pc: &cfg::ProgramCFG, fidx: i64, e_start: i64, e_end: i64, summary: &mut BorrowSummary, rep: &mut diag::DiagReport):
     let bst = cfg::func_block_start(pc, fidx)
     let bcnt = cfg::func_block_count(pc, fidx)
     let lst = cfg::func_local_start(pc, fidx)
@@ -141,8 +144,8 @@ fn check_func_borrow(src: *const u8, pc: &cfg::ProgramCFG, fidx: i64, summary: &
         while bi < bcnt:
             let bb = bst + bi
             var has_pred = false
-            var ei: i64 = 0
-            while ei < pc.edge_count:
+            var ei: i64 = e_start
+            while ei < e_end:
                 let dst_bb = vec::i64buf_get(&(pc.edges), (ei * 2 + 1) as u64)
                 if dst_bb == bb:
                     let src_bb = vec::i64buf_get(&(pc.edges), (ei * 2) as u64)
@@ -220,8 +223,8 @@ fn check_func_borrow(src: *const u8, pc: &cfg::ProgramCFG, fidx: i64, summary: &
         var has_out_edge = false
         if cfg::block_label(pc, bb_ex) != cfg::lbl_unreachable() and vec::i64buf_get(&visited, bi_ex as u64) != 0:
             last_vis_blk = bi_ex
-            var ei_ex: i64 = 0
-            while ei_ex < pc.edge_count:
+            var ei_ex: i64 = e_start
+            while ei_ex < e_end:
                 if vec::i64buf_get(&(pc.edges), (ei_ex * 2) as u64) == bb_ex:
                     has_out_edge = true
                     break
@@ -292,8 +295,8 @@ fn check_func_borrow(src: *const u8, pc: &cfg::ProgramCFG, fidx: i64, summary: &
             bi_b = bi_b - 1
             if vec::i64buf_get(&visited, bi_b as u64) != 0:
                 let bb_b = bst + bi_b
-                var ei_b: i64 = 0
-                while ei_b < pc.edge_count:
+                var ei_b: i64 = e_start
+                while ei_b < e_end:
                     if vec::i64buf_get(&(pc.edges), (ei_b * 2) as u64) == bb_b:
                         let succ_rel = vec::i64buf_get(&(pc.edges), (ei_b * 2 + 1) as u64) - bst
                         if succ_rel >= 0 and succ_rel < bcnt and vec::i64buf_get(&visited, succ_rel as u64) != 0:
@@ -587,8 +590,16 @@ fn check_func_borrow(src: *const u8, pc: &cfg::ProgramCFG, fidx: i64, summary: &
                                         if oidx_chk >= 0:
                                             let dst_sc = local_scope_id(pc, lst, lidx)
                                             let orig_sc = local_scope_id(pc, lst, oidx_chk)
+                                            var escaped_err = false
                                             if local_is_param(pc, lst, lidx) or dst_sc < orig_sc:
                                                 emit_borrow_err(&mut (*rep), src, soff, "WON-MEM-003", "borrowed value does not live long enough; cannot assign inner-scope reference to outer binding")
+                                                escaped_err = true
+                                            if escaped_err:
+                                                vec::i64buf_set(&mut loc_orig, (lidx * 3) as u64, origin_none())
+                                                vec::i64buf_set(&mut loc_orig, (lidx * 3 + 1) as u64, 0)
+                                                vec::i64buf_set(&mut loc_orig, (lidx * 3 + 2) as u64, 0)
+                                                orig_set = true
+                                                break
                                     vec::i64buf_set(&mut loc_orig, (lidx * 3) as u64, okind)
                                     vec::i64buf_set(&mut loc_orig, (lidx * 3 + 1) as u64, osym)
                                     vec::i64buf_set(&mut loc_orig, (lidx * 3 + 2) as u64, olid)
@@ -616,13 +627,62 @@ fn check_func_borrow(src: *const u8, pc: &cfg::ProgramCFG, fidx: i64, summary: &
                                 let ta_k = vec::i64buf_get(&temps, (ti_ta * 4 + 1) as u64)
                                 let ta_s = vec::i64buf_get(&temps, (ti_ta * 4 + 2) as u64)
                                 let ta_l = vec::i64buf_get(&temps, (ti_ta * 4 + 3) as u64)
-                                vec::i64buf_push(&mut temps, vtmp)
-                                vec::i64buf_push(&mut temps, ta_k)
-                                vec::i64buf_push(&mut temps, ta_s)
-                                vec::i64buf_push(&mut temps, ta_l)
-                                temp_cnt = temp_cnt + 1
+                                var should_push = true
+                                var prev_ta: i64 = temp_cnt - 1
+                                while prev_ta >= 0:
+                                    if vec::i64buf_get(&temps, (prev_ta * 4) as u64) == vtmp:
+                                        let pk = vec::i64buf_get(&temps, (prev_ta * 4 + 1) as u64)
+                                        let ps = vec::i64buf_get(&temps, (prev_ta * 4 + 2) as u64)
+                                        if pk == origin_local():
+                                            if ta_k != origin_local():
+                                                should_push = false
+                                            else:
+                                                let pidx_p = find_local_idx(pc, lst, lcnt, ps)
+                                                let pidx_n = find_local_idx(pc, lst, lcnt, ta_s)
+                                                if pidx_p >= 0 and pidx_n >= 0 and local_scope_id(pc, lst, pidx_p) >= local_scope_id(pc, lst, pidx_n):
+                                                    should_push = false
+                                        break
+                                    prev_ta = prev_ta - 1
+                                if should_push:
+                                    vec::i64buf_push(&mut temps, vtmp)
+                                    vec::i64buf_push(&mut temps, ta_k)
+                                    vec::i64buf_push(&mut temps, ta_s)
+                                    vec::i64buf_push(&mut temps, ta_l)
+                                    temp_cnt = temp_cnt + 1
                                 break
                             ti_ta = ti_ta - 1
+
+                elif sk == cfg::op_call_store_ref():
+                    if pid >= 0 and stmp > 0:
+                        let rsym_cs = cfg::place_root_sym(pc, pid)
+                        let lidx_cs = find_local_idx(pc, lst, lcnt, rsym_cs)
+                        if lidx_cs >= 0:
+                            var ti_cs: i64 = temp_cnt - 1
+                            while ti_cs >= 0:
+                                if vec::i64buf_get(&temps, (ti_cs * 4) as u64) == stmp:
+                                    let cs_k = vec::i64buf_get(&temps, (ti_cs * 4 + 1) as u64)
+                                    let cs_s = vec::i64buf_get(&temps, (ti_cs * 4 + 2) as u64)
+                                    let cs_l = vec::i64buf_get(&temps, (ti_cs * 4 + 3) as u64)
+                                    if cs_k == origin_local():
+                                        let oidx_cs = find_local_idx(pc, lst, lcnt, cs_s)
+                                        if oidx_cs >= 0:
+                                            let dst_sc_cs = local_scope_id(pc, lst, lidx_cs)
+                                            let orig_sc_cs = local_scope_id(pc, lst, oidx_cs)
+                                            if local_is_param(pc, lst, lidx_cs) or dst_sc_cs < orig_sc_cs:
+                                                emit_borrow_err(&mut (*rep), src, soff, "WON-MEM-003", "borrowed value does not live long enough; cannot store inner-scope reference through mutable reference")
+                                            else:
+                                                vec::i64buf_set(&mut loc_orig, (lidx_cs * 3) as u64, cs_k)
+                                                vec::i64buf_set(&mut loc_orig, (lidx_cs * 3 + 1) as u64, cs_s)
+                                                vec::i64buf_set(&mut loc_orig, (lidx_cs * 3 + 2) as u64, cs_l)
+                                                if cs_l > 0:
+                                                    var lk_cs: i64 = loan_cnt - 1
+                                                    while lk_cs >= 0:
+                                                        if vec::i64buf_get(&loans, (lk_cs * 6) as u64) == cs_l:
+                                                            vec::i64buf_set(&mut loans, (lk_cs * 6 + 3) as u64, rsym_cs)
+                                                            break
+                                                        lk_cs = lk_cs - 1
+                                    break
+                                ti_cs = ti_cs - 1
 
                 elif sk == cfg::op_return():
                     var rtmp_chk = stmp
@@ -644,11 +704,12 @@ fn check_func_borrow(src: *const u8, pc: &cfg::ProgramCFG, fidx: i64, summary: &
                             emit_borrow_err(&mut (*rep), src, soff, "WON-MEM-003", "cannot return reference to local variable")
 
                 elif sk == cfg::op_call():
-                    var lc_i: i64 = 0
-                    while lc_i < loan_cnt:
-                        if vec::i64buf_get(&loans, (lc_i * 6 + 5) as u64) != 0 and vec::i64buf_get(&loans, (lc_i * 6 + 3) as u64) == 0:
-                            vec::i64buf_set(&mut loans, (lc_i * 6 + 5) as u64, 0)
-                        lc_i = lc_i + 1
+                    if cfg::stmt_loan_id(pc, sid) == 0:
+                        var lc_i: i64 = 0
+                        while lc_i < loan_cnt:
+                            if vec::i64buf_get(&loans, (lc_i * 6 + 5) as u64) != 0 and vec::i64buf_get(&loans, (lc_i * 6 + 3) as u64) == 0:
+                                vec::i64buf_set(&mut loans, (lc_i * 6 + 5) as u64, 0)
+                            lc_i = lc_i + 1
 
                 elif sk == cfg::op_storage_dead():
                     if pid >= 0:
@@ -683,7 +744,10 @@ fn check_func_borrow(src: *const u8, pc: &cfg::ProgramCFG, fidx: i64, summary: &
                                 let h_later = vec::i64buf_get(&used_in_later_block, li_se as u64)
                                 let h_lu = vec::i64buf_get(&last_use, li_se as u64)
                                 if (local_is_param(pc, lst, li_se) or h_sc < exit_sc) and (h_later != 0 or h_lu > ord):
-                                    emit_borrow_err(&mut (*rep), src, soff, "WON-MEM-003", "borrowed value does not live long enough; reference escapes exiting scope")
+                                    var err_off_se = soff
+                                    if err_off_se == 0:
+                                        err_off_se = local_span_off(pc, lst, li_se)
+                                    emit_borrow_err(&mut (*rep), src, err_off_se, "WON-MEM-003", "borrowed value does not live long enough; reference escapes exiting scope")
                                     vec::i64buf_set(&mut loc_orig, (li_se * 3) as u64, origin_none())
                         li_se = li_se + 1
                     var ls_i: i64 = 0
@@ -722,9 +786,21 @@ fn check_func_borrow(src: *const u8, pc: &cfg::ProgramCFG, fidx: i64, summary: &
 pub fn check_program_borrow(src: *const u8, pc: &cfg::ProgramCFG, rep: &mut diag::DiagReport) -> BorrowSummary:
     var summary = summary_new(pc.local_count)
     let before_errs = rep.error_count
+    var e_cur: i64 = 0
     var fidx: i64 = 0
     while fidx < pc.func_count:
-        check_func_borrow(src, pc, fidx, &mut summary, &mut (*rep))
+        let f_bst = cfg::func_block_start(pc, fidx)
+        let f_bend = f_bst + cfg::func_block_count(pc, fidx)
+        while e_cur < pc.edge_count and vec::i64buf_get(&(pc.edges), (e_cur * 2) as u64) < f_bst:
+            e_cur = e_cur + 1
+        let f_est = e_cur
+        while e_cur < pc.edge_count:
+            let esrc = vec::i64buf_get(&(pc.edges), (e_cur * 2) as u64)
+            if esrc >= f_bst and esrc < f_bend:
+                e_cur = e_cur + 1
+            else:
+                break
+        check_func_borrow(src, pc, fidx, f_est, e_cur, &mut summary, &mut (*rep))
         summary.funcs_checked = summary.funcs_checked + 1
         fidx = fidx + 1
     summary.verified = rep.error_count == before_errs

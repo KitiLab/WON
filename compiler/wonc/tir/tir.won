@@ -130,6 +130,7 @@ pub fn lower_cfg_to_tir(ar: &ast::AstArena, pc: &cfg::ProgramCFG, dp: &drop::Dro
         tp.edge_count = tp.edge_count + 1
         ei = ei + 1
 
+    var drop_cursor: i64 = 0
     var fidx: i64 = 0
     while fidx < pc.func_count:
         let ast_fn = vec::i64buf_get(&(pc.funcs), (fidx * 10) as u64)
@@ -165,20 +166,20 @@ pub fn lower_cfg_to_tir(ar: &ast::AstArena, pc: &cfg::ProgramCFG, dp: &drop::Dro
                 sid = cfg::stmt_next(pc, sid)
 
             if cbb == exit_bb:
-                var di: i64 = 0
-                while di < dp.event_count:
-                    if drop::drop_event_fn(dp, di) == fidx:
-                        let dop = cfg_op_to_tir_op(drop::drop_event_op(dp, di))
-                        let dsym = drop::drop_event_sym(dp, di)
-                        let dty = vec::i64buf_get(&(dp.events), (di * 6 + 2) as u64)
-                        let dflg = drop::drop_event_flag(dp, di)
-                        vec::i64buf_push(&mut (tp.insts), dop)
-                        vec::i64buf_push(&mut (tp.insts), dsym)
-                        vec::i64buf_push(&mut (tp.insts), dty)
-                        vec::i64buf_push(&mut (tp.insts), dflg)
-                        vec::i64buf_push(&mut (tp.insts), 0)
-                        tp.inst_count = tp.inst_count + 1
-                    di = di + 1
+                while drop_cursor < dp.event_count and drop::drop_event_fn(dp, drop_cursor) < fidx:
+                    drop_cursor = drop_cursor + 1
+                while drop_cursor < dp.event_count and drop::drop_event_fn(dp, drop_cursor) == fidx:
+                    let dop = cfg_op_to_tir_op(drop::drop_event_op(dp, drop_cursor))
+                    let dsym = drop::drop_event_sym(dp, drop_cursor)
+                    let dty = vec::i64buf_get(&(dp.events), (drop_cursor * 6 + 2) as u64)
+                    let dflg = drop::drop_event_flag(dp, drop_cursor)
+                    vec::i64buf_push(&mut (tp.insts), dop)
+                    vec::i64buf_push(&mut (tp.insts), dsym)
+                    vec::i64buf_push(&mut (tp.insts), dty)
+                    vec::i64buf_push(&mut (tp.insts), dflg)
+                    vec::i64buf_push(&mut (tp.insts), 0)
+                    tp.inst_count = tp.inst_count + 1
+                    drop_cursor = drop_cursor + 1
 
             let inst_cnt = tp.inst_count - inst_st
             vec::i64buf_push(&mut (tp.blocks), fidx)

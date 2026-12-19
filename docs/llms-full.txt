@@ -81,7 +81,7 @@
   - `pub fn deque_free(d: &mut DequeI64)`
 
 ### `std::collections::hashmap` (`std/collections/hashmap.won`)
-- Alias: `hashmap` | Lines: 533 | Unsafe blocks: 59
+- Alias: `hashmap` | Lines: 554 | Unsafe blocks: 60
 - Structs: `HashMapI64`, `HashMap[K, V]`
 - Public functions:
   - `pub fn hashmap_i64_new() -> HashMapI64`
@@ -207,7 +207,7 @@
   - `pub fn ct_eq_string(a: &string::String, b: &string::String) -> bool`
 
 ### `std::crypto::uuid` (`std/crypto/uuid.won`)
-- Alias: `uuid` | Lines: 80 | Unsafe blocks: 1
+- Alias: `uuid` | Lines: 83 | Unsafe blocks: 1
 - Public functions:
   - `pub fn csprng_bytes(n: u64) -> string`
   - `pub fn csprng_hex(nbytes: u64) -> string`
@@ -440,10 +440,11 @@
   - `pub fn arena_free(a: &mut Arena)`
 
 ### `std::net::http` (`std/net/http.won`)
-- Alias: `http` | Lines: 290 | Unsafe blocks: 9
+- Alias: `http` | Lines: 309 | Unsafe blocks: 11
 - Structs: `HttpRequest`, `HttpResponse`
 - Public functions:
   - `pub fn http_read_request(fd: i32) -> HttpRequest`
+  - `pub fn http_read_request_timeout(fd: i32, header_deadline_ms: i64) -> HttpRequest`
   - `pub fn http_write_response(fd: i32, status: i32, content_type: &str, body: &str) -> bool`
   - `pub fn http_write_json(fd: i32, status: i32, json_body: &str) -> bool`
   - `pub fn http_request(method: &str, host: &str, port: i32, path: &str, content_type: &str, body: &str, timeout_ms: i32) -> HttpResponse`

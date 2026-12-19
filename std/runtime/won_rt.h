@@ -2817,8 +2817,11 @@ WON_RT_API int32_t won_rt_seal_landlock_abi(void) {
 #endif
 }
 
+static volatile int _won_rt_seccomp_locked_flag = 0;
+
 WON_RT_API bool won_rt_seal_is_locked_down(void) {
 #if defined(__linux__)
+    if (_won_rt_seccomp_locked_flag) return true;
     return prctl(PR_GET_SECCOMP, 0, 0, 0, 0) == 2;
 #else
     return false;
@@ -2849,6 +2852,9 @@ WON_RT_API void *won_rt_vault_alloc(uint64_t size) {
     }
 #if defined(__linux__) && defined(SYS_madvise) && defined(MADV_DONTDUMP)
     (void)syscall(SYS_madvise, mem, alen, MADV_DONTDUMP);
+#endif
+#if defined(__linux__) && defined(SYS_madvise) && defined(MADV_WIPEONFORK)
+    (void)syscall(SYS_madvise, mem, alen, MADV_WIPEONFORK);
 #endif
     h->mlocked = (mlock(mem, alen) == 0) ? 1 : 0;
     h->ptr = (uint8_t *)mem;
@@ -3096,6 +3102,10 @@ WON_RT_API int32_t won_rt_landlock_allow_tcp_port(uint16_t port, bool allow_bind
     f[n++] = (struct sock_filter)BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, (uint32_t)(sysno), 0, 1); \
     f[n++] = (struct sock_filter)BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_KILL_PROCESS); \
 } while (0)
+#define _WON_BPF_ALLOW(sysno) do { \
+    f[n++] = (struct sock_filter)BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, (uint32_t)(sysno), 0, 1); \
+    f[n++] = (struct sock_filter)BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ALLOW); \
+} while (0)
 
 WON_RT_API int32_t won_rt_lockdown(uint64_t flags) {
 #if defined(__linux__)
@@ -3105,7 +3115,7 @@ WON_RT_API int32_t won_rt_lockdown(uint64_t flags) {
             return -errno;
         }
     }
-    struct sock_filter f[192];
+    struct sock_filter f[256];
     int n = 0;
     /* Reject non-native ABI (blocks 32-bit int 0x80 and x32 seccomp bypasses) */
 #if defined(__x86_64__)
@@ -3124,6 +3134,101 @@ WON_RT_API int32_t won_rt_lockdown(uint64_t flags) {
     f[n++] = (struct sock_filter)BPF_JUMP(BPF_JMP | BPF_JGE | BPF_K, 0x40000000U, 0, 1);
     f[n++] = (struct sock_filter)BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_KILL_PROCESS);
 #endif
+    if ((flags & 31ULL) == 31ULL) {
+        /* Z-HIGH-04: Strict default-deny allowlist for lock_strict / --allow-caps=none --seal-caps */
+        /* First enforce W^X on mmap and mprotect (allow only if PROT_EXEC is NOT set) */
+        f[n++] = (struct sock_filter)BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, SYS_mmap, 0, 4);
+        f[n++] = (struct sock_filter)BPF_STMT(BPF_LD | BPF_W | BPF_ABS, (uint32_t)offsetof(struct seccomp_data, args[2]));
+        f[n++] = (struct sock_filter)BPF_JUMP(BPF_JMP | BPF_JSET | BPF_K, PROT_EXEC, 0, 1);
+        f[n++] = (struct sock_filter)BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_KILL_PROCESS);
+        f[n++] = (struct sock_filter)BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ALLOW);
+        f[n++] = (struct sock_filter)BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, SYS_mprotect, 0, 4);
+        f[n++] = (struct sock_filter)BPF_STMT(BPF_LD | BPF_W | BPF_ABS, (uint32_t)offsetof(struct seccomp_data, args[2]));
+        f[n++] = (struct sock_filter)BPF_JUMP(BPF_JMP | BPF_JSET | BPF_K, PROT_EXEC, 0, 1);
+        f[n++] = (struct sock_filter)BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_KILL_PROCESS);
+        f[n++] = (struct sock_filter)BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ALLOW);
+        _WON_BPF_ALLOW(SYS_read);
+        _WON_BPF_ALLOW(SYS_write);
+#ifdef SYS_writev
+        _WON_BPF_ALLOW(SYS_writev);
+#endif
+        _WON_BPF_ALLOW(SYS_close);
+        _WON_BPF_ALLOW(SYS_fstat);
+#ifdef SYS_newfstatat
+        _WON_BPF_ALLOW(SYS_newfstatat);
+#endif
+        _WON_BPF_ALLOW(SYS_lseek);
+        _WON_BPF_ALLOW(SYS_brk);
+        _WON_BPF_ALLOW(SYS_munmap);
+#ifdef SYS_mremap
+        _WON_BPF_ALLOW(SYS_mremap);
+#endif
+#ifdef SYS_madvise
+        _WON_BPF_ALLOW(SYS_madvise);
+#endif
+        _WON_BPF_ALLOW(SYS_rt_sigaction);
+        _WON_BPF_ALLOW(SYS_rt_sigprocmask);
+        _WON_BPF_ALLOW(SYS_rt_sigreturn);
+#ifdef SYS_sigaltstack
+        _WON_BPF_ALLOW(SYS_sigaltstack);
+#endif
+        _WON_BPF_ALLOW(SYS_exit);
+        _WON_BPF_ALLOW(SYS_exit_group);
+#ifdef SYS_futex
+        _WON_BPF_ALLOW(SYS_futex);
+#endif
+#ifdef SYS_set_tid_address
+        _WON_BPF_ALLOW(SYS_set_tid_address);
+#endif
+#ifdef SYS_set_robust_list
+        _WON_BPF_ALLOW(SYS_set_robust_list);
+#endif
+#ifdef SYS_rseq
+        _WON_BPF_ALLOW(SYS_rseq);
+#endif
+        _WON_BPF_ALLOW(SYS_getpid);
+#ifdef SYS_gettid
+        _WON_BPF_ALLOW(SYS_gettid);
+#endif
+        _WON_BPF_ALLOW(SYS_getuid);
+        _WON_BPF_ALLOW(SYS_geteuid);
+        _WON_BPF_ALLOW(SYS_getgid);
+        _WON_BPF_ALLOW(SYS_getegid);
+#ifdef SYS_clock_gettime
+        _WON_BPF_ALLOW(SYS_clock_gettime);
+#endif
+#ifdef SYS_clock_getres
+        _WON_BPF_ALLOW(SYS_clock_getres);
+#endif
+#ifdef SYS_gettimeofday
+        _WON_BPF_ALLOW(SYS_gettimeofday);
+#endif
+#ifdef SYS_nanosleep
+        _WON_BPF_ALLOW(SYS_nanosleep);
+#endif
+#ifdef SYS_clock_nanosleep
+        _WON_BPF_ALLOW(SYS_clock_nanosleep);
+#endif
+#ifdef SYS_sched_yield
+        _WON_BPF_ALLOW(SYS_sched_yield);
+#endif
+#ifdef SYS_getrandom
+        _WON_BPF_ALLOW(SYS_getrandom);
+#endif
+#ifdef SYS_arch_prctl
+        _WON_BPF_ALLOW(SYS_arch_prctl);
+#endif
+#ifdef SYS_getrlimit
+        _WON_BPF_ALLOW(SYS_getrlimit);
+#endif
+#ifdef SYS_prctl
+        f[n++] = (struct sock_filter)BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, SYS_prctl, 0, 3);
+        f[n++] = (struct sock_filter)BPF_STMT(BPF_LD | BPF_W | BPF_ABS, (uint32_t)offsetof(struct seccomp_data, args[0]));
+        f[n++] = (struct sock_filter)BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, PR_GET_SECCOMP, 0, 1);
+        f[n++] = (struct sock_filter)BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ALLOW);
+#endif
+        f[n++] = (struct sock_filter)BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_KILL_PROCESS);
+    } else {
     if (flags & 1ULL) {
         _WON_BPF_DENY(SYS_execve);
 #ifdef SYS_execveat
@@ -3268,6 +3373,7 @@ WON_RT_API int32_t won_rt_lockdown(uint64_t flags) {
 #endif
     }
     f[n++] = (struct sock_filter)BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ALLOW);
+    }
 
     struct sock_fprog prog;
     prog.len = (unsigned short)n;
@@ -3280,6 +3386,7 @@ WON_RT_API int32_t won_rt_lockdown(uint64_t flags) {
         if (flags & 32ULL) abort();
         return -errno;
     }
+    _won_rt_seccomp_locked_flag = 1;
     if (flags & 16ULL) {
         _won_seal_pkey_blocked = 1;
     }
@@ -3432,34 +3539,101 @@ static inline uint32_t won_rt_shr_u32(uint32_t a, uint32_t b) {
 #endif /* WON_C11_SAFE_ARITH */
 
 
-/* === HIGH-03 & MED-06: Portable 0700 mkdtemp & POSIX fork/execv timeout supervisor === */
+/* === HIGH-03, Z-HIGH-02, Z-HIGH-03, Z-LOW-01 & MCP stdio helpers === */
 #if !defined(_WIN32)
 #include <sys/wait.h>
+#include <sys/resource.h>
 #include <fcntl.h>
+#include <limits.h>
+#if !defined(_GNU_SOURCE) && !defined(_XOPEN_SOURCE) && !defined(__APPLE__)
+extern char *realpath(const char *path, char *resolved_path);
 #endif
+#endif
+
+WON_RT_API int64_t won_rt_monotonic_ms(void) {
+#if defined(_WIN32)
+    return 0;
+#else
+    struct timespec ts;
+    ts.tv_sec = 0; ts.tv_nsec = 0;
+    (void)clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (int64_t)ts.tv_sec * 1000 + (int64_t)(ts.tv_nsec / 1000000);
+#endif
+}
+
+WON_RT_API uint64_t won_rt_csprng_u64(void) {
+    uint64_t v = 0;
+    if (won_rt_csprng_fill((uint8_t *)&v, (uint64_t)sizeof(v)) == 0) {
+        return v;
+    }
+    return ((uint64_t)won_rt_monotonic_ms() * 0x9E3779B97F4A7C15ULL) ^ ((uint64_t)(uintptr_t)&v);
+}
+
+WON_RT_API void won_rt_stdout_unbuf(void) {
+    (void)setvbuf(stdout, NULL, _IONBF, 0);
+}
+
+WON_RT_API void won_rt_stdout_flush(void) {
+    (void)fflush(stdout);
+}
+
+WON_RT_API int32_t won_rt_realpath_in_workspace(const uint8_t *path, uint64_t len) {
+#if defined(_WIN32)
+    (void)path; (void)len;
+    return 0;
+#else
+    if (!path || len == 0 || len >= 4096) return 0;
+    char cpath[4096];
+    for (uint64_t i = 0; i < len; i++) {
+        if (path[i] == 0) return 0;
+        cpath[i] = (char)path[i];
+    }
+    cpath[len] = '\0';
+    char cwd_raw[4096];
+    if (!getcwd(cwd_raw, sizeof(cwd_raw))) return 0;
+    char canon_cwd[PATH_MAX];
+    if (!realpath(cwd_raw, canon_cwd)) return 0;
+    char canon_target[PATH_MAX];
+    if (!realpath(cpath, canon_target)) return 0;
+    size_t cwd_len = strlen(canon_cwd);
+    while (cwd_len > 1 && canon_cwd[cwd_len - 1] == '/') {
+        canon_cwd[--cwd_len] = '\0';
+    }
+    if (cwd_len == 1 && canon_cwd[0] == '/') {
+        return canon_target[0] == '/' ? 1 : 0;
+    }
+    if (strcmp(canon_target, canon_cwd) == 0) return 1;
+    if (strncmp(canon_target, canon_cwd, cwd_len) == 0 && canon_target[cwd_len] == '/') return 1;
+    return 0;
+#endif
+}
+
 static _Atomic uint64_t _won_rt_tmp_seq = 0;
 WON_RT_API int64_t won_rt_mkdtemp_0700(uint8_t *buf, uint64_t cap) {
 #if defined(_WIN32)
     (void)buf; (void)cap;
     return -1;
 #else
-    if (!buf || cap < 32) return -1;
+    if (!buf || cap < 40) return -1;
     const char *base = getenv("TMPDIR");
     if (!base || base[0] == '\0') base = "/tmp";
     size_t blen = strlen(base);
     while (blen > 1 && base[blen - 1] == '/') blen--;
-    struct timespec ts;
-    ts.tv_sec = 0; ts.tv_nsec = 0;
-    (void)clock_gettime(CLOCK_MONOTONIC, &ts);
     uint64_t pid = (uint64_t)getpid();
     char cand[512];
     for (int attempt = 0; attempt < 128; attempt++) {
-        uint64_t seq = atomic_fetch_add_explicit(&_won_rt_tmp_seq, 1ULL, memory_order_relaxed) + 1ULL;
-        uint64_t mix = ((uint64_t)ts.tv_nsec ^ ((uint64_t)ts.tv_sec << 21) ^ (seq * 0x9E3779B97F4A7C15ULL));
-        int n = snprintf(cand, sizeof(cand), "%.*s/won_mcp_%llu_%08llx",
+        uint64_t rnd = 0;
+        if (won_rt_csprng_fill((uint8_t *)&rnd, (uint64_t)sizeof(rnd)) != 0) {
+            struct timespec ts;
+            ts.tv_sec = 0; ts.tv_nsec = 0;
+            (void)clock_gettime(CLOCK_MONOTONIC, &ts);
+            uint64_t seq = atomic_fetch_add_explicit(&_won_rt_tmp_seq, 1ULL, memory_order_relaxed) + 1ULL;
+            rnd = ((uint64_t)ts.tv_nsec ^ ((uint64_t)ts.tv_sec << 21) ^ (seq * 0x9E3779B97F4A7C15ULL));
+        }
+        int n = snprintf(cand, sizeof(cand), "%.*s/won_mcp_%llu_%016llx",
                          (int)blen, base,
                          (unsigned long long)pid,
-                         (unsigned long long)(mix & 0xFFFFFFFFULL));
+                         (unsigned long long)rnd);
         if (n <= 0 || (size_t)n >= sizeof(cand)) return -1;
         if (mkdir(cand, 0700) == 0) {
             (void)chmod(cand, 0700);
@@ -3511,6 +3685,14 @@ WON_RT_API int32_t won_rt_exec_bin_timeout(const uint8_t *bin_path, uint64_t bin
         close(pfd[1]);
         int devnull = open("/dev/null", O_RDONLY);
         if (devnull >= 0) { dup2(devnull, STDIN_FILENO); close(devnull); }
+        struct rlimit rl_as;
+        rl_as.rlim_cur = (rlim_t)(256ULL * 1024ULL * 1024ULL);
+        rl_as.rlim_max = (rlim_t)(256ULL * 1024ULL * 1024ULL);
+        (void)setrlimit(RLIMIT_AS, &rl_as);
+        struct rlimit rl_fsize;
+        rl_fsize.rlim_cur = 0;
+        rl_fsize.rlim_max = 0;
+        (void)setrlimit(RLIMIT_FSIZE, &rl_fsize);
         char *argv_exec[2];
         argv_exec[0] = bpath;
         argv_exec[1] = NULL;
@@ -3523,13 +3705,28 @@ WON_RT_API int32_t won_rt_exec_bin_timeout(const uint8_t *bin_path, uint64_t bin
     struct timespec t0, tnow;
     clock_gettime(CLOCK_MONOTONIC, &t0);
     uint64_t total = 0;
+    int truncated = 0;
+    uint8_t sink[4096];
     int status = 0;
     int exited = 0;
     int timed_out = 0;
     while (!exited) {
-        if (out_buf && total + 1 < out_cap) {
-            ssize_t r = read(pfd[0], out_buf + total, (size_t)(out_cap - 1 - total));
-            if (r > 0) total += (uint64_t)r;
+        for (;;) {
+            if (out_buf && total + 1 < out_cap) {
+                ssize_t r = read(pfd[0], out_buf + total, (size_t)(out_cap - 1 - total));
+                if (r > 0) {
+                    total += (uint64_t)r;
+                    continue;
+                }
+                break;
+            } else {
+                ssize_t r = read(pfd[0], sink, sizeof(sink));
+                if (r > 0) {
+                    truncated = 1;
+                    continue;
+                }
+                break;
+            }
         }
         pid_t w = waitpid(pid, &status, WNOHANG);
         if (w == pid) {
@@ -3546,21 +3743,38 @@ WON_RT_API int32_t won_rt_exec_bin_timeout(const uint8_t *bin_path, uint64_t bin
         }
         struct timespec slp;
         slp.tv_sec = 0;
-        slp.tv_nsec = 10000000; /* 10ms */
+        slp.tv_nsec = 5000000; /* 5ms */
         nanosleep(&slp, NULL);
     }
-    if (!timed_out && out_buf && total + 1 < out_cap) {
+    if (!timed_out) {
         for (;;) {
-            ssize_t r = read(pfd[0], out_buf + total, (size_t)(out_cap - 1 - total));
-            if (r > 0) {
-                total += (uint64_t)r;
-                if (total + 1 >= out_cap) break;
+            if (out_buf && total + 1 < out_cap) {
+                ssize_t r = read(pfd[0], out_buf + total, (size_t)(out_cap - 1 - total));
+                if (r > 0) {
+                    total += (uint64_t)r;
+                    continue;
+                }
+                break;
             } else {
+                ssize_t r = read(pfd[0], sink, sizeof(sink));
+                if (r > 0) {
+                    truncated = 1;
+                    continue;
+                }
                 break;
             }
         }
     }
     close(pfd[0]);
+    if (truncated && out_buf && out_cap > 32) {
+        const char *tag = "\n[output truncated]";
+        size_t tlen = strlen(tag);
+        if (total + tlen + 1 > out_cap) {
+            total = out_cap - 1 - tlen;
+        }
+        memcpy(out_buf + total, tag, tlen);
+        total += tlen;
+    }
     if (out_buf && out_cap > 0) out_buf[total] = '\0';
     if (out_len) *out_len = total;
     if (timed_out) return 124;

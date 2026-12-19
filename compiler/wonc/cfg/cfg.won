@@ -81,6 +81,8 @@ pub fn op_cond_drop() -> i64:
     return 21
 pub fn op_ffi_transfer() -> i64:
     return 22
+pub fn op_call_store_ref() -> i64:
+    return 23
 
 // ============================================================
 
@@ -839,6 +841,75 @@ fn lower_place(src: *const u8, ar: &ast::AstArena, eid: i64, tctx: &types::TypeC
 
     return invalid_place()
 
+
+fn ast_type_has_ref(ar: &ast::AstArena, tid: i64, depth: i64) -> bool:
+    if tid < 0 or depth > 4:
+        return false
+    let nk = ast::node_kind(ar, tid)
+    if nk == ast::nk_type_ref():
+        return true
+    if nk == ast::nk_type_array():
+        return ast_type_has_ref(ar, ast::node_a(ar, tid), depth + 1)
+    if nk == ast::nk_type_tuple():
+        let st = ast::node_a(ar, tid) as u64
+        let cnt = ast::node_b(ar, tid) as u64
+        var i: u64 = 0
+        while i < cnt:
+            if ast_type_has_ref(ar, vec::i64buf_get(&(ar.extra), st + i), depth + 1):
+                return true
+            i = i + 1
+    if nk == ast::nk_type_named():
+        let st = ast::node_a(ar, tid) as u64
+        let cnt = ast::node_b(ar, tid) as u64
+        var i: u64 = 0
+        while i < cnt:
+            if ast_type_has_ref(ar, vec::i64buf_get(&(ar.extra), st + i), depth + 1):
+                return true
+            i = i + 1
+    return false
+
+fn type_can_hold_ref(ar: &ast::AstArena, tctx: &types::TypeContext, symtab: &symbols::SymbolTable, tid: i64, depth: i64) -> bool:
+    if tid == types::ty_invalid() or depth > 4:
+        return false
+    let k = types::type_kind(tctx, tid)
+    if k == types::kind_ref():
+        return true
+    if k == types::kind_struct():
+        let osym = types::type_sym_id(tctx, tid)
+        if osym > 0:
+            let mc = symbols::sym_member_count(symtab, osym)
+            var mi: i64 = 0
+            while mi < mc:
+                let mh = symbols::sym_member_hash_at(symtab, osym, mi)
+                let midx = symbols::sym_find_member(symtab, osym, mh)
+                if midx >= 0:
+                    let mty = symbols::sym_member_type(symtab, midx)
+                    if type_can_hold_ref(ar, tctx, symtab, mty, depth + 1):
+                        return true
+                mi = mi + 1
+        return false
+    if k == types::kind_enum():
+        let osym = types::type_sym_id(tctx, tid)
+        if osym > 0:
+            let ed = symbols::sym_decl(symtab, osym)
+            if ed >= 0 and ast::node_kind(ar, ed) == ast::nk_enum_decl():
+                let vst = ast::node_a(ar, ed) as u64
+                let vcnt = ast::node_b(ar, ed) as u64
+                var vi: u64 = 0
+                while vi < vcnt:
+                    let vnode = vec::i64buf_get(&(ar.extra), vst + vi)
+                    let pst = ast::node_a(ar, vnode) as u64
+                    let pcnt = ast::node_b(ar, vnode) as u64
+                    var pi: u64 = 0
+                    while pi < pcnt:
+                        let pt = vec::i64buf_get(&(ar.extra), pst + pi)
+                        if ast_type_has_ref(ar, pt, 0):
+                            return true
+                        pi = pi + 1
+                    vi = vi + 1
+        return false
+    return false
+
 fn lower_expr(src: *const u8, ar: &ast::AstArena, eid: i64, tctx: &mut types::TypeContext, symtab: &symbols::SymbolTable, fb: &mut FnBuilder, pc: &mut ProgramCFG) -> i64:
     if eid < 0 or fb.cur_bb < 0:
         return invalid_value()
@@ -970,41 +1041,97 @@ fn lower_expr(src: *const u8, ar: &ast::AstArena, eid: i64, tctx: &mut types::Ty
                 let _rt = lower_expr(src, ar, recv_e, &mut (*tctx), symtab, &mut (*fb), &mut (*pc))
         let st = ast::node_b(ar, eid) as u64
         let cnt = ast::node_c(ar, eid) as u64
+        var arg_tmps = vec::i64buf_new()
+        var mut_dst_pids = vec::i64buf_new()
+        var mut_dst_idxs = vec::i64buf_new()
         var i: u64 = 0
         while i < cnt:
             let ae = vec::i64buf_get(&(ar.extra), st + i)
             var reborrowed: bool = false
+            var at_val = invalid_value()
+            if ae >= 0 and ast::node_kind(ar, ae) == ast::nk_borrow() and ast::node_flags(ar, ae) != 0:
+                let inner_e = ast::node_a(ar, ae)
+                let dpid = lower_place(src, ar, inner_e, &(*tctx), symtab, &(*fb), &mut (*pc))
+                if dpid >= 0:
+                    let dty = place_elem_type(&(*pc), dpid)
+                    if type_can_hold_ref(ar, &(*tctx), symtab, dty, 0):
+                        vec::i64buf_push(&mut mut_dst_pids, dpid)
+                        vec::i64buf_push(&mut mut_dst_idxs, i as i64)
             if ae >= 0 and ast::node_kind(ar, ae) == ast::nk_ident():
                 let apid = lower_place(src, ar, ae, &(*tctx), symtab, &(*fb), &mut (*pc))
                 if apid >= 0:
                     let aty = place_elem_type(&(*pc), apid)
                     if aty != types::ty_invalid() and types::type_kind(&(*tctx), aty) == types::kind_ref() and types::type_is_mut(&(*tctx), aty):
+                        let elem_ty = types::type_elem(&(*tctx), aty)
+                        if type_can_hold_ref(ar, &(*tctx), symtab, elem_ty, 0):
+                            vec::i64buf_push(&mut mut_dst_pids, apid)
+                            vec::i64buf_push(&mut mut_dst_idxs, i as i64)
                         let rtmp = fb_alloc_temp(&mut (*fb))
                         let rloan = fb_alloc_loan(&mut (*fb))
                         emit_stmt(&mut (*pc), fb.cur_bb, op_borrow_mut(), apid, aty, fb_cur_scope(&(*fb)), ast::node_off(ar, ae), rloan, borrow_mut(), invalid_place(), rtmp, 0)
+                        at_val = rtmp
                         reborrowed = true
             if not reborrowed:
-                let _at = lower_expr(src, ar, ae, &mut (*tctx), symtab, &mut (*fb), &mut (*pc))
+                at_val = lower_expr(src, ar, ae, &mut (*tctx), symtab, &mut (*fb), &mut (*pc))
+            vec::i64buf_push(&mut arg_tmps, at_val)
             i = i + 1
+        var mi_dst: u64 = 0
+        while mi_dst < mut_dst_pids.len:
+            let dpid_s = vec::i64buf_get(&mut_dst_pids, mi_dst)
+            let didx_s = vec::i64buf_get(&mut_dst_idxs, mi_dst)
+            var aj: u64 = 0
+            while aj < arg_tmps.len:
+                if (aj as i64) != didx_s:
+                    let st_v = vec::i64buf_get(&arg_tmps, aj)
+                    if st_v != invalid_value():
+                        emit_stmt(&mut (*pc), fb.cur_bb, op_call_store_ref(), dpid_s, 0, fb_cur_scope(&(*fb)), eoff, 0, 0, invalid_place(), 0, st_v)
+                aj = aj + 1
+            mi_dst = mi_dst + 1
+        var is_enum_ctor = false
+        if nk == ast::nk_ns_call():
+            let ns_n = ast::node_a(ar, eid)
+            if ns_n >= 0 and ast::node_kind(ar, ns_n) == ast::nk_ident():
+                let esid = symbols::scope_lookup(symtab, symbols::hash_span(src, ast::node_off(ar, ns_n), ast::node_len(ar, ns_n)))
+                if esid > 0 and symbols::sym_kind(symtab, esid) == symbols::sym_enum():
+                    is_enum_ctor = true
+        let ret_ty_c = infer_init_type(src, ar, eid, &mut (*tctx), symtab, &(*fb))
+        let preserves_ref = is_enum_ctor or type_can_hold_ref(ar, &(*tctx), symtab, ret_ty_c, 0)
         let tmp = fb_alloc_temp(&mut (*fb))
-        emit_stmt(&mut (*pc), fb.cur_bb, op_call(), invalid_place(), 0, fb_cur_scope(&(*fb)), eoff, 0, 0, invalid_place(), tmp, 0)
+        var preserve_flag: i64 = 0
+        if preserves_ref:
+            preserve_flag = 1
+        emit_stmt(&mut (*pc), fb.cur_bb, op_call(), invalid_place(), 0, fb_cur_scope(&(*fb)), eoff, preserve_flag, 0, invalid_place(), tmp, 0)
+        if preserves_ref:
+            var ak: u64 = 0
+            while ak < arg_tmps.len:
+                let at_k = vec::i64buf_get(&arg_tmps, ak)
+                if at_k != invalid_value():
+                    emit_stmt(&mut (*pc), fb.cur_bb, op_temp_assign(), invalid_place(), 0, fb_cur_scope(&(*fb)), eoff, 0, 0, invalid_place(), tmp, at_k)
+                ak = ak + 1
+        vec::i64buf_free(&mut arg_tmps)
+        vec::i64buf_free(&mut mut_dst_pids)
+        vec::i64buf_free(&mut mut_dst_idxs)
         return tmp
 
     if nk == ast::nk_struct_lit():
         let st = ast::node_a(ar, eid) as u64
         let cnt = ast::node_b(ar, eid) as u64
-        var ref_tmp = invalid_value()
+        var field_tmps = vec::i64buf_new()
         var i: u64 = 0
         while i < cnt:
             let fi = vec::i64buf_get(&(ar.extra), st + i)
             let vt = lower_expr(src, ar, ast::node_a(ar, fi), &mut (*tctx), symtab, &mut (*fb), &mut (*pc))
             if vt != invalid_value():
-                ref_tmp = vt
+                vec::i64buf_push(&mut field_tmps, vt)
             i = i + 1
         let tmp = fb_alloc_temp(&mut (*fb))
         emit_stmt(&mut (*pc), fb.cur_bb, op_aggregate(), invalid_place(), 0, fb_cur_scope(&(*fb)), eoff, 0, 0, invalid_place(), tmp, 0)
-        if ref_tmp != invalid_value():
-            emit_stmt(&mut (*pc), fb.cur_bb, op_temp_assign(), invalid_place(), 0, fb_cur_scope(&(*fb)), eoff, 0, 0, invalid_place(), tmp, ref_tmp)
+        var fk: u64 = 0
+        while fk < field_tmps.len:
+            let ft_v = vec::i64buf_get(&field_tmps, fk)
+            emit_stmt(&mut (*pc), fb.cur_bb, op_temp_assign(), invalid_place(), 0, fb_cur_scope(&(*fb)), eoff, 0, 0, invalid_place(), tmp, ft_v)
+            fk = fk + 1
+        vec::i64buf_free(&mut field_tmps)
         return tmp
 
     if nk == ast::nk_match():

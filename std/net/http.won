@@ -112,20 +112,23 @@ fn parse_content_length(hdr_ptr: *const u8, hdr_len: u64) -> i64:
         var clean_end = line_end
         if clean_end > i and memory::read_byte(hdr_ptr, clean_end - 1) == 13:
             clean_end = clean_end - 1
-        if clean_end - i >= te_len:
+        var hstart = i
+        while hstart < clean_end and (memory::read_byte(hdr_ptr, hstart) == 32 or memory::read_byte(hdr_ptr, hstart) == 9):
+            hstart = hstart + 1
+        if clean_end - hstart >= te_len:
             var tlp: *const u8 = hdr_ptr
             unsafe:
-                tlp = won_rt::won_rt_ptr_add(hdr_ptr as *mut unit, i) as *const u8
+                tlp = won_rt::won_rt_ptr_add(hdr_ptr as *mut unit, hstart) as *const u8
             if ascii_eq_ci(tlp, te_ptr, te_len):
                 return -1
-        if clean_end - i >= nlen:
+        if clean_end - hstart >= nlen:
             var lp: *const u8 = hdr_ptr
             unsafe:
-                lp = won_rt::won_rt_ptr_add(hdr_ptr as *mut unit, i) as *const u8
+                lp = won_rt::won_rt_ptr_add(hdr_ptr as *mut unit, hstart) as *const u8
             if ascii_eq_ci(lp, nptr, nlen):
                 if found:
                     return -1
-                var pos = i + nlen
+                var pos = hstart + nlen
                 while pos < clean_end and (memory::read_byte(hdr_ptr, pos) == 32 or memory::read_byte(hdr_ptr, pos) == 9):
                     pos = pos + 1
                 var tend = clean_end
@@ -154,12 +157,28 @@ fn parse_content_length(hdr_ptr: *const u8, hdr_len: u64) -> i64:
     return found_val
 
 pub fn http_read_request(fd: i32) -> HttpRequest:
+    return http_read_request_timeout(fd, 10000)
+
+pub fn http_read_request_timeout(fd: i32, header_deadline_ms: i64) -> HttpRequest:
+    var sock_to: i32 = 5000
+    if header_deadline_ms > 0 and header_deadline_ms < 5000:
+        sock_to = header_deadline_ms as i32
+    let _to = tcp::tcp_set_timeout(fd, sock_to, 5000)
+    var t_start: i64 = 0
+    unsafe:
+        t_start = won_rt::won_rt_monotonic_ms()
     var raw = string::string_new()
     let tmp = memory::alloc_bytes(4096)
     if memory::is_null_ptr(tmp as *const u8):
         return HttpRequest { method: string::string_new(), path: string::string_new(), body: string::string_new(), content_length: 0, valid: false }
     var hdr_end: i64 = -1
     while raw.len < 65536:
+        var t_now: i64 = 0
+        unsafe:
+            t_now = won_rt::won_rt_monotonic_ms()
+        if header_deadline_ms > 0 and (t_now - t_start) >= header_deadline_ms:
+            memory::free_bytes(tmp)
+            return HttpRequest { method: string::string_new(), path: string::string_new(), body: string::string_new(), content_length: 0, valid: false }
         let n = tcp::tcp_recv(fd, tmp, 4096)
         if n <= 0:
             break

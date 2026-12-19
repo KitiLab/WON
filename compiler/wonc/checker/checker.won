@@ -1573,9 +1573,97 @@ fn enum_has_value_cycle(src: *const u8, ar: &ast::AstArena, res: &mut SemanticRe
         vi = vi + 1
     return false
 
+fn is_heap_indirected_name(src: *const u8, off: u64, length: u64) -> bool:
+    return kw_eq(src, off, length, "Vec") or kw_eq(src, off, length, "Box") or kw_eq(src, off, length, "HashMap") or kw_eq(src, off, length, "HashSet") or kw_eq(src, off, length, "String") or kw_eq(src, off, length, "Arc") or kw_eq(src, off, length, "Rc")
+
+fn struct_stores_tparam_by_val(src: *const u8, ar: &ast::AstArena, sd: i64, tp_hash: i64) -> bool:
+    if sd < 0 or ast::node_kind(ar, sd) != ast::nk_struct_decl():
+        return false
+    let fst = ast::node_a(ar, sd) as u64
+    let fcnt = ast::node_b(ar, sd) as u64
+    var fi: u64 = 0
+    while fi < fcnt:
+        let fn_node = vec::i64buf_get(&(ar.extra), fst + fi)
+        let ftn = ast::node_a(ar, fn_node)
+        if ftn >= 0 and ast::node_kind(ar, ftn) == ast::nk_type_named():
+            let fh = symbols::hash_span(src, ast::node_off(ar, ftn), ast::node_len(ar, ftn))
+            if fh == tp_hash:
+                return true
+        fi = fi + 1
+    return false
+
+fn ast_type_reaches_cycle(src: *const u8, ar: &ast::AstArena, res: &mut SemanticResult, rep: &mut diag::DiagReport, target_sid: i64, tn: i64, visited: &mut vec::I64Buf, depth: i64) -> bool:
+    if tn < 0 or depth > 64:
+        return false
+    let nk = ast::node_kind(ar, tn)
+    if nk == ast::nk_type_ref() or nk == ast::nk_type_ptr():
+        return false
+    if nk == ast::nk_type_array():
+        return ast_type_reaches_cycle(src, ar, &mut (*res), &mut (*rep), target_sid, ast::node_a(ar, tn), &mut (*visited), depth + 1)
+    if nk == ast::nk_type_tuple():
+        let tst = ast::node_a(ar, tn) as u64
+        let tcnt = ast::node_b(ar, tn) as u64
+        var ti: u64 = 0
+        while ti < tcnt:
+            if ast_type_reaches_cycle(src, ar, &mut (*res), &mut (*rep), target_sid, vec::i64buf_get(&(ar.extra), tst + ti), &mut (*visited), depth + 1):
+                return true
+            ti = ti + 1
+        return false
+    if nk == ast::nk_type_named():
+        let off = ast::node_off(ar, tn)
+        let length = ast::node_len(ar, tn)
+        if is_heap_indirected_name(src, off, length):
+            return false
+        let fsid = symbols::scope_lookup(&(res.symtab), symbols::hash_span(src, off, length))
+        if fsid == target_sid:
+            return true
+        let ga_node = ast::node_a(ar, tn)
+        let gb_node = ast::node_b(ar, tn)
+        if fsid > 0 and (ga_node >= 0 or gb_node >= 0):
+            let fsd = symbols::sym_decl(&(res.symtab), fsid)
+            if fsd >= 0 and ast::node_kind(ar, fsd) == ast::nk_struct_decl():
+                let gp_st = ast::node_c(ar, fsd)
+                let gp_cnt = ast::node_d(ar, fsd)
+                if ga_node >= 0 and gp_cnt >= 1:
+                    let tp0 = vec::i64buf_get(&(ar.extra), gp_st as u64)
+                    let tph0 = symbols::hash_span(src, ast::node_off(ar, tp0), ast::node_len(ar, tp0))
+                    if struct_stores_tparam_by_val(src, ar, fsd, tph0):
+                        if ast_type_reaches_cycle(src, ar, &mut (*res), &mut (*rep), target_sid, ga_node, &mut (*visited), depth + 1):
+                            return true
+                if gb_node >= 0 and gp_cnt >= 2:
+                    let tp1 = vec::i64buf_get(&(ar.extra), (gp_st + 1) as u64)
+                    let tph1 = symbols::hash_span(src, ast::node_off(ar, tp1), ast::node_len(ar, tp1))
+                    if struct_stores_tparam_by_val(src, ar, fsd, tph1):
+                        if ast_type_reaches_cycle(src, ar, &mut (*res), &mut (*rep), target_sid, gb_node, &mut (*visited), depth + 1):
+                            return true
+        if fsid > 0:
+            var vi: u64 = 0
+            while vi < visited.len:
+                if vec::i64buf_get(&(*visited), vi) == fsid:
+                    return false
+                vi = vi + 1
+            vec::i64buf_push(&mut (*visited), fsid)
+            let fk = symbols::sym_kind(&(res.symtab), fsid)
+            if fk == symbols::sym_struct():
+                return struct_has_value_cycle(src, ar, &mut (*res), &mut (*rep), target_sid, fsid, &mut (*visited), depth + 1)
+            elif fk == symbols::sym_enum():
+                return enum_has_value_cycle(src, ar, &mut (*res), &mut (*rep), target_sid, fsid, &mut (*visited), depth + 1)
+    return false
+
 fn struct_has_value_cycle(src: *const u8, ar: &ast::AstArena, res: &mut SemanticResult, rep: &mut diag::DiagReport, target_sid: i64, cur_sid: i64, visited: &mut vec::I64Buf, depth: i64) -> bool:
     if depth > 128:
         return true
+    let sd = symbols::sym_decl(&(res.symtab), cur_sid)
+    if sd >= 0 and ast::node_kind(ar, sd) == ast::nk_struct_decl():
+        let fst = ast::node_a(ar, sd) as u64
+        let fcnt = ast::node_b(ar, sd) as u64
+        var fi: u64 = 0
+        while fi < fcnt:
+            let fn_node = vec::i64buf_get(&(ar.extra), fst + fi)
+            let ftn = ast::node_a(ar, fn_node)
+            if ast_type_reaches_cycle(src, ar, &mut (*res), &mut (*rep), target_sid, ftn, &mut (*visited), depth + 1):
+                return true
+            fi = fi + 1
     let mcnt = symbols::sym_member_count(&(res.symtab), cur_sid)
     var i: i64 = 0
     while i < mcnt:

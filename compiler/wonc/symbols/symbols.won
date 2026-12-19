@@ -60,6 +60,12 @@ pub struct SymbolTable:
     pub var module_scope: i64
     pub var members: vec::I64Buf
     pub var member_count: i64
+    pub var sym_ht: vec::I64Buf
+    pub var sym_ht_cap: i64
+    pub var sym_ht_used: i64
+    pub var mem_ht: vec::I64Buf
+    pub var mem_ht_cap: i64
+    pub var mem_ht_used: i64
 
 pub fn hash_bytes(ptr: *const u8, length: u64) -> i64:
     return utf8::fnv1a_64(ptr, length) as i64
@@ -71,6 +77,88 @@ pub fn hash_span(src: *const u8, off: u64, length: u64) -> i64:
     unsafe:
         let p = won_rt::won_rt_ptr_add(src as *mut unit, off) as *const u8
         return utf8::fnv1a_64(p, length) as i64
+
+fn mix_u64(a: i64, b: i64) -> u64:
+    var x: u64 = ((a as u64) * (11400714819323198485 as u64)) ^ (b as u64)
+    x = x ^ (x >> (30 as u64))
+    x = x * (13787848793156543929 as u64)
+    x = x ^ (x >> (27 as u64))
+    return x
+
+fn ht_alloc_zeros(slots: i64) -> vec::I64Buf:
+    var b = vec::i64buf_new()
+    let total = (slots * 3) as u64
+    var i: u64 = 0 as u64
+    while i < total:
+        vec::i64buf_push(&mut b, 0)
+        i = i + (1 as u64)
+    return b
+
+fn sym_ht_put_raw(ht: &mut vec::I64Buf, cap: i64, scope_id: i64, name_hash: i64, sid: i64):
+    let mask = (cap - 1) as u64
+    var idx = mix_u64(scope_id, name_hash) & mask
+    var probes: i64 = 0
+    while probes < cap:
+        let base = idx * (3 as u64)
+        let cur_sid = vec::i64buf_get(&(*ht), base + (2 as u64))
+        if cur_sid == 0:
+            vec::i64buf_set(&mut (*ht), base, scope_id)
+            vec::i64buf_set(&mut (*ht), base + (1 as u64), name_hash)
+            vec::i64buf_set(&mut (*ht), base + (2 as u64), sid)
+            return
+        idx = (idx + (1 as u64)) & mask
+        probes = probes + 1
+
+fn sym_ht_grow(st: &mut SymbolTable):
+    let old_cap = st.sym_ht_cap
+    let new_cap = old_cap * 2
+    var nht = ht_alloc_zeros(new_cap)
+    var i: i64 = 0
+    while i < old_cap:
+        let base = (i * 3) as u64
+        let sid = vec::i64buf_get(&(st.sym_ht), base + (2 as u64))
+        if sid != 0:
+            let sc = vec::i64buf_get(&(st.sym_ht), base)
+            let nh = vec::i64buf_get(&(st.sym_ht), base + (1 as u64))
+            sym_ht_put_raw(&mut nht, new_cap, sc, nh, sid)
+        i = i + 1
+    vec::i64buf_free(&mut (st.sym_ht))
+    st.sym_ht = nht
+    st.sym_ht_cap = new_cap
+
+fn mem_ht_put_raw(ht: &mut vec::I64Buf, cap: i64, owner_sym: i64, name_hash: i64, idx_plus1: i64):
+    let mask = (cap - 1) as u64
+    var idx = mix_u64(owner_sym, name_hash) & mask
+    var probes: i64 = 0
+    while probes < cap:
+        let base = idx * (3 as u64)
+        let cur_val = vec::i64buf_get(&(*ht), base + (2 as u64))
+        if cur_val == 0:
+            vec::i64buf_set(&mut (*ht), base, owner_sym)
+            vec::i64buf_set(&mut (*ht), base + (1 as u64), name_hash)
+            vec::i64buf_set(&mut (*ht), base + (2 as u64), idx_plus1)
+            return
+        if vec::i64buf_get(&(*ht), base) == owner_sym and vec::i64buf_get(&(*ht), base + (1 as u64)) == name_hash:
+            return
+        idx = (idx + (1 as u64)) & mask
+        probes = probes + 1
+
+fn mem_ht_grow(st: &mut SymbolTable):
+    let old_cap = st.mem_ht_cap
+    let new_cap = old_cap * 2
+    var nht = ht_alloc_zeros(new_cap)
+    var i: i64 = 0
+    while i < old_cap:
+        let base = (i * 3) as u64
+        let val = vec::i64buf_get(&(st.mem_ht), base + (2 as u64))
+        if val != 0:
+            let ow = vec::i64buf_get(&(st.mem_ht), base)
+            let nh = vec::i64buf_get(&(st.mem_ht), base + (1 as u64))
+            mem_ht_put_raw(&mut nht, new_cap, ow, nh, val)
+        i = i + 1
+    vec::i64buf_free(&mut (st.mem_ht))
+    st.mem_ht = nht
+    st.mem_ht_cap = new_cap
 
 fn alloc_scope(st: &mut SymbolTable, kind: i64, parent: i64, owner_fn: i64) -> i64:
     let id = st.scope_count
@@ -93,6 +181,12 @@ pub fn symtab_new() -> SymbolTable:
         module_scope: 0,
         members: vec::i64buf_new(),
         member_count: 0,
+        sym_ht: ht_alloc_zeros(256),
+        sym_ht_cap: 256,
+        sym_ht_used: 0,
+        mem_ht: ht_alloc_zeros(128),
+        mem_ht_cap: 128,
+        mem_ht_used: 0,
     }
     var k: i64 = 0
     while k < 8:
@@ -108,9 +202,15 @@ pub fn symtab_free(st: &mut SymbolTable):
     vec::i64buf_free(&mut (st.syms))
     vec::i64buf_free(&mut (st.scopes))
     vec::i64buf_free(&mut (st.entries))
+    vec::i64buf_free(&mut (st.sym_ht))
+    vec::i64buf_free(&mut (st.mem_ht))
     st.sym_count = 0
     st.scope_count = 0
     st.entry_count = 0
+    st.sym_ht_cap = 0
+    st.sym_ht_used = 0
+    st.mem_ht_cap = 0
+    st.mem_ht_used = 0
     st.cur_scope = -1
     vec::i64buf_free(&mut (st.members))
     st.member_count = 0
@@ -168,15 +268,21 @@ pub fn scope_pop(st: &mut SymbolTable):
             st.cur_scope = par
 
 pub fn scope_lookup_local(st: &SymbolTable, scope_id: i64, name_hash: i64) -> i64:
-    if scope_id < 0 or scope_id >= st.scope_count:
+    if scope_id < 0 or scope_id >= st.scope_count or st.sym_ht_cap <= 0:
         return 0
-    var cur = vec::i64buf_get(&(st.scopes), (scope_id * 4 + 3) as u64)
-    while cur >= 0:
-        let sid = vec::i64buf_get(&(st.entries), (cur * 2) as u64)
-        let sh = vec::i64buf_get(&(st.syms), (sid * 8 + 1) as u64)
-        if sh == name_hash:
+    let cap = st.sym_ht_cap
+    let mask = (cap - 1) as u64
+    var idx = mix_u64(scope_id, name_hash) & mask
+    var probes: i64 = 0
+    while probes < cap:
+        let base = idx * (3 as u64)
+        let sid = vec::i64buf_get(&(st.sym_ht), base + (2 as u64))
+        if sid == 0:
+            return 0
+        if vec::i64buf_get(&(st.sym_ht), base) == scope_id and vec::i64buf_get(&(st.sym_ht), base + (1 as u64)) == name_hash:
             return sid
-        cur = vec::i64buf_get(&(st.entries), (cur * 2 + 1) as u64)
+        idx = (idx + (1 as u64)) & mask
+        probes = probes + 1
     return 0
 
 pub fn scope_lookup(st: &SymbolTable, name_hash: i64) -> i64:
@@ -191,6 +297,8 @@ pub fn scope_lookup(st: &SymbolTable, name_hash: i64) -> i64:
 pub fn scope_insert_raw(st: &mut SymbolTable, scope_id: i64, kind: i64, name_hash: i64, type_id: i64, flags: i64, decl_node: i64, owner_sym: i64, ret_type: i64) -> i64:
     if scope_lookup_local(&(*st), scope_id, name_hash) > 0:
         return 0
+    if (st.sym_ht_used + 1) * 2 >= st.sym_ht_cap:
+        sym_ht_grow(&mut (*st))
     let sid = st.sym_count
     vec::i64buf_push(&mut (st.syms), kind)
     vec::i64buf_push(&mut (st.syms), name_hash)
@@ -208,6 +316,10 @@ pub fn scope_insert_raw(st: &mut SymbolTable, scope_id: i64, kind: i64, name_has
     vec::i64buf_push(&mut (st.entries), old_head)
     st.entry_count = st.entry_count + 1
     vec::i64buf_set(&mut (st.scopes), (scope_id * 4 + 3) as u64, eid)
+
+    let cap = st.sym_ht_cap
+    sym_ht_put_raw(&mut (st.sym_ht), cap, scope_id, name_hash, sid)
+    st.sym_ht_used = st.sym_ht_used + 1
     return sid
 
 pub fn scope_insert(st: &mut SymbolTable, kind: i64, name_hash: i64, type_id: i64, flags: i64, decl_node: i64) -> i64:
@@ -256,21 +368,35 @@ pub fn sym_set_ret_type(st: &mut SymbolTable, sid: i64, ret_type: i64):
         vec::i64buf_set(&mut (st.syms), (sid * 8 + 7) as u64, ret_type)
 
 pub fn sym_add_member(st: &mut SymbolTable, owner_sym: i64, name_hash: i64, type_id: i64, is_mut: i64) -> i64:
+    if (st.mem_ht_used + 1) * 2 >= st.mem_ht_cap:
+        mem_ht_grow(&mut (*st))
     let idx = st.member_count
     vec::i64buf_push(&mut (st.members), owner_sym)
     vec::i64buf_push(&mut (st.members), name_hash)
     vec::i64buf_push(&mut (st.members), type_id)
     vec::i64buf_push(&mut (st.members), is_mut)
     st.member_count = st.member_count + 1
+    let cap = st.mem_ht_cap
+    mem_ht_put_raw(&mut (st.mem_ht), cap, owner_sym, name_hash, idx + 1)
+    st.mem_ht_used = st.mem_ht_used + 1
     return idx
 
 pub fn sym_find_member(st: &SymbolTable, owner_sym: i64, name_hash: i64) -> i64:
-    var i: i64 = 0
-    while i < st.member_count:
-        let base = (i * 4) as u64
-        if vec::i64buf_get(&(st.members), base) == owner_sym and vec::i64buf_get(&(st.members), base + 1) == name_hash:
-            return i
-        i = i + 1
+    if st.mem_ht_cap <= 0:
+        return -1
+    let cap = st.mem_ht_cap
+    let mask = (cap - 1) as u64
+    var idx = mix_u64(owner_sym, name_hash) & mask
+    var probes: i64 = 0
+    while probes < cap:
+        let base = idx * (3 as u64)
+        let val = vec::i64buf_get(&(st.mem_ht), base + (2 as u64))
+        if val == 0:
+            return -1
+        if vec::i64buf_get(&(st.mem_ht), base) == owner_sym and vec::i64buf_get(&(st.mem_ht), base + (1 as u64)) == name_hash:
+            return val - 1
+        idx = (idx + (1 as u64)) & mask
+        probes = probes + 1
     return -1
 
 pub fn sym_member_type(st: &SymbolTable, idx: i64) -> i64:

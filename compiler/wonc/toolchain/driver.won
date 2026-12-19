@@ -249,7 +249,9 @@ pub fn compile_c_native(t: TargetID, c_path: *const u8, c_len: u64, out_path: *c
             hc = won_rt::won_rt_host_target_code()
         if hc == 1 or hc == 4:
             let f_pie_l = "-pie"
+            let f_relro = "-Wl,-z,relro,-z,now"
             append_arg(&mut args, f_pie_l.as_bytes().as_ptr(), 4)
+            append_arg(&mut args, f_relro.as_bytes().as_ptr(), 19)
     else:
         append_arg(&mut args, f_o2.as_bytes().as_ptr(), 3)
     if rt_inc_len > 0:
@@ -872,9 +874,11 @@ pub fn compile_native_asm(t: TargetID, asm_path: *const u8, asm_len: u64, out_pa
     var l_args = vec::bytebuf_new()
     let fnp = "-no-pie"
     let fgc = "-Wl,--gc-sections"
+    let frel = "-Wl,-z,relro,-z,now"
     let fsp = "-s"
     append_arg(&mut l_args, fnp.as_bytes().as_ptr(), 7)
     append_arg(&mut l_args, fgc.as_bytes().as_ptr(), 17)
+    append_arg(&mut l_args, frel.as_bytes().as_ptr(), 19)
     append_arg(&mut l_args, fsp.as_bytes().as_ptr(), 2)
     append_arg(&mut l_args, f_o.as_bytes().as_ptr(), 2)
     append_arg(&mut l_args, out_path, out_len)
