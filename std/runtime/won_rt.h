@@ -3437,6 +3437,7 @@ static inline uint32_t won_rt_shr_u32(uint32_t a, uint32_t b) {
 #include <sys/wait.h>
 #include <fcntl.h>
 #endif
+static _Atomic uint64_t _won_rt_tmp_seq = 0;
 WON_RT_API int64_t won_rt_mkdtemp_0700(uint8_t *buf, uint64_t cap) {
 #if defined(_WIN32)
     (void)buf; (void)cap;
@@ -3445,16 +3446,31 @@ WON_RT_API int64_t won_rt_mkdtemp_0700(uint8_t *buf, uint64_t cap) {
     if (!buf || cap < 32) return -1;
     const char *base = getenv("TMPDIR");
     if (!base || base[0] == '\0') base = "/tmp";
-    char tmpl[512];
-    int n = snprintf(tmpl, sizeof(tmpl), "%s/won_mcp_XXXXXX", base);
-    if (n <= 0 || (size_t)n >= sizeof(tmpl)) return -1;
-    char *res = mkdtemp(tmpl);
-    if (!res) return -1;
-    (void)chmod(res, 0700);
-    size_t len = strlen(res);
-    if (len + 1 > (size_t)cap) { (void)rmdir(res); return -1; }
-    memcpy(buf, res, len + 1);
-    return (int64_t)len;
+    size_t blen = strlen(base);
+    while (blen > 1 && base[blen - 1] == '/') blen--;
+    struct timespec ts;
+    ts.tv_sec = 0; ts.tv_nsec = 0;
+    (void)clock_gettime(CLOCK_MONOTONIC, &ts);
+    uint64_t pid = (uint64_t)getpid();
+    char cand[512];
+    for (int attempt = 0; attempt < 128; attempt++) {
+        uint64_t seq = atomic_fetch_add_explicit(&_won_rt_tmp_seq, 1ULL, memory_order_relaxed) + 1ULL;
+        uint64_t mix = ((uint64_t)ts.tv_nsec ^ ((uint64_t)ts.tv_sec << 21) ^ (seq * 0x9E3779B97F4A7C15ULL));
+        int n = snprintf(cand, sizeof(cand), "%.*s/won_mcp_%llu_%08llx",
+                         (int)blen, base,
+                         (unsigned long long)pid,
+                         (unsigned long long)(mix & 0xFFFFFFFFULL));
+        if (n <= 0 || (size_t)n >= sizeof(cand)) return -1;
+        if (mkdir(cand, 0700) == 0) {
+            (void)chmod(cand, 0700);
+            size_t len = (size_t)n;
+            if (len + 1 > (size_t)cap) { (void)rmdir(cand); return -1; }
+            memcpy(buf, cand, len + 1);
+            return (int64_t)len;
+        }
+        if (errno != EEXIST) return -1;
+    }
+    return -1;
 #endif
 }
 

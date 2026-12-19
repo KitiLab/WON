@@ -86,6 +86,9 @@ nav:
       - Examples & Cookbook: examples.md
       - AI Agent & Dev Cookbook: ai-agent-cookbook.md
       - AI Index (llms.txt): llms.txt
+      - 4.6.Z Remediation Release Notes: RELEASE-4.6.Z-REMEDIATION.md
+      - 4.6.Z Security & Soundness Audit: REMEDIATION-4.6.Z-SECURITY-REPORT.md
+      - 4.6.Z Performance Report: REMEDIATION-4.6.Z-PERFORMANCE-REPORT.md
       - 4.6.Z Engineering & Audit Report: RELEASE-4.6.Z-REPORT.md
       - Editors & IDEs (All 7): editors.md
       - OS File Integration (Linux & macOS): os-integration.md
