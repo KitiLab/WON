@@ -1,8 +1,6 @@
 # Examples & Cookbook
 
-Complete, idiomatic **WON v4.6.0** programs you can copy, compile, and run immediately with `wonc build`.
-
----
+Complete, idiomatic **WON `v4.6.0` (`4.6.A`)** programs you can copy, compile, and run immediately with `wonc build`.
 
 ## 1. Fast CLI & Math Utility
 
@@ -31,8 +29,6 @@ fn main() -> i32:
 wonc build -o /tmp/math_cli math_cli.won && /tmp/math_cli
 # Output: gcd=6 pow=1024 sum_squares=385
 ```
-
----
 
 ## 2. Error Handling with `Result[T, E]` & `match`
 
@@ -63,8 +59,6 @@ fn main() -> i32:
     return 0
 ```
 
----
-
 ## 3. High-Speed `Vec[i64]` & `HashMap[i64, i64]`
 
 KATS NOVA automatically optimizes `Vec::push` loops into 64-byte (`4× v128`) cache-line SIMD fills and `HashMap` lookups into 16-way SwissTable SIMD probing:
@@ -93,33 +87,29 @@ fn main() -> i32:
     return 0
 ```
 
----
+## 4. JSON DOM Parsing, Dot-Path Query & Pretty-Print (`std::json`)
 
-## 4. JSON Construction & Parsing (`std::json`)
-
-Build and inspect structured JSON without external dependencies:
+Zero-`unsafe` JSON parsing, path querying, and formatting without external dependencies:
 
 ```python
-import std::collections::vec
-import std::io::stdio
 import std::json::json
+import std::strings::string
 
 fn main() -> i32:
-    var out = vec::bytebuf_new()
-    vec::bytebuf_push(&mut out, 123 as u8)
-    let k = "language"
-    let v = "WON"
-    json::append_quoted(&mut out, k.as_bytes().as_ptr(), k.len() as u64)
-    vec::bytebuf_push(&mut out, 58 as u8)
-    json::append_quoted(&mut out, v.as_bytes().as_ptr(), v.len() as u64)
-    vec::bytebuf_push(&mut out, 125 as u8)
-    vec::bytebuf_push(&mut out, 10 as u8)
-    stdio::write_bytes(out.ptr as *const u8, out.len)
-    vec::bytebuf_free(&mut out)
+    var raw = string::string_from("{\"language\":\"WON\",\"release\":\"4.6.A\",\"ports\":[8080,8443]}")
+    var doc = json::parse_string(&raw)
+    var q = string::string_from("ports.1")
+    let node = json::query_path(&doc, &q)
+    println(f"https port = {json::as_i64(&doc, node).unwrap_or(0)}")
+
+    var pretty = json::pretty_print(&doc)
+    pretty.println()
+
+    pretty.release()
+    q.release()
+    raw.release()
     return 0
 ```
-
----
 
 ## 5. Zero-GIL Concurrency (`std::sync`)
 
@@ -143,27 +133,28 @@ fn main() -> i32:
     return 0
 ```
 
----
+## 6. Pure-WON SHA-256 & HMAC-SHA256 (`std::crypto::sha256`)
 
-## 6. File I/O & Pure-WON SHA-256 (`std::io::files`, `std::crypto::sha256`)
-
-Read files and compute FIPS 180-4 SHA-256 digests in pure WON:
+Compute FIPS 180-4 SHA-256 digests and RFC 2104 HMAC-SHA256 signatures with zero `unsafe`:
 
 ```python
 import std::crypto::sha256
-import std::collections::vec
-import std::io::stdio
+import std::strings::string
 
 fn main() -> i32:
-    let msg = "hello won"
-    var digest = sha256::sha256_hex(msg.as_bytes().as_ptr(), msg.len() as u64)
-    stdio::write_bytes(digest.ptr as *const u8, digest.len)
-    stdio::write_line("")
-    vec::bytebuf_free(&mut digest)
+    var msg = string::string_from("hello won")
+    var key = string::string_from("shared-secret")
+    var digest = sha256::sha256_string(&msg)
+    var mac = sha256::hmac_sha256_string(&key, &msg)
+    digest.println()
+    mac.println()
+
+    mac.release()
+    digest.release()
+    key.release()
+    msg.release()
     return 0
 ```
-
----
 
 ## 7. Zero-Copy Embedded Python (`std::python::cpython`)
 
@@ -193,8 +184,6 @@ fn main() -> i32:
     return 0
 ```
 
----
-
 ## 8. C FFI & Capability Auditing
 
 External C calls must be explicitly scoped inside `unsafe:` blocks, and `wonc audit` enforces a capability manifest at compile time:
@@ -212,17 +201,11 @@ fn main() -> i32:
     return 1
 ```
 
-Audit allowed capabilities before shipping to production:
-
 ```bash
 wonc audit --allow-caps=ffi,time clock_demo.won
 ```
 
----
-
----
-
-## 9. Collections, Sorting & Descriptive Statistics (`4.6.A`)
+## 9. Collections, Sorting & Descriptive Statistics
 
 Use `DequeI64`, `MinHeapI64`, `HashSetI64`, `BitSet`, `std::algo::sort`, and `std::math::stats` with zero `unsafe`:
 
@@ -261,9 +244,7 @@ fn main() -> i32:
     return 0
 ```
 
----
-
-## 10. Base64, Hex, URL, CRC-32, UUID v4 & ISO-8601 Logging (`4.6.A`)
+## 10. Base64, Hex, CRC-32, UUID v4 & ISO-8601 Logging
 
 ```python
 import std::crypto::crc32
@@ -295,8 +276,6 @@ fn main() -> i32:
     return 0
 ```
 
----
-
 ## 11. Silicon + Kernel Seal (`std::security::seal` + `--seal-caps`)
 
 Protect secrets in RAM with `SecretVault` (`mlock` + `MADV_DONTDUMP` + Intel MPK/PKU `WRPKRU` or `PROT_NONE`) and lock down syscalls irreversibly before signing:
@@ -323,29 +302,18 @@ fn main() -> i32:
     return 0
 ```
 
-Compile with compiler-enforced capability sealing:
-
 ```bash
-wonc build --seal-caps signer.won -o signer
+wonc build --seal-caps signer.won -o signer && ./signer
 ```
 
----
+## Seven Zero-`unsafe` Native CLI Utilities (`examples/tools/`)
 
-## Repository Examples
+All seven utilities in [`examples/tools/`](https://github.com/KitiLab/WON/tree/main/examples/tools) compile to 22–39 KB native KATS binaries with zero `unsafe` blocks and are differential-tested against GNU tools + ASan/LSan/UBSan:
 
-For full multi-file applications in the repository, explore [`examples/`](https://github.com/KitiLab/WON/tree/main/examples):
-
-- `examples/fast_cli/` — Standalone native CLI
-- `examples/json_pipeline/` — Streaming JSON processing
-- `examples/phase3_concurrent_server/` — Multi-threaded server
-- `examples/phase6_embedded_python/` — In-process zero-copy CPython bridge
-- `examples/v1_5_showcases/` — HTTP + SQLite service, sandboxed AI tool runner, and zero-copy Python pipeline
-
-- `examples/tools/` — Seven zero-`unsafe` real CLI utilities verified against GNU reference tools and ASan/UBSan:
-  - `wonwc.won` — Multi-file `wc` clone (`-l`, `-w`, `-c`, totals)
-  - `wongrep.won` — `grep` clone (`-c`, `-n`, `-i`, `-v`, POSIX exit codes)
-  - `wonsha256.won` — `sha256sum` clone + `-s <text>` + `--hmac <key> <file>`
-  - `woncsv.won` — RFC 4180 CSV inspector (`summary`, `get`, numeric column `stats`)
-  - `wonvault.won` — Silicon + Kernel Sealed HMAC-SHA256 signer & verifier (`--seal-caps`)
-  - `wonjq.won` — JSON pretty-printer, minifier, and dot-path query tool (`jq` clone)
-  - `wonb64.won` — Base64, Hex, URL, IEEE CRC-32, and CSPRNG UUID v4 swiss-army CLI
+- **`wonwc.won`** — Multi-file `wc` clone (`-l`, `-w`, `-c`, totals)
+- **`wongrep.won`** — `grep` clone (`-c`, `-n`, `-i`, `-v`, POSIX exit codes)
+- **`wonsha256.won`** — `sha256sum` clone + `-s <text>` + `--hmac <key> <file>`
+- **`woncsv.won`** — RFC 4180 CSV inspector (`summary`, `get`, numeric column `stats`)
+- **`wonvault.won`** — Silicon + Kernel Sealed HMAC-SHA256 signer & verifier (`--seal-caps`)
+- **`wonjq.won`** — JSON pretty-printer, minifier, and dot-path query tool (`jq` clone)
+- **`wonb64.won`** — Base64, Hex, URL, IEEE CRC-32, and CSPRNG UUID v4 swiss-army CLI

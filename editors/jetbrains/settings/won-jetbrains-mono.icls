@@ -1,0 +1,63 @@
+<scheme name="WON KATS (JetBrains Mono)" version="142" parent_scheme="Darcula">
+  <metaInfo>
+    <property name="ide">Idea</property>
+    <property name="originalScheme">WON KATS (JetBrains Mono)</property>
+  </metaInfo>
+  <option name="FONT_SCALE" value="1.0" />
+  <option name="EDITOR_FONT_SIZE" value="13" />
+  <option name="EDITOR_FONT_NAME" value="JetBrains Mono" />
+  <option name="EDITOR_LIGATURES" value="true" />
+  <option name="LINE_SPACING" value="1.25" />
+  <colors>
+    <option name="CARET_ROW_COLOR" value="111C28" />
+    <option name="GUTTER_BACKGROUND" value="0A1017" />
+    <option name="LINE_NUMBERS_COLOR" value="475569" />
+    <option name="SELECTION_BACKGROUND" value="134E4A" />
+  </colors>
+  <attributes>
+    <option name="TEXT">
+      <value>
+        <option name="FOREGROUND" value="E2E8F0" />
+        <option name="BACKGROUND" value="090E14" />
+      </value>
+    </option>
+    <option name="CUSTOM_KEYWORD1_ATTRIBUTES">
+      <value>
+        <option name="FOREGROUND" value="34D399" />
+        <option name="FONT_TYPE" value="1" />
+      </value>
+    </option>
+    <option name="CUSTOM_KEYWORD2_ATTRIBUTES">
+      <value>
+        <option name="FOREGROUND" value="22D3EE" />
+      </value>
+    </option>
+    <option name="CUSTOM_KEYWORD3_ATTRIBUTES">
+      <value>
+        <option name="FOREGROUND" value="38BDF8" />
+      </value>
+    </option>
+    <option name="CUSTOM_KEYWORD4_ATTRIBUTES">
+      <value>
+        <option name="FOREGROUND" value="FBBF24" />
+        <option name="FONT_TYPE" value="1" />
+      </value>
+    </option>
+    <option name="CUSTOM_STRING_ATTRIBUTES">
+      <value>
+        <option name="FOREGROUND" value="A7F3D0" />
+      </value>
+    </option>
+    <option name="CUSTOM_NUMBER_ATTRIBUTES">
+      <value>
+        <option name="FOREGROUND" value="F59E0B" />
+      </value>
+    </option>
+    <option name="CUSTOM_LINE_COMMENT_ATTRIBUTES">
+      <value>
+        <option name="FOREGROUND" value="64748B" />
+        <option name="FONT_TYPE" value="2" />
+      </value>
+    </option>
+  </attributes>
+</scheme>

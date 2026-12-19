@@ -97,6 +97,20 @@ def build_release_bundle(wonc_bin: Path, out_dir: Path, target: str, version: st
 
         shutil.copytree(REPO_ROOT / "std", stage / "std")
 
+        share_won = stage / "share" / "won"
+        share_won.mkdir(parents=True, exist_ok=True)
+        for subdir in ("editors", "os-integration"):
+            src_sub = REPO_ROOT / subdir
+            if src_sub.is_dir():
+                shutil.copytree(
+                    src_sub,
+                    share_won / subdir,
+                    ignore=shutil.ignore_patterns("__pycache__", "*.pyc", ".DS_Store", "node_modules", "target"),
+                )
+        won_svg = REPO_ROOT / "docs" / "assets" / "won-file-icon.svg"
+        if won_svg.is_file():
+            shutil.copy2(won_svg, share_won / "won-file-icon.svg")
+
         rn = REPO_ROOT / "docs" / "phase-5" / "v1.0-release-notes.md"
         if rn.exists():
             shutil.copy2(rn, stage / "RELEASE_NOTES.md")

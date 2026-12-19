@@ -1,0 +1,66 @@
+%YAML 1.2
+---
+name: WON
+file_extensions:
+  - won
+scope: source.won
+
+contexts:
+  main:
+    - match: '///.*$'
+      scope: comment.line.documentation.won
+    - match: '//.*$'
+      scope: comment.line.double-slash.won
+    - match: '#import\b'
+      scope: keyword.control.directive.won
+    - match: '@[A-Za-z_][A-Za-z0-9_]*'
+      scope: entity.other.attribute-name.won
+    - match: 'f"'
+      scope: punctuation.definition.string.begin.won
+      push: fstring
+    - match: '"'
+      scope: punctuation.definition.string.begin.won
+      push: string
+    - match: '\b(unsafe)\b'
+      scope: keyword.control.unsafe.won
+    - match: '\b(if|elif|else|while|for|in|match|return|break|continue|spawn|scope)\b'
+      scope: keyword.control.won
+    - match: '\b(fn|pub|struct|enum|trait|impl|type|let|var|mut|const|import|from|as|and|or|not)\b'
+      scope: keyword.declaration.won
+    - match: '\b(true|false|None)\b'
+      scope: constant.language.won
+    - match: '\b(i8|i16|i32|i64|u8|u16|u32|u64|isize|usize|f32|f64|bool|str|unit)\b'
+      scope: storage.type.primitive.won
+    - match: '\b(String|Vec|ByteBuf|I64Buf|HashMap|HashMapI64|HashSetI64|DequeI64|MinHeapI64|BitSet|BufWriter|SecretVault|Option|Result|Arena|BumpArena|SlotPool|Mutex|Scope|AtomicI64|SpscI64|ChanI64)\b'
+      scope: support.type.stdlib.won
+    - match: '\b(0x[0-9a-fA-F_]+|0b[01_]+|0o[0-7_]+|[0-9][0-9_]*(\.[0-9_]+)?)\b'
+      scope: constant.numeric.won
+    - match: '->|=>|::'
+      scope: keyword.operator.won
+    - match: '\b([A-Za-z_][A-Za-z0-9_]*)\s*(?=\()'
+      scope: entity.name.function.won
+
+  string:
+    - meta_scope: string.quoted.double.won
+    - match: '\\.'
+      scope: constant.character.escape.won
+    - match: '"'
+      scope: punctuation.definition.string.end.won
+      pop: true
+
+  fstring:
+    - meta_scope: string.interpolated.won
+    - match: '\\.'
+      scope: constant.character.escape.won
+    - match: '\{'
+      scope: punctuation.section.interpolation.begin.won
+      push: interpolation
+    - match: '"'
+      scope: punctuation.definition.string.end.won
+      pop: true
+
+  interpolation:
+    - match: '\}'
+      scope: punctuation.section.interpolation.end.won
+      pop: true
+    - include: main

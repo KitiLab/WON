@@ -1,5 +1,5 @@
 site_name: WON Language
-site_description: Official documentation for the WON Programming Language (v4.6.0 / 4.6.A KATS NOVA, Edition 2026) — Pythonic clarity, native KATS SSA + SIMD speed, ownership-lite safety, and 100% self-hosted builds.
+site_description: Official documentation for the WON Programming Language (v4.6.0 / 4.6.C KATS NOVA, Edition 2026) — Pythonic clarity, native KATS SSA + SIMD speed, Silicon + Kernel Seal security, 55-module stdlib, universal editor/OS integrations, and 100% self-hosted builds.
 site_url: https://kitilab.github.io/WON/
 repo_url: https://github.com/KitiLab/WON
 repo_name: KitiLab/WON
@@ -56,6 +56,9 @@ extra:
 extra_css:
   - stylesheets/won-brand.css
 
+extra_javascript:
+  - javascripts/won-playground.js
+
 markdown_extensions:
   - admonition
   - attr_list
@@ -79,8 +82,11 @@ nav:
   - Home: index.md
   - Get Started:
       - Quickstart Tutorial: getting-started.md
+      - Interactive CLI Demos: playground.md
       - Examples & Cookbook: examples.md
       - AI Agent & Dev Cookbook: ai-agent-cookbook.md
+      - Editors & IDEs (All 7): editors.md
+      - OS File Integration (Linux & macOS): os-integration.md
       - CLI & Toolchain: toolchain/CLI-AND-TOOLCHAIN.md
       - Package Registry & LSP: registry.md
       - AI Coding Guide: ai/WON-AI-GUIDE.md
@@ -98,14 +104,15 @@ nav:
       - Safety & Security: language-spec/safety-and-security-semantics.md
       - Versioning & Compatibility: language-spec/versioning-and-compatibility.md
   - Standard Library:
-      - Module Reference (std/): stdlib.md
+      - 55-Module Reference (std/): stdlib.md
+      - Library Architecture & Deep Dive: stdlib-deep-dive.md
       - Embedded Python & Interop: embedded-python.md
       - C FFI & Polyglot Bridges: interoperability.md
-  - Compiler & KATS:
+  - Compiler & Security:
       - KATS NOVA Native Backend: native-backend.md
+      - Silicon + Kernel Seal & Security: security-model.md
       - Compiler Architecture: compiler-architecture.md
       - AI-Native Design: ai-native-design.md
-      - Security Model: security-model.md
       - Performance Principles: performance-principles.md
   - Benchmarks:
       - Benchmarks (v4.6.0): benchmarks-latest.md

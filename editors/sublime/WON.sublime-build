@@ -1,0 +1,19 @@
+{
+  "cmd": ["wonc", "build", "-o", "${file_path}/${file_base_name}", "${file}"],
+  "file_regex": "^([^:\\n]+):([0-9]+):([0-9]+):\\s*(.*)$",
+  "selector": "source.won",
+  "variants": [
+    {
+      "name": "Build & Run",
+      "shell_cmd": "wonc build -o \"/tmp/${file_base_name}\" \"${file}\" && \"/tmp/${file_base_name}\""
+    },
+    {
+      "name": "Build Sealed (--seal-caps)",
+      "cmd": ["wonc", "build", "--seal-caps", "-o", "${file_path}/${file_base_name}_sealed", "${file}"]
+    },
+    {
+      "name": "Audit Capabilities",
+      "cmd": ["wonc", "audit", "${file}"]
+    }
+  ]
+}

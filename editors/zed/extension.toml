@@ -1,0 +1,11 @@
+id = "won"
+name = "WON Programming Language"
+version = "4.6.0"
+schema_version = 1
+authors = ["KitiLab <oss@kitilab.dev>"]
+description = "Official WON Programming Language support for Zed: syntax highlighting, indentation, outline, tasks, and native won lsp integration."
+repository = "https://github.com/KitiLab/WON"
+
+[language_servers.won-lsp]
+name = "WON Native LSP"
+languages = ["WON"]

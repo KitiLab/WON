@@ -13,6 +13,7 @@ FORCE_SOURCE=0
 SKIP_CHECKSUM=0
 CUSTOM_PREFIX=0
 NO_MODIFY_PATH="${WON_NO_MODIFY_PATH:-0}"
+NO_INTEGRATIONS="${WON_NO_INTEGRATIONS:-0}"
 
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -42,8 +43,12 @@ while [ $# -gt 0 ]; do
             NO_MODIFY_PATH=1
             shift 1
             ;;
+        --no-integrations)
+            NO_INTEGRATIONS=1
+            shift 1
+            ;;
         -h|--help)
-            echo "Usage: sh install.sh [--prefix DIR] [--version latest|vX.Y.Z] [--from-source REPO_DIR] [--verify] [--no-modify-path]"
+            echo "Usage: sh install.sh [--prefix DIR] [--version latest|vX.Y.Z] [--from-source REPO_DIR] [--verify] [--no-modify-path] [--no-integrations]"
             exit 0
             ;;
         *)
@@ -186,6 +191,18 @@ install_from_source() {
     (cd "${repo_dir}" && "${TMP_DIR}/wonc_seed" build -o "${PREFIX}/bin/wonc" compiler/wonc/main.won)
     (cd "${repo_dir}" && "${PREFIX}/bin/wonc" build --release -o "${PREFIX}/bin/won" compiler/won/main.won)
     cp -R "${repo_dir}/std/." "${PREFIX}/std/"
+    mkdir -p "${PREFIX}/share/won"
+    if [ -d "${repo_dir}/editors" ]; then
+        rm -rf "${PREFIX}/share/won/editors"
+        cp -R "${repo_dir}/editors" "${PREFIX}/share/won/editors"
+    fi
+    if [ -d "${repo_dir}/os-integration" ]; then
+        rm -rf "${PREFIX}/share/won/os-integration"
+        cp -R "${repo_dir}/os-integration" "${PREFIX}/share/won/os-integration"
+    fi
+    if [ -f "${repo_dir}/docs/assets/won-file-icon.svg" ]; then
+        cp "${repo_dir}/docs/assets/won-file-icon.svg" "${PREFIX}/share/won/won-file-icon.svg"
+    fi
 }
 
 try_install_prebuilt() {
@@ -268,6 +285,10 @@ try_install_prebuilt() {
         chmod 755 "${PREFIX}/bin/won"
     fi
     cp -R "${extracted_dir}/std/." "${PREFIX}/std/"
+    if [ -d "${extracted_dir}/share/won" ]; then
+        mkdir -p "${PREFIX}/share/won"
+        cp -R "${extracted_dir}/share/won/." "${PREFIX}/share/won/"
+    fi
     return 0
 }
 
@@ -390,6 +411,19 @@ LINKED_DIR=""
 UPDATED_RC=""
 if [ "${NO_MODIFY_PATH}" -ne 1 ] && [ "${CUSTOM_PREFIX}" -eq 0 ]; then
     configure_path_and_symlinks
+fi
+
+if [ "${NO_INTEGRATIONS}" -ne 1 ] && [ "${CUSTOM_PREFIX}" -eq 0 ] && [ "${CI:-}" != "true" ]; then
+    if command -v bash >/dev/null 2>&1; then
+        if [ -f "${PREFIX}/share/won/editors/install-editors.sh" ]; then
+            echo "==> Configuring detected code editors (VS Code, Zed, Neovim, Helix, Emacs, Sublime, JetBrains)..."
+            bash "${PREFIX}/share/won/editors/install-editors.sh" || true
+        fi
+        if [ -f "${PREFIX}/share/won/os-integration/install-os.sh" ]; then
+            echo "==> Registering native OS .won file icons & associations..."
+            bash "${PREFIX}/share/won/os-integration/install-os.sh" || true
+        fi
+    fi
 fi
 
 echo ""

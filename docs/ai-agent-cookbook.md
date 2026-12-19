@@ -1,6 +1,6 @@
-# WON AI Agent & Developer Cookbook (`4.6.A`)
+# WON AI Agent & Developer Cookbook (`v4.6.0` / `4.6.A`)
 
-This guide is the canonical reference for **human developers and AI coding agents** writing production, zero-`unsafe` WON programs with the **55-module standard library** and **Silicon + Kernel Seal**.
+This guide is the canonical reference for **human developers and AI coding agents** building production, zero-`unsafe` WON programs with the **55-module standard library**, **Silicon + Kernel Seal**, and machine-readable compiler tooling.
 
 ---
 
@@ -10,10 +10,11 @@ This guide is the canonical reference for **human developers and AI coding agent
 |---|---|---|
 | Immutable binding | `let x = 42` | — |
 | Mutable binding | `var x: i64 = 0` | Do **not** write `let mut x = 0` |
-| Boolean negation | `not ok` or `!ok` | Prefer `not ok` for clarity |
+| Compile-time constant | `const MAX: i64 = 1024` | Always type-annotate top-level `const` |
+| Boolean negation | `not ok` or `!ok` | Prefer `not ok` for Pythonic clarity |
 | Unsigned literals | `(0 as u64)`, `(10 as u8)` | Do **not** write Rust suffixes like `0u64` or `10u8` |
 | String literals | `"hello"` (`&str`) vs `string::string_from("hello")` (`String`) | Plain `"..."` keeps `{` literal; use `f"x={x}"` for interpolation |
-| Reserved keywords | `from`, `import`, `var`, `let`, `fn`, `pub`, `struct`, `enum`, `match`, `impl` | Do **not** name parameters `from` |
+| Reserved keywords | `from`, `import`, `var`, `let`, `const`, `fn`, `pub`, `struct`, `enum`, `match`, `impl` | Do **not** name parameters `from` |
 | Borrow rule (`WON-MEM-004`) | `let n = d.head; vec::i64buf_set(&mut (d.buf), n, val)` | Do **not** mutably borrow `d` and read `d.head` in the same call expression |
 | Owned `String` methods | `s.len()`, `s.append(&t)`, `s.to_lower()`, `s.find(&n)`, `s.eq(&b)`, `s.println()`, `s.release()` | Do **not** name a method `free` (collides with libc `free()` in `--backend-c`) |
 | Optional `String` returns | Return `String` directly (empty on miss) or check `hex_is_valid` / `exists_s` | Use `Option[T]` for scalars (`Option[i64]`, `Option[bool]`, `Option[u8]`) |
@@ -22,7 +23,7 @@ This guide is the canonical reference for **human developers and AI coding agent
 
 ## 2. Machine-Readable Compiler Workflow (For AI Agents)
 
-Always run `wonc` with `--format=json` when iterating automatically:
+Always run `wonc` with `--format=json` when iterating automatically, and inspect `wonc graph` before making structural refactors:
 
 ```bash
 export WON_HOME="$PWD"
@@ -37,7 +38,8 @@ wonc build --backend-c --emit-c app.won -o app_c11
 Verify memory safety and zero leaks under sanitizers:
 
 ```bash
-cc -std=c11 -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer \
+cc -std=c11 -D_POSIX_C_SOURCE=200809L -Werror=implicit-function-declaration \
+  -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer \
   -Istd/runtime app_c11.won.c -o app_asan -lm
 ASAN_OPTIONS=detect_leaks=1 ./app_asan
 ```
@@ -126,7 +128,34 @@ fn main() -> i32:
     return 0
 ```
 
-### Blueprint C: Silicon + Kernel Sealed Secret Signer (`--seal-caps`)
+### Blueprint C: RFC 4180 CSV Column Statistics Pipeline
+
+```python
+import std::collections::vec
+import std::math::stats
+import std::strings::string
+import std::text::csv
+
+fn main() -> i32:
+    var data = string::string_from("name,latency_ms\napi,12\nworker,27\nproxy,9\n")
+    let rows = csv::csv_row_count(&data)
+    var vals = vec::i64buf_new()
+
+    var r: i64 = 1
+    while r < rows:
+        var cell = csv::csv_field_at(&data, r, 1)
+        let n = csv::csv_parse_i64(&cell).unwrap_or(0)
+        let _ = vec::i64buf_push(&mut vals, n)
+        cell.release()
+        r = r + 1
+
+    println(f"rows={rows - 1} sum={stats::sum_i64(&vals)} median={stats::median_i64(&vals).unwrap_or(0)}")
+    vec::i64buf_free(&mut vals)
+    data.release()
+    return 0
+```
+
+### Blueprint D: Silicon + Kernel Sealed Secret Signer (`--seal-caps`)
 
 ```python
 import std::crypto::sha256

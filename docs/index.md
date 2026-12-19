@@ -5,18 +5,27 @@ hide:
 ---
 
 <div class="won-hero">
-  <div class="won-hero-badge">v4.6.0 KATS NOVA · Edition 2026 · 100% Self-Hosted</div>
-  <h1>Pythonic clarity.<br/>Native KATS speed.</h1>
-  <p class="won-hero-sub">
-    WON is a statically typed, natively compiled systems programming language with indentation-based syntax, compile-time ownership &amp; NLL borrow checking, zero garbage collection, zero GIL, and the <strong>KATS NOVA</strong> SSA + SIMD native backend as its sole default compiler.
-  </p>
-  <div class="won-hero-actions">
-    <a class="won-btn won-btn-primary" href="getting-started/">Get Started in 5 Minutes</a>
-    <a class="won-btn won-btn-secondary" href="examples/">Browse Examples &amp; Cookbook</a>
-    <a class="won-btn won-btn-secondary" href="benchmarks-latest/">15-Trial Fair Benchmarks</a>
-    <a class="won-btn won-btn-secondary" href="native-backend/">KATS Native Backend</a>
+  <div class="won-hero-split">
+    <div>
+      <div class="won-hero-badge">v4.6.0 / 4.6.C KATS NOVA · Edition 2026 · 100% Self-Hosted</div>
+      <h1>Pythonic clarity.<br/>Native KATS speed.<br/>Hardware-sealed security.</h1>
+      <p class="won-hero-sub">
+        WON is a statically typed, natively compiled systems programming language with indentation-based syntax, compile-time ownership &amp; NLL borrow checking, built-in <strong>Silicon + Kernel Seal</strong> isolation, a <strong>55-module zero-<code>unsafe</code> standard library</strong>, universal editor/OS integrations, and the <strong>KATS NOVA</strong> SSA + SIMD native backend.
+      </p>
+      <div class="won-hero-actions">
+        <a class="won-btn won-btn-primary" href="getting-started/">Get Started in 5 Minutes</a>
+        <a class="won-btn won-btn-secondary" href="playground/">Interactive CLI Demos</a>
+        <a class="won-btn won-btn-secondary" href="stdlib/">55-Module Stdlib</a>
+        <a class="won-btn won-btn-secondary" href="security-model/">Silicon + Kernel Seal</a>
+        <a class="won-btn won-btn-secondary" href="editors/">All 7 Editors &amp; OS</a>
+      </div>
+      <code class="won-install-pill">curl -fsSL https://raw.githubusercontent.com/KitiLab/WON/main/install.sh | sh</code>
+    </div>
+    <div class="won-mascot-wrap">
+      <img src="assets/wontis-hero.webp" alt="Wontis — Official Mascot of the WON Programming Language" class="won-mascot-img" width="215" height="232" />
+      <span class="won-mascot-caption">Wontis · Official WON Mascot</span>
+    </div>
   </div>
-  <code class="won-install-pill">curl -fsSL https://raw.githubusercontent.com/KitiLab/WON/main/install.sh | sh</code>
 </div>
 
 <div class="won-kpi-grid">
@@ -26,9 +35,9 @@ hide:
     <div class="won-kpi-note">#1 overall · 5.5× faster than GCC, 16× Rust</div>
   </div>
   <div class="won-kpi-card">
-    <div class="won-kpi-label">fib_30</div>
-    <div class="won-kpi-value">0.020 ms</div>
-    <div class="won-kpi-note">#1 overall · 61× faster than C, 95× Rust</div>
+    <div class="won-kpi-label">SecretVault Gate</div>
+    <div class="won-kpi-value">25.5 ns</div>
+    <div class="won-kpi-note">Intel MPK/PKU hardware key · fail-closed</div>
   </div>
   <div class="won-kpi-card">
     <div class="won-kpi-label">array_sum_2m</div>
@@ -38,20 +47,50 @@ hide:
   <div class="won-kpi-card">
     <div class="won-kpi-label">hashmap_100k</div>
     <div class="won-kpi-value">3.724 ms</div>
-    <div class="won-kpi-note">#1 overall · beats C, C++17 &amp; Rust</div>
+    <div class="won-kpi-note">#1 overall · 16-way SwissTable SIMD</div>
   </div>
   <div class="won-kpi-card">
-    <div class="won-kpi-label">Binary Size</div>
-    <div class="won-kpi-value">18.4 KB</div>
-    <div class="won-kpi-note">19.4× smaller than Rust (355.8 KB)</div>
+    <div class="won-kpi-label">Core Stdlib</div>
+    <div class="won-kpi-value">55 mods</div>
+    <div class="won-kpi-note">Zero-unsafe API · 7 native CLI utilities</div>
   </div>
 </div>
 
 ## See WON in Action
 
+=== "Silicon + Kernel Seal"
+
+    ```python
+    import std::crypto::sha256
+    import std::security::seal
+    import std::strings::string
+
+    fn main() -> i32:
+        var vault = seal::vault_new(4096 as u64)
+        let _ = seal::vault_write_str(&vault, 0 as u64, "signing-key-2026")
+        let _ = seal::lockdown_compute_only()
+
+        var key = seal::vault_read_string(&vault, 0 as u64, 16 as u64)
+        var msg = string::string_from("authorize:tx:9981")
+        var mac = sha256::hmac_sha256_string(&key, &msg)
+        mac.println()
+
+        mac.release()
+        msg.release()
+        key.release()
+        seal::vault_destroy(&mut vault)
+        return 0
+    ```
+
+    ```bash
+    wonc build --seal-caps -o /tmp/signer signer.won && /tmp/signer
+    ```
+
 === "Enums & Exhaustive Match"
 
     ```python
+    import std::strings::string
+
     enum Shape:
         Circle(i64)
         Rect(i64, i64)
@@ -65,48 +104,33 @@ hide:
 
     fn main() -> i32:
         let res: Option[i64] = Option::Some(area(Shape::Rect(6, 7)))
-        println(f"area = {res.unwrap()}")
+        var label = string::string_from("WON 4.6.C")
+        println(f"{label.as_str()} area = {res.unwrap()}")
+        label.release()
         return 0
     ```
 
-    ```bash
-    wonc build -o /tmp/shapes shapes.won && /tmp/shapes
-    ```
-
-=== "Ownership, Vec & HashMap"
+=== "JSON Query & Collections"
 
     ```python
-    fn main() -> i32:
-        var nums = Vec[i64]::new()
-        var i: i64 = 0
-        while i < 1000:
-            nums.push(i * 2)
-            i = i + 1
-
-        var map = HashMap[i64, i64]::new()
-        map.insert(42, nums.get(21))
-        println(f"len={nums.len()} val={map.get(42)}")
-        return 0
-    ```
-
-    Compiled directly by **KATS NOVA** with 64-byte (`4× v128`) SSE2/NEON vectorization and 16-way SwissTable SIMD probing — zero GC pauses, deterministic `Drop` at scope exit.
-
-=== "Zero-GIL Concurrency"
-
-    ```python
-    import std::sync::sync
+    import std::json::json
+    import std::strings::string
 
     fn main() -> i32:
-        var counter = sync::atomic_i64_new(0)
-        var i: i64 = 0
-        while i < 100:
-            let _ = sync::atomic_i64_fetch_add(&mut counter, 1)
-            i = i + 1
-        println(f"atomic total = {sync::atomic_i64_load(&counter)}")
+        var raw = string::string_from("{\"service\":\"wonkv\",\"ports\":[8080,8443]}")
+        var doc = json::parse_string(&raw)
+        var path = string::string_from("ports.1")
+        let node = json::query_path(&doc, &path)
+        println(f"https port = {json::as_i64(&doc, node).unwrap_or(0)}")
+
+        var pretty = json::pretty_print(&doc)
+        pretty.println()
+
+        pretty.release()
+        path.release()
+        raw.release()
         return 0
     ```
-
-    Structured `pthread` scopes, `AtomicI64`, `Mutex[T]`, and lock-free `SpscI64` ring buffers — verified with **0 ThreadSanitizer data races**.
 
 === "Zero-Copy Embedded Python"
 
@@ -134,35 +158,35 @@ hide:
 ## Explore the Documentation
 
 <div class="won-card-grid">
-  <a class="won-card" href="getting-started/">
-    <span class="won-card-tag">Start Here</span>
-    <div class="won-card-title">Quickstart Tutorial</div>
-    <p>Install WON in one command and walk through types, structs, enums, ownership, collections, proofs, and comptime eval.</p>
+  <a class="won-card" href="playground/">
+    <span class="won-card-tag">10 Scenarios</span>
+    <div class="won-card-title">Interactive CLI Demos</div>
+    <p>Walk through projects, KATS builds, JSON, concurrency, C interop, Silicon Seal, and AI semantic graphs right in your browser.</p>
   </a>
-  <a class="won-card" href="examples/">
-    <span class="won-card-tag">8 Recipes</span>
-    <div class="won-card-title">Examples &amp; Cookbook</div>
-    <p>Copy-pasteable programs covering CLI tools, Result error handling, Vec/HashMap, JSON, concurrency, SHA-256, Python, and C FFI.</p>
+  <a class="won-card" href="security-model/">
+    <span class="won-card-tag is-seal">Silicon + Kernel Seal</span>
+    <div class="won-card-title">Security &amp; Sandboxing</div>
+    <p>Hardware MPK/PKU <code>SecretVault</code>, Linux 6.10+ <code>mseal()</code>, granular seccomp + Landlock profiles, and compiler-driven <code>--seal-caps</code>.</p>
   </a>
-  <a class="won-card" href="language-spec/">
-    <span class="won-card-tag">Edition 2026</span>
-    <div class="won-card-title">Language Specification</div>
-    <p>Complete reference for grammar, type inference, generics, NLL borrow checking, deterministic drops, and capability safety.</p>
+  <a class="won-card" href="stdlib-deep-dive/">
+    <span class="won-card-tag">55 Core Modules</span>
+    <div class="won-card-title">Stdlib Reference &amp; Deep Dive</div>
+    <p>Architecture, contracts, error semantics, and performance notes for all 55 zero-<code>unsafe</code> standard library modules.</p>
   </a>
-  <a class="won-card" href="stdlib/">
-    <span class="won-card-tag">23 Modules</span>
-    <div class="won-card-title">Standard Library (std/)</div>
-    <p>Collections, arenas, SHA-256, JSON, TCP/HTTP, AVX2/NEON tensors, portable Metal/WGSL GPU compute, and CPython/Arrow/DLPack.</p>
+  <a class="won-card" href="editors/">
+    <span class="won-card-tag">7 Code Editors</span>
+    <div class="won-card-title">Editors, .vsix &amp; Native LSP</div>
+    <p>VS Code (packaged <code>.vsix</code> + <code>.won</code> icon theme), Zed, Neovim, Helix, Emacs, Sublime Text, and JetBrains — auto-installed via one script.</p>
   </a>
-  <a class="won-card" href="native-backend/">
-    <span class="won-card-tag">Default Backend</span>
-    <div class="won-card-title">KATS NOVA Native Engine</div>
-    <p>Inside WON's self-hosted SSA IR, loop-weighted 12-GPR regalloc, 4× v128 SIMD, x86_enc ELF64 encoder, and ARM64 NEON codegen.</p>
+  <a class="won-card" href="os-integration/">
+    <span class="won-card-tag">Linux &amp; macOS</span>
+    <div class="won-card-title">OS File-System Integration</div>
+    <p>Native <code>text/x-won</code> MIME type &amp; hicolor icons on Ubuntu/Linux and Finder UTI + QuickLook previews on macOS.</p>
   </a>
-  <a class="won-card" href="toolchain/CLI-AND-TOOLCHAIN/">
-    <span class="won-card-tag">Zero Python / Go</span>
-    <div class="won-card-title">CLI, LSP &amp; AI Tooling</div>
-    <p>Use <code>wonc build</code>, <code>wonc eval</code>, <code>wonc graph</code>, <code>--emit-proofs</code>, <code>won lsp</code>, and JSON-RPC AI repair loops.</p>
+  <a class="won-card" href="ai-agent-cookbook/">
+    <span class="won-card-tag">Developers &amp; Agents</span>
+    <div class="won-card-title">AI Agent &amp; Dev Cookbook</div>
+    <p>Syntax cheat sheet, <code>--format=json</code> compiler loops, <code>wonc graph</code>, 55-module quick lookup, and complete zero-<code>unsafe</code> blueprints.</p>
   </a>
 </div>
 

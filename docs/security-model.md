@@ -1,101 +1,103 @@
-# WON Security & Sandboxing Model
+# WON Security Model & Silicon + Kernel Seal
 
-> **Document Status**: `IMPLEMENTED` (Phase 4 core security, capability audit, hardened builds & process hardening; Landlock/Seatbelt kernel profiles `PLANNED`)  
-> **Author**: KitiLab Engineering  
-> **Last Updated**: 2026-12-18 (v4.6.0 — 63/63 Audit Hardening + Silicon & Kernel Seal)
+> **Status**: `IMPLEMENTED` (`v4.6.0` / `4.6.A` KATS NOVA, Edition 2026)  
+> **Scope**: Linux (`x86_64`, `aarch64`) & macOS (`x86_64`, `aarch64`) · **63/63** Security & Soundness Audit Findings Remediated
 
----
+WON treats security as a **layered, compiler-verified architecture** spanning compile-time memory safety, static capability auditing, hardware-isolated secret storage, immutable memory pages, and kernel-enforced syscall/filesystem lockdown.
 
-## 1. Security Architecture Overview
-
-The security model of WON addresses threats at three levels:
-1. **Memory Corruption Vulnerabilities**: Mitigated by the compile-time ownership-lite safety system.
-2. **Supply Chain & Foreign Code Risks**: Mitigated by explicit capability summaries and foreign C library audits.
-3. **Runtime Privilege Exploits**: Mitigated by planned OS-level sandboxing.
+<div class="won-diagram-frame">
+  <img src="../assets/won-silicon-seal.svg" alt="WON Silicon and Kernel Seal Defense-in-Depth Architecture" />
+</div>
 
 ---
 
-## 2. Compile-Time Capability Summaries
+## 1. WON Silicon + Kernel Seal (`std::security::seal` & `--seal-caps`)
 
-Modern software architectures suffer from opaque dependencies: importing a minor utility package may secretly open network sockets or read local credentials.
+Introduced in `v4.6.0`, **Silicon + Kernel Seal** delivers OpenBSD `pledge`/`unveil`-class isolation directly in the WON compiler and standard library — callable with **zero `unsafe`** blocks.
 
-WON addresses this through **Compile-Time Capability Tracking**:
-- **Capability Tags**: The compiler analyzes the call graph to deduce the external capabilities invoked by each module:
-  - `cap::fs_read`, `cap::fs_write`
-  - `cap::net_connect`, `cap::net_listen`
-  - `cap::env_read`
-  - `cap::exec`
-  - `cap::unsafe_ffi`
-- **Capability Manifest**: A module's public contract can declare permitted capabilities. If a dependency attempts an undeclared action (e.g. a string parser attempting network I/O), compilation fails.
+### Layer 1: Compiler-Driven Capability Sealing (`--seal-caps`)
 
----
+Passing `--seal-caps` to `wonc build` translates the program's statically audited capabilities (or explicit `--allow-caps=...` manifest) into a startup `seccomp-bpf` lockdown emitted directly into the compiled binary on both **KATS Native** and **`--backend-c`**:
 
-## 3. Unsafe Isolation Boundaries
+```bash
+wonc build --seal-caps -o /tmp/signer signer.won
+wonc audit --allow-caps=fs_read,crypto signer.won
+```
 
-The `unsafe` keyword in WON is an explicit trust boundary:
-- Safe code is statically proven free of data races, use-after-free, double-free, and buffer overflows.
-- All raw pointer arithmetic, arbitrary type casting (`transmute`), and foreign C calls must reside inside `unsafe { ... }` blocks.
-- **Audit Reports**: The compiler command `won audit` lists all `unsafe` blocks, foreign C symbols, and raw pointer dereferences across the entire dependency graph in JSON format.
+### Layer 2: Hardware-Isolated `SecretVault`
 
----
+`SecretVault` protects cryptographic keys, API tokens, and signing secrets in RAM against out-of-bounds reads, Heartbleed-style disclosures, swap leaks, and core-dump exfiltration:
 
-## 4. Foreign C Library Defense
+- **Memory pinning & anti-dump**: Allocates page-aligned memory pinned with `mlock()` and excluded from core dumps with `MADV_DONTDUMP`.
+- **Intel MPK/PKU (`WRPKRU`)**: On PKU-capable CPUs, enforces per-thread hardware protection keys at **~25.5 ns/op** — inaccessible even to other threads in the same process.
+- **`PROT_NONE` fallback**: On non-PKU CPUs (including ARM64 and macOS), falls back to spinlock-serialized `mprotect(PROT_NONE)` guards around each brief copy window. Use `seal::require(seal::cap_pku())` when hardware per-thread isolation is mandatory.
+- **Zero-`unsafe` API**: `vault_new`, `vault_write_str`, `vault_write_string`, `vault_read_string`, and `vault_destroy` (zeroizes memory before unmapping).
 
-Because WON enables direct C library inclusion (`#import <header.h>`), external C code presents the largest surface for memory vulnerabilities.
+### Layer 3: Immutable Pages (`seal::mseal_ro`)
 
-Security principles for C interoperability:
-1. **Header Sandboxing**: Header parsing is performed in a restricted parser pass that rejects arbitrary preprocessor code execution.
-2. **Safe Wrapper Enforcement**: Direct C calls remain `unsafe`. Standard library bindings encapsulate foreign handles inside safe types that enforce correct initialization and deallocation.
-3. **Hardened Compiler Flags**: Generated C code is compiled with modern defensive flags:
-   - Stack smashing protection (`-fstack-protector-strong`)
-   - Control-flow integrity (`-fcf-protection`)
-   - Fortified source functions (`-D_FORTIFY_SOURCE=3`)
-   - Position-Independent Executables (`-fPIE -pie`)
+On Linux 6.10+, `seal::mseal_ro(ptr, len)` permanently seals read-only memory pages via the kernel `mseal()` syscall, causing any future `mprotect(RW)`, `munmap()`, or `mremap()` attempt to fail with `EPERM`.
 
----
+### Layer 4: Granular `seccomp-bpf` & Landlock LSM Profiles
 
-## 5. OS Sandboxing Integration (Planned)
+Rather than an all-or-nothing sandbox, `std::security::seal` provides composable lockdown profiles and allow-lists:
 
-In Phase 4, the WON runtime will provide optional declarative sandboxing primitives utilizing kernel-level isolation:
-- **Linux**: Integration with Linux Landlock LSM and seccomp-bpf to restrict filesystem and syscall access.
-- **OpenBSD**: Native support for `pledge(2)` and `unveil(2)`.
-- **macOS / Windows**: Support for sandbox profiles and AppContainers.
+| Function | Guarantee |
+|---|---|
+| `seal::lockdown_compute_only()` | Irreversibly blocks `execve`, `socket`, `openat`, `ptrace`, and `W+X` `mmap` |
+| `seal::lockdown_network_server()` | Blocks `execve`, `ptrace`, and `W+X` `mmap` while allowing socket I/O |
+| `seal::lockdown_cli_tool()` | Blocks `socket`, `ptrace`, and `W+X` `mmap` while allowing local file I/O |
+| `seal::landlock_allow_dir(path, flags)` | Restricts filesystem access to explicitly allow-listed directories (Landlock LSM) |
+| `seal::landlock_allow_tcp_port(port, flags)` | Restricts TCP bind/connect operations to allow-listed ports |
+| `seal::status()` / `seal::require(mask)` | Probes active hardware/kernel capabilities (`has_pku`, `has_mseal`, `has_seccomp`, `has_landlock`, `landlock_abi`) and fails closed (`seal::require_or_abort`) |
 
+### Complete Zero-`unsafe` Sealed Signer Example
 
----
+```python
+import std::crypto::sha256
+import std::security::seal
+import std::strings::string
 
-## 6. v4.5.0 Security & Soundness Audit Hardening (63/63 Remediated)
+fn main() -> i32:
+    var vault = seal::vault_new(4096 as u64)
+    let _ = seal::vault_write_str(&vault, 0 as u64, "signing-key-2026")
 
-WON `v4.5.0` remediates all **63 findings** (20 Critical, 29 High, 13 Medium, 1 Low) identified during the full source audit of the self-hosted compiler, KATS native backend, C11 runtime/stdlib, and CI/installer toolchain:
+    // Irreversibly lock down syscalls before touching the secret
+    let _ = seal::lockdown_compute_only()
 
-1. **Toolchain, Installer & CI Supply Chain**: Replaced predictable `/tmp/` cache files with per-user `0700` `O_NOFOLLOW` SHA-256-keyed caches; removed CWD `dist/bin/wonc` and `std/` hijacking in favor of trusted `WON_HOME` / executable-relative roots; added strict CLI/package/TOML/bridge input validation; hardened `install.sh` (version pinning, HTTPS enforcement, checksum/temp-dir safety); and SHA-pinned GitHub Actions workflows.
-2. **KATS Native Backend Soundness**: Fixed signed loop bounds in SIMD auto-vectorization, restricted recursion specialization to pure single-parameter functions, preserved trapping/infinite loops in empty-loop elimination, fixed 128-bit `v128` spill/reload and `paddq` register clobbering, invalidated GVN store-to-load forwarding on `op_slot_store`, guarded `INT64_MIN / -1`, fixed x86-64 IEEE-754 NaN `fcmp` and `ctz(0)`, fixed stack-passed `f32` ABI and AArch64 `v128` offset validation, and tightened regalloc/IR verifier checks.
-3. **C11 Runtime & Standard Library Memory Safety**: Hardened `won_rt_fstr_*` against integer overflow and OOM `NULL` dereferences; eliminated `Drop` double-free/UAF in `HashMap` and `Vec` (`get_ref()`, safe `contains()`); guarded `BumpArena` index overflow, `SlotPool` free-list desync, and `sync` OOM/channel capacity overflow; fixed DLPack v1.0 `dtype` handling, atomic Arrow release + `offset`, and idempotent FFI `Drop`; added `MSG_NOSIGNAL`/`SO_NOSIGPIPE` to TCP send; and blocked HTTP header injection and request smuggling in `std::net::http`.
-4. **Compiler Frontend, Ownership & Capability Enforcement**: Closed `String` <-> struct `can_assign` confusion, locked down `as` casts in safe code, enforced dynamic `#import <...>` `unsafe` FFI gating, added recursive place mutability checks (`&mut` and nested fields), restricted `Copy` on payload enums while preserving conditional `Copy` for `Option[T]`/`Result[T, E]`, tightened NLL temp-origin/exit-state/tuple-drop tracking and fixpoint convergence, unified capability auditing across calls/aliases/paths, enforced strict radix/overflow literal checks, and added a 256-level parser recursion depth cap.
+    var key = seal::vault_read_string(&vault, 0 as u64, 16 as u64)
+    var msg = string::string_from("authorize:tx:9981")
+    var mac = sha256::hmac_sha256_string(&key, &msg)
+    mac.println()
 
-## 7. v4.5.0 Deep Audit & Verification Hardening
+    mac.release()
+    msg.release()
+    key.release()
+    seal::vault_destroy(&mut vault)
+    return 0
+```
 
-Building on the v4.4.x foundation, `v4.5.0` adds targeted security, ABI, and verification hardening across the runtime, compiler, toolchain, and stdlib:
-
-- **Allocator & Runtime Bounds:** Guards `won_rt_alloc`/`won_rt_realloc` against `> PTRDIFF_MAX` and `won_rt_hp_round2m` wraparound; enforces embedded NUL-byte rejection and `open(O_NOFOLLOW | O_CLOEXEC)` + `fchmod()` in Wave 1 path security helpers; adds `EINTR` retry loops in `won_rt_exec` and overflow checks across `won_rt_f64_matmul`, `won_gpu_dispatch_matmul_f32`, `won_dlpack_export_*`, and `won_rt_read_stdin_line` (64 MiB cap).
-- **Darwin ARM64 ABI & Zero-UB Arithmetic:** Expands Darwin AAPCS64 stack-varargs handling across standard C/POSIX variadic externs (`printf`, `fprintf`, `sprintf`, `snprintf`, `open`, `openat`, `fcntl`, `ioctl`, `curl_easy_setopt`, etc.); adds deterministic ARM64 division-by-zero and `INT64_MIN / -1` trap guards; removes signed-overflow UB in `parse_int_lit`.
-- **Toolchain, LSP & Supply Chain:** Caps Python LSP `Content-Length` at 16 MiB with workspace-root `file://` confinement; allowlists trusted Xcode/CLT prefixes for macOS tool caching; uses full 64-char SHA-256 `.o` cache keys; blocks `@response-file`, leading `-`, and embedded NUL arguments in `driver.won`; pins release-note `install.sh` URLs to immutable release tags and hardens tar extraction against device/FIFO entries.
-- **Continuous Verification:** Wires a permanent ASan+UBSan C runtime regression binary (`tests/runtime/test_won_rt.c`) and a 30-program differential KATS-vs-C11 fuzzer (`tests/fuzz/diff_kats_c11.py`) directly into `tools/verify_all.sh`.
-
----
-
-## WON Silicon + Kernel Seal (`std::security::seal` & `--seal-caps`)
-
-Introduced in **v4.6.0**, WON provides layered, testable memory and process isolation built directly into the language and standard library ("OpenBSD `pledge`/`unveil` for Linux, built into the language"):
-
-1. **`SecretVault` (Memory-Disclosure Defense)**: Allocates `mlock` + `MADV_DONTDUMP` memory protected by hardware **Intel MPK/PKU (`WRPKRU`)** per-thread keys (`~25.5 ns/op` on PKU-capable CPUs) with a spinlock-serialized `mprotect(PROT_NONE)` fallback on non-PKU CPUs. Stops out-of-bounds reads, Heartbleed-style leaks, and core-dump exfiltration. Note that on the `PROT_NONE` fallback, `mprotect` is process-wide during the brief ~1 µs copy window; use `seal::require(seal::cap_pku())` when hardware per-thread isolation is mandatory.
-2. **Immutable Pages (`seal::mseal_ro`)**: Permanently seals read-only pages via Linux 6.10+ `mseal()`, blocking `mprotect(RW)` and `munmap()` with `EPERM`.
-3. **Granular Kernel Lockdown (`seccomp-bpf` + Landlock LSM)**: Rather than an all-or-nothing switch, `std::security::seal` provides profiles (`lockdown_compute_only`, `lockdown_network_server`, `lockdown_cli_tool`), custom bitmasks (`lock_no_exec`, `lock_wx`, `lock_no_net`, `lock_no_fs`, `lock_no_ptrace`), and Landlock directory/TCP port allow-lists (`landlock_allow_dir`, `landlock_allow_tcp_port`).
-4. **Fail-Closed Probing (`seal::status()`, `seal::require()`)**: Programs can inspect active kernel/hardware guarantees at runtime and fail closed (`seal::require_or_abort`) instead of silently downgrading.
-5. **Compiler-Driven Capability Sealing (`--seal-caps`)**: Passing `--seal-caps` to `wonc build` translates the program's statically audited or manifest-allowed capabilities (`--allow-caps=...`) directly into a startup seccomp-bpf lockdown emitted into the binary on both KATS native and C11 backends.
-
-Verify hardware and kernel enforcement on your host with:
+Verify hardware and kernel enforcement on your host:
 
 ```bash
 bash tools/test_silicon_seal.sh
 ```
+
+---
+
+## 2. Compile-Time Ownership, Capabilities & `unsafe:` Isolation
+
+1. **Affine Ownership & NLL Borrow Checking**: Prevents use-after-move (`WON-MEM-001`), double-free, and overlapping mutable borrows (`WON-MEM-004`) at compile time with deterministic `Drop` elaboration and zero garbage collector.
+2. **Static Capability Tracking**: `wonc audit` traverses the full call graph (including aliases and path calls) to report `cap::fs_read`, `cap::fs_write`, `cap::net_connect`, `cap::net_listen`, `cap::env_read`, `cap::exec`, and `cap::unsafe_ffi`.
+3. **Explicit `unsafe:` Boundaries**: Raw pointer arithmetic, unchecked casts, and `#import <header.h>` C FFI calls are rejected outside `unsafe:` blocks. All 55 core `std/` modules encapsulate any low-level syscalls behind zero-`unsafe` safe APIs.
+4. **Hardened C11 / Sanitizer Verification**: Internal `--backend-c --hardened` builds apply `-fstack-protector-strong`, `-fcf-protection`, `-D_FORTIFY_SOURCE=3`, and `-fPIE -pie`, while CI continuously verifies ASan, LSan, UBSan, and TSan (0 data races).
+
+---
+
+## 3. Comprehensive Audit Hardening (63/63 Remediated)
+
+All **63** compiler, backend, runtime, and supply-chain audit findings (20 Critical, 29 High, 13 Medium, 1 Low) are permanently remediated and regression-tested in `tools/verify_all.sh`:
+
+- **Toolchain & Supply Chain**: Per-user `0700` `O_NOFOLLOW` 64-char SHA-256 build caches; trusted `WON_HOME` / executable-relative root resolution; `@response-file` and NUL-byte argument blocking; hardened `install.sh` with HTTPS & checksum verification; SHA-pinned GitHub Actions workflows.
+- **KATS Native Backend Soundness**: Signed loop-bound validation in 64-byte SIMD auto-vectorization; pure single-parameter gating for LUT recursion specialization; `v128` spill/reload and `paddq` register preservation; `INT64_MIN / -1` and division-by-zero trap guards on both `x86_64` and `aarch64`; Darwin AAPCS64 variadic ABI parity; continuous 30-program KATS-vs-C11 differential fuzzing.
+- **Runtime & Standard Library Safety**: Allocation overflow guards (`> PTRDIFF_MAX`), `O_NOFOLLOW | O_CLOEXEC` + `fchmod()` path hardening, `EINTR` retry loops, `MSG_NOSIGNAL`/`SO_NOSIGPIPE` TCP hardening, HTTP header injection/smuggling prevention, and permanent ASan/UBSan C runtime test coverage (`tests/runtime/test_won_rt.c`).
+- **Frontend & Typechecker**: Strict `as` cast enforcement, recursive `&mut` place mutability checks, conditional `Copy` rules for `Option[T]`/`Result[T, E]`, 256-level parser recursion depth cap, and `Content-Length` / workspace-root confinement in `won lsp`.

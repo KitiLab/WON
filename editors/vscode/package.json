@@ -1,24 +1,47 @@
 {
   "name": "won-language",
   "displayName": "WON Programming Language",
-  "description": "Syntax highlighting, file icons, indentation rules, and native LSP integration (won lsp) for the WON programming language (Edition 2026).",
-  "version": "3.3.0",
+  "description": "Syntax highlighting (4.6.A), .won file icon theme, snippets, build/run/seal commands, and native LSP integration (won lsp) for the WON programming language (Edition 2026).",
+  "version": "4.6.0",
   "publisher": "kitilab",
   "license": "Apache-2.0",
+  "icon": "icons/won-extension-icon.png",
   "engines": {
     "vscode": "^1.85.0"
   },
   "categories": [
-    "Programming Languages"
+    "Programming Languages",
+    "Snippets",
+    "Themes"
+  ],
+  "keywords": [
+    "won",
+    "kats",
+    "systems",
+    "lsp",
+    "icon-theme",
+    "silicon-seal"
   ],
   "repository": {
     "type": "git",
     "url": "https://github.com/KitiLab/WON"
   },
+  "activationEvents": [
+    "onLanguage:won",
+    "onCommand:won.restartLsp",
+    "onCommand:won.buildFile",
+    "onCommand:won.runFile",
+    "onCommand:won.sealBuildFile",
+    "onCommand:won.auditFile"
+  ],
+  "main": "./extension.js",
   "files": [
     "LICENSE",
+    "README.md",
+    "extension.js",
     "language-configuration.json",
     "icons/**",
+    "snippets/**",
     "syntaxes/**"
   ],
   "contributes": {
@@ -29,8 +52,8 @@
         "extensions": [".won"],
         "configuration": "./language-configuration.json",
         "icon": {
-          "light": "./icons/won-light.svg",
-          "dark": "./icons/won-dark.svg"
+          "light": "./icons/won-file-light.svg",
+          "dark": "./icons/won-file-dark.svg"
         }
       }
     ],
@@ -41,13 +64,73 @@
         "path": "./syntaxes/won.tmLanguage.json"
       }
     ],
+    "snippets": [
+      {
+        "language": "won",
+        "path": "./snippets/won.json"
+      }
+    ],
+    "iconThemes": [
+      {
+        "id": "won-file-icons",
+        "label": "WON File Icons",
+        "path": "./icons/won-icon-theme.json"
+      }
+    ],
+    "commands": [
+      {
+        "command": "won.buildFile",
+        "title": "WON: Build Current File (KATS Native)"
+      },
+      {
+        "command": "won.runFile",
+        "title": "WON: Build & Run Current File"
+      },
+      {
+        "command": "won.sealBuildFile",
+        "title": "WON: Build with Silicon + Kernel Seal (--seal-caps)"
+      },
+      {
+        "command": "won.auditFile",
+        "title": "WON: Audit Capabilities (wonc audit)"
+      },
+      {
+        "command": "won.restartLsp",
+        "title": "WON: Restart Native Language Server (won lsp)"
+      }
+    ],
+    "menus": {
+      "editor/title": [
+        {
+          "when": "resourceLangId == won",
+          "command": "won.runFile",
+          "group": "navigation"
+        }
+      ]
+    },
     "configuration": {
       "title": "WON Language",
       "properties": {
+        "won.lsp.enable": {
+          "type": "boolean",
+          "default": true,
+          "description": "Enable the native WON Language Server (`won lsp`)."
+        },
         "won.lsp.path": {
           "type": "string",
-          "default": "won",
-          "description": "Path to the native `won` CLI binary used to launch `won lsp`."
+          "default": "",
+          "description": "Path to the native `won` CLI binary. Leave empty for automatic detection ($WON_HOME/bin/won, ~/.won/bin/won, PATH)."
+        },
+        "won.compiler.path": {
+          "type": "string",
+          "default": "",
+          "description": "Path to `wonc`. Leave empty for automatic detection ($WON_HOME/bin/wonc, ~/.won/bin/wonc, PATH)."
+        },
+        "won.lsp.trace.server": {
+          "type": "string",
+          "enum": ["off", "messages", "verbose"],
+          "default": "off",
+          "description": "Traces the JSON-RPC communication between VS Code and `won lsp`."
         }
       }
     }
