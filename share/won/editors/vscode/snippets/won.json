@@ -1,0 +1,118 @@
+{
+  "WON Main Function": {
+    "prefix": "main",
+    "body": [
+      "fn main() -> i32:",
+      "    $0",
+      "    return 0"
+    ],
+    "description": "WON entry point function"
+  },
+  "WON Function": {
+    "prefix": "fn",
+    "body": [
+      "fn ${1:name}(${2:arg: i64}) -> ${3:i64}:",
+      "    $0"
+    ],
+    "description": "Function declaration"
+  },
+  "WON Public Function": {
+    "prefix": "pubfn",
+    "body": [
+      "pub fn ${1:name}(${2:arg: i64}) -> ${3:i64}:",
+      "    $0"
+    ],
+    "description": "Public function declaration"
+  },
+  "WON Struct + Impl": {
+    "prefix": "struct",
+    "body": [
+      "struct ${1:Name}:",
+      "    ${2:field}: ${3:i64}",
+      "",
+      "impl ${1:Name}:",
+      "    fn new(${2:field}: ${3:i64}) -> ${1:Name}:",
+      "        return ${1:Name} { ${2:field}: ${2:field} }",
+      "",
+      "    fn get(&self) -> ${3:i64}:",
+      "        return self.${2:field}"
+    ],
+    "description": "Struct with impl block"
+  },
+  "WON Enum + Exhaustive Match": {
+    "prefix": "enum",
+    "body": [
+      "enum ${1:Kind}:",
+      "    ${2:VariantA}(i64)",
+      "    ${3:VariantB}",
+      "",
+      "fn handle(v: ${1:Kind}) -> i64:",
+      "    return match v:",
+      "        ${1:Kind}::${2:VariantA}(x) => x",
+      "        ${1:Kind}::${3:VariantB} => 0"
+    ],
+    "description": "Tagged enum with exhaustive match"
+  },
+  "WON Result Match": {
+    "prefix": "matchres",
+    "body": [
+      "let ${1:val} = match ${2:expr}:",
+      "    Result::Ok(v) => v",
+      "    Result::Err(e) => ${3:-1}"
+    ],
+    "description": "Match on Result[T, E]"
+  },
+  "WON Silicon + Kernel Seal Vault": {
+    "prefix": "sealvault",
+    "body": [
+      "import std::crypto::sha256",
+      "import std::security::seal",
+      "import std::strings::string",
+      "",
+      "fn main() -> i32:",
+      "    var vault = seal::vault_new(4096 as u64)",
+      "    let _ = seal::vault_write_str(&vault, 0 as u64, \"${1:secret-key}\")",
+      "    let _ = seal::lockdown_compute_only()",
+      "",
+      "    var key = seal::vault_read_string(&vault, 0 as u64, ${2:10} as u64)",
+      "    var msg = string::string_from(\"${3:payload}\")",
+      "    var mac = sha256::hmac_sha256_string(&key, &msg)",
+      "    mac.println()",
+      "",
+      "    mac.release()",
+      "    msg.release()",
+      "    key.release()",
+      "    seal::vault_destroy(&mut vault)",
+      "    return 0"
+    ],
+    "description": "Zero-unsafe Silicon + Kernel Seal SecretVault + HMAC-SHA256 template"
+  },
+  "WON Zero-Unsafe CLI Tool": {
+    "prefix": "clitool",
+    "body": [
+      "import std::cli::args",
+      "import std::fs::fs",
+      "import std::strings::string",
+      "",
+      "fn main() -> i32:",
+      "    if args::cli_wants_help() or args::cli_pos_count() < 1:",
+      "        println(\"usage: ${1:tool} <file>\")",
+      "        if args::cli_wants_help():",
+      "            return 0",
+      "        return 2",
+      "",
+      "    var path = args::cli_pos_arg(0)",
+      "    if not fs::exists_s(&path):",
+      "        println(\"file not found\")",
+      "        path.release()",
+      "        return 1",
+      "",
+      "    var body = fs::read_to_string_s(&path)",
+      "    println(f\"bytes = {body.len()}\")",
+      "    body.release()",
+      "    path.release()",
+      "    return 0"
+    ],
+    "description": "Zero-unsafe CLI utility template using std::cli::args and std::fs::fs"
+  }
+}

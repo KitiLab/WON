@@ -53,6 +53,45 @@ fn c_imports_has_line(buf: &vec::ByteBuf, src: *const u8, off: u64, n: u64) -> b
 fn is_ident_ch(c: u8) -> bool:
     return (c >= 65 and c <= 90) or (c >= 97 and c <= 122) or (c >= 48 and c <= 57) or c == 95
 
+fn key_has_prefix(p: *const u8, n: u64, lit: &str) -> bool:
+    let ln = lit.len() as u64
+    if n < ln:
+        return false
+    return span_eq_str(p, 0, ln, lit)
+
+fn is_pure_stdlib_key(mod_key: *const u8, mod_key_len: u64) -> bool:
+    if key_has_prefix(mod_key, mod_key_len, "std_core_"):
+        return true
+    if key_has_prefix(mod_key, mod_key_len, "std_collections_"):
+        return true
+    if key_has_prefix(mod_key, mod_key_len, "std_strings_"):
+        return true
+    if key_has_prefix(mod_key, mod_key_len, "std_json_"):
+        return true
+    if key_has_prefix(mod_key, mod_key_len, "std_text_"):
+        return true
+    if key_has_prefix(mod_key, mod_key_len, "std_encoding_"):
+        return true
+    if key_has_prefix(mod_key, mod_key_len, "std_math_"):
+        return true
+    if key_has_prefix(mod_key, mod_key_len, "std_fmt_"):
+        return true
+    if key_has_prefix(mod_key, mod_key_len, "std_mem_"):
+        return true
+    if key_has_prefix(mod_key, mod_key_len, "std_crypto_"):
+        return true
+    if key_has_prefix(mod_key, mod_key_len, "std_rand_"):
+        return true
+    if key_has_prefix(mod_key, mod_key_len, "std_time_"):
+        return true
+    if key_has_prefix(mod_key, mod_key_len, "std_test_"):
+        return true
+    if key_has_prefix(mod_key, mod_key_len, "std_sync_"):
+        return true
+    if key_has_prefix(mod_key, mod_key_len, "std_io_stdio"):
+        return true
+    return false
+
 pub struct ModLoader:
     pub var visited_paths: vec::ByteBuf
     pub var visited_offs: vec::I64Buf
@@ -64,6 +103,9 @@ pub struct ModLoader:
     pub var repo_root: vec::ByteBuf
     pub var entry_prefix_lines: i32
     pub var entry_first_line: i32
+    pub var entry_byte_offset: u64
+    pub var user_c_import_count: i64
+    pub var has_non_pure_mod: bool
 
 fn try_root_from_exe_path(rr: &mut vec::ByteBuf, p: *const u8, plen: u64) -> bool:
     if plen == 0:
@@ -208,7 +250,7 @@ pub fn loader_new() -> ModLoader:
         c_imports: vec::bytebuf_new(),
         merged: vec::bytebuf_new(),
         repo_root: rr,
-        entry_prefix_lines: 0, entry_first_line: 1,
+        entry_prefix_lines: 0, entry_first_line: 1, entry_byte_offset: 0, user_c_import_count: 0, has_non_pure_mod: false,
     }
 
 pub fn loader_free(l: &mut ModLoader):
@@ -432,6 +474,9 @@ fn load_mod_recursive(l: &mut ModLoader, path: *const u8, plen: u64, mod_key: *c
                     fn_cnt = fn_cnt + 1
         pos = line_end + 1
 
+    if !is_entry:
+        if !is_pure_stdlib_key(mod_key, key_len):
+            l.has_non_pure_mod = true
     if is_entry:
         var lc: i32 = 0
         var mi: u64 = 0
@@ -440,6 +485,7 @@ fn load_mod_recursive(l: &mut ModLoader, path: *const u8, plen: u64, mod_key: *c
                 lc = lc + 1
             mi = mi + 1
         l.entry_prefix_lines = lc
+        l.entry_byte_offset = l.merged.len
     pos = 0
     var cur_entry_line: i32 = 1
     var found_first_code = false
@@ -466,6 +512,8 @@ fn load_mod_recursive(l: &mut ModLoader, path: *const u8, plen: u64, mod_key: *c
             pos = line_end + 1
             continue
         if line_len >= 8 and span_eq_str(src, pos, 8, "#import "):
+            if is_entry or !is_pure_stdlib_key(mod_key, key_len):
+                l.user_c_import_count = l.user_c_import_count + 1
             if is_entry:
                 vec::bytebuf_push(&mut (l.merged), 10 as u8)
             if !c_imports_has_line(&(l.c_imports), src, pos, line_len):
@@ -587,6 +635,9 @@ pub struct LoadedProgram:
     pub var source: vec::ByteBuf
     pub var entry_line_offset: i32
     pub var entry_first_line: i32
+    pub var entry_byte_offset: u64
+    pub var user_c_import_count: i64
+    pub var has_non_pure_mod: bool
 
 pub fn load_program_ex(entry_path: *const u8, entry_len: u64, rep: &mut diag::DiagReport) -> LoadedProgram:
     var l = loader_new()
@@ -609,8 +660,11 @@ pub fn load_program_ex(entry_path: *const u8, entry_len: u64, rep: &mut diag::Di
     let _ok2 = vec::bytebuf_append(&mut full, l.merged.ptr as *const u8, l.merged.len)
     let off = l.entry_prefix_lines + c_lines
     let efl = l.entry_first_line
+    let ebo = l.c_imports.len + l.entry_byte_offset
+    let uc = l.user_c_import_count
+    let hnp = l.has_non_pure_mod
     loader_free(&mut l)
-    return LoadedProgram { source: full, entry_line_offset: off, entry_first_line: efl }
+    return LoadedProgram { source: full, entry_line_offset: off, entry_first_line: efl, entry_byte_offset: ebo, user_c_import_count: uc, has_non_pure_mod: hnp }
 
 pub fn load_program_source(entry_path: *const u8, entry_len: u64, rep: &mut diag::DiagReport) -> vec::ByteBuf:
     let lp = load_program_ex(entry_path, entry_len, &mut (*rep))

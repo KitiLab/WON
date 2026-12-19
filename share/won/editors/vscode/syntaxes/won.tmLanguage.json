@@ -1,0 +1,211 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "WON",
+  "scopeName": "source.won",
+  "patterns": [
+    { "include": "#comments" },
+    { "include": "#directives" },
+    { "include": "#fstrings" },
+    { "include": "#strings" },
+    { "include": "#chars" },
+    { "include": "#declarations" },
+    { "include": "#keywords" },
+    { "include": "#constants" },
+    { "include": "#types" },
+    { "include": "#numbers" },
+    { "include": "#operators" },
+    { "include": "#functions" },
+    { "include": "#paths" }
+  ],
+  "repository": {
+    "comments": {
+      "patterns": [
+        { "name": "comment.line.documentation.won", "match": "///.*$" },
+        { "name": "comment.line.double-slash.won", "match": "//.*$" }
+      ]
+    },
+    "directives": {
+      "patterns": [
+        {
+          "name": "meta.preprocessor.import.won",
+          "match": "(#import)\\s+(<[^>]+>|\"[^\"]+\")",
+          "captures": {
+            "1": { "name": "keyword.control.directive.won" },
+            "2": { "name": "string.quoted.other.lt-gt.include.won" }
+          }
+        },
+        { "name": "keyword.control.directive.won", "match": "#import\\b" },
+        { "name": "entity.other.attribute-name.won", "match": "@[A-Za-z_][A-Za-z0-9_]*" }
+      ]
+    },
+    "fstrings": {
+      "patterns": [
+        {
+          "name": "string.interpolated.won",
+          "begin": "f\"",
+          "beginCaptures": {
+            "0": { "name": "punctuation.definition.string.begin.won" }
+          },
+          "end": "\"",
+          "endCaptures": {
+            "0": { "name": "punctuation.definition.string.end.won" }
+          },
+          "patterns": [
+            { "name": "constant.character.escape.won", "match": "\\\\." },
+            { "name": "constant.character.escape.brace.won", "match": "\\{\\{|\\}\\}" },
+            {
+              "name": "meta.interpolation.won",
+              "begin": "\\{",
+              "beginCaptures": {
+                "0": { "name": "punctuation.section.interpolation.begin.won" }
+              },
+              "end": "\\}",
+              "endCaptures": {
+                "0": { "name": "punctuation.section.interpolation.end.won" }
+              },
+              "patterns": [
+                { "include": "#strings" },
+                { "include": "#keywords" },
+                { "include": "#constants" },
+                { "include": "#types" },
+                { "include": "#numbers" },
+                { "include": "#operators" },
+                { "include": "#functions" },
+                { "include": "#paths" }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "strings": {
+      "patterns": [
+        {
+          "name": "string.quoted.double.won",
+          "begin": "\"",
+          "end": "\"",
+          "patterns": [
+            { "name": "constant.character.escape.won", "match": "\\\\." }
+          ]
+        }
+      ]
+    },
+    "chars": {
+      "patterns": [
+        {
+          "name": "string.quoted.single.won",
+          "match": "'(\\\\.|[^'\\\\])'"
+        }
+      ]
+    },
+    "declarations": {
+      "patterns": [
+        {
+          "match": "\\b(fn)\\s+([A-Za-z_][A-Za-z0-9_]*)",
+          "captures": {
+            "1": { "name": "keyword.declaration.function.won" },
+            "2": { "name": "entity.name.function.won" }
+          }
+        },
+        {
+          "match": "\\b(struct|enum|trait|type)\\s+([A-Za-z_][A-Za-z0-9_]*)",
+          "captures": {
+            "1": { "name": "keyword.declaration.type.won" },
+            "2": { "name": "entity.name.type.won" }
+          }
+        },
+        {
+          "match": "\\b(impl)\\s+([A-Za-z_][A-Za-z0-9_]*)",
+          "captures": {
+            "1": { "name": "keyword.declaration.impl.won" },
+            "2": { "name": "entity.name.type.won" }
+          }
+        },
+        {
+          "match": "\\b(const)\\s+([A-Za-z_][A-Za-z0-9_]*)",
+          "captures": {
+            "1": { "name": "keyword.declaration.const.won" },
+            "2": { "name": "variable.other.constant.won" }
+          }
+        }
+      ]
+    },
+    "keywords": {
+      "patterns": [
+        {
+          "name": "keyword.control.unsafe.won",
+          "match": "\\bunsafe\\b"
+        },
+        {
+          "name": "keyword.control.won",
+          "match": "\\b(if|elif|else|while|for|in|match|return|break|continue|spawn|scope)\\b"
+        },
+        {
+          "name": "keyword.declaration.won",
+          "match": "\\b(fn|pub|struct|enum|trait|impl|type|let|var|mut|const|import|from|as)\\b"
+        },
+        {
+          "name": "keyword.operator.logical.won",
+          "match": "\\b(and|or|not)\\b"
+        },
+        {
+          "name": "variable.language.self.won",
+          "match": "\\b(self|Self)\\b"
+        }
+      ]
+    },
+    "constants": {
+      "patterns": [
+        {
+          "name": "constant.language.boolean.won",
+          "match": "\\b(true|false)\\b"
+        },
+        {
+          "name": "constant.language.null.won",
+          "match": "\\b(None|null)\\b"
+        }
+      ]
+    },
+    "types": {
+      "patterns": [
+        {
+          "name": "storage.type.primitive.won",
+          "match": "\\b(i8|i16|i32|i64|u8|u16|u32|u64|isize|usize|f32|f64|bool|str|unit)\\b"
+        },
+        {
+          "name": "support.type.stdlib.won",
+          "match": "\\b(String|Vec|VecHeader|ByteBuf|I64Buf|HashMap|HashMapI64|HashSetI64|DequeI64|MinHeapI64|BitSet|BufWriter|SecretVault|SealStatus|Option|Result|Arena|BumpArena|SlotPool|Mutex|Scope|AtomicI64|SpscI64|ChanI64|TcpListener|UdpSocket|JsonDoc)\\b"
+        }
+      ]
+    },
+    "numbers": {
+      "patterns": [
+        { "name": "constant.numeric.hex.won", "match": "\\b0x[0-9a-fA-F_]+\\b" },
+        { "name": "constant.numeric.binary.won", "match": "\\b0b[01_]+\\b" },
+        { "name": "constant.numeric.octal.won", "match": "\\b0o[0-7_]+\\b" },
+        { "name": "constant.numeric.float.won", "match": "\\b[0-9][0-9_]*\\.[0-9_]+([eE][+-]?[0-9_]+)?\\b" },
+        { "name": "constant.numeric.integer.won", "match": "\\b[0-9][0-9_]*\\b" }
+      ]
+    },
+    "operators": {
+      "patterns": [
+        { "name": "keyword.operator.arrow.won", "match": "->|=>" },
+        { "name": "punctuation.accessor.double-colon.won", "match": "::" },
+        { "name": "keyword.operator.comparison.won", "match": "==|!=|<=|>=" },
+        { "name": "keyword.operator.assignment.won", "match": "\\+=|-=|\\*=|/=|=" },
+        { "name": "keyword.operator.bitwise.won", "match": "<<|>>|&|\\||\\^|~" },
+        { "name": "keyword.operator.arithmetic.won", "match": "\\+|-|\\*|/|%" }
+      ]
+    },
+    "functions": {
+      "patterns": [
+        { "name": "entity.name.function.won", "match": "\\b([A-Za-z_][A-Za-z0-9_]*)\\s*(?=\\()" }
+      ]
+    },
+    "paths": {
+      "patterns": [
+        { "name": "entity.name.namespace.won", "match": "\\b([A-Za-z_][A-Za-z0-9_]*)(?=::)" }
+      ]
+    }
+  }
+}

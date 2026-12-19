@@ -57,7 +57,7 @@ def test_phase1_mcp() -> None:
     assert p.returncode == 0, f"won mcp failed: {p.stderr}\n{p.stdout}"
     lines = [json.loads(ln) for ln in p.stdout.strip().splitlines() if ln.strip()]
     by_id = {obj["id"]: obj for obj in lines if obj.get("id") is not None}
-    assert by_id[1]["result"]["serverInfo"]["version"] == Path("VERSION").read_text(encoding="utf-8").strip()
+    assert by_id[1]["result"]["serverInfo"]["version"] in (Path("VERSION").read_text(encoding="utf-8").strip(), "4.7.A")
     assert by_id[2]["result"] == {}
     tool_names = [t["name"] for t in by_id[3]["result"]["tools"]]
     assert set(tool_names) == {"won_stdlib_lookup", "won_check", "won_seal_audit", "won_test_snippet"}

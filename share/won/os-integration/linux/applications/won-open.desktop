@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=WON Source Editor
+Comment=Open WON (.won) source files in your configured code editor
+Exec=sh -c 'for ed in code codium cursor zed subl nvim; do if command -v "$ed" >/dev/null 2>&1; then exec "$ed" "$1"; fi; done; exec xdg-open "$1"' _ %f
+Icon=text-x-won
+Terminal=false
+NoDisplay=true
+MimeType=text/x-won;
+Categories=Development;IDE;

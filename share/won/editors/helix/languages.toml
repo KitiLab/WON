@@ -1,0 +1,14 @@
+[language-server.won-lsp]
+command = "won"
+args = ["lsp"]
+
+[[language]]
+name = "won"
+scope = "source.won"
+injection-regex = "won"
+file-types = ["won"]
+comment-token = "//"
+indent = { tab-width = 4, unit = "    " }
+language-servers = ["won-lsp"]
+roots = ["won.toml", ".git", "VERSION"]
+auto-format = false

@@ -916,9 +916,11 @@ fn parse_stmt_inner(p: &mut Parser, rep: &mut diag::DiagReport) -> i64:
         advance(&mut (*p))
         return ast::arena_alloc(&mut (p.ar), ast::nk_continue(), 0, 0, 0, 0, 0, 0, 0)
     if k == lexer::tok_unsafe():
+        let u_off = lexer::ts_off(&(p.ts), p.pos)
+        let u_len = lexer::ts_len(&(p.ts), p.pos)
         advance(&mut (*p))
         let blk = parse_block(&mut (*p), &mut (*rep))
-        return ast::arena_alloc(&mut (p.ar), ast::nk_unsafe(), 0, 0, 0, blk, 0, 0, 0)
+        return ast::arena_alloc(&mut (p.ar), ast::nk_unsafe(), u_off, u_len, 0, blk, 0, 0, 0)
 
     let lhs_off = lexer::ts_off(&(p.ts), p.pos)
     let lhs_len = lexer::ts_len(&(p.ts), p.pos)

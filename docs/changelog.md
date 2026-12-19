@@ -4,6 +4,15 @@ All notable changes to the **WON Programming Language** (`KitiLab/WON`) are docu
 
 ---
 
+## v4.7.A — Native MCP `2026-07-28`, Safe Stdlib Sandbox & Formal Verification Foundation
+
+- **MCP `2026-07-28` Native Support**: Added `server/discover`, stateless per-request `_meta` negotiation, `structuredContent`, `-32022` unsupported-version errors, string/integer JSON-RPC `id` preservation, and structural JSON parsing—enabling OpenCode without `"protocol": "legacy"`.
+- **Safe Pure-Stdlib Snippet Execution (`--allow-caps=stdlib`)**: `won_test_snippet` now runs vetted pure compute `std/` modules (`vec`, `hashmap`, `string`, `sha256`, `json`, `regex`, `toml`, etc.) under strict `seccomp-BPF` + `RLIMIT` + sanitized `envp`, while blocking `fs`, `net`, `process`, `env`, user `unsafe:`, and `#import` with `WON-CAP-001`.
+- **Structured Tool Results**: `won_test_snippet`, `won_check`, and `won_seal_audit` preserve exit codes, separate `stdout`/`stderr`, and `won.cli/v1` JSON diagnostics with `isError: false` for normal compiler/runtime outcomes.
+- **Native `won_stdlib_lookup`**: Replaced `grep` with pure C11 recursive `*.won` declaration search (`won_rt_stdlib_search`) with tokenized ranking (`hashmap_get` -> `hashmap_i64_get`) and zero `README.md` noise.
+- **Formal Verification Foundation**: Added 8 architecture documents under `docs/architecture/formal-verification/` and an isolated `won.proof/v1` proof-certificate checker prototype in `experimental/formal_verify/`.
+- See [docs/mcp.md](mcp.md) and [docs/RELEASE-4.7.A-REPORT.md](RELEASE-4.7.A-REPORT.md).
+
 ## `v4.7.0` — Z+ Security Hardening, Linear $O(N)$ Scaling & Plug-and-Play OpenCode MCP (2026-12-19)
 
 Full technical breakdown: [4.7.0 Engineering & Security Report](RELEASE-4.7.0-ENGINEERING-REPORT.md).

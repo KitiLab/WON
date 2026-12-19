@@ -1,0 +1,101 @@
+<filetype binary="false" description="WON Programming Language (v4.6.0 / 4.6.A)" name="WON">
+  <highlighting>
+    <options>
+      <option name="LINE_COMMENT" value="//" />
+      <option name="COMMENT_START" value="" />
+      <option name="COMMENT_END" value="" />
+      <option name="HEX_PREFIX" value="0x" />
+      <option name="NUM_POSTFIXES" value="" />
+      <option name="HAS_BRACES" value="true" />
+      <option name="HAS_BRACKETS" value="true" />
+      <option name="HAS_PARENS" value="true" />
+      <option name="HAS_STRING_ESCAPES" value="true" />
+    </options>
+    <keywords ignore_case="false">
+      <keyword name="and" />
+      <keyword name="as" />
+      <keyword name="break" />
+      <keyword name="const" />
+      <keyword name="continue" />
+      <keyword name="elif" />
+      <keyword name="else" />
+      <keyword name="enum" />
+      <keyword name="false" />
+      <keyword name="fn" />
+      <keyword name="for" />
+      <keyword name="from" />
+      <keyword name="if" />
+      <keyword name="impl" />
+      <keyword name="import" />
+      <keyword name="in" />
+      <keyword name="let" />
+      <keyword name="match" />
+      <keyword name="mut" />
+      <keyword name="not" />
+      <keyword name="or" />
+      <keyword name="pub" />
+      <keyword name="return" />
+      <keyword name="scope" />
+      <keyword name="self" />
+      <keyword name="spawn" />
+      <keyword name="struct" />
+      <keyword name="trait" />
+      <keyword name="true" />
+      <keyword name="type" />
+      <keyword name="unsafe" />
+      <keyword name="var" />
+      <keyword name="while" />
+    </keywords>
+    <keywords2>
+      <keyword name="bool" />
+      <keyword name="f32" />
+      <keyword name="f64" />
+      <keyword name="i16" />
+      <keyword name="i32" />
+      <keyword name="i64" />
+      <keyword name="i8" />
+      <keyword name="isize" />
+      <keyword name="str" />
+      <keyword name="u16" />
+      <keyword name="u32" />
+      <keyword name="u64" />
+      <keyword name="u8" />
+      <keyword name="unit" />
+      <keyword name="usize" />
+    </keywords2>
+    <keywords3>
+      <keyword name="Arena" />
+      <keyword name="AtomicI64" />
+      <keyword name="BitSet" />
+      <keyword name="BufWriter" />
+      <keyword name="BumpArena" />
+      <keyword name="ByteBuf" />
+      <keyword name="ChanI64" />
+      <keyword name="DequeI64" />
+      <keyword name="HashMap" />
+      <keyword name="HashMapI64" />
+      <keyword name="HashSetI64" />
+      <keyword name="I64Buf" />
+      <keyword name="MinHeapI64" />
+      <keyword name="Mutex" />
+      <keyword name="Option" />
+      <keyword name="Result" />
+      <keyword name="Scope" />
+      <keyword name="SecretVault" />
+      <keyword name="SlotPool" />
+      <keyword name="SpscI64" />
+      <keyword name="String" />
+      <keyword name="Vec" />
+    </keywords3>
+    <keywords4>
+      <keyword name="#import" />
+      <keyword name="None" />
+      <keyword name="Ok" />
+      <keyword name="Err" />
+      <keyword name="Some" />
+    </keywords4>
+  </highlighting>
+  <extensionMap>
+    <mapping ext="won" />
+  </extensionMap>
+</filetype>

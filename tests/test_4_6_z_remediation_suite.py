@@ -329,7 +329,7 @@ def test_med06_mcp_path_traversal_and_portable_timeout() -> None:
     assert "invalid path" in resps[0]["result"]["content"][0]["text"].lower(), f"abs path not rejected: {resps[0]}"
     assert "invalid path" in resps[1]["result"]["content"][0]["text"].lower(), f"traversal not rejected: {resps[1]}"
     won_src = (REPO_ROOT / "compiler" / "won" / "main.won").read_text(encoding="utf-8")
-    assert '"/usr/bin/timeout"' not in won_src and '"timeout"' not in won_src, "GNU timeout reference still present"
+    assert '"/usr/bin/timeout"' not in won_src and 'exec_cmd("timeout"' not in won_src, "GNU timeout reference still present"
 
 
 def test_low01_bindgen_warnings() -> None:

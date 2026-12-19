@@ -1,0 +1,25 @@
+{
+  "iconDefinitions": {
+    "_won_file_dark": {
+      "iconPath": "./won-file-dark.svg"
+    },
+    "_won_file_light": {
+      "iconPath": "./won-file-light.svg"
+    }
+  },
+  "fileExtensions": {
+    "won": "_won_file_dark"
+  },
+  "languageIds": {
+    "won": "_won_file_dark"
+  },
+  "light": {
+    "fileExtensions": {
+      "won": "_won_file_light"
+    },
+    "languageIds": {
+      "won": "_won_file_light"
+    }
+  },
+  "hidesExplorerArrows": false
+}

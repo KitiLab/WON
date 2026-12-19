@@ -1,0 +1,9 @@
+{
+  "clients": {
+    "won-lsp": {
+      "enabled": true,
+      "command": ["won", "lsp"],
+      "selector": "source.won"
+    }
+  }
+}

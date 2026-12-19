@@ -890,9 +890,10 @@ fn main() -> i32:
     if tir_ok and !diag::report_has_errors(&rep):
         tir_ok = tir::check_non_unit_tail_if_return(merged_src.ptr as *const u8, &(p.ar), prog_id, entry_first_line + entry_line_off, &mut rep)
 
-    var aud = cap::analyze_program(merged_src.ptr as *const u8, &(p.ar))
+    let allow_pure_stdlib = has_allow_caps and ((allowed_caps_mask & cap::cap_stdlib()) != 0)
+    var aud = cap::analyze_program_ex(merged_src.ptr as *const u8, &(p.ar), loaded_prog.entry_byte_offset, loaded_prog.user_c_import_count, loaded_prog.has_non_pure_mod, allow_pure_stdlib)
     if has_allow_caps and !diag::report_has_errors(&rep):
-        cap::enforce_manifest(&mut aud, allowed_caps_mask, &mut rep)
+        cap::enforce_manifest(&mut aud, allowed_caps_mask & cap::cap_all(), &mut rep)
     var seal_lock_mask: u64 = 0
     if seal_caps or (opt_level == 3 and has_allow_caps):
         var eff_caps: u64 = aud.caps_mask

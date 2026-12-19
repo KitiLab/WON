@@ -3575,6 +3575,9 @@ WON_RT_API void won_rt_stdout_flush(void) {
     (void)fflush(stdout);
 }
 
+#if !defined(_WIN32)
+extern char *realpath(const char *, char *);
+#endif
 WON_RT_API int32_t won_rt_realpath_in_workspace(const uint8_t *path, uint64_t len) {
 #if defined(_WIN32)
     (void)path; (void)len;
@@ -3782,4 +3785,670 @@ WON_RT_API int32_t won_rt_exec_bin_timeout(const uint8_t *bin_path, uint64_t bin
 #endif
 }
 
+/* ============================================================================
+ * WON 4.7.A MCP Runtime Primitives:
+ *   1. won_rt_exec_bin_timeout_ex: isolated execution with separate stdout/stderr,
+ *      RLIMIT_AS/FSIZE/NOFILE/CPU, sanitized envp, process-group kill, ms timing.
+ *   2. won_rt_stdlib_search: pure C11 recursive *.won declaration searcher
+ *      (zero grep, zero shell, deterministic ranking, structured JSON output).
+ * ============================================================================ */
+
+WON_RT_API int32_t won_rt_exec_bin_timeout_ex(
+    const uint8_t *bin_path, uint64_t bin_len,
+    int64_t timeout_ms,
+    uint8_t *stdout_buf, uint64_t stdout_cap, uint64_t *stdout_len,
+    uint8_t *stderr_buf, uint64_t stderr_cap, uint64_t *stderr_len,
+    int32_t *status_kind, int64_t *duration_ms, int32_t *truncated_flag)
+{
+    if (stdout_len) *stdout_len = 0;
+    if (stderr_len) *stderr_len = 0;
+    if (stdout_buf && stdout_cap > 0) stdout_buf[0] = '\0';
+    if (stderr_buf && stderr_cap > 0) stderr_buf[0] = '\0';
+    if (status_kind) *status_kind = 3;
+    if (duration_ms) *duration_ms = 0;
+    if (truncated_flag) *truncated_flag = 0;
+
+    if (!bin_path || bin_len == 0 || bin_len >= 4096) return -1;
+    if (timeout_ms <= 0) timeout_ms = 5000;
+    if (timeout_ms > 30000) timeout_ms = 30000;
+
+#if defined(_WIN32)
+    return -1;
+#else
+    char path[4096];
+    memcpy(path, bin_path, (size_t)bin_len);
+    path[bin_len] = '\0';
+
+    int out_pfd[2];
+    int err_pfd[2];
+    if (pipe(out_pfd) != 0) return -1;
+    if (pipe(err_pfd) != 0) {
+        close(out_pfd[0]);
+        close(out_pfd[1]);
+        return -1;
+    }
+
+    int64_t t_start = won_rt_monotonic_ms();
+    pid_t pid = fork();
+    if (pid < 0) {
+        close(out_pfd[0]); close(out_pfd[1]);
+        close(err_pfd[0]); close(err_pfd[1]);
+        return -1;
+    }
+
+    if (pid == 0) {
+        setpgid(0, 0);
+        int devnull = open("/dev/null", O_RDONLY);
+        if (devnull >= 0) {
+            dup2(devnull, STDIN_FILENO);
+            close(devnull);
+        }
+        dup2(out_pfd[1], STDOUT_FILENO);
+        dup2(err_pfd[1], STDERR_FILENO);
+        close(out_pfd[0]); close(out_pfd[1]);
+        close(err_pfd[0]); close(err_pfd[1]);
+
+        struct rlimit rl;
+        rl.rlim_cur = 256ULL * 1024ULL * 1024ULL;
+        rl.rlim_max = 256ULL * 1024ULL * 1024ULL;
+        setrlimit(RLIMIT_AS, &rl);
+
+        rl.rlim_cur = 0;
+        rl.rlim_max = 0;
+        setrlimit(RLIMIT_FSIZE, &rl);
+
+        rl.rlim_cur = 64;
+        rl.rlim_max = 64;
+        setrlimit(RLIMIT_NOFILE, &rl);
+
+        rlim_t cpu_s = (rlim_t)((timeout_ms + 999) / 1000 + 1);
+        rl.rlim_cur = cpu_s;
+        rl.rlim_max = cpu_s;
+        setrlimit(RLIMIT_CPU, &rl);
+
+        char *argv[2];
+        argv[0] = path;
+        argv[1] = NULL;
+        char *envp[3];
+        envp[0] = (char *)"PATH=/usr/bin:/bin";
+        envp[1] = (char *)"LC_ALL=C";
+        envp[2] = NULL;
+        execve(path, argv, envp);
+        _exit(127);
+    }
+
+    close(out_pfd[1]);
+    close(err_pfd[1]);
+    fcntl(out_pfd[0], F_SETFL, fcntl(out_pfd[0], F_GETFL, 0) | O_NONBLOCK);
+    fcntl(err_pfd[0], F_SETFL, fcntl(err_pfd[0], F_GETFL, 0) | O_NONBLOCK);
+
+    uint64_t out_total = 0;
+    uint64_t err_total = 0;
+    int out_open = 1;
+    int err_open = 1;
+    int trunc = 0;
+    int timed_out = 0;
+    int reaped = 0;
+    int wstatus = 0;
+
+    while (out_open || err_open || !reaped) {
+        int64_t elapsed = won_rt_monotonic_ms() - t_start;
+        if (!timed_out && elapsed >= timeout_ms) {
+            timed_out = 1;
+            kill(-pid, SIGKILL);
+            kill(pid, SIGKILL);
+        }
+
+        if (!reaped) {
+            pid_t w = waitpid(pid, &wstatus, WNOHANG);
+            if (w == pid) {
+                reaped = 1;
+            }
+        }
+
+        struct pollfd fds[2];
+        nfds_t nfds = 0;
+        int out_idx = -1, err_idx = -1;
+        if (out_open) {
+            out_idx = (int)nfds;
+            fds[nfds].fd = out_pfd[0];
+            fds[nfds].events = POLLIN | POLLHUP;
+            fds[nfds].revents = 0;
+            nfds++;
+        }
+        if (err_open) {
+            err_idx = (int)nfds;
+            fds[nfds].fd = err_pfd[0];
+            fds[nfds].events = POLLIN | POLLHUP;
+            fds[nfds].revents = 0;
+            nfds++;
+        }
+
+        int wait_ms = 25;
+        if (!timed_out) {
+            int64_t rem = timeout_ms - elapsed;
+            if (rem < 1) rem = 1;
+            if (rem < wait_ms) wait_ms = (int)rem;
+        }
+        if (nfds > 0) {
+            (void)poll(fds, nfds, wait_ms);
+        } else if (!reaped) {
+            struct timespec ts_sleep;
+            ts_sleep.tv_sec = 0;
+            ts_sleep.tv_nsec = 10000000L;
+            nanosleep(&ts_sleep, NULL);
+        }
+
+        if (out_open && out_idx >= 0 && (fds[out_idx].revents & (POLLIN | POLLHUP | POLLERR))) {
+            uint8_t tmp[4096];
+            for (;;) {
+                ssize_t n = read(out_pfd[0], tmp, sizeof(tmp));
+                if (n > 0) {
+                    uint64_t nu = (uint64_t)n;
+                    if (stdout_buf && stdout_cap > 1) {
+                        uint64_t avail = (stdout_cap - 1 > out_total) ? (stdout_cap - 1 - out_total) : 0;
+                        uint64_t copy_n = nu < avail ? nu : avail;
+                        if (copy_n > 0) {
+                            memcpy(stdout_buf + out_total, tmp, (size_t)copy_n);
+                            out_total += copy_n;
+                        }
+                        if (copy_n < nu) trunc = 1;
+                    }
+                } else if (n == 0) {
+                    out_open = 0;
+                    break;
+                } else {
+                    if (errno == EAGAIN || errno == EWOULDBLOCK) break;
+                    out_open = 0;
+                    break;
+                }
+            }
+        }
+
+        if (err_open && err_idx >= 0 && (fds[err_idx].revents & (POLLIN | POLLHUP | POLLERR))) {
+            uint8_t tmp[4096];
+            for (;;) {
+                ssize_t n = read(err_pfd[0], tmp, sizeof(tmp));
+                if (n > 0) {
+                    uint64_t nu = (uint64_t)n;
+                    if (stderr_buf && stderr_cap > 1) {
+                        uint64_t avail = (stderr_cap - 1 > err_total) ? (stderr_cap - 1 - err_total) : 0;
+                        uint64_t copy_n = nu < avail ? nu : avail;
+                        if (copy_n > 0) {
+                            memcpy(stderr_buf + err_total, tmp, (size_t)copy_n);
+                            err_total += copy_n;
+                        }
+                        if (copy_n < nu) trunc = 1;
+                    }
+                } else if (n == 0) {
+                    err_open = 0;
+                    break;
+                } else {
+                    if (errno == EAGAIN || errno == EWOULDBLOCK) break;
+                    err_open = 0;
+                    break;
+                }
+            }
+        }
+
+        if (timed_out && reaped && !out_open && !err_open) break;
+        if (timed_out && !reaped) {
+            pid_t w = waitpid(pid, &wstatus, WNOHANG);
+            if (w == pid) reaped = 1;
+        }
+        if (timed_out && reaped) {
+            /* Drain briefly then close */
+            out_open = 0;
+            err_open = 0;
+            break;
+        }
+    }
+
+    close(out_pfd[0]);
+    close(err_pfd[0]);
+    if (!reaped) {
+        (void)waitpid(pid, &wstatus, 0);
+    }
+
+    int64_t dur = won_rt_monotonic_ms() - t_start;
+    if (dur < 0) dur = 0;
+
+    if (stdout_buf && stdout_cap > 0) stdout_buf[out_total] = '\0';
+    if (stderr_buf && stderr_cap > 0) stderr_buf[err_total] = '\0';
+    if (stdout_len) *stdout_len = out_total;
+    if (stderr_len) *stderr_len = err_total;
+    if (duration_ms) *duration_ms = dur;
+    if (truncated_flag) *truncated_flag = trunc;
+
+    if (timed_out) {
+        if (status_kind) *status_kind = 1;
+        return 124;
+    }
+    if (WIFEXITED(wstatus)) {
+        if (status_kind) *status_kind = 0;
+        return WEXITSTATUS(wstatus);
+    }
+    if (WIFSIGNALED(wstatus)) {
+        int sig = WTERMSIG(wstatus);
+        if (status_kind) *status_kind = 2;
+        return 128 + sig;
+    }
+    if (status_kind) *status_kind = 3;
+    return -1;
 #endif
+}
+
+/* --- Native stdlib declaration searcher (pure C11, zero shell/grep) --- */
+
+typedef struct {
+    char module[128];
+    char kind[16];
+    char name[128];
+    char qualified[256];
+    char signature[384];
+    char doc[256];
+    char file[256];
+    int32_t line;
+    int32_t score;
+} WonStdlibEntry;
+
+typedef struct {
+    WonStdlibEntry *items;
+    size_t len;
+    size_t cap;
+    char q_lower[256];
+    char q_tokens[16][64];
+    int q_ntokens;
+    char mod_filter_lower[128];
+} WonStdlibCollector;
+
+static char won_ascii_lower(char c) {
+    if (c >= 'A' && c <= 'Z') return (char)(c + 32);
+    return c;
+}
+
+static void won_str_to_lower(const char *src, char *dst, size_t dst_cap) {
+    size_t i = 0;
+    while (src[i] && i + 1 < dst_cap) {
+        dst[i] = won_ascii_lower(src[i]);
+        i++;
+    }
+    dst[i] = '\0';
+}
+
+static int won_is_tok_sep(char c) {
+    return c == '_' || c == '/' || c == ':' || c == '.' || c == '-' || c == ' ' || c == '\t';
+}
+
+static int won_tokenize_query(const char *q_lower, char tokens[16][64]) {
+    int n = 0;
+    size_t i = 0;
+    while (q_lower[i] && n < 16) {
+        while (q_lower[i] && won_is_tok_sep(q_lower[i])) i++;
+        if (!q_lower[i]) break;
+        size_t j = 0;
+        while (q_lower[i] && !won_is_tok_sep(q_lower[i]) && j < 63) {
+            tokens[n][j++] = q_lower[i++];
+        }
+        tokens[n][j] = '\0';
+        if (j > 0) n++;
+    }
+    return n;
+}
+
+static int won_ci_contains(const char *haystack_lower, const char *needle_lower) {
+    if (!needle_lower[0]) return 1;
+    return strstr(haystack_lower, needle_lower) != NULL;
+}
+
+static int won_score_entry(const WonStdlibEntry *e, const WonStdlibCollector *col) {
+    char name_l[128], qual_l[256], mod_l[128], sig_l[384], doc_l[256];
+    won_str_to_lower(e->name, name_l, sizeof(name_l));
+    won_str_to_lower(e->qualified, qual_l, sizeof(qual_l));
+    won_str_to_lower(e->module, mod_l, sizeof(mod_l));
+    won_str_to_lower(e->signature, sig_l, sizeof(sig_l));
+    won_str_to_lower(e->doc, doc_l, sizeof(doc_l));
+
+    if (col->mod_filter_lower[0]) {
+        if (!won_ci_contains(mod_l, col->mod_filter_lower)) return 0;
+    }
+
+    const char *q = col->q_lower;
+    if (!q[0]) return 100;
+
+    /* Normalize slash query to :: for module comparison */
+    char q_mod[256];
+    size_t qi = 0, qo = 0;
+    while (q[qi] && qo + 2 < sizeof(q_mod)) {
+        if (q[qi] == '/') {
+            q_mod[qo++] = ':';
+            q_mod[qo++] = ':';
+        } else {
+            q_mod[qo++] = q[qi];
+        }
+        qi++;
+    }
+    q_mod[qo] = '\0';
+
+    if (strcmp(name_l, q) == 0) return 1000;
+    if (strcmp(qual_l, q) == 0 || strcmp(qual_l, q_mod) == 0) return 950;
+    if (strcmp(mod_l, q_mod) == 0) return 900;
+    if (strncmp(name_l, q, strlen(q)) == 0) return 750;
+    if (won_ci_contains(mod_l, q_mod)) return 600;
+    if (won_ci_contains(name_l, q)) return 550;
+    if (won_ci_contains(qual_l, q) || won_ci_contains(qual_l, q_mod)) return 500;
+    if (won_ci_contains(sig_l, q)) return 400;
+
+    /* Multi-token match (e.g. "hashmap_get" -> "hashmap_i64_get", "collections/hashmap") */
+    if (col->q_ntokens >= 2) {
+        char combined[1024];
+        snprintf(combined, sizeof(combined), "%s::%s %s %s", mod_l, name_l, sig_l, doc_l);
+        int all_hit = 1;
+        for (int t = 0; t < col->q_ntokens; t++) {
+            if (!won_ci_contains(combined, col->q_tokens[t])) {
+                all_hit = 0;
+                break;
+            }
+        }
+        if (all_hit) return 350;
+    }
+
+    if (won_ci_contains(doc_l, q)) return 200;
+    return 0;
+}
+
+static void won_stdlib_push(WonStdlibCollector *col, const WonStdlibEntry *e) {
+    if (col->len >= col->cap) {
+        size_t ncap = col->cap ? col->cap * 2 : 128;
+        WonStdlibEntry *nitems = (WonStdlibEntry *)realloc(col->items, ncap * sizeof(WonStdlibEntry));
+        if (!nitems) return;
+        col->items = nitems;
+        col->cap = ncap;
+    }
+    col->items[col->len++] = *e;
+}
+
+static void won_stdlib_scan_file(WonStdlibCollector *col, const char *full_path, const char *rel_path) {
+    FILE *fp = fopen(full_path, "rb");
+    if (!fp) return;
+
+    /* Derive module path: e.g. "collections/hashmap.won" -> "std::collections::hashmap" */
+    char mod_path[128];
+    char short_mod[64];
+    snprintf(mod_path, sizeof(mod_path), "std::");
+    size_t mp = strlen(mod_path);
+    size_t rlen = strlen(rel_path);
+    if (rlen > 4 && strcmp(rel_path + rlen - 4, ".won") == 0) {
+        rlen -= 4;
+    }
+    size_t last_slash = 0;
+    for (size_t i = 0; i < rlen && mp + 2 < sizeof(mod_path); i++) {
+        if (rel_path[i] == '/') {
+            mod_path[mp++] = ':';
+            mod_path[mp++] = ':';
+            last_slash = i + 1;
+        } else {
+            mod_path[mp++] = rel_path[i];
+        }
+    }
+    mod_path[mp] = '\0';
+    size_t sm_len = rlen > last_slash ? rlen - last_slash : 0;
+    if (sm_len >= sizeof(short_mod)) sm_len = sizeof(short_mod) - 1;
+    memcpy(short_mod, rel_path + last_slash, sm_len);
+    short_mod[sm_len] = '\0';
+
+    char line_buf[1024];
+    char last_doc[256];
+    last_doc[0] = '\0';
+    int32_t lineno = 0;
+
+    while (fgets(line_buf, sizeof(line_buf), fp)) {
+        lineno++;
+        size_t l = strlen(line_buf);
+        while (l > 0 && (line_buf[l - 1] == '\n' || line_buf[l - 1] == '\r')) {
+            line_buf[--l] = '\0';
+        }
+        if (l == 0) {
+            last_doc[0] = '\0';
+            continue;
+        }
+        /* Capture single-line doc comment immediately above a pub decl */
+        if (line_buf[0] == '/' && line_buf[1] == '/') {
+            const char *d = line_buf + 2;
+            while (*d == '/' || *d == ' ' || *d == '\t') d++;
+            snprintf(last_doc, sizeof(last_doc), "%s", d);
+            continue;
+        }
+        /* Only top-level pub declarations (no leading indent) */
+        if (strncmp(line_buf, "pub ", 4) != 0) {
+            last_doc[0] = '\0';
+            continue;
+        }
+        const char *p = line_buf + 4;
+        const char *kind = NULL;
+        if (strncmp(p, "fn ", 3) == 0) { kind = "fn"; p += 3; }
+        else if (strncmp(p, "struct ", 7) == 0) { kind = "struct"; p += 7; }
+        else if (strncmp(p, "enum ", 5) == 0) { kind = "enum"; p += 5; }
+        else if (strncmp(p, "trait ", 6) == 0) { kind = "trait"; p += 6; }
+        else if (strncmp(p, "const ", 6) == 0) { kind = "const"; p += 6; }
+        else {
+            last_doc[0] = '\0';
+            continue;
+        }
+        while (*p == ' ') p++;
+        char sym[128];
+        size_t si = 0;
+        while (*p && si + 1 < sizeof(sym) &&
+               ((*p >= 'a' && *p <= 'z') || (*p >= 'A' && *p <= 'Z') ||
+                (*p >= '0' && *p <= '9') || *p == '_')) {
+            sym[si++] = *p++;
+        }
+        sym[si] = '\0';
+        if (si == 0) {
+            last_doc[0] = '\0';
+            continue;
+        }
+
+        WonStdlibEntry entry;
+        memset(&entry, 0, sizeof(entry));
+        snprintf(entry.module, sizeof(entry.module), "%s", mod_path);
+        snprintf(entry.kind, sizeof(entry.kind), "%s", kind);
+        snprintf(entry.name, sizeof(entry.name), "%s", sym);
+        snprintf(entry.qualified, sizeof(entry.qualified), "%s::%s", short_mod, sym);
+        /* Trim trailing ':' from signature */
+        size_t slen = l;
+        while (slen > 0 && (line_buf[slen - 1] == ' ' || line_buf[slen - 1] == '\t')) slen--;
+        if (slen > 0 && line_buf[slen - 1] == ':') slen--;
+        if (slen >= sizeof(entry.signature)) slen = sizeof(entry.signature) - 1;
+        memcpy(entry.signature, line_buf, slen);
+        entry.signature[slen] = '\0';
+        snprintf(entry.doc, sizeof(entry.doc), "%s", last_doc);
+        snprintf(entry.file, sizeof(entry.file), "std/%s", rel_path);
+        entry.line = lineno;
+        entry.score = won_score_entry(&entry, col);
+        if (entry.score > 0) {
+            won_stdlib_push(col, &entry);
+        }
+        last_doc[0] = '\0';
+    }
+    fclose(fp);
+}
+
+static void won_stdlib_walk_dir(WonStdlibCollector *col, const char *base_dir, const char *rel_prefix) {
+#if !defined(_WIN32)
+    char dir_path[1024];
+    if (rel_prefix[0]) {
+        snprintf(dir_path, sizeof(dir_path), "%s/%s", base_dir, rel_prefix);
+    } else {
+        snprintf(dir_path, sizeof(dir_path), "%s", base_dir);
+    }
+    DIR *dp = opendir(dir_path);
+    if (!dp) return;
+    struct dirent *de;
+    while ((de = readdir(dp)) != NULL) {
+        const char *name = de->d_name;
+        if (name[0] == '.') continue;
+        char child_rel[512];
+        if (rel_prefix[0]) {
+            snprintf(child_rel, sizeof(child_rel), "%s/%s", rel_prefix, name);
+        } else {
+            snprintf(child_rel, sizeof(child_rel), "%s", name);
+        }
+        char child_full[1024];
+        snprintf(child_full, sizeof(child_full), "%s/%s", base_dir, child_rel);
+        struct stat st;
+        if (stat(child_full, &st) != 0) continue;
+        if (S_ISDIR(st.st_mode)) {
+            won_stdlib_walk_dir(col, base_dir, child_rel);
+        } else if (S_ISREG(st.st_mode)) {
+            size_t nlen = strlen(name);
+            if (nlen > 4 && strcmp(name + nlen - 4, ".won") == 0) {
+                won_stdlib_scan_file(col, child_full, child_rel);
+            }
+        }
+    }
+    closedir(dp);
+#endif
+}
+
+static int won_stdlib_cmp(const void *a, const void *b) {
+    const WonStdlibEntry *ea = (const WonStdlibEntry *)a;
+    const WonStdlibEntry *eb = (const WonStdlibEntry *)b;
+    if (ea->score != eb->score) return (eb->score > ea->score) ? 1 : -1;
+    int mc = strcmp(ea->module, eb->module);
+    if (mc != 0) return mc;
+    if (ea->line != eb->line) return (ea->line < eb->line) ? -1 : 1;
+    return strcmp(ea->name, eb->name);
+}
+
+static size_t won_json_append_raw(char *buf, size_t cap, size_t pos, const char *s) {
+    while (*s && pos + 1 < cap) {
+        buf[pos++] = *s++;
+    }
+    if (pos < cap) buf[pos] = '\0';
+    return pos;
+}
+
+static size_t won_json_append_escaped(char *buf, size_t cap, size_t pos, const char *s) {
+    while (*s && pos + 6 < cap) {
+        unsigned char c = (unsigned char)*s++;
+        if (c == '"') { buf[pos++] = '\\'; buf[pos++] = '"'; }
+        else if (c == '\\') { buf[pos++] = '\\'; buf[pos++] = '\\'; }
+        else if (c == '\n') { buf[pos++] = '\\'; buf[pos++] = 'n'; }
+        else if (c == '\r') { buf[pos++] = '\\'; buf[pos++] = 'r'; }
+        else if (c == '\t') { buf[pos++] = '\\'; buf[pos++] = 't'; }
+        else if (c < 0x20) {
+            pos += (size_t)snprintf(buf + pos, cap - pos, "\\u%04x", (unsigned)c);
+        } else {
+            buf[pos++] = (char)c;
+        }
+    }
+    if (pos < cap) buf[pos] = '\0';
+    return pos;
+}
+
+WON_RT_API int64_t won_rt_stdlib_search(
+    const uint8_t *std_dir, uint64_t std_dir_len,
+    const uint8_t *query, uint64_t query_len,
+    const uint8_t *mod_filter, uint64_t mod_filter_len,
+    int32_t limit, int32_t offset,
+    uint8_t *out_buf, uint64_t out_cap, uint64_t *out_len)
+{
+    if (out_len) *out_len = 0;
+    if (!std_dir || std_dir_len == 0 || std_dir_len >= 1024 || !out_buf || out_cap < 256) {
+        return -1;
+    }
+    if (query_len >= 256 || mod_filter_len >= 128) return -1;
+    if (limit <= 0) limit = 20;
+    if (limit > 50) limit = 50;
+    if (offset < 0) offset = 0;
+
+    char base_dir[1024];
+    memcpy(base_dir, std_dir, (size_t)std_dir_len);
+    base_dir[std_dir_len] = '\0';
+
+    char q_raw[256];
+    if (query && query_len > 0) {
+        memcpy(q_raw, query, (size_t)query_len);
+        q_raw[query_len] = '\0';
+    } else {
+        q_raw[0] = '\0';
+    }
+
+    char mf_raw[128];
+    if (mod_filter && mod_filter_len > 0) {
+        memcpy(mf_raw, mod_filter, (size_t)mod_filter_len);
+        mf_raw[mod_filter_len] = '\0';
+    } else {
+        mf_raw[0] = '\0';
+    }
+
+    WonStdlibCollector col;
+    memset(&col, 0, sizeof(col));
+    won_str_to_lower(q_raw, col.q_lower, sizeof(col.q_lower));
+    col.q_ntokens = won_tokenize_query(col.q_lower, col.q_tokens);
+
+    /* Normalize mod_filter '/' -> '::' */
+    char mf_norm[128];
+    size_t mi = 0, mo = 0;
+    while (mf_raw[mi] && mo + 2 < sizeof(mf_norm)) {
+        if (mf_raw[mi] == '/') {
+            mf_norm[mo++] = ':';
+            mf_norm[mo++] = ':';
+        } else {
+            mf_norm[mo++] = won_ascii_lower(mf_raw[mi]);
+        }
+        mi++;
+    }
+    mf_norm[mo] = '\0';
+    snprintf(col.mod_filter_lower, sizeof(col.mod_filter_lower), "%s", mf_norm);
+
+    won_stdlib_walk_dir(&col, base_dir, "");
+    if (col.len > 1) {
+        qsort(col.items, col.len, sizeof(WonStdlibEntry), won_stdlib_cmp);
+    }
+
+    char *ob = (char *)out_buf;
+    size_t cap = (size_t)out_cap;
+    size_t pos = 0;
+    char numbuf[128];
+
+    pos = won_json_append_raw(ob, cap, pos, "{\"query\":\"");
+    pos = won_json_append_escaped(ob, cap, pos, q_raw);
+    snprintf(numbuf, sizeof(numbuf), "\",\"total\":%zu,\"offset\":%d,\"limit\":%d,\"matches\":[", col.len, offset, limit);
+    pos = won_json_append_raw(ob, cap, pos, numbuf);
+
+    size_t start = (size_t)offset;
+    int emitted = 0;
+    for (size_t i = start; i < col.len && emitted < limit; i++) {
+        const WonStdlibEntry *e = &col.items[i];
+        if (pos + 1024 >= cap) break;
+        if (emitted > 0) pos = won_json_append_raw(ob, cap, pos, ",");
+        pos = won_json_append_raw(ob, cap, pos, "{\"module\":\"");
+        pos = won_json_append_escaped(ob, cap, pos, e->module);
+        pos = won_json_append_raw(ob, cap, pos, "\",\"kind\":\"");
+        pos = won_json_append_escaped(ob, cap, pos, e->kind);
+        pos = won_json_append_raw(ob, cap, pos, "\",\"name\":\"");
+        pos = won_json_append_escaped(ob, cap, pos, e->name);
+        pos = won_json_append_raw(ob, cap, pos, "\",\"qualified\":\"");
+        pos = won_json_append_escaped(ob, cap, pos, e->qualified);
+        pos = won_json_append_raw(ob, cap, pos, "\",\"signature\":\"");
+        pos = won_json_append_escaped(ob, cap, pos, e->signature);
+        pos = won_json_append_raw(ob, cap, pos, "\",\"doc\":\"");
+        pos = won_json_append_escaped(ob, cap, pos, e->doc);
+        pos = won_json_append_raw(ob, cap, pos, "\",\"file\":\"");
+        pos = won_json_append_escaped(ob, cap, pos, e->file);
+        snprintf(numbuf, sizeof(numbuf), "\",\"line\":%d}", e->line);
+        pos = won_json_append_raw(ob, cap, pos, numbuf);
+        emitted++;
+    }
+    pos = won_json_append_raw(ob, cap, pos, "]}");
+
+    int64_t total = (int64_t)col.len;
+    free(col.items);
+    if (out_len) *out_len = (uint64_t)pos;
+    return total;
+}
+
+#endif
+

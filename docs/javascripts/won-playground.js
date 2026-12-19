@@ -14,9 +14,9 @@
         "  ├── won.toml",
         "  └── src/main.won",
         "",
-        "WON Doctor (v4.7.0):",
+        "WON Doctor (v4.6.0-nova):",
         "  compiler : ~/.won/bin/wonc (KATS NOVA Native, Stage 2 == Stage 3)",
-        "  stdlib   : ~/.won/std (59 core modules, zero-unsafe API)",
+        "  stdlib   : ~/.won/std (55 core modules, zero-unsafe API)",
         "  target   : linux-x86_64-gnu (ELF64, SSE2)",
         "  lsp      : won lsp (ready)",
         "  status   : OK"
@@ -27,11 +27,11 @@
       label: "2. Native Build (16.7 ms)",
       file: "hello.won",
       cmd: "wonc build -o /tmp/hello hello.won && /tmp/hello",
-      code: `fn main() -> i32:\n    println("Hello from WON 4.7.0 KATS NOVA!")\n    return 0`,
+      code: `fn main() -> i32:\n    println("Hello from WON 4.6.0 KATS NOVA!")\n    return 0`,
       output: [
         "$ wonc build -o /tmp/hello hello.won && /tmp/hello",
         "[kats] compiled hello.won -> /tmp/hello (16.7 ms, 18,368 B, zero C compiler)",
-        "Hello from WON 4.7.0 KATS NOVA!"
+        "Hello from WON 4.6.0 KATS NOVA!"
       ]
     },
     {
@@ -146,8 +146,6 @@
   ];
 
   function initPlayground(root) {
-    if (root.dataset.wonPgInit === "1") return;
-    root.dataset.wonPgInit = "1";
     const tabsEl = root.querySelector(".won-pg-tabs");
     const fileEl = root.querySelector(".won-pg-filename");
     const codeEl = root.querySelector(".won-pg-code");
@@ -278,15 +276,9 @@
     document.querySelectorAll("[data-won-playground]").forEach(initPlayground);
   }
 
-  if (typeof document$ !== "undefined" && document$ && typeof document$.subscribe === "function") {
-    document$.subscribe(boot);
-  }
   if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", boot);
   } else {
     boot();
-  }
-  if (typeof MutationObserver !== "undefined" && document.body) {
-    new MutationObserver(boot).observe(document.body, { childList: true, subtree: true });
   }
 })();
