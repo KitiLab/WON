@@ -66,3 +66,8 @@ Compiles and executes a capability-sealed WON snippet in a private `0700` temp d
     "diagnostics": {}
   }
   ```
+
+
+## WON 4.7.B Hardening
+
+WON `4.7.B` reports `serverInfo.version: "4.7.B"`, enforces bounded 2 MiB stdin reads, strict JSON key/surrogate/control-char parsing, `lstat()` + depth-16 `won_stdlib_lookup` walks, `FD_CLOEXEC` + `setpgid` process supervision, and UTF-8 sanitized `won_test_snippet` output.

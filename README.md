@@ -7,6 +7,7 @@
 **Pythonic clarity. Native KATS speed. Hardware-sealed security. AI-native compiler. 100% self-hosted.**
 
 [![Release](https://img.shields.io/badge/release-v4.7.A-10B981?style=for-the-badge)](docs/RELEASE-4.7.A-REPORT.md)
+- **WON 4.7.B Security, Soundness & Performance**: [Release Report](docs/RELEASE-4.7.B-REPORT.md) · [Security Advisory](docs/SECURITY-4.7.B.md) · [Performance Report](docs/REMEDIATION-4.7.B-PERFORMANCE-REPORT.md)
 [![Edition](https://img.shields.io/badge/edition-2026-0B1218?style=for-the-badge)](docs/language-spec/versioning-and-compatibility.md)
 [![Backend](https://img.shields.io/badge/backend-KATS%20NOVA%20Native-0D9488?style=for-the-badge)](docs/native-backend.md)
 [![AI Native](https://img.shields.io/badge/AI--Native-MCP%202026--07--28%20%2B%20GBNF-8B5CF6?style=for-the-badge)](docs/mcp.md)

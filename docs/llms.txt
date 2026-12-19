@@ -20,7 +20,7 @@
 - `won pkg <init|add|list|lock|verify>` — Native package manager with SHA-256 `won.lock`.
 - `won bindgen <header.h>` — C header to WON FFI binding generator.
 
-## Standard Library Overview (59 modules, 510 public functions, 40 structs, 25 zero-unsafe modules)
+## Standard Library Overview (59 modules, 511 public functions, 40 structs, 25 zero-unsafe modules)
 
 - `std::algo::sort` (alias `sort`): 6 fns, 0 structs, 0 unsafe blocks — `std/algo/sort.won`
 - `std::cli::args` (alias `args`): 7 fns, 0 structs, 0 unsafe blocks — `std/cli/args.won`
@@ -37,8 +37,8 @@
 - `std::core::memory` (alias `memory`): 8 fns, 0 structs, 8 unsafe blocks — `std/core/memory.won`
 - `std::crypto::crc32` (alias `crc32`): 3 fns, 0 structs, 0 unsafe blocks — `std/crypto/crc32.won`
 - `std::crypto::fnv` (alias `fnv`): 4 fns, 0 structs, 0 unsafe blocks — `std/crypto/fnv.won`
-- `std::crypto::sha256` (alias `sha256`): 9 fns, 0 structs, 2 unsafe blocks — `std/crypto/sha256.won`
-- `std::crypto::uuid` (alias `uuid`): 4 fns, 0 structs, 1 unsafe blocks — `std/crypto/uuid.won`
+- `std::crypto::sha256` (alias `sha256`): 9 fns, 0 structs, 3 unsafe blocks — `std/crypto/sha256.won`
+- `std::crypto::uuid` (alias `uuid`): 5 fns, 0 structs, 1 unsafe blocks — `std/crypto/uuid.won`
 - `std::encoding::base64` (alias `base64`): 3 fns, 0 structs, 0 unsafe blocks — `std/encoding/base64.won`
 - `std::encoding::hex` (alias `hex`): 3 fns, 0 structs, 0 unsafe blocks — `std/encoding/hex.won`
 - `std::encoding::ini` (alias `ini`): 2 fns, 0 structs, 0 unsafe blocks — `std/encoding/ini.won`
@@ -56,7 +56,7 @@
 - `std::math::stats` (alias `stats`): 7 fns, 0 structs, 0 unsafe blocks — `std/math/stats.won`
 - `std::math::tensor` (alias `tensor`): 9 fns, 0 structs, 9 unsafe blocks — `std/math/tensor.won`
 - `std::mem::arena` (alias `arena`): 7 fns, 1 structs, 7 unsafe blocks — `std/mem/arena.won`
-- `std::net::http` (alias `http`): 7 fns, 2 structs, 11 unsafe blocks — `std/net/http.won`
+- `std::net::http` (alias `http`): 7 fns, 2 structs, 12 unsafe blocks — `std/net/http.won`
 - `std::net::poller` (alias `poller`): 11 fns, 1 structs, 11 unsafe blocks — `std/net/poller.won`
 - `std::net::tcp` (alias `tcp`): 17 fns, 2 structs, 15 unsafe blocks — `std/net/tcp.won`
 - `std::net::ws` (alias `ws`): 6 fns, 0 structs, 0 unsafe blocks — `std/net/ws.won`

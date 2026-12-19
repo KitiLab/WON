@@ -4,6 +4,16 @@ All notable changes to the **WON Programming Language** (`KitiLab/WON`) are docu
 
 ---
 
+
+## 4.7.B (`VERSION 4.7.0`) — Security, Soundness, Backend Parity & Performance
+
+- **Security & Capability Provenance (`SEC-01..05`, `CRYPTO-01..02`)**: Canonical `realpath` trusted-stdlib provenance (`won_rt_is_in_trusted_std`), complete runtime & mangled-symbol capability mapping (`cap.won`), fail-closed `abort()` sandbox lockdown, expanded seccomp-BPF denylist & ABI-gated Landlock v2/v3/v5, null-safe `won_rt_csprng_fill`, and volatile HMAC buffer zeroization (`won_rt_secure_zero`).
+- **Memory Safety & Drop Elaboration (`MEM-01..03`, `BUG-05`, `BUG-16`)**: Rejects partial moves out of `Drop` types (`WON-MEM-007`), adds structural auto-drop for structs owning `Drop` fields, fixes move-zeroing on `let`/`var`/`assign`/`return` (0 ASAN/UBSAN/LSAN errors), and fixes `let p = match ...` struct inference.
+- **KATS/C11 Parity & Ergonomics (`KATS-02..03`, `BUG-02`, `BUG-06..09`, `BUG-11`)**: `while let` desugaring, KATS rvalue temporary borrow materialization & `String` f-string formatting, C11/KATS bool f-string parity, default Linux PIE + Full RELRO + `-D_GNU_SOURCE`, auto `#include "won_rt.h"` for `scope`/`spawn`, and concrete ref/ptr mismatch diagnostics.
+- **MCP 2026-07-28 & Formal Verification (`MCP-01..09`, `FV-01..06`)**: Eliminated UAF stdout corruption in `won_test_snippet` (`&mut` out-params + UTF-8 sanitizer), hardened JSON parser & process supervision, and closed all 6 formal-verification checker soundness gaps.
+- **Standard Library Hardening (`STD-01..11`)**: Hardened `std/net/http`, `std/json/json`, `std/text/csv`, `std/text/regex` (global step + depth cap + char-class escapes), `std/encoding/base64` (strict canonical RFC 4648), and `std/crypto/uuid` (strict RFC 4122 + `uuid_is_valid_v4`).
+- **Reports**: [RELEASE-4.7.B-REPORT.md](RELEASE-4.7.B-REPORT.md) · [SECURITY-4.7.B.md](SECURITY-4.7.B.md) · [REMEDIATION-4.7.B-PERFORMANCE-REPORT.md](REMEDIATION-4.7.B-PERFORMANCE-REPORT.md).
+
 ## v4.7.A — Native MCP `2026-07-28`, Safe Stdlib Sandbox & Formal Verification Foundation
 
 - **MCP `2026-07-28` Native Support**: Added `server/discover`, stateless per-request `_meta` negotiation, `structuredContent`, `-32022` unsupported-version errors, string/integer JSON-RPC `id` preservation, and structural JSON parsing—enabling OpenCode without `"protocol": "legacy"`.

@@ -88,7 +88,10 @@ nav:
       - AI Index (llms.txt): llms.txt
       - Native MCP Server (2026-07-28): mcp.md
       - Changelog: changelog.md
-      - 4.7.A Release Report: RELEASE-4.7.A-REPORT.md
+      - 4.7.A Release Report: RELEASE-4.7.B-REPORT.md
+    - Security 4.7.B: SECURITY-4.7.B.md
+    - Performance 4.7.B: REMEDIATION-4.7.B-PERFORMANCE-REPORT.md
+    - Release 4.7.A: RELEASE-4.7.A-REPORT.md
       - 4.7.0 Engineering & Security Report: RELEASE-4.7.0-ENGINEERING-REPORT.md
       - 4.6.Z Remediation Release Notes: RELEASE-4.6.Z-REMEDIATION.md
       - 4.6.Z Security & Soundness Audit: REMEDIATION-4.6.Z-SECURITY-REPORT.md

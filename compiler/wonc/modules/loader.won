@@ -88,7 +88,7 @@ fn is_pure_stdlib_key(mod_key: *const u8, mod_key_len: u64) -> bool:
         return true
     if key_has_prefix(mod_key, mod_key_len, "std_sync_"):
         return true
-    if key_has_prefix(mod_key, mod_key_len, "std_io_stdio"):
+    if span_eq_str(mod_key, 0, mod_key_len, "std_io_stdio"):
         return true
     return false
 
@@ -351,7 +351,7 @@ fn is_generic_fn_bracket(src: *const u8, pos: u64, line_end: u64) -> bool:
         i = i + 1
     return false
 
-fn load_mod_recursive(l: &mut ModLoader, path: *const u8, plen: u64, mod_key: *const u8, key_len: u64, is_entry: bool, rep: &mut diag::DiagReport):
+fn load_mod_recursive(l: &mut ModLoader, path: *const u8, plen: u64, mod_key: *const u8, key_len: u64, is_entry: bool, from_trusted_stdlib: bool, rep: &mut diag::DiagReport):
     let existing = find_visited_idx(&(*l), path, plen)
     if existing >= 0:
         if vec::i64buf_get(&(l.in_stack), existing as u64) != 0:
@@ -414,6 +414,7 @@ fn load_mod_recursive(l: &mut ModLoader, path: *const u8, plen: u64, mod_key: *c
                 vec::bytebuf_free(&mut dep_alias)
                 pos = line_end + 1
                 continue
+            var used_rel_fallback = false
             if !(files::file_exists(dep_path.ptr as *const u8, dep_path.len)):
                 var last_sl: i64 = -1
                 var si: u64 = 0
@@ -437,6 +438,7 @@ fn load_mod_recursive(l: &mut ModLoader, path: *const u8, plen: u64, mod_key: *c
                     if files::file_exists(rel_path.ptr as *const u8, rel_path.len):
                         vec::bytebuf_free(&mut dep_path)
                         dep_path = rel_path
+                        used_rel_fallback = true
                     else:
                         vec::bytebuf_free(&mut rel_path)
             let ao = alias_buf.len
@@ -449,7 +451,14 @@ fn load_mod_recursive(l: &mut ModLoader, path: *const u8, plen: u64, mod_key: *c
             vec::i64buf_push(&mut key_lens, dep_key.len as i64)
             alias_cnt = alias_cnt + 1
 
-            load_mod_recursive(&mut (*l), dep_path.ptr as *const u8, dep_path.len, dep_key.ptr as *const u8, dep_key.len, false, &mut (*rep))
+            var dep_trusted = false
+            if !used_rel_fallback and is_pure_stdlib_key(dep_key.ptr as *const u8, dep_key.len):
+                var in_std: i32 = 0
+                unsafe:
+                    in_std = won_rt::won_rt_is_in_trusted_std(dep_path.ptr as *const u8, dep_path.len)
+                if in_std == 1:
+                    dep_trusted = true
+            load_mod_recursive(&mut (*l), dep_path.ptr as *const u8, dep_path.len, dep_key.ptr as *const u8, dep_key.len, false, dep_trusted, &mut (*rep))
             vec::bytebuf_free(&mut dep_path)
             vec::bytebuf_free(&mut dep_key)
             vec::bytebuf_free(&mut dep_alias)
@@ -475,7 +484,7 @@ fn load_mod_recursive(l: &mut ModLoader, path: *const u8, plen: u64, mod_key: *c
         pos = line_end + 1
 
     if !is_entry:
-        if !is_pure_stdlib_key(mod_key, key_len):
+        if !from_trusted_stdlib:
             l.has_non_pure_mod = true
     if is_entry:
         var lc: i32 = 0
@@ -512,7 +521,7 @@ fn load_mod_recursive(l: &mut ModLoader, path: *const u8, plen: u64, mod_key: *c
             pos = line_end + 1
             continue
         if line_len >= 8 and span_eq_str(src, pos, 8, "#import "):
-            if is_entry or !is_pure_stdlib_key(mod_key, key_len):
+            if is_entry or !from_trusted_stdlib:
                 l.user_c_import_count = l.user_c_import_count + 1
             if is_entry:
                 vec::bytebuf_push(&mut (l.merged), 10 as u8)
@@ -647,7 +656,7 @@ pub fn load_program_ex(entry_path: *const u8, entry_len: u64, rep: &mut diag::Di
             vec::bytebuf_free(&mut (l.repo_root))
             l.repo_root = detect_repo_root_from_file(entry_path, entry_len)
     let ek = "entry"
-    load_mod_recursive(&mut l, entry_path, entry_len, ek.as_bytes().as_ptr(), 5, true, &mut (*rep))
+    load_mod_recursive(&mut l, entry_path, entry_len, ek.as_bytes().as_ptr(), 5, true, false, &mut (*rep))
     var full = vec::bytebuf_new()
     var c_lines: i32 = 0
     if l.c_imports.len > 0:

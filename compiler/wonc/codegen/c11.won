@@ -149,7 +149,112 @@ fn canon_mutex_inner(pool: *const u8, off: u64, length: u64) -> i64:
         return (((off + 24) as i64) << 32) | ((length - 24) as i64)
     return 0
 
+fn canon_has_explicit_drop(src: *const u8, ar: &ast::AstArena, prog_id: i64, ctx: &EmitCtx, coff: u64, clen: u64) -> bool:
+    if clen == 0:
+        return false
+    let pool = ctx.mt.pool.ptr as *const u8
+    if canon_is_ptr(pool, coff, clen):
+        return false
+    let st = ast::node_a(ar, prog_id) as u64
+    let cnt = ast::node_b(ar, prog_id) as u64
+    var i: u64 = 0
+    while i < cnt:
+        let d = vec::i64buf_get(&(ar.extra), st + i)
+        if ast::node_kind(ar, d) == ast::nk_impl_trait() and ast::unpack_gen_cnt(ast::node_flags(ar, d)) == 0:
+            if span_eq(src, ast::node_off(ar, d), ast::node_len(ar, d), "Drop"):
+                if mono::spans_eq_buf(src, ast::node_a(ar, d) as u64, ast::node_b(ar, d) as u64, pool, coff, clen):
+                    return true
+        i = i + 1
+    var si: i64 = 0
+    while si < ctx.mt.struct_count:
+        let base = (si * 8) as u64
+        let moff = vec::i64buf_get(&(ctx.mt.structs), base + 1) as u64
+        let mlen = vec::i64buf_get(&(ctx.mt.structs), base + 2) as u64
+        if mono::spans_eq_buf(pool, moff, mlen, pool, coff, clen):
+            let sdecl = vec::i64buf_get(&(ctx.mt.structs), base)
+            let s_off = ast::node_off(ar, sdecl)
+            let s_len = ast::node_len(ar, sdecl)
+            var di: u64 = 0
+            while di < cnt:
+                let d2 = vec::i64buf_get(&(ar.extra), st + di)
+                if ast::node_kind(ar, d2) == ast::nk_impl_trait() and ast::unpack_gen_cnt(ast::node_flags(ar, d2)) > 0:
+                    if span_eq(src, ast::node_off(ar, d2), ast::node_len(ar, d2), "Drop"):
+                        if spans_equal(src, ast::node_a(ar, d2) as u64, ast::node_b(ar, d2) as u64, s_off, s_len):
+                            return true
+                di = di + 1
+            return false
+        si = si + 1
+    return false
+
+fn struct_decl_has_drop_field_depth(src: *const u8, ar: &ast::AstArena, prog_id: i64, ctx: &EmitCtx, sdecl: i64, depth: i64) -> bool:
+    if sdecl < 0 or depth > 6:
+        return false
+    let fst = ast::node_a(ar, sdecl) as u64
+    let fcnt = ast::node_b(ar, sdecl) as u64
+    let st = ast::node_a(ar, prog_id) as u64
+    let cnt = ast::node_b(ar, prog_id) as u64
+    var fi: u64 = 0
+    while fi < fcnt:
+        let f = vec::i64buf_get(&(ar.extra), fst + fi)
+        let fty = ast::node_a(ar, f)
+        if fty >= 0 and ast::node_kind(ar, fty) == ast::nk_type_named() and ast::node_a(ar, fty) < 0:
+            let fto = ast::node_off(ar, fty)
+            let ftl = ast::node_len(ar, fty)
+            var di: u64 = 0
+            while di < cnt:
+                let d = vec::i64buf_get(&(ar.extra), st + di)
+                if ast::node_kind(ar, d) == ast::nk_impl_trait() and ast::unpack_gen_cnt(ast::node_flags(ar, d)) == 0:
+                    if span_eq(src, ast::node_off(ar, d), ast::node_len(ar, d), "Drop"):
+                        if spans_equal(src, ast::node_a(ar, d) as u64, ast::node_b(ar, d) as u64, fto, ftl):
+                            return true
+                elif ast::node_kind(ar, d) == ast::nk_struct_decl() and ast::node_d(ar, d) == 0:
+                    if spans_equal(src, ast::node_off(ar, d), ast::node_len(ar, d), fto, ftl):
+                        if struct_decl_has_drop_field_depth(src, ar, prog_id, ctx, d, depth + 1):
+                            return true
+                di = di + 1
+        fi = fi + 1
+    return false
+
+fn canon_is_primitive_nodrop(pool: *const u8, coff: u64, clen: u64) -> bool:
+    if clen == 0:
+        return true
+    let b0 = memory::read_byte(pool, coff)
+    if b0 == 105 or b0 == 117 or b0 == 102 or b0 == 98 or b0 == 99 or b0 == 115:
+        if clen == 2 and (span_eq(pool, coff, clen, "i8") or span_eq(pool, coff, clen, "u8")):
+            return true
+        if clen == 3 and (span_eq(pool, coff, clen, "i16") or span_eq(pool, coff, clen, "i32") or span_eq(pool, coff, clen, "i64") or span_eq(pool, coff, clen, "u16") or span_eq(pool, coff, clen, "u32") or span_eq(pool, coff, clen, "u64") or span_eq(pool, coff, clen, "f32") or span_eq(pool, coff, clen, "f64") or span_eq(pool, coff, clen, "str")):
+            return true
+        if clen == 4 and (span_eq(pool, coff, clen, "bool") or span_eq(pool, coff, clen, "char") or span_eq(pool, coff, clen, "unit") or span_eq(pool, coff, clen, "i128") or span_eq(pool, coff, clen, "u128")):
+            return true
+        if clen == 5 and (span_eq(pool, coff, clen, "isize") or span_eq(pool, coff, clen, "usize")):
+            return true
+    return false
+
 fn canon_has_drop(src: *const u8, ar: &ast::AstArena, prog_id: i64, ctx: &EmitCtx, coff: u64, clen: u64) -> bool:
+    if clen == 0:
+        return false
+    let pool0 = ctx.mt.pool.ptr as *const u8
+    if canon_is_ptr(pool0, coff, clen) or canon_is_primitive_nodrop(pool0, coff, clen):
+        return false
+    if canon_has_explicit_drop(src, ar, prog_id, ctx, coff, clen):
+        return true
+    if clen == 0:
+        return false
+    let pool = ctx.mt.pool.ptr as *const u8
+    if canon_is_ptr(pool, coff, clen):
+        return false
+    let st = ast::node_a(ar, prog_id) as u64
+    let cnt = ast::node_b(ar, prog_id) as u64
+    var i: u64 = 0
+    while i < cnt:
+        let d = vec::i64buf_get(&(ar.extra), st + i)
+        if ast::node_kind(ar, d) == ast::nk_struct_decl() and ast::node_d(ar, d) == 0:
+            if mono::spans_eq_buf(src, ast::node_off(ar, d), ast::node_len(ar, d), pool, coff, clen):
+                return struct_decl_has_drop_field_depth(src, ar, prog_id, ctx, d, 0)
+        i = i + 1
+    return false
+
+fn _unused_canon_has_drop_old(src: *const u8, ar: &ast::AstArena, prog_id: i64, ctx: &EmitCtx, coff: u64, clen: u64) -> bool:
     if clen == 0:
         return false
     let pool = ctx.mt.pool.ptr as *const u8
@@ -840,13 +945,17 @@ fn emit_inferred_type(out: &mut vec::ByteBuf, src: *const u8, ar: &ast::AstArena
     if nk == ast::nk_match():
         let ast_st = ast::node_b(ar, eid) as u64
         let acnt = ast::node_c(ar, eid) as u64
-        if acnt > 0:
-            let arm0 = vec::i64buf_get(&(ar.extra), ast_st)
-            let b0 = ast::node_b(ar, arm0)
-            let last_e = block_last_expr(ar, b0)
+        var mi: u64 = 0
+        while mi < acnt:
+            let arm_i = vec::i64buf_get(&(ar.extra), ast_st + mi)
+            let bi = ast::node_b(ar, arm_i)
+            let last_e = block_last_expr(ar, bi)
             if last_e >= 0:
-                emit_inferred_type(&mut (*out), src, ar, prog_id, tp, last_e, &mut (*ctx))
-                return
+                let lk = ast::node_kind(ar, last_e)
+                if lk != ast::nk_return() and lk != ast::nk_break() and lk != ast::nk_continue():
+                    emit_inferred_type(&mut (*out), src, ar, prog_id, tp, last_e, &mut (*ctx))
+                    return
+            mi = mi + 1
     emit_str(&mut (*out), "int64_t")
 
 fn emit_fstr_expr(out: &mut vec::ByteBuf, src: *const u8, off: u64, length: u64):
@@ -914,6 +1023,29 @@ fn emit_fstr_expr(out: &mut vec::ByteBuf, src: *const u8, off: u64, length: u64)
         emit_str(&mut (*out), "(self->")
         emit_span(&mut (*out), src, off + 5, length - 5)
         emit_str(&mut (*out), ")")
+        return
+    var has_cmp: bool = false
+    var ci: u64 = 0
+    var cdepth: i64 = 0
+    while ci < length:
+        let cb = memory::read_byte(src, off + ci)
+        if cb == 40:
+            cdepth = cdepth + 1
+        elif cb == 41:
+            if cdepth > 0:
+                cdepth = cdepth - 1
+        elif cdepth == 0:
+            if (cb == 60 or cb == 62) and not (ci + 1 < length and (memory::read_byte(src, off + ci + 1) == 60 or memory::read_byte(src, off + ci + 1) == 62)):
+                has_cmp = true
+                break
+            if (cb == 61 or cb == 33) and ci + 1 < length and memory::read_byte(src, off + ci + 1) == 61:
+                has_cmp = true
+                break
+        ci = ci + 1
+    if has_cmp:
+        emit_str(&mut (*out), "((bool)(")
+        emit_span(&mut (*out), src, off, length)
+        emit_str(&mut (*out), "))")
         return
     emit_str(&mut (*out), "(")
     emit_span(&mut (*out), src, off, length)
@@ -2500,6 +2632,60 @@ fn emit_expr(out: &mut vec::ByteBuf, src: *const u8, ar: &ast::AstArena, prog_id
         return
     emit_str(&mut (*out), "0")
 
+fn expr_moves_local(src: *const u8, ar: &ast::AstArena, eid: i64, voff: u64, vlen: u64) -> bool:
+    if eid < 0 or vlen == 0:
+        return false
+    let nk = ast::node_kind(ar, eid)
+    if nk == ast::nk_ident():
+        return spans_equal(src, ast::node_off(ar, eid), ast::node_len(ar, eid), voff, vlen)
+    if nk == ast::nk_struct_lit():
+        let fst = ast::node_a(ar, eid) as u64
+        let fcnt = ast::node_b(ar, eid) as u64
+        var fi: u64 = 0
+        while fi < fcnt:
+            let finit = vec::i64buf_get(&(ar.extra), fst + fi)
+            if expr_moves_local(src, ar, ast::node_a(ar, finit), voff, vlen):
+                return true
+            fi = fi + 1
+        return false
+    if nk == ast::nk_call() or nk == ast::nk_ns_call():
+        let ast_st = ast::node_b(ar, eid) as u64
+        let acnt = ast::node_c(ar, eid) as u64
+        var ai: u64 = 0
+        while ai < acnt:
+            let ae = vec::i64buf_get(&(ar.extra), ast_st + ai)
+            if expr_moves_local(src, ar, ae, voff, vlen):
+                return true
+            ai = ai + 1
+        return false
+    if nk == ast::nk_array_lit():
+        let est = ast::node_a(ar, eid) as u64
+        let ecnt = ast::node_b(ar, eid) as u64
+        var ei: u64 = 0
+        while ei < ecnt:
+            if expr_moves_local(src, ar, vec::i64buf_get(&(ar.extra), est + ei), voff, vlen):
+                return true
+            ei = ei + 1
+        return false
+    return false
+
+fn emit_zero_moved_drops(out: &mut vec::ByteBuf, src: *const u8, ar: &ast::AstArena, ctx: &EmitCtx, eid: i64, skip_off: u64, skip_len: u64):
+    if eid < 0 or ctx.drop_stack.len == 0:
+        return
+    let dcnt = ctx.drop_stack.len / 3
+    var di: u64 = 0
+    while di < dcnt:
+        let doff = vec::i64buf_get(&(ctx.drop_stack), di * 3) as u64
+        let dlen = vec::i64buf_get(&(ctx.drop_stack), di * 3 + 1) as u64
+        if dlen > 0 and !(skip_len > 0 and spans_equal(src, doff, dlen, skip_off, skip_len)):
+            if expr_moves_local(src, ar, eid, doff, dlen):
+                emit_str(&mut (*out), "memset(&(")
+                emit_span(&mut (*out), src, doff, dlen)
+                emit_str(&mut (*out), "), 0, sizeof(")
+                emit_span(&mut (*out), src, doff, dlen)
+                emit_str(&mut (*out), "));\n")
+        di = di + 1
+
 fn emit_drops_from(out: &mut vec::ByteBuf, src: *const u8, ctx: &EmitCtx, from_idx: u64, skip_off: u64, skip_len: u64):
     let total = ctx.drop_stack.len / 3
     if total <= from_idx:
@@ -2513,6 +2699,24 @@ fn emit_drops_from(out: &mut vec::ByteBuf, src: *const u8, ctx: &EmitCtx, from_i
         let coff = (cpacked >> 32) as u64
         let clen = (cpacked & 4294967295) as u64
         if !(skip_len > 0 and spans_equal(src, voff, vlen, skip_off, skip_len)):
+            emit_span(&mut (*out), ctx.mt.pool.ptr as *const u8, coff, clen)
+            emit_str(&mut (*out), "__Drop__drop(&")
+            emit_span(&mut (*out), src, voff, vlen)
+            emit_str(&mut (*out), ");\n")
+
+fn emit_drops_from_ret(out: &mut vec::ByteBuf, src: *const u8, ar: &ast::AstArena, ctx: &EmitCtx, from_idx: u64, rval: i64):
+    let total = ctx.drop_stack.len / 3
+    if total <= from_idx:
+        return
+    var idx: u64 = total
+    while idx > from_idx:
+        idx = idx - 1
+        let voff = vec::i64buf_get(&(ctx.drop_stack), idx * 3) as u64
+        let vlen = vec::i64buf_get(&(ctx.drop_stack), idx * 3 + 1) as u64
+        let cpacked = vec::i64buf_get(&(ctx.drop_stack), idx * 3 + 2)
+        let coff = (cpacked >> 32) as u64
+        let clen = (cpacked & 4294967295) as u64
+        if not expr_moves_local(src, ar, rval, voff, vlen):
             emit_span(&mut (*out), ctx.mt.pool.ptr as *const u8, coff, clen)
             emit_str(&mut (*out), "__Drop__drop(&")
             emit_span(&mut (*out), src, voff, vlen)
@@ -3261,6 +3465,8 @@ fn emit_stmt(out: &mut vec::ByteBuf, src: *const u8, ar: &ast::AstArena, prog_id
         if init_e >= 0 and ast::node_kind(ar, init_e) == ast::nk_match():
             if ty >= 0:
                 emit_c_type_ctx(&mut (*out), src, ar, ty, &mut (*ctx))
+            elif vcanon != 0:
+                mono::emit_c_type_from_canon(&mut (*out), ctx.mt.pool.ptr as *const u8, (vcanon >> 32) as u64, (vcanon & 4294967295) as u64)
             else:
                 emit_inferred_type(&mut (*out), src, ar, prog_id, tp, init_e, &mut (*ctx))
             emit_str(&mut (*out), " ")
@@ -3511,6 +3717,8 @@ fn emit_stmt(out: &mut vec::ByteBuf, src: *const u8, ar: &ast::AstArena, prog_id
             emit_str(&mut (*out), " = ")
             emit_expr(&mut (*out), src, ar, prog_id, init_e, ret_ty, &(*ptr_vars), &mut (*ctx))
         emit_str(&mut (*out), ";\n")
+        if init_e >= 0:
+            emit_zero_moved_drops(&mut (*out), src, ar, &(*ctx), init_e, voff, vlen)
         return
     if nk == ast::nk_assign():
         let lhs_n = ast::node_a(ar, sid)
@@ -3558,27 +3766,13 @@ fn emit_stmt(out: &mut vec::ByteBuf, src: *const u8, ar: &ast::AstArena, prog_id
             emit_str(&mut (*out), " = ")
             emit_expr(&mut (*out), src, ar, prog_id, rhs_n, ret_ty, &(*ptr_vars), &mut (*ctx))
             emit_str(&mut (*out), ";\n")
-        if rhs_n >= 0 and ast::node_kind(ar, rhs_n) == ast::nk_ident() and ctx.drop_stack.len > 0:
-            let roff = ast::node_off(ar, rhs_n)
-            let rlen = ast::node_len(ar, rhs_n)
-            var is_self_assign: bool = false
+        if rhs_n >= 0 and ctx.drop_stack.len > 0:
+            var skip_lo: u64 = 0
+            var skip_ll: u64 = 0
             if lhs_n >= 0 and ast::node_kind(ar, lhs_n) == ast::nk_ident():
-                if ast::node_len(ar, lhs_n) == rlen and hash_span(src, ast::node_off(ar, lhs_n), rlen) == hash_span(src, roff, rlen):
-                    is_self_assign = true
-            if not is_self_assign:
-                var di: u64 = 0
-                let dcnt = ctx.drop_stack.len / 3
-                while di < dcnt:
-                    let doff = vec::i64buf_get(&(ctx.drop_stack), di * 3) as u64
-                    let dlen = vec::i64buf_get(&(ctx.drop_stack), di * 3 + 1) as u64
-                    if dlen == rlen and hash_span(src, doff, dlen) == hash_span(src, roff, rlen):
-                        emit_str(&mut (*out), "memset(&(")
-                        emit_span(&mut (*out), src, roff, rlen)
-                        emit_str(&mut (*out), "), 0, sizeof(")
-                        emit_span(&mut (*out), src, roff, rlen)
-                        emit_str(&mut (*out), "));\n")
-                        break
-                    di = di + 1
+                skip_lo = ast::node_off(ar, lhs_n)
+                skip_ll = ast::node_len(ar, lhs_n)
+            emit_zero_moved_drops(&mut (*out), src, ar, &(*ctx), rhs_n, skip_lo, skip_ll)
         return
     if nk == ast::nk_return():
         let rval = ast::node_a(ar, sid)
@@ -3608,7 +3802,7 @@ fn emit_stmt(out: &mut vec::ByteBuf, src: *const u8, ar: &ast::AstArena, prog_id
                 emit_str(&mut (*out), " = ")
                 emit_expr(&mut (*out), src, ar, prog_id, rval, ret_ty, &(*ptr_vars), &mut (*ctx))
                 emit_str(&mut (*out), ";\n")
-                emit_drops_from(&mut (*out), src, &(*ctx), 0, 0, 0)
+                emit_drops_from_ret(&mut (*out), src, ar, &(*ctx), 0, rval)
                 emit_str(&mut (*out), "return _won_ret_")
                 emit_u64(&mut (*out), rtid as u64)
                 emit_str(&mut (*out), ";\n")
@@ -4175,9 +4369,9 @@ fn emit_fn_body_common(out: &mut vec::ByteBuf, src: *const u8, ar: &ast::AstAren
     vec::bytebuf_push(&mut (*out), 123 as u8)
     emit_str(&mut (*out), "\n")
     if is_main_fn and ctx.seal_mask != 0:
-        emit_str(&mut (*out), "    won_rt_lockdown(")
+        emit_str(&mut (*out), "    if (won_rt_lockdown(")
         emit_u64(&mut (*out), ctx.seal_mask)
-        emit_str(&mut (*out), "ULL);\n")
+        emit_str(&mut (*out), "ULL) != 0) abort();\n")
     var ptr_vars = hashmap::hashmap_i64_new()
     let pst = ast::node_a(ar, fn_id) as u64
     let pcnt = ast::node_b(ar, fn_id) as u64
@@ -4326,8 +4520,17 @@ pub fn emit_c11_sealed(tgt: driver::TargetID, src: *const u8, ar: &ast::AstArena
     emit_str(&mut out, ", drop_flags=")
     emit_u64(&mut out, tp.drop_flag_count as u64)
     emit_str(&mut out, " */\n")
-    emit_str(&mut out, "#ifndef _POSIX_C_SOURCE\n#define _POSIX_C_SOURCE 200809L\n#endif\n#include <stdio.h>\n#include <stdlib.h>\n#include <stddef.h>\n#include <stdint.h>\n#include <stdbool.h>\n#include <limits.h>\n#include <string.h>\n")
-    if seal_mask != 0:
+    emit_str(&mut out, "#ifndef _GNU_SOURCE\n#define _GNU_SOURCE\n#endif\n#ifndef _POSIX_C_SOURCE\n#define _POSIX_C_SOURCE 200809L\n#endif\n#include <stdio.h>\n#include <stdlib.h>\n#include <stddef.h>\n#include <stdint.h>\n#include <stdbool.h>\n#include <limits.h>\n#include <string.h>\n")
+    var need_won_rt: bool = seal_mask != 0
+    if not need_won_rt:
+        var ni_rt: u64 = 0
+        while ni_rt < (ar.node_count as u64):
+            let nk_rt = ast::node_kind(ar, ni_rt as i64)
+            if nk_rt == ast::nk_scope() or nk_rt == ast::nk_spawn():
+                need_won_rt = true
+                break
+            ni_rt = ni_rt + 1
+    if need_won_rt:
         emit_str(&mut out, "#include \"won_rt.h\"\n")
     emit_str(&mut out, "_Static_assert(sizeof(void*) == 8 && sizeof(long) == 8 && CHAR_BIT == 8, \"WON LP64\");\n")
     emit_str(&mut out, "typedef struct ")
@@ -4805,6 +5008,28 @@ pub fn emit_c11_sealed(tgt: driver::TargetID, src: *const u8, ar: &ast::AstArena
             vec::bytebuf_push(&mut out, 125 as u8)
             emit_str(&mut out, "\n")
         i = i + 1
+    i = 0
+    while i < cnt:
+        let decl_id = vec::i64buf_get(&(ar.extra), st + i)
+        if ast::node_kind(ar, decl_id) == ast::nk_struct_decl() and ast::node_d(ar, decl_id) == 0 and not struct_decl_has_gen_field(ar, decl_id):
+            let s_off = ast::node_off(ar, decl_id)
+            let s_len = ast::node_len(ar, decl_id)
+            var has_expl = false
+            var di_e: u64 = 0
+            while di_e < cnt:
+                let d_e = vec::i64buf_get(&(ar.extra), st + di_e)
+                if ast::node_kind(ar, d_e) == ast::nk_impl_trait() and ast::unpack_gen_cnt(ast::node_flags(ar, d_e)) == 0 and span_eq(src, ast::node_off(ar, d_e), ast::node_len(ar, d_e), "Drop"):
+                    if spans_equal(src, ast::node_a(ar, d_e) as u64, ast::node_b(ar, d_e) as u64, s_off, s_len):
+                        has_expl = true
+                        break
+                di_e = di_e + 1
+            if not has_expl and struct_decl_has_drop_field_depth(src, ar, prog_id, &ctx, decl_id, 0):
+                emit_str(&mut out, "static void ")
+                emit_span(&mut out, src, s_off, s_len)
+                emit_str(&mut out, "__Drop__drop(")
+                emit_span(&mut out, src, s_off, s_len)
+                emit_str(&mut out, "* self);\n")
+        i = i + 1
 
     var mfi: i64 = 0
     while mfi < ctx.mt.func_count:
@@ -4902,6 +5127,61 @@ pub fn emit_c11_sealed(tgt: driver::TargetID, src: *const u8, ar: &ast::AstArena
         emit_fn_body_common(&mut bodies, src, ar, prog_id, tp, fn_id, is_main_fn, &mut ctx)
         fi = fi + 1
 
+    i = 0
+    while i < cnt:
+        let decl_id = vec::i64buf_get(&(ar.extra), st + i)
+        if ast::node_kind(ar, decl_id) == ast::nk_struct_decl() and ast::node_d(ar, decl_id) == 0 and not struct_decl_has_gen_field(ar, decl_id):
+            let s_off = ast::node_off(ar, decl_id)
+            let s_len = ast::node_len(ar, decl_id)
+            var has_expl2 = false
+            var di_e2: u64 = 0
+            while di_e2 < cnt:
+                let d_e2 = vec::i64buf_get(&(ar.extra), st + di_e2)
+                if ast::node_kind(ar, d_e2) == ast::nk_impl_trait() and ast::unpack_gen_cnt(ast::node_flags(ar, d_e2)) == 0 and span_eq(src, ast::node_off(ar, d_e2), ast::node_len(ar, d_e2), "Drop"):
+                    if spans_equal(src, ast::node_a(ar, d_e2) as u64, ast::node_b(ar, d_e2) as u64, s_off, s_len):
+                        has_expl2 = true
+                        break
+                di_e2 = di_e2 + 1
+            if not has_expl2 and struct_decl_has_drop_field_depth(src, ar, prog_id, &ctx, decl_id, 0):
+                emit_str(&mut bodies, "static void ")
+                emit_span(&mut bodies, src, s_off, s_len)
+                emit_str(&mut bodies, "__Drop__drop(")
+                emit_span(&mut bodies, src, s_off, s_len)
+                emit_str(&mut bodies, "* self) ")
+                vec::bytebuf_push(&mut bodies, 123 as u8)
+                emit_str(&mut bodies, "\n")
+                let fst = ast::node_a(ar, decl_id) as u64
+                let fcnt = ast::node_b(ar, decl_id) as u64
+                var fi_d: u64 = fcnt
+                while fi_d > 0:
+                    fi_d = fi_d - 1
+                    let f = vec::i64buf_get(&(ar.extra), fst + fi_d)
+                    let fty = ast::node_a(ar, f)
+                    if fty >= 0 and ast::node_kind(ar, fty) == ast::nk_type_named() and ast::node_a(ar, fty) < 0:
+                        let fto = ast::node_off(ar, fty)
+                        let ftl = ast::node_len(ar, fty)
+                        var f_has_d = false
+                        var di_f: u64 = 0
+                        while di_f < cnt:
+                            let df = vec::i64buf_get(&(ar.extra), st + di_f)
+                            if ast::node_kind(ar, df) == ast::nk_impl_trait() and ast::unpack_gen_cnt(ast::node_flags(ar, df)) == 0 and span_eq(src, ast::node_off(ar, df), ast::node_len(ar, df), "Drop"):
+                                if spans_equal(src, ast::node_a(ar, df) as u64, ast::node_b(ar, df) as u64, fto, ftl):
+                                    f_has_d = true
+                                    break
+                            elif ast::node_kind(ar, df) == ast::nk_struct_decl() and ast::node_d(ar, df) == 0 and not struct_decl_has_gen_field(ar, df):
+                                if spans_equal(src, ast::node_off(ar, df), ast::node_len(ar, df), fto, ftl):
+                                    if struct_decl_has_drop_field_depth(src, ar, prog_id, &ctx, df, 0):
+                                        f_has_d = true
+                                        break
+                            di_f = di_f + 1
+                        if f_has_d:
+                            emit_span(&mut bodies, src, fto, ftl)
+                            emit_str(&mut bodies, "__Drop__drop(&self->")
+                            emit_span(&mut bodies, src, ast::node_off(ar, f), ast::node_len(ar, f))
+                            emit_str(&mut bodies, ");\n")
+                vec::bytebuf_push(&mut bodies, 125 as u8)
+                emit_str(&mut bodies, "\n")
+        i = i + 1
     i = 0
     while i < cnt:
         let decl_id = vec::i64buf_get(&(ar.extra), st + i)

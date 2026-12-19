@@ -430,6 +430,11 @@ pub fn func_local_start(pc: &ProgramCFG, fidx: i64) -> i64:
 pub fn func_local_count(pc: &ProgramCFG, fidx: i64) -> i64:
     return vec::i64buf_get(&(pc.funcs), (fidx * 10 + 8) as u64)
 
+pub fn local_has_drop(pc: &ProgramCFG, loc_idx: i64) -> bool:
+    if loc_idx < 0 or loc_idx >= pc.local_count:
+        return false
+    return (vec::i64buf_get(&(pc.locals), (loc_idx * 6 + 2) as u64) & 2) != 0
+
 pub fn block_label(pc: &ProgramCFG, bb: i64) -> i64:
     return vec::i64buf_get(&(pc.blocks), (bb * 8 + 1) as u64)
 
@@ -718,7 +723,7 @@ fn fb_find_loop_targets(fb: &FnBuilder, want_break: bool) -> i64:
         d = d - 1
     return invalid_block()
 
-fn fb_bind_local(fb: &mut FnBuilder, pc: &mut ProgramCFG, name_hash: i64, ty_id: i64, is_mut: bool, is_param: bool, span_off: u64) -> i64:
+fn fb_bind_local(fb: &mut FnBuilder, pc: &mut ProgramCFG, name_hash: i64, ty_id: i64, is_mut: bool, is_param: bool, has_drop: bool, span_off: u64) -> i64:
     let sym_id = fb_alloc_sym(&mut (*fb))
     let sid = fb_cur_scope(&(*fb))
     var mv: i64 = 0
@@ -727,6 +732,8 @@ fn fb_bind_local(fb: &mut FnBuilder, pc: &mut ProgramCFG, name_hash: i64, ty_id:
     var pv: i64 = 0
     if is_param:
         pv = 1
+    if has_drop:
+        pv = pv | 2
     let bbase = (fb.binding_count * 6) as u64
     buf_write_at(&mut (fb.bindings), bbase, name_hash)
     buf_write_at(&mut (fb.bindings), bbase + 1, sym_id)
@@ -1167,7 +1174,7 @@ fn lower_expr(src: *const u8, ar: &ast::AstArena, eid: i64, tctx: &mut types::Ty
                         let aoff = ast::node_off(ar, arg)
                         let alen = ast::node_len(ar, arg)
                         let akh = symbols::hash_span(src, aoff, alen)
-                        let asym = fb_bind_local(&mut (*fb), &mut (*pc), akh, types::ty_invalid(), false, false, aoff)
+                        let asym = fb_bind_local(&mut (*fb), &mut (*pc), akh, types::ty_invalid(), false, false, false, aoff)
                         let apid = place_new_root(&mut (*pc), asym, types::ty_invalid(), false, false, aoff)
                         emit_stmt(&mut (*pc), fb.cur_bb, op_storage_decl(), apid, types::ty_invalid(), fb_cur_scope(&(*fb)), aoff, 0, 0, invalid_place(), 0, 0)
                         emit_stmt(&mut (*pc), fb.cur_bb, op_init_assign(), apid, types::ty_invalid(), fb_cur_scope(&(*fb)), aoff, 0, 0, invalid_place(), 0, 0)
@@ -1269,7 +1276,7 @@ fn lower_stmt(src: *const u8, ar: &ast::AstArena, sid: i64, tctx: &mut types::Ty
         let length = ast::node_len(ar, sid)
         let kh = symbols::hash_span(src, off, length)
         let is_mut = nk == ast::nk_var()
-        let sym_id = fb_bind_local(&mut (*fb), &mut (*pc), kh, ty_id, is_mut, false, off)
+        let sym_id = fb_bind_local(&mut (*fb), &mut (*pc), kh, ty_id, is_mut, false, types::type_has_drop(&(*tctx), ty_id), off)
         let pid = place_new_root(&mut (*pc), sym_id, ty_id, is_mut, false, off)
         if init_node >= 0:
             emit_stmt(&mut (*pc), fb.cur_bb, op_storage_decl(), pid, ty_id, fb_cur_scope(&(*fb)), off, 0, 0, invalid_place(), 0, 0)
@@ -1413,7 +1420,7 @@ pub fn build_program_cfg(src: *const u8, ar: &ast::AstArena, prog_id: i64, tctx:
                                 break
                             gi = gi + 1
                 let pkh = symbols::hash_span(src, poff, plen)
-                let psym = fb_bind_local(&mut fb, &mut pc, pkh, pty, false, true, poff)
+                let psym = fb_bind_local(&mut fb, &mut pc, pkh, pty, false, true, types::type_has_drop(&(*tctx), pty), poff)
                 let ppid = place_new_root(&mut pc, psym, pty, false, true, poff)
                 emit_stmt(&mut pc, fb.cur_bb, op_storage_decl(), ppid, pty, fb_cur_scope(&fb), poff, 0, 0, invalid_place(), 0, 0)
                 emit_stmt(&mut pc, fb.cur_bb, op_init_assign(), ppid, pty, fb_cur_scope(&fb), poff, 0, 0, invalid_place(), 0, 0)

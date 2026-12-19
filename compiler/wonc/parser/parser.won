@@ -905,7 +905,28 @@ fn parse_stmt_inner(p: &mut Parser, rep: &mut diag::DiagReport) -> i64:
     if k == lexer::tok_if():
         return parse_if_stmt(&mut (*p), &mut (*rep))
     if k == lexer::tok_while():
+        let woff = lexer::ts_off(&(p.ts), p.pos)
         advance(&mut (*p))
+        if cur_kind(&mut (*p)) == lexer::tok_let():
+            advance(&mut (*p))
+            let pat = parse_expr(&mut (*p), &mut (*rep), 0)
+            expect_tok(&mut (*p), lexer::tok_assign(), &mut (*rep))
+            let scrut = parse_expr(&mut (*p), &mut (*rep), 0)
+            let body = parse_block(&mut (*p), &mut (*rep))
+            let brk = ast::arena_alloc(&mut (p.ar), ast::nk_break(), woff, 0, 0, 0, 0, 0, 0)
+            let wcard = ast::arena_alloc(&mut (p.ar), ast::nk_ident(), woff, 0, 0, 0, 0, 0, 0)
+            let arm1 = ast::arena_alloc(&mut (p.ar), ast::nk_match_arm(), woff, 0, 0, pat, body, 0, 0)
+            let arm2 = ast::arena_alloc(&mut (p.ar), ast::nk_match_arm(), woff, 0, 0, wcard, brk, 0, 0)
+            let ast_st = p.ar.extra.len as i64
+            vec::i64buf_push(&mut (p.ar.extra), arm1)
+            vec::i64buf_push(&mut (p.ar.extra), arm2)
+            let mexpr = ast::arena_alloc(&mut (p.ar), ast::nk_match(), woff, 0, 0, scrut, ast_st, 2, 0)
+            let mstmt = ast::arena_alloc(&mut (p.ar), ast::nk_expr_stmt(), woff, 0, 0, mexpr, 0, 0, 0)
+            let bst = p.ar.extra.len as i64
+            vec::i64buf_push(&mut (p.ar.extra), mstmt)
+            let wblk = ast::arena_alloc(&mut (p.ar), ast::nk_block(), woff, 0, 0, bst, 1, 0, 0)
+            let tcond = ast::arena_alloc(&mut (p.ar), ast::nk_bool(), woff, 0, 1, 0, 0, 0, 0)
+            return ast::arena_alloc(&mut (p.ar), ast::nk_while(), woff, 0, 0, tcond, wblk, 0, 0)
         let cond = parse_expr(&mut (*p), &mut (*rep), 0)
         let body = parse_block(&mut (*p), &mut (*rep))
         return ast::arena_alloc(&mut (p.ar), ast::nk_while(), 0, 0, 0, cond, body, 0, 0)

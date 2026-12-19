@@ -1,11 +1,29 @@
-"""Canonical schema for won.proof/v1 obligations and proof certificates."""
+"""Canonical schema for won.proof/v1 obligations and proof certificates (strict JSON)."""
 
-from typing import Dict, List, Any, Tuple
+from typing import Dict, Any, Tuple
 import hashlib
 import json
 
 
 SCHEMA_VERSION = "won.proof/v1"
+
+
+def _reject_dup_keys(pairs):
+    obj = {}
+    for k, v in pairs:
+        if k in obj:
+            raise ValueError(f"Duplicate JSON key rejected: {k!r}")
+        obj[k] = v
+    return obj
+
+
+def _reject_bad_const(val):
+    raise ValueError(f"Non-standard JSON constant rejected: {val!r}")
+
+
+def parse_strict_json(raw: str) -> Any:
+    """Parse JSON rejecting duplicate keys and NaN/Infinity/-Infinity (FV-05)."""
+    return json.loads(raw, object_pairs_hook=_reject_dup_keys, parse_constant=_reject_bad_const)
 
 
 def normalize_ineq(coeffs: Dict[str, int], rhs: int) -> Tuple[Tuple[Tuple[str, int], ...], int]:
@@ -25,6 +43,8 @@ def normalize_ineq(coeffs: Dict[str, int], rhs: int) -> Tuple[Tuple[Tuple[str, i
 
 
 def obligation_hash(obligation: Dict[str, Any]) -> str:
-    """Deterministic SHA-256 hash of a verification obligation."""
-    canonical = json.dumps(obligation, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    """Deterministic SHA-256 hash of a verification obligation (allow_nan=False)."""
+    canonical = json.dumps(
+        obligation, sort_keys=True, separators=(",", ":"), allow_nan=False
+    ).encode("utf-8")
     return hashlib.sha256(canonical).hexdigest()

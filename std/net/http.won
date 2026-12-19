@@ -197,6 +197,12 @@ pub fn http_read_request_timeout(fd: i32, header_deadline_ms: i64) -> HttpReques
         memory::free_bytes(tmp)
         return HttpRequest { method: string::string_new(), path: string::string_new(), body: string::string_new(), content_length: 0, valid: false }
     while clen > 0 and (raw.len - body_start) < (clen as u64) and (raw.len - body_start) < 1048576:
+        var t_body: i64 = 0
+        unsafe:
+            t_body = won_rt::won_rt_monotonic_ms()
+        if header_deadline_ms > 0 and (t_body - t_start) >= header_deadline_ms:
+            memory::free_bytes(tmp)
+            return HttpRequest { method: string::string_new(), path: string::string_new(), body: string::string_new(), content_length: 0, valid: false }
         let n = tcp::tcp_recv(fd, tmp, 4096)
         if n <= 0:
             break
@@ -207,13 +213,21 @@ pub fn http_read_request_timeout(fd: i32, header_deadline_ms: i64) -> HttpReques
     if clen > 0 and (raw.len - body_start) < (clen as u64):
         return HttpRequest { method: string::string_new(), path: string::string_new(), body: string::string_new(), content_length: 0, valid: false }
 
+    var req_line_end: u64 = 0
+    while req_line_end < (hdr_end as u64):
+        let rb = memory::read_byte(raw.ptr as *const u8, req_line_end)
+        if rb == 13 or rb == 10:
+            break
+        req_line_end = req_line_end + 1
     var sp1: u64 = 0
-    while sp1 < (hdr_end as u64) and memory::read_byte(raw.ptr as *const u8, sp1) != 32:
+    while sp1 < req_line_end and memory::read_byte(raw.ptr as *const u8, sp1) != 32:
         sp1 = sp1 + 1
+    if sp1 == 0 or sp1 >= req_line_end:
+        return HttpRequest { method: string::string_new(), path: string::string_new(), body: string::string_new(), content_length: 0, valid: false }
     var sp2 = sp1 + 1
-    while sp2 < (hdr_end as u64) and memory::read_byte(raw.ptr as *const u8, sp2) != 32 and memory::read_byte(raw.ptr as *const u8, sp2) != 13:
+    while sp2 < req_line_end and memory::read_byte(raw.ptr as *const u8, sp2) != 32:
         sp2 = sp2 + 1
-    if sp1 == 0 or sp2 <= sp1 + 1:
+    if sp2 <= sp1 + 1 or sp2 >= req_line_end:
         return HttpRequest { method: string::string_new(), path: string::string_new(), body: string::string_new(), content_length: 0, valid: false }
     var out = HttpRequest { method: string::string_new(), path: string::string_new(), body: string::string_new(), content_length: clen, valid: true }
     let _ = string::string_push_bytes(&mut (out.method), raw.ptr as *const u8, sp1)
@@ -221,9 +235,9 @@ pub fn http_read_request_timeout(fd: i32, header_deadline_ms: i64) -> HttpReques
     unsafe:
         path_ptr = won_rt::won_rt_ptr_add(raw.ptr as *mut unit, sp1 + 1) as *const u8
     let _ = string::string_push_bytes(&mut (out.path), path_ptr, sp2 - (sp1 + 1))
-    if raw.len > body_start:
+    if clen > 0 and raw.len > body_start:
         var blen = raw.len - body_start
-        if clen > 0 and (clen as u64) < blen:
+        if (clen as u64) < blen:
             blen = clen as u64
         var bptr: *const u8 = raw.ptr as *const u8
         unsafe:
@@ -294,7 +308,8 @@ pub fn http_request(method: &str, host: &str, port: i32, path: &str, content_typ
         unsafe:
             parsed = won_rt::won_rt_parse_i64(stp, st_end - st_start, &mut st_code)
     let body_start = (hdr_end as u64) + 4
-    var out = HttpResponse { status: st_code as i32, body: string::string_new(), ok: parsed }
+    let valid_st = parsed and st_code >= 100 and st_code <= 599
+    var out = HttpResponse { status: st_code as i32, body: string::string_new(), ok: valid_st }
     if raw.len > body_start:
         var bptr: *const u8 = raw.ptr as *const u8
         unsafe:

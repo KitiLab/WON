@@ -194,7 +194,7 @@
   - `pub fn splitmix64(x: u64) -> u64`
 
 ### `std::crypto::sha256` (`std/crypto/sha256.won`)
-- Alias: `sha256` | Lines: 306 | Unsafe blocks: 2
+- Alias: `sha256` | Lines: 316 | Unsafe blocks: 3
 - Public functions:
   - `pub fn sha256_raw(ptr: *const u8, length: u64) -> vec`
   - `pub fn sha256_hex(ptr: *const u8, length: u64) -> vec`
@@ -207,15 +207,16 @@
   - `pub fn ct_eq_string(a: &string::String, b: &string::String) -> bool`
 
 ### `std::crypto::uuid` (`std/crypto/uuid.won`)
-- Alias: `uuid` | Lines: 83 | Unsafe blocks: 1
+- Alias: `uuid` | Lines: 94 | Unsafe blocks: 1
 - Public functions:
   - `pub fn csprng_bytes(n: u64) -> string`
   - `pub fn csprng_hex(nbytes: u64) -> string`
   - `pub fn uuid_v4() -> string`
   - `pub fn uuid_is_valid(s: &string::String) -> bool`
+  - `pub fn uuid_is_valid_v4(s: &string::String) -> bool`
 
 ### `std::encoding::base64` (`std/encoding/base64.won`)
-- Alias: `base64` | Lines: 89 | Unsafe blocks: 0
+- Alias: `base64` | Lines: 102 | Unsafe blocks: 0
 - Public functions:
   - `pub fn base64_encode(s: &string::String) -> string`
   - `pub fn base64url_encode(s: &string::String) -> string`
@@ -345,7 +346,7 @@
   - `pub fn eprintln(s: &str)`
 
 ### `std::json::json` (`std/json/json.won`)
-- Alias: `json` | Lines: 810 | Unsafe blocks: 13
+- Alias: `json` | Lines: 816 | Unsafe blocks: 13
 - Structs: `JsonDoc`
 - Public functions:
   - `pub fn kind_null() -> i64`
@@ -440,7 +441,7 @@
   - `pub fn arena_free(a: &mut Arena)`
 
 ### `std::net::http` (`std/net/http.won`)
-- Alias: `http` | Lines: 309 | Unsafe blocks: 11
+- Alias: `http` | Lines: 324 | Unsafe blocks: 12
 - Structs: `HttpRequest`, `HttpResponse`
 - Public functions:
   - `pub fn http_read_request(fd: i32) -> HttpRequest`
@@ -716,7 +717,7 @@
   - `pub fn assert_bytes_eq(a: *const u8, a_len: u64, b: *const u8, b_len: u64, label: &str) -> i32`
 
 ### `std::text::csv` (`std/text/csv.won`)
-- Alias: `csv` | Lines: 149 | Unsafe blocks: 0
+- Alias: `csv` | Lines: 152 | Unsafe blocks: 0
 - Public functions:
   - `pub fn csv_row_count(data: &string::String) -> u64`
   - `pub fn csv_col_count(data: &string::String, row_idx: u64) -> u64`
@@ -738,7 +739,7 @@
   - `pub fn glob_match_str(pattern: &str, text: &str) -> bool`
 
 ### `std::text::regex` (`std/text/regex.won`)
-- Alias: `regex` | Lines: 160 | Unsafe blocks: 0
+- Alias: `regex` | Lines: 229 | Unsafe blocks: 0
 - Constants: `REGEX_MAX_STEPS: i64`
 - Public functions:
   - `pub fn is_match(pat: &str, text: &str) -> bool`

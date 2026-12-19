@@ -100,13 +100,51 @@ fn type_kind_label(tctx: &types::TypeContext, tid: i64) -> &str:
     if k == types::kind_string():
         return "String"
     if k == types::kind_ref():
+        let ek = types::type_kind(tctx, types::type_elem(tctx, tid))
         if types::type_is_mut(tctx, tid):
-            return "&mut T"
-        return "&T"
+            if ek == types::kind_str():
+                return "&mut str"
+            if ek == types::kind_string():
+                return "&mut String"
+            if ek == types::kind_i64():
+                return "&mut i64"
+            if ek == types::kind_u64():
+                return "&mut u64"
+            if ek == types::kind_u8():
+                return "&mut u8"
+            if ek == types::kind_bool():
+                return "&mut bool"
+            if ek == types::kind_f64():
+                return "&mut f64"
+            return "&mut <struct>"
+        if ek == types::kind_str():
+            return "&str"
+        if ek == types::kind_string():
+            return "&String"
+        if ek == types::kind_i64():
+            return "&i64"
+        if ek == types::kind_u64():
+            return "&u64"
+        if ek == types::kind_u8():
+            return "&u8"
+        if ek == types::kind_bool():
+            return "&bool"
+        if ek == types::kind_f64():
+            return "&f64"
+        return "&<struct>"
     if k == types::kind_raw_ptr():
+        let pk = types::type_kind(tctx, types::type_elem(tctx, tid))
         if types::type_is_mut(tctx, tid):
-            return "*mut T"
-        return "*const T"
+            if pk == types::kind_u8():
+                return "*mut u8"
+            if pk == types::kind_i64():
+                return "*mut i64"
+            return "*mut <T>"
+        if pk == types::kind_u8():
+            return "*const u8"
+        if pk == types::kind_i64():
+            return "*const i64"
+        return "*const <T>"
     if k == types::kind_array():
         return "[T; N]"
     if k == types::kind_slice():
@@ -982,7 +1020,7 @@ fn infer_expr(src: *const u8, ar: &ast::AstArena, eid: i64, expected_ty: i64, cu
                 if pk == ast::nk_ident():
                     let poff = ast::node_off(ar, pat)
                     let plen = ast::node_len(ar, pat)
-                    if kw_eq(src, poff, plen, "_"):
+                    if plen == 0 or kw_eq(src, poff, plen, "_"):
                         has_wildcard = true
                     else:
                         let _p = vec::i64buf_push(&mut covered, symbols::hash_span(src, poff, plen))
@@ -1208,7 +1246,7 @@ pub fn check_program(src: *const u8, ar: &ast::AstArena, prog_id: i64, rep: &mut
 
     let st = ast::node_a(ar, prog_id) as u64
     let cnt = ast::node_b(ar, prog_id) as u64
-    check_traits_and_coherence(src, ar, prog_id, &mut (*rep))
+    check_traits_and_coherence(src, ar, prog_id, &mut res, &mut (*rep))
 
     var i: u64 = 0
     while i < cnt:
@@ -1270,6 +1308,16 @@ pub fn check_program(src: *const u8, ar: &ast::AstArena, prog_id: i64, rep: &mut
             elif dk == ast::nk_enum_decl():
                 res.enum_count = res.enum_count + 1
         i = i + 1
+
+    var di_dr: u64 = 0
+    while di_dr < cnt:
+        let dr_id = vec::i64buf_get(&(ar.extra), st + di_dr)
+        if ast::node_kind(ar, dr_id) == ast::nk_impl_trait():
+            if kw_eq(src, ast::node_off(ar, dr_id), ast::node_len(ar, dr_id), "Drop"):
+                let drop_sid = symbols::scope_lookup(&(res.symtab), symbols::hash_span(src, ast::node_a(ar, dr_id) as u64, ast::node_b(ar, dr_id) as u64))
+                if drop_sid > 0:
+                    types::mark_has_drop(&mut (res.tctx), drop_sid)
+        di_dr = di_dr + 1
 
     var k: u64 = 0
     while k < cnt:
@@ -1420,7 +1468,7 @@ fn spans_eq_chk(src: *const u8, o1: u64, l1: u64, o2: u64, l2: u64) -> bool:
         i = i + 1
     return true
 
-fn check_traits_and_coherence(src: *const u8, ar: &ast::AstArena, prog_id: i64, rep: &mut diag::DiagReport):
+fn check_traits_and_coherence(src: *const u8, ar: &ast::AstArena, prog_id: i64, res: &mut SemanticResult, rep: &mut diag::DiagReport):
     let st = ast::node_a(ar, prog_id) as u64
     let cnt = ast::node_b(ar, prog_id) as u64
     var i: u64 = 0
@@ -1431,6 +1479,10 @@ fn check_traits_and_coherence(src: *const u8, ar: &ast::AstArena, prog_id: i64, 
             let tr1_l = ast::node_len(ar, d1)
             let ty1_o = ast::node_a(ar, d1) as u64
             let ty1_l = ast::node_b(ar, d1) as u64
+            if kw_eq(src, tr1_o, tr1_l, "Drop"):
+                let drop_sid = symbols::scope_lookup(&(res.symtab), symbols::hash_span(src, ty1_o, ty1_l))
+                if drop_sid > 0:
+                    types::mark_has_drop(&mut (res.tctx), drop_sid)
             var k: u64 = i + 1
             while k < cnt:
                 let d2 = vec::i64buf_get(&(ar.extra), st + k)

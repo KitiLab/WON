@@ -700,7 +700,7 @@ pub fn object_get_s(doc: &JsonDoc, obj_id: i64, key: &string::String) -> i64:
 
 fn parse_nonneg_idx(s: &string::String) -> i64:
     let n = string::string_len(s)
-    if n == 0:
+    if n == 0 or n > 19:
         return -1
     var acc: i64 = 0
     var i: u64 = 0
@@ -708,7 +708,10 @@ fn parse_nonneg_idx(s: &string::String) -> i64:
         let b = string::string_byte_at(s, i)
         if b < (48 as u8) or b > (57 as u8):
             return -1
-        acc = acc * 10 + ((b - (48 as u8)) as i64)
+        let d = (b - (48 as u8)) as i64
+        if acc > 922337203685477580 or (acc == 922337203685477580 and d > 7):
+            return -1
+        acc = acc * 10 + d
         i = i + 1
     return acc
 
@@ -752,6 +755,9 @@ fn push_indent(out: &mut string::String, depth: i64):
         i = i + 1
 
 fn pretty_rec(doc: &JsonDoc, id: i64, depth: i64, out: &mut string::String):
+    if depth > 128:
+        let _ = string::string_push_str(&mut (*out), "null")
+        return
     let k = node_kind(doc, id)
     if k == kind_array():
         let len = array_len(doc, id)

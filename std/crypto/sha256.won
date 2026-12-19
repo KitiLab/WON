@@ -241,11 +241,17 @@ pub fn sha256_string(s: &string::String) -> string::String:
     return res
 
 // RFC 2104 / RFC 4231 HMAC-SHA256 returning 32 raw digest bytes
+fn zeroize_bytebuf(b: &mut vec::ByteBuf):
+    if b.len > 0 and b.cap > 0:
+        unsafe:
+            won_rt::won_rt_secure_zero(b.ptr as *mut unit, b.len)
+
 pub fn hmac_sha256_raw(key_ptr: *const u8, key_len: u64, msg_ptr: *const u8, msg_len: u64) -> vec::ByteBuf:
     var key_block = vec::bytebuf_new()
     if key_len > 64:
         var kh = sha256_raw(key_ptr, key_len)
         let _ = vec::bytebuf_append(&mut key_block, kh.ptr as *const u8, kh.len)
+        zeroize_bytebuf(&mut kh)
         vec::bytebuf_free(&mut kh)
     else:
         if key_len > 0:
@@ -262,6 +268,7 @@ pub fn hmac_sha256_raw(key_ptr: *const u8, key_len: u64, msg_ptr: *const u8, msg
     if msg_len > 0:
         let _ = vec::bytebuf_append(&mut inner, msg_ptr, msg_len)
     var inner_hash = sha256_raw(inner.ptr as *const u8, inner.len)
+    zeroize_bytebuf(&mut inner)
     vec::bytebuf_free(&mut inner)
 
     var outer = vec::bytebuf_new()
@@ -271,10 +278,13 @@ pub fn hmac_sha256_raw(key_ptr: *const u8, key_len: u64, msg_ptr: *const u8, msg
         let _ = vec::bytebuf_push(&mut outer, (kb ^ 92) as u8)
         j = j + 1
     let _ = vec::bytebuf_append(&mut outer, inner_hash.ptr as *const u8, inner_hash.len)
+    zeroize_bytebuf(&mut inner_hash)
     vec::bytebuf_free(&mut inner_hash)
+    zeroize_bytebuf(&mut key_block)
     vec::bytebuf_free(&mut key_block)
 
     let mac = sha256_raw(outer.ptr as *const u8, outer.len)
+    zeroize_bytebuf(&mut outer)
     vec::bytebuf_free(&mut outer)
     return mac
 

@@ -882,8 +882,15 @@ fn lower_lvalue_addr(m: &mut ir::IrModule, src: *const u8, ar: &ast::AstArena, n
         let _pa = ir::add_inst(&mut (*m), ir::op_ptr_add(), eptr, ir::ty_ptr(), base_ref.vid, byte_off, 0, 0)
         return ValRef { vid: eptr, tag: elem_tag }
 
-    set_err(&mut (*ctx), "WON-NAT-001: unsupported lvalue in native backend Stage 3")
-    return ValRef { vid: emit_const(&mut (*m), &mut (*ctx), ir::ty_i64(), 0), tag: ir::ty_i64() }
+    let rv = lower_expr(&mut (*m), src, ar, nid, &mut (*ctx))
+    if is_agg(rv.tag):
+        return rv
+    let rsz = tag_byte_size(&(*ctx), rv.tag)
+    let sid_tmp = ir::add_slot(&mut (*m), ctx.fid, ir::ty_ptr(), rsz)
+    let tmp_addr = ir::add_val(&mut (*m), ctx.fid, ir::ty_ptr(), ctx.cur_bb)
+    let _ra = ir::add_inst(&mut (*m), ir::op_slot_addr(), tmp_addr, ir::ty_ptr(), sid_tmp, 0, 0, 0)
+    let _rs = ir::add_inst(&mut (*m), ir::op_mem_store(), -1, rv.tag, tmp_addr, rv.vid, 0, 0)
+    return ValRef { vid: tmp_addr, tag: rv.tag }
 
 fn instantiate_generic_fn(m: &mut ir::IrModule, src: *const u8, ar: &ast::AstArena, did: i64, arg_tags: &vec::I64Buf, explicit_tags: &vec::I64Buf, ctx: &mut LowerCtx) -> i64:
     let gflags = ast::node_flags(ar, did)
@@ -1562,7 +1569,12 @@ fn lower_expr(m: &mut ir::IrModule, src: *const u8, ar: &ast::AstArena, eid: i64
                         let expr_id = ast::node_a(&(sub_p.ar), ret_sid)
                         let ev = lower_expr(&mut (*m), wsrc, &(sub_p.ar), expr_id, &mut (*ctx))
                         if not ctx.had_err:
-                            if ev.tag == ctx.str_tag:
+                            var is_owned_str: bool = false
+                            if is_agg(ev.tag):
+                                let sid_f = agg_id(ev.tag)
+                                if agg_kind(&(*ctx), sid_f) == 1 and agg_size(&(*ctx), sid_f) == 24 and vec::i64buf_get(&(ctx.agg_defs), (sid_f * 7 + 1) as u64) == hash_lit("String"):
+                                    is_owned_str = true
+                            if ev.tag == ctx.str_tag or is_owned_str:
                                 let pv = ir::add_val(&mut (*m), ctx.fid, ir::ty_ptr(), ctx.cur_bb)
                                 let _ld = ir::add_inst(&mut (*m), ir::op_mem_load(), pv, ir::ty_ptr(), ev.vid, 0, 0, 0)
                                 let lptr = emit_ptr_add_const(&mut (*m), &mut (*ctx), ev.vid, 8)

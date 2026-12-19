@@ -31,7 +31,22 @@ fn match_char_class(pat: &string::String, pstart: i64, pend: i64, ch: i64) -> bo
     var matched = false
     while i < pend:
         let c1 = byte_at(pat, i)
-        if i + 2 < pend and byte_at(pat, i + 1) == 45:
+        if c1 == 92 and i + 1 < pend:
+            let esc = byte_at(pat, i + 1)
+            if esc == 100:
+                if is_digit(ch):
+                    matched = true
+            elif esc == 119:
+                if is_word(ch):
+                    matched = true
+            elif esc == 115:
+                if is_space(ch):
+                    matched = true
+            else:
+                if ch == esc:
+                    matched = true
+            i = i + 2
+        elif i + 2 < pend and byte_at(pat, i + 1) == 45:
             let c2 = byte_at(pat, i + 2)
             if ch >= c1 and ch <= c2:
                 matched = true
@@ -51,7 +66,11 @@ fn atom_end(pat: &string::String, pi: i64, plen: i64) -> i64:
     if c == 91:
         var j = pi + 1
         while j < plen:
-            if byte_at(pat, j) == 93:
+            let cb = byte_at(pat, j)
+            if cb == 92 and j + 1 < plen:
+                j = j + 2
+                continue
+            if cb == 93:
                 return j + 1
             j = j + 1
         // Unclosed '[' is treated as a literal '[' byte rather than slicing the pattern.
@@ -77,7 +96,55 @@ fn atom_matches(pat: &string::String, pi: i64, aend: i64, ch: i64) -> bool:
         return match_char_class(pat, pi + 1, aend - 1, ch)
     return ch == c
 
+fn match_here_depth(pat: &string::String, pi: i64, plen: i64, text: &string::String, ti: i64, tlen: i64, steps: &mut i64, depth: i64) -> bool:
+    if depth > 256 or *steps >= REGEX_MAX_STEPS:
+        return false
+    *steps = *steps + 1
+    if pi >= plen:
+        return true
+    if byte_at(pat, pi) == 36 and pi + 1 == plen:
+        return ti == tlen
+    let aend = atom_end(pat, pi, plen)
+    var quant: i64 = 0
+    if aend < plen:
+        let q = byte_at(pat, aend)
+        if q == 42 or q == 43 or q == 63:
+            quant = q
+    if quant == 42:
+        var k = ti
+        while k < tlen and atom_matches(pat, pi, aend, byte_at(text, k)):
+            k = k + 1
+        while k >= ti:
+            if match_here_depth(pat, aend + 1, plen, text, k, tlen, steps, depth + 1):
+                return true
+            if *steps >= REGEX_MAX_STEPS:
+                return false
+            k = k - 1
+        return false
+    if quant == 43:
+        var k = ti
+        while k < tlen and atom_matches(pat, pi, aend, byte_at(text, k)):
+            k = k + 1
+        while k > ti:
+            if match_here_depth(pat, aend + 1, plen, text, k, tlen, steps, depth + 1):
+                return true
+            if *steps >= REGEX_MAX_STEPS:
+                return false
+            k = k - 1
+        return false
+    if quant == 63:
+        if ti < tlen and atom_matches(pat, pi, aend, byte_at(text, ti)):
+            if match_here_depth(pat, aend + 1, plen, text, ti + 1, tlen, steps, depth + 1):
+                return true
+        return match_here_depth(pat, aend + 1, plen, text, ti, tlen, steps, depth + 1)
+    if ti < tlen and atom_matches(pat, pi, aend, byte_at(text, ti)):
+        return match_here_depth(pat, aend, plen, text, ti + 1, tlen, steps, depth + 1)
+    return false
+
 fn match_here(pat: &string::String, pi: i64, plen: i64, text: &string::String, ti: i64, tlen: i64, steps: &mut i64) -> bool:
+    return match_here_depth(pat, pi, plen, text, ti, tlen, steps, 0)
+
+fn _unused_match_here_old(pat: &string::String, pi: i64, plen: i64, text: &string::String, ti: i64, tlen: i64, steps: &mut i64) -> bool:
     if *steps >= REGEX_MAX_STEPS:
         return false
     *steps = *steps + 1
@@ -146,14 +213,16 @@ pub fn find_start(pat: &str, text: &str) -> i64:
             return 0
         return -1
     let first_lit = literal_first_byte(&ps, plen)
+    var steps: i64 = 0
     var pos: i64 = 0
     while pos <= tlen:
+        if steps >= REGEX_MAX_STEPS:
+            return -1
         if first_lit >= 0:
             while pos < tlen and byte_at(&ts, pos) != first_lit:
                 pos = pos + 1
             if pos >= tlen:
                 return -1
-        var steps: i64 = 0
         if match_here(&ps, 0, plen, &ts, pos, tlen, &mut steps):
             return pos
         pos = pos + 1

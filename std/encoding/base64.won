@@ -66,15 +66,23 @@ pub fn base64url_encode(s: &string::String) -> string::String:
 
 pub fn base64_decode(s: &string::String) -> string::String:
     let n = string::string_len(s)
+    if n == (0 as u64):
+        return string::string_new()
+    if (n % (4 as u64)) != (0 as u64):
+        return string::string_new()
+    var pad: u64 = 0 as u64
+    if string::string_byte_at(s, n - (1 as u64)) == (61 as u8):
+        pad = pad + (1 as u64)
+        if string::string_byte_at(s, n - (2 as u64)) == (61 as u8):
+            pad = pad + (1 as u64)
+    let data_len = n - pad
     var out = string::string_new()
+    let _ = string::string_reserve(&mut out, (n / (4 as u64)) * (3 as u64))
     var buf: u32 = 0 as u32
     var bits: i32 = 0
     var i: u64 = 0 as u64
-    while i < n:
+    while i < data_len:
         let b = string::string_byte_at(s, i)
-        if b == (61 as u8) or b == (10 as u8) or b == (13 as u8) or b == (32 as u8):
-            i = i + (1 as u64)
-            continue
         let v = b64_dec_val(b)
         if v < 0:
             string::string_free(&mut out)
@@ -86,4 +94,9 @@ pub fn base64_decode(s: &string::String) -> string::String:
             let byte_out = ((buf >> (bits as u32)) & (255 as u32)) as u8
             let _ = string::string_push_byte(&mut out, byte_out)
         i = i + (1 as u64)
+    if bits > 0:
+        let rem_mask = ((1 as u32) << (bits as u32)) - (1 as u32)
+        if (buf & rem_mask) != (0 as u32):
+            string::string_free(&mut out)
+            return string::string_new()
     return out

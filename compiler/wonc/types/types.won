@@ -382,13 +382,37 @@ pub fn type_is_sized(ctx: &TypeContext, id: i64) -> bool:
 
 pub fn mark_derived_copy(ctx: &mut TypeContext, sym_id: i64):
     if sym_id != 0:
-        hashmap::hashmap_i64_insert(&mut (ctx.derived_copy), sym_id, 1)
+        let prev = match hashmap::hashmap_i64_get(&(ctx.derived_copy), sym_id):
+            Some(v) => v
+            None => 0
+        hashmap::hashmap_i64_insert(&mut (ctx.derived_copy), sym_id, prev | 1)
 
 pub fn is_derived_copy(ctx: &TypeContext, sym_id: i64) -> bool:
-    let ok = match hashmap::hashmap_i64_get(&(ctx.derived_copy), sym_id):
-        Some(_) => true
-        None => false
-    return ok
+    let bits = match hashmap::hashmap_i64_get(&(ctx.derived_copy), sym_id):
+        Some(v) => v
+        None => 0
+    return (bits & 1) != 0
+
+pub fn mark_has_drop(ctx: &mut TypeContext, sym_id: i64):
+    if sym_id != 0:
+        let prev = match hashmap::hashmap_i64_get(&(ctx.derived_copy), sym_id):
+            Some(v) => v
+            None => 0
+        hashmap::hashmap_i64_insert(&mut (ctx.derived_copy), sym_id, prev | 2)
+
+pub fn is_has_drop(ctx: &TypeContext, sym_id: i64) -> bool:
+    let bits = match hashmap::hashmap_i64_get(&(ctx.derived_copy), sym_id):
+        Some(v) => v
+        None => 0
+    return (bits & 2) != 0
+
+pub fn type_has_drop(ctx: &TypeContext, id: i64) -> bool:
+    if id == ty_invalid():
+        return false
+    let k = type_kind(ctx, id)
+    if k == kind_struct() or k == kind_enum():
+        return is_has_drop(ctx, type_sym_id(ctx, id))
+    return false
 
 fn type_is_copy_depth(ctx: &TypeContext, id: i64, depth: i64) -> bool:
     if id == ty_invalid() or depth > 32:

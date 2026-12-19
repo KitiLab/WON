@@ -495,6 +495,8 @@ fn check_func_borrow(src: *const u8, pc: &cfg::ProgramCFG, fidx: i64, e_start: i
                             if cfg::place_proj_count(pc, pid) == 0:
                                 vec::i64buf_set(&mut cur, lidx as u64, state_moved())
                             else:
+                                if cfg::local_has_drop(pc, lst + lidx):
+                                    emit_borrow_err(&mut (*rep), src, soff, "WON-MEM-007", "cannot move out of type which implements the Drop trait")
                                 vec::i64buf_push(&mut moved_fields, pid)
                                 vec::i64buf_set(&mut cur, lidx as u64, state_maybe_moved())
 

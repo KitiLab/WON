@@ -3034,6 +3034,15 @@ WON_RT_API int32_t won_rt_landlock_allow_dir(const uint8_t *path, uint64_t plen,
         LANDLOCK_ACCESS_FS_MAKE_FIFO |
         LANDLOCK_ACCESS_FS_MAKE_BLOCK |
         LANDLOCK_ACCESS_FS_MAKE_SYM;
+#ifdef LANDLOCK_ACCESS_FS_REFER
+    if (abi >= 2) attr.handled_access_fs |= LANDLOCK_ACCESS_FS_REFER;
+#endif
+#ifdef LANDLOCK_ACCESS_FS_TRUNCATE
+    if (abi >= 3) attr.handled_access_fs |= LANDLOCK_ACCESS_FS_TRUNCATE;
+#endif
+#ifdef LANDLOCK_ACCESS_FS_IOCTL_DEV
+    if (abi >= 5) attr.handled_access_fs |= LANDLOCK_ACCESS_FS_IOCTL_DEV;
+#endif
     int rfd = (int)syscall(SYS_landlock_create_ruleset, &attr, sizeof(attr), 0);
     if (rfd < 0) return -errno;
     int dfd = open(pbuf, O_PATH | O_CLOEXEC);
@@ -3353,6 +3362,33 @@ WON_RT_API int32_t won_rt_lockdown(uint64_t flags) {
 #ifdef SYS_io_uring_setup
         _WON_BPF_DENY(SYS_io_uring_setup);
 #endif
+#ifdef SYS_io_uring_enter
+        _WON_BPF_DENY(SYS_io_uring_enter);
+#endif
+#ifdef SYS_io_uring_register
+        _WON_BPF_DENY(SYS_io_uring_register);
+#endif
+#ifdef SYS_open_by_handle_at
+        _WON_BPF_DENY(SYS_open_by_handle_at);
+#endif
+#ifdef SYS_ftruncate
+        _WON_BPF_DENY(SYS_ftruncate);
+#endif
+#ifdef SYS_splice
+        _WON_BPF_DENY(SYS_splice);
+#endif
+#ifdef SYS_sendfile
+        _WON_BPF_DENY(SYS_sendfile);
+#endif
+#ifdef SYS_recvmsg
+        _WON_BPF_DENY(SYS_recvmsg);
+#endif
+#ifdef SYS_sendmmsg
+        _WON_BPF_DENY(SYS_sendmmsg);
+#endif
+#ifdef SYS_setsockopt
+        _WON_BPF_DENY(SYS_setsockopt);
+#endif
     }
     if (flags & 2ULL) {
         f[n++] = (struct sock_filter)BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, SYS_mmap, 0, 3);
@@ -3423,8 +3459,15 @@ WON_RT_API int64_t won_rt_unix_epoch_ms(void) {
 #endif
 }
 
+static inline void won_rt_secure_zero(void *ptr, size_t len) {
+    if (!ptr || len == 0) return;
+    volatile unsigned char *p = (volatile unsigned char *)ptr;
+    while (len--) { *p++ = 0; }
+}
+
 WON_RT_API int32_t won_rt_csprng_fill(uint8_t *dst, uint64_t n) {
-    if (!dst || n == 0) return 0;
+    if (n == 0) return 0;
+    if (!dst) return -1;
 #if defined(__linux__) && defined(SYS_getrandom)
     uint64_t off = 0;
     while (off < n) {
@@ -3827,6 +3870,10 @@ WON_RT_API int32_t won_rt_exec_bin_timeout_ex(
         close(out_pfd[1]);
         return -1;
     }
+    fcntl(out_pfd[0], F_SETFD, FD_CLOEXEC);
+    fcntl(out_pfd[1], F_SETFD, FD_CLOEXEC);
+    fcntl(err_pfd[0], F_SETFD, FD_CLOEXEC);
+    fcntl(err_pfd[1], F_SETFD, FD_CLOEXEC);
 
     int64_t t_start = won_rt_monotonic_ms();
     pid_t pid = fork();
@@ -3877,6 +3924,7 @@ WON_RT_API int32_t won_rt_exec_bin_timeout_ex(
         _exit(127);
     }
 
+    (void)setpgid(pid, pid);
     close(out_pfd[1]);
     close(err_pfd[1]);
     fcntl(out_pfd[0], F_SETFL, fcntl(out_pfd[0], F_GETFL, 0) | O_NONBLOCK);
@@ -4274,7 +4322,8 @@ static void won_stdlib_scan_file(WonStdlibCollector *col, const char *full_path,
     fclose(fp);
 }
 
-static void won_stdlib_walk_dir(WonStdlibCollector *col, const char *base_dir, const char *rel_prefix) {
+static void won_stdlib_walk_dir_ex(WonStdlibCollector *col, const char *base_dir, const char *rel_prefix, int depth) {
+    if (depth > 16) return;
 #if !defined(_WIN32)
     char dir_path[1024];
     if (rel_prefix[0]) {
@@ -4289,17 +4338,18 @@ static void won_stdlib_walk_dir(WonStdlibCollector *col, const char *base_dir, c
         const char *name = de->d_name;
         if (name[0] == '.') continue;
         char child_rel[512];
-        if (rel_prefix[0]) {
-            snprintf(child_rel, sizeof(child_rel), "%s/%s", rel_prefix, name);
-        } else {
-            snprintf(child_rel, sizeof(child_rel), "%s", name);
-        }
+        int r_n = rel_prefix[0]
+            ? snprintf(child_rel, sizeof(child_rel), "%s/%s", rel_prefix, name)
+            : snprintf(child_rel, sizeof(child_rel), "%s", name);
+        if (r_n < 0 || (size_t)r_n >= sizeof(child_rel)) continue;
         char child_full[1024];
-        snprintf(child_full, sizeof(child_full), "%s/%s", base_dir, child_rel);
+        int f_n = snprintf(child_full, sizeof(child_full), "%s/%s", base_dir, child_rel);
+        if (f_n < 0 || (size_t)f_n >= sizeof(child_full)) continue;
         struct stat st;
-        if (stat(child_full, &st) != 0) continue;
+        if (lstat(child_full, &st) != 0) continue;
+        if (S_ISLNK(st.st_mode)) continue;
         if (S_ISDIR(st.st_mode)) {
-            won_stdlib_walk_dir(col, base_dir, child_rel);
+            won_stdlib_walk_dir_ex(col, base_dir, child_rel, depth + 1);
         } else if (S_ISREG(st.st_mode)) {
             size_t nlen = strlen(name);
             if (nlen > 4 && strcmp(name + nlen - 4, ".won") == 0) {
@@ -4403,7 +4453,7 @@ WON_RT_API int64_t won_rt_stdlib_search(
     mf_norm[mo] = '\0';
     snprintf(col.mod_filter_lower, sizeof(col.mod_filter_lower), "%s", mf_norm);
 
-    won_stdlib_walk_dir(&col, base_dir, "");
+    won_stdlib_walk_dir_ex(&col, base_dir, "", 0);
     if (col.len > 1) {
         qsort(col.items, col.len, sizeof(WonStdlibEntry), won_stdlib_cmp);
     }
@@ -4448,6 +4498,116 @@ WON_RT_API int64_t won_rt_stdlib_search(
     free(col.items);
     if (out_len) *out_len = (uint64_t)pos;
     return total;
+}
+
+/* ============================================================================
+ * WON 4.7.B Hardening Helpers:
+ *   - won_rt_is_in_trusted_std: canonical realpath containment inside $WON_HOME/std
+ *   - won_rt_read_stdin_line_max: bounded stdin reader preventing >max_bytes alloc
+ * ============================================================================ */
+
+static int won_rt_path_within_dir(const char *canon_file, const char *dir_cand) {
+#if !defined(_WIN32)
+    if (!canon_file || !dir_cand || !dir_cand[0]) return 0;
+    char canon_dir[PATH_MAX];
+    if (!realpath(dir_cand, canon_dir)) return 0;
+    size_t dlen = strlen(canon_dir);
+    if (dlen == 0) return 0;
+    if (strncmp(canon_file, canon_dir, dlen) != 0) return 0;
+    if (canon_file[dlen] != '/' && canon_file[dlen] != '\0') return 0;
+    return 1;
+#else
+    (void)canon_file; (void)dir_cand;
+    return 0;
+#endif
+}
+
+WON_RT_API int32_t won_rt_is_in_trusted_std(const uint8_t *path, uint64_t len) {
+#if !defined(_WIN32)
+    if (!path || len == 0 || len >= PATH_MAX) return 0;
+    char raw[PATH_MAX];
+    memcpy(raw, path, (size_t)len);
+    raw[len] = '\0';
+    char canon[PATH_MAX];
+    if (!realpath(raw, canon)) return 0;
+
+    const char *wh = getenv("WON_HOME");
+    if (wh && wh[0]) {
+        char cand[PATH_MAX];
+        int n = snprintf(cand, sizeof(cand), "%s/std", wh);
+        if (n > 0 && (size_t)n < sizeof(cand) && won_rt_path_within_dir(canon, cand)) return 1;
+    }
+    const char *hm = getenv("HOME");
+    if (hm && hm[0]) {
+        char cand[PATH_MAX];
+        int n = snprintf(cand, sizeof(cand), "%s/.won/std", hm);
+        if (n > 0 && (size_t)n < sizeof(cand) && won_rt_path_within_dir(canon, cand)) return 1;
+    }
+    /* Official repository root check: only trust ./std if ./compiler/wonc/main.won exists */
+    struct stat st_repo;
+    if (stat("compiler/wonc/main.won", &st_repo) == 0 && S_ISREG(st_repo.st_mode)) {
+        if (won_rt_path_within_dir(canon, "std")) return 1;
+    }
+    return 0;
+#else
+    (void)path; (void)len;
+    return 0;
+#endif
+}
+
+/* Returns: 1 = line ok, 0 = EOF, 2 = line exceeded max_bytes (drained to \n) */
+WON_RT_API int32_t won_rt_read_stdin_line_max(uint64_t max_bytes, uint8_t **out_ptr, uint64_t *out_len) {
+    if (out_ptr) *out_ptr = NULL;
+    if (out_len) *out_len = 0;
+    if (max_bytes < 64) max_bytes = 64;
+    if (max_bytes > 4194304ULL) max_bytes = 4194304ULL;
+
+    size_t cap = 4096;
+    if (cap > (size_t)max_bytes + 1) cap = (size_t)max_bytes + 1;
+    uint8_t *buf = (uint8_t *)malloc(cap);
+    if (!buf) return 0;
+    size_t len = 0;
+    int oversized = 0;
+    int got_any = 0;
+
+    for (;;) {
+        int ch = fgetc(stdin);
+        if (ch == EOF) {
+            if (!got_any) {
+                free(buf);
+                return 0;
+            }
+            break;
+        }
+        got_any = 1;
+        if (ch == '\n') break;
+        if (!oversized) {
+            if (len >= (size_t)max_bytes) {
+                oversized = 1;
+            } else {
+                if (len + 2 > cap) {
+                    size_t ncap = cap * 2;
+                    if (ncap > (size_t)max_bytes + 1) ncap = (size_t)max_bytes + 1;
+                    uint8_t *nb = (uint8_t *)realloc(buf, ncap);
+                    if (!nb) {
+                        free(buf);
+                        return 0;
+                    }
+                    buf = nb;
+                    cap = ncap;
+                }
+                buf[len++] = (uint8_t)ch;
+            }
+        }
+    }
+    if (oversized) {
+        free(buf);
+        return 2;
+    }
+    buf[len] = '\0';
+    if (out_ptr) *out_ptr = buf;
+    if (out_len) *out_len = (uint64_t)len;
+    return 1;
 }
 
 #endif

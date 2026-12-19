@@ -190,7 +190,7 @@ fn cmd_version(argc: i32) -> i64:
     if has_flag(argc, "--format=json"):
         println("{\"schema_version\":\"won.cli/v1\",\"command\":\"version\",\"status\":\"ok\",\"won_version\":\"4.7.0\",\"milestone\":\"4.7.A\",\"compiler_version\":\"4.7.0\",\"runtime\":\"native-won\",\"python_dependency\":false,\"go_dependency\":false}")
     else:
-        println("won 4.7.0 (4.7.A KATS NOVA, compiler 4.7.0, zero Python/Go runtime)")
+        println("won 4.7.0 (4.7.B KATS NOVA, compiler 4.7.0, zero Python/Go runtime)")
     return 0
 
 fn cmd_doctor(argc: i32) -> i64:
@@ -2441,7 +2441,8 @@ fn mcp_json_find_field_raw(obj: &string::String, key: &str) -> string::String:
         if k_end_q <= k_start:
             break
         let k_end = k_end_q - 1
-        let cur_key = mcp_str_slice(obj, k_start, k_end)
+        let cur_key_raw = mcp_str_slice(obj, k_start, k_end)
+        let cur_key = mcp_unescape_json_str(&cur_key_raw)
         i = mcp_json_skip_ws(obj, k_end_q)
         if i >= obj.len or unsafe_byte_at_str(obj, i) != 58:
             break
@@ -2515,11 +2516,31 @@ fn mcp_unescape_json_str(s: &string::String) -> string::String:
                 let h2 = mcp_hex_digit(unsafe_byte_at_str(s, i + 4))
                 let h3 = mcp_hex_digit(unsafe_byte_at_str(s, i + 5))
                 if h0 >= 0 and h1 >= 0 and h2 >= 0 and h3 >= 0:
-                    let cp = h0 * 4096 + h1 * 256 + h2 * 16 + h3
+                    var cp = h0 * 4096 + h1 * 256 + h2 * 16 + h3
+                    if cp >= 55296 and cp <= 56319 and i + 11 < s.len and unsafe_byte_at_str(s, i + 6) == 92 and unsafe_byte_at_str(s, i + 7) == 117:
+                        let l0 = mcp_hex_digit(unsafe_byte_at_str(s, i + 8))
+                        let l1 = mcp_hex_digit(unsafe_byte_at_str(s, i + 9))
+                        let l2 = mcp_hex_digit(unsafe_byte_at_str(s, i + 10))
+                        let l3 = mcp_hex_digit(unsafe_byte_at_str(s, i + 11))
+                        if l0 >= 0 and l1 >= 0 and l2 >= 0 and l3 >= 0:
+                            let lo = l0 * 4096 + l1 * 256 + l2 * 16 + l3
+                            if lo >= 56320 and lo <= 57343:
+                                cp = 65536 + ((cp - 55296) * 1024) + (lo - 56320)
+                                i = i + 6
                     if cp < 128:
                         string::string_push_byte(&mut out, cp as u8)
+                    elif cp < 2048:
+                        string::string_push_byte(&mut out, (192 + (cp / 64)) as u8)
+                        string::string_push_byte(&mut out, (128 + (cp % 64)) as u8)
+                    elif cp < 65536:
+                        string::string_push_byte(&mut out, (224 + (cp / 4096)) as u8)
+                        string::string_push_byte(&mut out, (128 + ((cp / 64) % 64)) as u8)
+                        string::string_push_byte(&mut out, (128 + (cp % 64)) as u8)
                     else:
-                        string::string_push_byte(&mut out, 63 as u8)
+                        string::string_push_byte(&mut out, (240 + (cp / 262144)) as u8)
+                        string::string_push_byte(&mut out, (128 + ((cp / 4096) % 64)) as u8)
+                        string::string_push_byte(&mut out, (128 + ((cp / 64) % 64)) as u8)
+                        string::string_push_byte(&mut out, (128 + (cp % 64)) as u8)
                     i = i + 6
                     continue
         string::string_push_byte(&mut out, b)
@@ -2558,7 +2579,10 @@ fn mcp_json_parse_i64(raw_val: &string::String, def_val: i64) -> i64:
         let b = unsafe_byte_at_str(raw_val, i)
         if b < 48 or b > 57:
             return def_val
-        acc = acc * 10 + ((b - 48) as i64)
+        let d = (b - 48) as i64
+        if acc > (9223372036854775807 - d) / 10:
+            return def_val
+        acc = acc * 10 + d
         i = i + 1
     if neg:
         return 0 - acc
@@ -2724,6 +2748,8 @@ fn mcp_is_valid_json_obj(s: &string::String) -> bool:
     while i < tr.len:
         let b = unsafe_byte_at_str(&tr, i)
         if in_str:
+            if b < 32:
+                return false
             if esc:
                 esc = false
             elif b == 92:
@@ -2747,10 +2773,36 @@ struct McpExecEx:
     var status_kind: i64
     var duration_ms: i64
     var truncated: bool
-    var stdout_s: string::String
-    var stderr_s: string::String
 
-fn mcp_exec_timeout_ex(bin_path: &string::String, timeout_ms: i64) -> McpExecEx:
+fn mcp_append_sanitized_utf8(src: &string::String, n: u64, dst: &mut string::String):
+    var i: u64 = 0
+    while i < n:
+        let b = unsafe_byte_at_str(src, i)
+        if b < 128:
+            string::string_push_byte(dst, b)
+        elif b >= 194 and b <= 223 and i + 1 < n and (unsafe_byte_at_str(src, i + 1) & 192) == 128:
+            string::string_push_byte(dst, b)
+            string::string_push_byte(dst, unsafe_byte_at_str(src, i + 1))
+            i = i + 1
+        elif b >= 224 and b <= 239 and i + 2 < n and (unsafe_byte_at_str(src, i + 1) & 192) == 128 and (unsafe_byte_at_str(src, i + 2) & 192) == 128:
+            string::string_push_byte(dst, b)
+            string::string_push_byte(dst, unsafe_byte_at_str(src, i + 1))
+            string::string_push_byte(dst, unsafe_byte_at_str(src, i + 2))
+            i = i + 2
+        elif b >= 240 and b <= 244 and i + 3 < n and (unsafe_byte_at_str(src, i + 1) & 192) == 128 and (unsafe_byte_at_str(src, i + 2) & 192) == 128 and (unsafe_byte_at_str(src, i + 3) & 192) == 128:
+            string::string_push_byte(dst, b)
+            string::string_push_byte(dst, unsafe_byte_at_str(src, i + 1))
+            string::string_push_byte(dst, unsafe_byte_at_str(src, i + 2))
+            string::string_push_byte(dst, unsafe_byte_at_str(src, i + 3))
+            i = i + 3
+        else:
+            string::string_push_byte(dst, 239 as u8)
+            string::string_push_byte(dst, 191 as u8)
+            string::string_push_byte(dst, 189 as u8)
+        i = i + 1
+    return
+
+fn mcp_exec_timeout_ex(bin_path: &string::String, timeout_ms: i64, out_dst: &mut string::String, err_dst: &mut string::String) -> McpExecEx:
     var out_buf = string::string_new()
     var err_buf = string::string_new()
     var i: u64 = 0
@@ -2772,15 +2824,13 @@ fn mcp_exec_timeout_ex(bin_path: &string::String, timeout_ms: i64) -> McpExecEx:
             err_buf.ptr, 65536 as u64, &mut err_len,
             &mut st_kind, &mut dur_ms, &mut trunc_fl
         )
-    let os = string::string_from_bytes(out_buf.ptr as *const u8, out_len)
-    let es = string::string_from_bytes(err_buf.ptr as *const u8, err_len)
+    mcp_append_sanitized_utf8(&out_buf, out_len, out_dst)
+    mcp_append_sanitized_utf8(&err_buf, err_len, err_dst)
     return McpExecEx {
         exit_code: rc as i64,
         status_kind: st_kind as i64,
         duration_ms: dur_ms,
-        truncated: trunc_fl != 0,
-        stdout_s: os,
-        stderr_s: es
+        truncated: trunc_fl != 0
     }
 
 fn mcp_stdlib_search_json(std_dir: &string::String, q: &string::String, mod_f: &string::String, lim: i64, off: i64) -> string::String:
@@ -2819,17 +2869,22 @@ fn cmd_mcp() -> i64:
     let wonc = resolve_wonc()
     var session_modern = false
     while true:
-        var line = stdio::read_line()
-        if not line.ok:
+        var lptr: *mut u8 = 0 as *mut u8
+        var llen: u64 = 0
+        var lrc: i32 = 0
+        unsafe:
+            lrc = won_rt::won_rt_read_stdin_line_max(2097152 as u64, &mut lptr, &mut llen)
+        if lrc == 0:
             break
-        let raw = string::string_from_bytes(line.ptr as *const u8, line.len)
-        stdio::free_line(&mut line)
-        let body = string::string_trim(&raw)
-        if body.len == 0:
-            continue
-        if body.len > 2097152:
+        if lrc == 2:
             let null_id = string::string_from("null")
             mcp_reply_error(&null_id, -32600, "Invalid Request: message exceeds 2 MiB limit", "")
+            continue
+        let raw = string::string_from_bytes(lptr as *const u8, llen)
+        unsafe:
+            won_rt::won_rt_free(lptr as *mut unit)
+        let body = string::string_trim(&raw)
+        if body.len == 0:
             continue
         if not mcp_is_valid_json_obj(&body):
             let null_id = string::string_from("null")
@@ -2869,7 +2924,7 @@ fn cmd_mcp() -> i64:
                 mcp_reply_error(&id_raw, -32602, "Invalid params: server/discover requires _meta protocolVersion and clientCapabilities", "")
                 continue
             session_modern = true
-            let dres = string::string_from("{\"resultType\":\"complete\",\"supportedVersions\":[\"2026-07-28\",\"2025-03-26\",\"2024-11-05\"],\"capabilities\":{\"tools\":{}},\"ttlMs\":3600000,\"cacheScope\":\"public\",\"instructions\":\"WON 4.7.A native compiler MCP server. Use won_stdlib_lookup for std/ declarations, won_check for compiler diagnostics, won_seal_audit for capability auditing, and won_test_snippet for capability-sealed snippet execution (pure stdlib allowed by default).\",\"_meta\":{\"io.modelcontextprotocol/serverInfo\":{\"name\":\"won\",\"version\":\"4.7.A\"}}}")
+            let dres = string::string_from("{\"resultType\":\"complete\",\"supportedVersions\":[\"2026-07-28\",\"2025-03-26\",\"2024-11-05\"],\"capabilities\":{\"tools\":{}},\"ttlMs\":3600000,\"cacheScope\":\"public\",\"instructions\":\"WON 4.7.B native compiler MCP server. Use won_stdlib_lookup for std/ declarations, won_check for compiler diagnostics, won_seal_audit for capability auditing, and won_test_snippet for capability-sealed snippet execution (pure stdlib allowed by default).\",\"_meta\":{\"io.modelcontextprotocol/serverInfo\":{\"name\":\"won\",\"version\":\"4.7.A\"}}}")
             mcp_reply_raw_result(&id_raw, &dres)
         elif string::string_eq_str(&method, "initialize"):
             let req_pv = mcp_json_get_str(&params_obj, "protocolVersion")
@@ -2947,7 +3002,8 @@ fn cmd_mcp() -> i64:
                         var target = string::string_new()
                         var created_tmp = false
                         if has_path:
-                            target = fpath
+                            target = string::string_from("./")
+                            string::string_push_str(&mut target, fpath.as_str())
                         else:
                             tmp_dir = mcp_mkdtemp()
                             if tmp_dir.len == 0:
@@ -2990,7 +3046,8 @@ fn cmd_mcp() -> i64:
                         var target = string::string_new()
                         var created_tmp = false
                         if has_path:
-                            target = fpath
+                            target = string::string_from("./")
+                            string::string_push_str(&mut target, fpath.as_str())
                         else:
                             tmp_dir = mcp_mkdtemp()
                             if tmp_dir.len == 0:
@@ -3050,6 +3107,7 @@ fn cmd_mcp() -> i64:
                     string::string_push_str(&mut cap_flag, cap_mode.as_str())
                     var bargs = string::string_new()
                     push_arg(&mut bargs, "build")
+                    push_arg(&mut bargs, "--backend-c")
                     push_arg(&mut bargs, "--format=json")
                     push_arg(&mut bargs, "--release")
                     push_arg_s(&mut bargs, &cap_flag)
@@ -3076,7 +3134,9 @@ fn cmd_mcp() -> i64:
                         string::string_push_byte(&mut out_j, 125 as u8)
                         mcp_reply_tool(&id_raw, &out_j, false, req_modern)
                     else:
-                        let rres = mcp_exec_timeout_ex(&bin_path, timeout_ms)
+                        var r_out = string::string_new()
+                        var r_err = string::string_new()
+                        let rres = mcp_exec_timeout_ex(&bin_path, timeout_ms, &mut r_out, &mut r_err)
                         let _rm1 = fs::remove(src_path.as_str())
                         let _rm2 = fs::remove(bin_path.as_str())
                         mcp_rmdir(&tmp_dir)
@@ -3096,9 +3156,9 @@ fn cmd_mcp() -> i64:
                         string::string_push_str(&mut out_j, "\",\"exit_code\":")
                         string::string_push_i64(&mut out_j, rres.exit_code)
                         string::string_push_str(&mut out_j, ",\"stdout\":\"")
-                        json_escape_into(&mut out_j, &rres.stdout_s)
+                        json_escape_into(&mut out_j, &r_out)
                         string::string_push_str(&mut out_j, "\",\"stderr\":\"")
-                        json_escape_into(&mut out_j, &rres.stderr_s)
+                        json_escape_into(&mut out_j, &r_err)
                         string::string_push_str(&mut out_j, "\",\"duration_ms\":")
                         string::string_push_i64(&mut out_j, rres.duration_ms)
                         string::string_push_str(&mut out_j, ",\"output_truncated\":")

@@ -168,6 +168,19 @@ pub fn compile_c_native(t: TargetID, c_path: *const u8, c_len: u64, out_path: *c
     let f_out = "-o"
     let f_inc = "-I"
     append_arg(&mut args, f_std.as_bytes().as_ptr(), 8)
+    var gnu_hc: i32 = 1
+    unsafe:
+        gnu_hc = won_rt::won_rt_host_target_code()
+    if gnu_hc == 1 or gnu_hc == 4:
+        let f_gnu = "-D_GNU_SOURCE"
+        append_arg(&mut args, f_gnu.as_bytes().as_ptr(), 13)
+        if opt_level != 3:
+            let f_pie_d = "-fPIE"
+            let f_pie_dl = "-pie"
+            let f_relro_d = "-Wl,-z,relro,-z,now"
+            append_arg(&mut args, f_pie_d.as_bytes().as_ptr(), 5)
+            append_arg(&mut args, f_pie_dl.as_bytes().as_ptr(), 4)
+            append_arg(&mut args, f_relro_d.as_bytes().as_ptr(), 19)
     if opt_level == 1:
         let f_ofp = "-fomit-frame-pointer"
         let f_fsec = "-ffunction-sections"

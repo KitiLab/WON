@@ -80,4 +80,15 @@ pub fn uuid_is_valid(s: &string::String) -> bool:
             if not is_hex_byte(b):
                 return false
         i = i + (1 as u64)
+    let ver = string::string_byte_at(s, 14 as u64)
+    if ver < (49 as u8) or ver > (56 as u8):
+        return false
+    let v = string::string_byte_at(s, 19 as u64)
+    if not (v == (56 as u8) or v == (57 as u8) or v == (97 as u8) or v == (98 as u8) or v == (65 as u8) or v == (66 as u8)):
+        return false
     return true
+
+pub fn uuid_is_valid_v4(s: &string::String) -> bool:
+    if not uuid_is_valid(s):
+        return false
+    return string::string_byte_at(s, 14 as u64) == (52 as u8)

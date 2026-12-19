@@ -899,7 +899,7 @@ fn main() -> i32:
         var eff_caps: u64 = aud.caps_mask
         if has_allow_caps:
             eff_caps = allowed_caps_mask
-        seal_lock_mask = 18
+        seal_lock_mask = 50
         if (eff_caps & cap::cap_exec()) == 0:
             seal_lock_mask = seal_lock_mask | 1
         if (eff_caps & (cap::cap_net_connect() | cap::cap_net_listen())) == 0:
