@@ -58,7 +58,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y shared-mime-info desktop-file-utils xdg-utils
+          sudo apt-get install -y shared-mime-info desktop-file-utils xdg-utils libfile-mimeinfo-perl
           TMP_XDG="$(mktemp -d)"
           XDG_DATA_HOME="$TMP_XDG" bash os-integration/linux/install-linux-mime.sh
           test -f "$TMP_XDG/mime/packages/won-language.xml"
